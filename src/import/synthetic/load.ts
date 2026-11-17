@@ -2,7 +2,7 @@
 // squad_member in the season, a generated squad. One transaction per league; idempotent (generation
 // is deterministic from the club key and every row is upserted by a natural key).
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, notInArray, sql } from "drizzle-orm";
 
 import { leagueTable } from "~/engine/club-strength";
 import {
@@ -255,6 +255,32 @@ export async function loadSynthetic(
 					position: g.position,
 				})),
 				["competitionSeasonId", "playerId"],
+			);
+
+			// Drop rows of generated players no longer in the squad (e.g. after a smaller
+			// SQUAD_MODEL), so the club keeps exactly the generated set. Player rows stay
+			// (game_player_state may reference them).
+			const keepIds = squad.map((g) => idOf(g.sourceKey));
+			const stale = sql`${squadMember.playerId} in (select ${player.id} from ${player}
+				where ${player.sourceKey} like 'gen:%')`;
+			await tx
+				.delete(squadMember)
+				.where(
+					and(
+						eq(squadMember.competitionSeasonId, csId),
+						eq(squadMember.clubId, clubId),
+						notInArray(squadMember.playerId, keepIds),
+						stale,
+					),
+				);
+			await tx.delete(playerSeasonStats).where(
+				and(
+					eq(playerSeasonStats.competitionSeasonId, csId),
+					eq(playerSeasonStats.clubId, clubId),
+					notInArray(playerSeasonStats.playerId, keepIds),
+					sql`${playerSeasonStats.playerId} in (select ${player.id} from ${player}
+							where ${player.sourceKey} like 'gen:%')`,
+				),
 			);
 		}
 

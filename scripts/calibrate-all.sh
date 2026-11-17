@@ -6,7 +6,7 @@
 # Needs: DATABASE_URL in .env, leagues loaded (import:season for PL, open:load, squads:generate).
 set -u
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 
 SEASONS="${SEASONS:-100}"
 MIN_RHO="0.7"
