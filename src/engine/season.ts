@@ -179,6 +179,7 @@ export function afterClubMatch(
 	goalsAgainst: number,
 	rng: Rng,
 	stateModel: StateModel = STATE_MODEL,
+	totalRounds = 38,
 ): MatchEvents[] {
 	const result =
 		goalsFor > goalsAgainst
@@ -191,7 +192,14 @@ export function afterClubMatch(
 		const original = originals.get(p.playerId);
 		if (!original) continue;
 		const before = states.get(p.playerId) ?? freshState();
-		const ev = matchEvents(original, before, round, rng, stateModel);
+		const ev = matchEvents(
+			original,
+			before,
+			round,
+			rng,
+			stateModel,
+			totalRounds,
+		);
 		states.set(p.playerId, updateForm(ev.state, result, stateModel));
 		events.push(ev);
 	}
@@ -217,6 +225,7 @@ export function simulateSeasonDetailed(
 		.map((f, i) => ({ f, i }))
 		.sort((a, b) => a.f.round - b.f.round || a.i - b.i)
 		.map((x) => x.f);
+	const totalRounds = ordered.reduce((m, f) => Math.max(m, f.round), 0);
 	const playedInRound = new Map<number, Set<number>>();
 	for (const f of ordered) {
 		let seen = playedInRound.get(f.round);
@@ -300,6 +309,7 @@ export function simulateSeasonDetailed(
 			goalsAgainst,
 			rng,
 			stateModel,
+			totalRounds,
 		);
 		for (const ev of events) {
 			if (ev.yellow) yellows++;

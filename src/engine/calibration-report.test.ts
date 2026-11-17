@@ -3,6 +3,8 @@ import type { Counters, PlayerInput, Position } from "./attributes";
 import {
 	buildCalibrationReport,
 	type CalibrationReportInput,
+	POINTS_STD_RANGE,
+	pointsStdRange,
 } from "./calibration-report";
 import type { MatchModel } from "./match";
 import { STATE_MODEL, type StateModel } from "./player-state";
@@ -300,5 +302,16 @@ describe("buildCalibrationReport", () => {
 		});
 		expect(b.lines).toEqual(a.lines);
 		expect(c.lines).not.toEqual(a.lines);
+	});
+});
+
+describe("pointsStdRange", () => {
+	it("real std ± 3, rounded to 1 decimal", () => {
+		expect(pointsStdRange(18.1)).toEqual([15.1, 21.1]);
+		expect(pointsStdRange(15.44)).toEqual([12.4, 18.4]);
+	});
+
+	it("falls back to the PRD range without real results", () => {
+		expect(pointsStdRange(null)).toEqual(POINTS_STD_RANGE);
 	});
 });

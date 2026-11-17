@@ -12,6 +12,7 @@ import {
 	gameResult,
 } from "~/server/db/schema";
 import { loadAttributesInput } from "~/server/engine-input/attributes-input";
+import { loadCoachTactics } from "~/server/engine-input/coaches";
 import { loadPlayerStates } from "./lineup";
 import { loadSeasonClubs } from "./load-round-screen";
 import type {
@@ -177,6 +178,8 @@ export async function loadStartInput(
 		states: await loadPlayerStates(db, gameId),
 		lineup: saved ?? null,
 		existing: (existing?.status as LiveStatus | undefined) ?? null,
+		tactics: await loadCoachTactics(db, g.competitionSeasonId),
+		totalRounds: (await loadTotalRounds(db, gameId)) ?? undefined,
 	};
 }
 

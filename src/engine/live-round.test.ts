@@ -5,7 +5,7 @@ import { prepareRound } from "./live-round";
 import { freshState, type PlayerState, STATE_MODEL } from "./player-state";
 import { createRng } from "./rng";
 import { type SeasonFixture, simulateSeason } from "./season";
-import { DEFAULT_TACTIC, FORMATIONS } from "./tactics";
+import { DEFAULT_TACTIC, FORMATIONS, type Tactic } from "./tactics";
 
 let nextId = 1;
 const player = (
@@ -187,5 +187,64 @@ describe("prepareRound", () => {
 		expect(() =>
 			prepareRound(squads, states, fixtures, 7, null, createRng(1)),
 		).toThrow(/no fixture/);
+	});
+
+	it("taktyki trenerow: rywal AI i kluby w tle z mapy, klub gracza swoja", () => {
+		const { squads, fixtures } = world();
+		const own = squads.get(4) ?? [];
+		const ownTactic: Tactic = { formation: "4-4-2", style: "attacking" };
+		const tactics = new Map<number, Tactic>([
+			[1, { formation: "5-3-2", style: "balanced" }],
+			[3, { formation: "4-3-3", style: "balanced" }],
+			[4, { formation: "3-4-3", style: "balanced" }],
+		]);
+		const round = prepareRound(
+			squads,
+			new Map(),
+			fixtures,
+			4,
+			{
+				tactic: ownTactic,
+				eleven: own.slice(0, 11).map((p) => p.playerId),
+				bench: [],
+			},
+			createRng(9),
+			undefined,
+			{ tactics, totalRounds: 34 },
+		);
+		expect(round.setup.home.tactic).toEqual(tactics.get(3));
+		expect(round.setup.home.eleven).toHaveLength(FORMATIONS["4-3-3"].length);
+		expect(round.setup.away.tactic).toEqual(ownTactic);
+		expect(round.setup.totalRounds).toBe(34);
+
+		// Background: club 1 plays 5-3-2, so its best bench defender plays and the 4th midfielder does not.
+		const club1 = squads.get(1) ?? [];
+		const defenders = club1.filter((p) => p.position === "Defender");
+		const midfielders = club1.filter((p) => p.position === "Midfielder");
+		const fifthDef = defenders[4];
+		const fourthMid = midfielders[3];
+		if (!fifthDef || !fourthMid) throw new Error();
+		expect(round.states.get(fifthDef.playerId)?.fitness).toBe(
+			100 - STATE_MODEL.fitnessCost,
+		);
+		expect(round.states.get(fourthMid.playerId)?.fitness).toBe(100);
+		// Club 2 has no entry: DEFAULT_TACTIC (4-4-2), its 4th midfielder plays.
+		const club2Mid = (squads.get(2) ?? []).filter(
+			(p) => p.position === "Midfielder",
+		)[3];
+		expect(round.states.get(club2Mid?.playerId ?? 0)?.fitness).toBe(
+			100 - STATE_MODEL.fitnessCost,
+		);
+		// Without a map the AI rival plays DEFAULT_TACTIC and the setup has no totalRounds.
+		const plain = prepareRound(
+			squads,
+			new Map(),
+			fixtures,
+			3,
+			null,
+			createRng(9),
+		);
+		expect(plain.setup.away.tactic).toEqual(DEFAULT_TACTIC);
+		expect(plain.setup.totalRounds).toBeUndefined();
 	});
 });

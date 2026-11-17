@@ -1,11 +1,12 @@
 // Engine input for the calibration report: everything `loadAttributesInput` returns plus the
-// full season schedule (round, home, away).
+// full season schedule (round, home, away) and the coaches' tactics.
 
 import { sql } from "drizzle-orm";
 
 import type { CalibrationReportInput } from "~/engine/calibration-report";
 import type { Db } from "~/import/api-football/load";
 import { loadAttributesInput } from "./attributes-input";
+import { loadCoachTactics } from "./coaches";
 
 export type CalibrationInput = Omit<CalibrationReportInput, "season">;
 
@@ -39,5 +40,6 @@ export async function loadSeasonInput(
 			homeClubId: r.home_club_id,
 			awayClubId: r.away_club_id,
 		})),
+		tactics: await loadCoachTactics(db, id),
 	};
 }

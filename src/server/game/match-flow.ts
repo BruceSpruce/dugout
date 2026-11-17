@@ -102,6 +102,10 @@ export type StartInput = {
 	existing: LiveStatus | null;
 	/** Seed of the round (background matches, live seed). */
 	seed: number;
+	/** Coach tactic per AI club id; missing = DEFAULT_TACTIC. */
+	tactics?: Map<number, Tactic>;
+	/** Last round of the season (yellow-card ban cutoffs); missing = 38. */
+	totalRounds?: number;
 };
 
 /**
@@ -150,6 +154,8 @@ export function startRound(
 		input.clubId,
 		ownLineup,
 		createRng(input.seed),
+		undefined,
+		{ tactics: input.tactics, totalRounds: input.totalRounds },
 	);
 
 	const states: StoredBackground["states"] = [];

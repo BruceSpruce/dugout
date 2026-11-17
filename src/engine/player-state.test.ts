@@ -10,6 +10,7 @@ import {
 	matchEvents,
 	STATE_MODEL,
 	updateForm,
+	yellowBan,
 } from "./player-state";
 import { createRng, type Rng } from "./rng";
 
@@ -93,6 +94,62 @@ describe("pauzy za kartki (PL)", () => {
 		expect(r.red).toBe("straight");
 		expect(r.banned).toBe(4);
 		expect(r.state.suspendedFor).toBe(6);
+	});
+});
+
+describe("progi pauz skalowane liczba kolejek", () => {
+	const yellowAt = (count: number, round: number, totalRounds?: number) =>
+		matchEvents(
+			player(50),
+			{ ...freshState(), yellowCount: count },
+			round,
+			scripted(YELLOW),
+			STATE_MODEL,
+			totalRounds,
+		).banned;
+	const liveAt = (count: number, round: number, totalRounds: number) =>
+		applyLiveOutcome(
+			{ ...freshState(), yellowCount: count },
+			{ yellow: true, red: "none", injured: 0, minutes: 90 },
+			round,
+			STATE_MODEL,
+			totalRounds,
+		).suspendedFor;
+
+	it("38 kolejek: 19/32 jak dotad (domyslnie 38)", () => {
+		expect(yellowAt(4, 19, 38)).toBe(1);
+		expect(yellowAt(4, 20, 38)).toBe(0);
+		expect(yellowAt(9, 32, 38)).toBe(2);
+		expect(yellowAt(9, 33, 38)).toBe(0);
+		for (const [count, round] of [
+			[4, 19],
+			[4, 20],
+			[9, 32],
+			[9, 33],
+			[14, 38],
+		] as const) {
+			expect(yellowAt(count, round)).toBe(yellowAt(count, round, 38));
+			expect(yellowBan(count + 1, round)).toBe(yellowBan(count + 1, round, 38));
+		}
+	});
+
+	it("34 kolejki: 17/29", () => {
+		expect(yellowAt(4, 17, 34)).toBe(1);
+		expect(yellowAt(4, 18, 34)).toBe(0);
+		expect(yellowAt(9, 29, 34)).toBe(2);
+		expect(yellowAt(9, 30, 34)).toBe(0);
+		expect(liveAt(4, 17, 34)).toBe(1);
+		expect(liveAt(4, 18, 34)).toBe(0);
+	});
+
+	it("46 kolejek: 23/39, 15. zolta zawsze 3", () => {
+		expect(yellowAt(4, 23, 46)).toBe(1);
+		expect(yellowAt(4, 24, 46)).toBe(0);
+		expect(yellowAt(9, 39, 46)).toBe(2);
+		expect(yellowAt(9, 40, 46)).toBe(0);
+		expect(yellowAt(14, 46, 46)).toBe(3);
+		expect(liveAt(9, 39, 46)).toBe(2);
+		expect(liveAt(9, 40, 46)).toBe(0);
 	});
 });
 

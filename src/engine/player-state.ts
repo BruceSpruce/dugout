@@ -122,10 +122,17 @@ export function drawInjuryDuration(
 	return min + Math.floor(u * (max - min + 1));
 }
 
-/** Bans from reaching a yellow-card threshold (PL: 5 by round 19, 10 by round 32, 15 any time). */
-function yellowBan(count: number, round: number): number {
-	if (count === 5 && round <= 19) return 1;
-	if (count === 10 && round <= 32) return 2;
+/**
+ * Bans from reaching a yellow-card threshold. PL rules for 38 rounds (5 by round 19, 10 by round
+ * 32, 15 any time); the round cutoffs scale with the season length (34 -> 17/29, 46 -> 23/39).
+ */
+export function yellowBan(
+	count: number,
+	round: number,
+	totalRounds = 38,
+): number {
+	if (count === 5 && round <= Math.round((19 * totalRounds) / 38)) return 1;
+	if (count === 10 && round <= Math.round((32 * totalRounds) / 38)) return 2;
 	if (count === 15) return 3;
 	return 0;
 }
@@ -141,6 +148,7 @@ export function matchEvents(
 	round: number,
 	rng: Rng,
 	model: StateModel = STATE_MODEL,
+	totalRounds = 38,
 ): MatchEvents {
 	const p = eventProbabilities(player, model);
 	const uYellow = rng();
@@ -155,7 +163,7 @@ export function matchEvents(
 	else if (uRed < p.red) red = "straight";
 
 	const injured = uInjury < p.injury ? duration : 0;
-	const after = applyCards(state, yellow, red, round);
+	const after = applyCards(state, yellow, red, round, totalRounds);
 
 	return {
 		state: {
@@ -184,11 +192,12 @@ export function eventProbabilities(
 }
 
 /** Yellow count and bans from one match's cards (a second-yellow dismissal does not count as a yellow). */
-function applyCards(
+export function applyCards(
 	state: PlayerState,
 	yellow: boolean,
 	red: RedCard,
 	round: number,
+	totalRounds = 38,
 ): { state: PlayerState; banned: number } {
 	let banned = 0;
 	let yellowCount = state.yellowCount;
@@ -196,7 +205,7 @@ function applyCards(
 	else if (red === "straight") banned = 3;
 	if (yellow && red !== "second-yellow") {
 		yellowCount += 1;
-		banned += yellowBan(yellowCount, round);
+		banned += yellowBan(yellowCount, round, totalRounds);
 	}
 	return {
 		state: { ...state, yellowCount, suspendedFor: state.suspendedFor + banned },
@@ -213,8 +222,15 @@ export function applyLiveOutcome(
 	outcome: { yellow: boolean; red: RedCard; injured: number; minutes: number },
 	round: number,
 	model: StateModel = STATE_MODEL,
+	totalRounds = 38,
 ): PlayerState {
-	const after = applyCards(state, outcome.yellow, outcome.red, round);
+	const after = applyCards(
+		state,
+		outcome.yellow,
+		outcome.red,
+		round,
+		totalRounds,
+	);
 	const minutes = Math.min(90, Math.max(0, outcome.minutes));
 	return {
 		...after.state,

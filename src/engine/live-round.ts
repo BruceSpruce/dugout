@@ -30,6 +30,13 @@ export type OwnLineup = {
 	bench: number[];
 };
 
+export type RoundOptions = {
+	/** Tactic per AI club id; missing = DEFAULT_TACTIC. The user's club ignores it. */
+	tactics?: Map<number, Tactic>;
+	/** Rounds in the season (yellow-card ban cutoffs); default 38. */
+	totalRounds?: number;
+};
+
 export type BackgroundMatch<F extends SeasonFixture = SeasonFixture> = {
 	fixture: F;
 	homeGoals: number;
@@ -57,9 +64,11 @@ export type PreparedRound<F extends SeasonFixture = SeasonFixture> = {
 /**
  * Prepares a round: `beforeRound` for every squad player of a playing club, the user's eleven and
  * bench from available players (throws on an unavailable or unknown player; the caller validates
- * first), the rival as AI (best eleven in 4-4-2 balanced, bench of 9). Background fixtures run in
+ * first), the rival as AI (best eleven for its tactic, bench of 9). Background fixtures run in
  * input order exactly like a batch round (prepareClubRound -> simulateMatchRatings -> afterClubMatch
- * home then away); goal minutes and the live seed are drawn from `rng` afterwards.
+ * home then away); goal minutes and the live seed are drawn from `rng` afterwards. AI clubs play
+ * `options.tactics.get(clubId)` (missing = DEFAULT_TACTIC); the user's club plays its own lineup.
+ * `options.totalRounds` (default 38) scales the yellow-card ban cutoffs and goes to the live setup.
  */
 export function prepareRound<F extends SeasonFixture>(
 	squads: Map<number, PlayerAttributes[]>,
@@ -69,7 +78,11 @@ export function prepareRound<F extends SeasonFixture>(
 	ownLineup: OwnLineup | null,
 	rng: Rng,
 	model: LiveModel = LIVE_MODEL,
+	options: RoundOptions = {},
 ): PreparedRound<F> {
+	const tacticOf = (clubId: number): Tactic =>
+		options.tactics?.get(clubId) ?? DEFAULT_TACTIC;
+	const totalRounds = options.totalRounds ?? 38;
 	const own = fixtures.find(
 		(f) => f.homeClubId === ownClubId || f.awayClubId === ownClubId,
 	);
@@ -95,7 +108,12 @@ export function prepareRound<F extends SeasonFixture>(
 				);
 				return clubId === ownClubId && ownLineup
 					? userTeam(clubId, club.available, ownLineup)
-					: aiLiveTeam(clubId, club.available, DEFAULT_TACTIC, model.benchSize);
+					: aiLiveTeam(
+							clubId,
+							club.available,
+							tacticOf(clubId),
+							model.benchSize,
+						);
 			});
 			const [home, away] = teams as [LiveTeam, LiveTeam];
 			const pre: Record<number, PlayerState> = {};
@@ -115,6 +133,7 @@ export function prepareRound<F extends SeasonFixture>(
 				home,
 				away,
 				states: pre,
+				...(options.totalRounds !== undefined ? { totalRounds } : {}),
 			};
 			continue;
 		}
@@ -125,7 +144,7 @@ export function prepareRound<F extends SeasonFixture>(
 				squad,
 				next,
 				round,
-				DEFAULT_TACTIC,
+				tacticOf(clubId),
 				pickBestEleven,
 				model.state,
 			);
@@ -149,6 +168,7 @@ export function prepareRound<F extends SeasonFixture>(
 			awayGoals,
 			rng,
 			model.state,
+			totalRounds,
 		);
 		afterClubMatch(
 			away.lineup,
@@ -159,6 +179,7 @@ export function prepareRound<F extends SeasonFixture>(
 			homeGoals,
 			rng,
 			model.state,
+			totalRounds,
 		);
 		background.push({ fixture: f, homeGoals, awayGoals, goals: [] });
 	}

@@ -97,6 +97,8 @@ export type LiveSetup = {
 	away: LiveTeam;
 	/** Pre-match state (after beforeRound) per playerId; overall in the teams is already effectiveOverall. Missing = freshState. */
 	states: Record<number, PlayerState>;
+	/** Rounds in the season (yellow-card ban cutoffs); missing in rows stored before it = 38. */
+	totalRounds?: number;
 };
 
 export type LiveChange =
@@ -855,6 +857,7 @@ class Replay {
 					{ yellow: log.yellow, red: log.red, injured: log.injured, minutes },
 					this.setup.round,
 					this.model.state,
+					this.setup.totalRounds ?? 38,
 				);
 				players.push({
 					playerId: p.playerId,

@@ -37,7 +37,21 @@ export type CalibrationReportInput = {
 	clubs: { clubId: number; name: string; apiId: number | null }[];
 	results: FixtureResult[];
 	fixtures: SeasonFixture[];
+	/** Tactic per club id (coach formations); missing = DEFAULT_TACTIC. */
+	tactics?: Map<number, Tactic>;
 };
+
+/**
+ * Gate range of the points standard deviation: real std ± 3 (1 decimal) when the league has
+ * results, otherwise the PRD range.
+ */
+export function pointsStdRange(
+	realStd: number | null,
+): readonly [number, number] {
+	if (realStd === null || !Number.isFinite(realStd)) return POINTS_STD_RANGE;
+	const r1 = (x: number) => Math.round(x * 10) / 10;
+	return [r1(realStd - 3), r1(realStd + 3)];
+}
 
 export type CalibrationReportOptions = {
 	seasons?: number;
@@ -75,6 +89,7 @@ export function buildCalibrationReport(
 	const modelOpts = {
 		...(opts.model ? { model: opts.model } : {}),
 		...(opts.stateModel ? { stateModel: opts.stateModel } : {}),
+		...(input.tactics ? { tactics: input.tactics } : {}),
 	};
 
 	let lineupClub =
@@ -114,6 +129,9 @@ export function buildCalibrationReport(
 		real.redsPerMatch = reds / input.results.length;
 	}
 	const realTable = leagueTable(input.results, input.clubs);
+	const stdRange = pointsStdRange(
+		input.results.length > 0 ? real.pointsStd : null,
+	);
 	const seasonInput: SeasonInput = {
 		fixtures: input.fixtures,
 		squads,
@@ -171,8 +189,8 @@ export function buildCalibrationReport(
 			"odch. std pkt",
 			s.pointsStd,
 			real.pointsStd,
-			`${POINTS_STD_RANGE[0]}–${POINTS_STD_RANGE[1]}`,
-			gate("pointsStd", inRange(s.pointsStd, POINTS_STD_RANGE)),
+			`${stdRange[0]}–${stdRange[1]}`,
+			gate("pointsStd", inRange(s.pointsStd, stdRange)),
 			1,
 		),
 		row(
@@ -253,7 +271,7 @@ export function buildCalibrationReport(
 		const goalsOf = (tactic: Tactic) => {
 			const r = simulateSeasons(seasonInput, seasons, seed, {
 				...modelOpts,
-				tactics: new Map([[clubId, tactic]]),
+				tactics: new Map([...(input.tactics ?? []), [clubId, tactic]]),
 			});
 			const per = (m: Map<number, number[]>) =>
 				matchesPerSeason > 0 ? mean(m.get(clubId) ?? []) / matchesPerSeason : 0;

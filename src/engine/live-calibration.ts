@@ -19,7 +19,12 @@ import {
 import { simulateMatchRatings } from "./match";
 import { createRng } from "./rng";
 import type { SeasonFixture } from "./season";
-import { DEFAULT_TACTIC, FORMATIONS, teamRatings } from "./tactics";
+import {
+	DEFAULT_TACTIC,
+	FORMATIONS,
+	type Tactic,
+	teamRatings,
+} from "./tactics";
 
 export type LiveCalibrationInput = {
 	/** Label printed in the header, e.g. "39/2024". */
@@ -27,6 +32,8 @@ export type LiveCalibrationInput = {
 	players: PlayerInput[];
 	clubs: { clubId: number; name: string }[];
 	fixtures: SeasonFixture[];
+	/** Tactic per club id (coach formations); missing = DEFAULT_TACTIC. */
+	tactics?: Map<number, Tactic>;
 };
 
 export type LiveStats = {
@@ -50,6 +57,7 @@ export function liveStats(
 	matches: number,
 	seed: number,
 	model: LiveModel = LIVE_MODEL,
+	tactics?: Map<number, Tactic>,
 ): LiveStats {
 	const counts = {
 		goals: 0,
@@ -66,7 +74,12 @@ export function liveStats(
 	const teams = new Map(
 		[...squads].map(([clubId, squad]) => [
 			clubId,
-			aiLiveTeam(clubId, squad, DEFAULT_TACTIC, model.benchSize),
+			aiLiveTeam(
+				clubId,
+				squad,
+				tactics?.get(clubId) ?? DEFAULT_TACTIC,
+				model.benchSize,
+			),
 		]),
 	);
 	const n = fixtures.length > 0 ? matches : 0;
@@ -153,7 +166,14 @@ export function buildLiveCalibrationReport(
 		else squads.set(a.clubId, [a]);
 	}
 	const t0 = now();
-	const s = liveStats(squads, input.fixtures, matches, seed, model);
+	const s = liveStats(
+		squads,
+		input.fixtures,
+		matches,
+		seed,
+		model,
+		input.tactics,
+	);
 	const elapsed = now() - t0;
 	const failed: string[] = [];
 	const gate = (name: string, ok: boolean) => {
