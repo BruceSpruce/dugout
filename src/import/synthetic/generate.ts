@@ -64,8 +64,29 @@ type RoleSlots = { starters: number; rotation: number; reserves: number };
 export type SquadModel = {
 	/** Share of the squad in each position (sum 25). */
 	slots: Record<Position, RoleSlots>;
-	/** Club base (z-score of league ppg) -> player quality. */
+	/** Club base (scaled z-score of league ppg, see clubBases) -> player quality. */
 	teamEffect: number;
+	/**
+	 * Reference ppg spread (population sd of points per game): a league with this spread gets bases equal to
+	 * the ppg z-scores; a tighter league (Championship) gets proportionally smaller bases.
+	 */
+	refPpgSd: number;
+	/**
+	 * Exponent of that scale: (league ppg sd / refPpgSd) ^ ppgSdExponent. Above 1 because the simulated
+	 * points spread grows slower than the strength bases (noise floor of the attributes, percentile scale).
+	 */
+	ppgSdExponent: number;
+	/**
+	 * Quality offset by slot within the position: linear from rankRamp[0] (first slot) to rankRamp[1] (last slot).
+	 * The same ramp in every club keeps the within-club spread out of the club means, so the strength spread
+	 * between clubs follows teamEffect / ramp width and the noise stays small (high rank correlation).
+	 */
+	rankRamp: Record<Position, [number, number]>;
+	/**
+	 * Midfielder profile: even slots are holding (defense + midProfile, creativity and attack - midProfile),
+	 * odd slots creative (the reverse), so a 4-2-3-1 finds both DMs and AMs among the best midfielders.
+	 */
+	midProfile: number;
 	/** Individual quality noise (sd). */
 	individualSd: number;
 	/** How much of a trait follows overall quality (rest is independent noise of sd traitSd). */
@@ -79,6 +100,12 @@ export type SquadModel = {
 		goalkeeping: number;
 		discipline: number;
 	};
+	/**
+	 * Noise of the season counters relative to Poisson / binomial (1 = Poisson). Below 1 the counts are
+	 * under-dispersed (mean kept by stochastic rounding), so the attributes follow the hidden quality
+	 * more closely than real stats do and club strength keeps the table order with a narrow spread.
+	 */
+	countNoise: number;
 	/** Change of duel win rate and shot accuracy per 1 sd of skill. */
 	duelWinSpread: number;
 	shotAccuracySpread: number;
@@ -101,19 +128,31 @@ export type SquadModel = {
 /**
  * Fitted once to PL 2024/25 (dugout_player_season_stats, competition_season_id 2, >= 900 min):
  * per-90 means per position, 1118 goals and 1600 yellow cards in 380 matches (2.9 goals, 4.2 yellows per match).
- * Phase 4 tunes these against the calibration.
+ * Quality structure (teamEffect, refPpgSd, ppgSdExponent, rankRamp, midProfile, noise, countNoise, keeper minutes)
+ * and formation weights tuned 2026-11-17 against calibration:report in the 7 generated leagues + PL
+ * (scripts/calibrate-all.sh): coach formations move goals per match by up to +-1 between formations, so the weights
+ * keep the league mixes close to each other.
  */
 export const SQUAD_MODEL: SquadModel = {
 	slots: {
 		Goalkeeper: { starters: 1, rotation: 1, reserves: 1 },
 		Defender: { starters: 4, rotation: 2, reserves: 2 },
-		Midfielder: { starters: 4, rotation: 2, reserves: 2 },
+		Midfielder: { starters: 4, rotation: 3, reserves: 1 },
 		Attacker: { starters: 2, rotation: 2, reserves: 2 },
 	},
-	teamEffect: 0.6,
-	individualSd: 0.8,
+	teamEffect: 0.18,
+	refPpgSd: 0.48,
+	ppgSdExponent: 2,
+	rankRamp: {
+		Goalkeeper: [0.4, -0.8],
+		Defender: [1.2, -1.2],
+		Midfielder: [1.2, -1.2],
+		Attacker: [1.2, -1.2],
+	},
+	midProfile: 0.8,
+	individualSd: 0.05,
 	traitFollow: 0.7,
-	traitSd: 0.7,
+	traitSd: 0.08,
 	spread: {
 		attack: 0.3,
 		creativity: 0.22,
@@ -121,17 +160,18 @@ export const SQUAD_MODEL: SquadModel = {
 		goalkeeping: 0.2,
 		discipline: 0.25,
 	},
+	countNoise: 0.12,
 	duelWinSpread: 0.035,
 	shotAccuracySpread: 0.04,
 	minutes: {
 		starter: [0.55, 0.35],
 		rotation: [0.2, 0.3],
 		reserve: [0.02, 0.2],
-		keeperFirst: [0.88, 0.12],
-		keeperBackup: [0.02, 0.1],
+		keeperFirst: [0.7, 0.1],
+		keeperBackup: [0.2, 0.05],
 		keeperThird: [0, 0.01],
 	},
-	rating: { perSkill: 0.18, noiseSd: 0.08, min: 6.0, max: 8.0 },
+	rating: { perSkill: 0.18, noiseSd: 0.03, min: 6.0, max: 8.0 },
 	rates: {
 		Goalkeeper: {
 			goals: 0,
@@ -231,13 +271,13 @@ export const SQUAD_MODEL: SquadModel = {
 		},
 	},
 	formationWeights: {
-		"4-4-2": 0.2,
-		"4-3-3": 0.22,
-		"4-2-3-1": 0.24,
-		"4-5-1": 0.08,
-		"3-5-2": 0.08,
-		"3-4-3": 0.07,
-		"5-3-2": 0.07,
+		"4-4-2": 0.3,
+		"4-3-3": 0.32,
+		"4-2-3-1": 0.2,
+		"4-5-1": 0.04,
+		"3-5-2": 0.01,
+		"3-4-3": 0.02,
+		"5-3-2": 0.11,
 	},
 };
 
@@ -291,6 +331,21 @@ function binomial(rng: Rng, n: number, p: number): number {
 	return k;
 }
 
+/** Count with mean lambda and noise sd = noise x sqrt(lambda); noise >= 1 is a Poisson draw. */
+function noisyCount(rng: Rng, lambda: number, noise: number): number {
+	if (noise >= 1) return count(rng, lambda);
+	if (!(lambda > 0)) return 0;
+	const x = lambda + Math.sqrt(lambda) * noise * normal(rng);
+	return Math.max(0, Math.floor(x + rng()));
+}
+
+/** Successes out of n with rate p and noise sd = noise x binomial sd; noise >= 1 is a binomial draw. */
+function noisyBinomial(rng: Rng, n: number, p: number, noise: number): number {
+	if (noise >= 1) return binomial(rng, n, p);
+	const x = n * p + Math.sqrt(n * p * (1 - p)) * noise * normal(rng);
+	return Math.max(0, Math.min(n, Math.floor(x + rng())));
+}
+
 const clamp = (x: number, lo: number, hi: number) =>
 	Math.max(lo, Math.min(hi, x));
 
@@ -341,11 +396,13 @@ function pickName(
 // ---------- club bases ----------
 
 /**
- * Base strength per club as the z-score of its league ppg (table order = place; ppg descending).
+ * Base strength per club as the z-score of its league ppg (table order = place; ppg descending), scaled by
+ * (league ppg sd / model.refPpgSd) ^ model.ppgSdExponent, so a tighter league gets a smaller spread of strength.
  * Without any ppg the bases fall back to a linear ramp by input order (+1.5 ... -1.5).
  */
 export function clubBases(
 	table: { clubKey: string; ppg: number | null }[],
+	model: SquadModel = SQUAD_MODEL,
 ): Map<string, number> {
 	const out = new Map<string, number>();
 	const n = table.length;
@@ -360,8 +417,9 @@ export function clubBases(
 	const sd = Math.sqrt(
 		known.reduce((s, x) => s + (x - mean) ** 2, 0) / known.length,
 	);
+	const scale = (sd / model.refPpgSd) ** model.ppgSdExponent;
 	table.forEach((t, i) => {
-		const z = sd > 0 && t.ppg !== null ? (t.ppg - mean) / sd : 0;
+		const z = sd > 0 && t.ppg !== null ? ((t.ppg - mean) / sd) * scale : 0;
 		// tiny tie-break keeps the table order for equal ppg
 		out.set(t.clubKey, z - i * 1e-6);
 	});
@@ -435,20 +493,22 @@ function buildCounters(
 	const lam = (base: number, skill: number, spread: number) =>
 		rate(base, skill, spread) * f;
 
-	const shotsTotal = count(rng, lam(r.shotsTotal, k.attack, s.attack));
+	const cnt = (lambda: number) => noisyCount(rng, lambda, model.countNoise);
+	const bin = (n: number, p: number) =>
+		noisyBinomial(rng, n, p, model.countNoise);
+
+	const shotsTotal = cnt(lam(r.shotsTotal, k.attack, s.attack));
 	const shotsOn = Math.min(
 		shotsTotal,
-		binomial(
-			rng,
+		bin(
 			shotsTotal,
 			clamp(r.shotsOnShare + k.attack * model.shotAccuracySpread, 0.05, 0.9),
 		),
 	);
-	const goals = count(rng, lam(r.goals, k.attack, s.attack));
-	const penaltyScored = Math.min(goals, binomial(rng, goals, r.penaltyShare));
-	const duels = count(rng, r.duels * f);
-	const duelsWon = binomial(
-		rng,
+	const goals = cnt(lam(r.goals, k.attack, s.attack));
+	const penaltyScored = Math.min(goals, bin(goals, r.penaltyShare));
+	const duels = cnt(r.duels * f);
+	const duelsWon = bin(
 		duels,
 		clamp(r.duelWinRate + k.defense * model.duelWinSpread, 0.05, 0.95),
 	);
@@ -458,35 +518,23 @@ function buildCounters(
 		penaltyScored,
 		shotsTotal,
 		shotsOn,
-		assists: count(rng, lam(r.assists, k.creativity, s.creativity)),
-		passesKey: count(rng, lam(r.passesKey, k.creativity, s.creativity)),
-		passesTotal: count(rng, lam(r.passesTotal, k.creativity, s.creativity / 2)),
-		dribblesSuccess: count(
-			rng,
-			lam(r.dribblesSuccess, k.creativity, s.creativity),
-		),
-		tackles: count(rng, lam(r.tackles, k.defense, s.defense)),
-		interceptions: count(rng, lam(r.interceptions, k.defense, s.defense)),
-		blocks: count(rng, lam(r.blocks, k.defense, s.defense)),
+		assists: cnt(lam(r.assists, k.creativity, s.creativity)),
+		passesKey: cnt(lam(r.passesKey, k.creativity, s.creativity)),
+		passesTotal: cnt(lam(r.passesTotal, k.creativity, s.creativity / 2)),
+		dribblesSuccess: cnt(lam(r.dribblesSuccess, k.creativity, s.creativity)),
+		tackles: cnt(lam(r.tackles, k.defense, s.defense)),
+		interceptions: cnt(lam(r.interceptions, k.defense, s.defense)),
+		blocks: cnt(lam(r.blocks, k.defense, s.defense)),
 		duels,
 		duelsWon,
-		dribblesPast: count(rng, lam(r.dribblesPast, k.defense, -s.defense)),
-		saves: count(rng, lam(r.saves, k.goalkeeping, s.goalkeeping)),
-		goalsConceded: count(
-			rng,
-			lam(r.goalsConceded, k.goalkeeping, -s.goalkeeping),
-		),
-		penaltySaved: count(rng, lam(r.penaltySaved, k.goalkeeping, s.goalkeeping)),
-		foulsCommitted: count(
-			rng,
-			lam(r.foulsCommitted, k.discipline, -s.discipline),
-		),
-		yellowCards: count(rng, lam(r.yellowCards, k.discipline, -s.discipline)),
-		yellowRedCards: count(
-			rng,
-			lam(r.yellowRedCards, k.discipline, -s.discipline),
-		),
-		redCards: count(rng, lam(r.redCards, k.discipline, -s.discipline)),
+		dribblesPast: cnt(lam(r.dribblesPast, k.defense, -s.defense)),
+		saves: cnt(lam(r.saves, k.goalkeeping, s.goalkeeping)),
+		goalsConceded: cnt(lam(r.goalsConceded, k.goalkeeping, -s.goalkeeping)),
+		penaltySaved: cnt(lam(r.penaltySaved, k.goalkeeping, s.goalkeeping)),
+		foulsCommitted: cnt(lam(r.foulsCommitted, k.discipline, -s.discipline)),
+		yellowCards: cnt(lam(r.yellowCards, k.discipline, -s.discipline)),
+		yellowRedCards: cnt(lam(r.yellowRedCards, k.discipline, -s.discipline)),
+		redCards: cnt(lam(r.redCards, k.discipline, -s.discipline)),
 	};
 }
 
@@ -515,15 +563,23 @@ export function generateSquad(
 		const slots = model.slots[position];
 		const n = slots.starters + slots.rotation + slots.reserves;
 		for (let i = 0; i < n; i++) {
-			const z = base * model.teamEffect + normal(rng) * model.individualSd;
+			const [top, bottom] = model.rankRamp[position];
+			const z =
+				base * model.teamEffect +
+				(n > 1 ? top + ((bottom - top) * i) / (n - 1) : 0) +
+				normal(rng) * model.individualSd;
 			const trait = () => model.traitFollow * z + normal(rng) * model.traitSd;
+			const profile =
+				position === "Midfielder"
+					? (i % 2 === 0 ? 1 : -1) * model.midProfile
+					: 0;
 			drafts.push({
 				position,
 				z,
 				skill: {
-					attack: trait(),
-					creativity: trait(),
-					defense: trait(),
+					attack: trait() - profile,
+					creativity: trait() - profile,
+					defense: trait() + profile,
 					goalkeeping: trait(),
 					discipline: 0.3 * z + normal(rng) * 1.0,
 				},
