@@ -305,7 +305,9 @@ export async function loadSeason(
 		});
 		const clubIds = idMap(clubRes.rows, "apiId");
 
-		const playerRes = await upsert(tx, player, people.players, ["apiId"]);
+		const playerRes = await upsert(tx, player, people.players, ["apiId"], {
+			keep: ["sourceKey"],
+		});
 		const playerIds = idMap(playerRes.rows, "apiId");
 
 		const statsRes = await upsert(

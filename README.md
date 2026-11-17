@@ -30,12 +30,13 @@ npm run db:migrate
 npm run import:season -- --league 39 --season 2024   # optional: real squads for one league (needs your API key);
                                                      # repeat daily until it exits with code 0, then continue
 npm run open:load                 # clubs and fixtures of 8 leagues from openfootball, no API key needed
+npm run squads:generate           # coaches for all clubs and generated squads for clubs without real ones
 npm run dev                       # http://localhost:3000
 ```
 
 If you already have a database, back it up (`pg_dump`) before `db:migrate`.
 
-A league is playable only when its clubs have squads. Run the optional `import:season` for a league with real squads (it needs your own API key and may take several days of free quota) **before** `open:load`. `open:load` then links those clubs to the openfootball names and adds the other leagues. A league first created by `open:load` cannot get real squads from the API later (coming in a later version); it shows up in the new-game screen but cannot be started yet (fictional squads come next).
+A league is playable only when its clubs have squads. Run the optional `import:season` for a league with real squads (it needs your own API key and may take several days of free quota) **before** `open:load`. `open:load` then links those clubs to the openfootball names and adds the other leagues. A league first created by `open:load` cannot get real squads from the API later (coming in a later version); it gets generated squads from `squads:generate` (run it after `open:load`) and is playable with those.
 
 A full league season needs more requests than the free daily quota. `import:season` stops with exit code 2 when the budget runs out. Run it again the next day and it continues where it stopped.
 
@@ -52,16 +53,17 @@ You can also run it by hand: `npm run daily:fetch`.
 
 ## Commands
 
-| Command                                                   | What it does                                           |
-| --------------------------------------------------------- | ------------------------------------------------------ |
-| `npm run dev`                                             | Development server                                     |
-| `npm run build` / `npm start`                             | Production build and server                            |
-| `npm run open:load`                                       | Load clubs and fixtures of 8 leagues from openfootball |
-| `npm run import:season -- --league <id> --season <year>`  | Download, load and check one league season             |
-| `npm run import:fetch` / `import:load` / `import:report`  | The same import, stage by stage                        |
-| `npm run calibration:report -- --league 39 --season 2024` | Simulated seasons compared with real league statistics |
-| `npm run attributes:report -- --league 39 --season 2024`  | Player attributes and club strength                    |
-| `npm run db:generate` then `npm run db:migrate`           | Schema changes (SQL migrations in `drizzle/`)          |
+| Command                                                   | What it does                                                       |
+| --------------------------------------------------------- | ------------------------------------------------------------------ |
+| `npm run dev`                                             | Development server                                                 |
+| `npm run build` / `npm start`                             | Production build and server                                        |
+| `npm run open:load`                                       | Load clubs and fixtures of 8 leagues from openfootball             |
+| `npm run squads:generate`                                 | Generate coaches and synthetic squads (clubs without a real squad) |
+| `npm run import:season -- --league <id> --season <year>`  | Download, load and check one league season                         |
+| `npm run import:fetch` / `import:load` / `import:report`  | The same import, stage by stage                                    |
+| `npm run calibration:report -- --league 39 --season 2024` | Simulated seasons compared with real league statistics             |
+| `npm run attributes:report -- --league 39 --season 2024`  | Player attributes and club strength                                |
+| `npm run db:generate` then `npm run db:migrate`           | Schema changes (SQL migrations in `drizzle/`)                      |
 
 ## Tests and checks
 

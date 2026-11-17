@@ -141,9 +141,9 @@
 		"chooseClub": "Wybierz klub",
 		"changeLeague": "Zmień ligę",
 		"leagueInfo": "{country} · {clubs, plural, one {# klub} few {# kluby} many {# klubów} other {# klubu}}",
-		"squadsSoon": "kadry w przygotowaniu",
+		"squadsSoon": "kadry nie wygenerowane — uruchom npm run squads:generate",
 		"loadingClubs": "Ładowanie klubów…",
-		"noLeagues": "Brak lig w bazie — uruchom npm run open:load"
+		"noLeagues": "Brak lig w bazie — uruchom npm run open:load i npm run squads:generate"
 	},
 	"round": {
 		"backToGames": "← Gry",

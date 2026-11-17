@@ -141,9 +141,9 @@
 		"chooseClub": "Choose a club",
 		"changeLeague": "Change league",
 		"leagueInfo": "{country} · {clubs, plural, one {# club} other {# clubs}}",
-		"squadsSoon": "squads coming soon",
+		"squadsSoon": "squads not generated — run npm run squads:generate",
 		"loadingClubs": "Loading clubs…",
-		"noLeagues": "No leagues in the database — run npm run open:load"
+		"noLeagues": "No leagues in the database — run npm run open:load and npm run squads:generate"
 	},
 	"round": {
 		"backToGames": "← Games",

@@ -54,7 +54,10 @@ export const club = createTable("club", {
 
 export const player = createTable("player", {
 	id: integer().primaryKey().generatedByDefaultAsIdentity(),
-	apiId: integer("api_id").notNull().unique(),
+	// Null for generated players (see sourceKey).
+	apiId: integer("api_id").unique(),
+	// "gen:<clubKey>:<season>:<nr>" key of generated players; null for API players.
+	sourceKey: text("source_key").unique(),
 	firstName: text("first_name"),
 	lastName: text("last_name"),
 	name: text().notNull(),
@@ -62,6 +65,19 @@ export const player = createTable("player", {
 	nationality: text(),
 	heightCm: integer("height_cm"),
 	weightKg: integer("weight_kg"),
+});
+
+// One generated coach per club (his favourite formation drives AI clubs).
+export const coach = createTable("coach", {
+	clubId: integer("club_id")
+		.primaryKey()
+		.references(() => club.id),
+	firstName: text("first_name"),
+	lastName: text("last_name"),
+	name: text().notNull(),
+	nationality: text(),
+	birthDate: date("birth_date", { mode: "string" }),
+	formation: text().notNull(),
 });
 
 const counter = (column: string) => integer(column).notNull().default(0);
