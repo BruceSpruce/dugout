@@ -142,6 +142,7 @@
 		"changeLeague": "Change league",
 		"leagueInfo": "{country} · {clubs, plural, one {# club} other {# clubs}}",
 		"squadsSoon": "squads not generated — run npm run squads:generate",
+		"coach": "Coach: {name} · {formation}",
 		"loadingClubs": "Loading clubs…",
 		"noLeagues": "No leagues in the database — run npm run open:load and npm run squads:generate"
 	},

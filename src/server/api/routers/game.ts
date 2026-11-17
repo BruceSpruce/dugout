@@ -1,4 +1,4 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { bestElevenFor, teamRatings } from "~/engine/tactics";
@@ -8,7 +8,13 @@ import {
 	publicProcedure,
 } from "~/server/api/trpc";
 import { appError } from "~/server/app-error";
-import { club, competitionSeason, game, gameLineup } from "~/server/db/schema";
+import {
+	club,
+	coach,
+	competitionSeason,
+	game,
+	gameLineup,
+} from "~/server/db/schema";
 import { loadLeagues } from "~/server/game/leagues";
 import {
 	aiProposal,
@@ -60,7 +66,31 @@ export const gameRouter = createTRPCRouter({
 			if (!season) {
 				throw seasonNotLoaded();
 			}
-			return loadSeasonClubs(ctx.db, season.id);
+			const clubs = await loadSeasonClubs(ctx.db, season.id);
+			const coaches =
+				clubs.length > 0
+					? await ctx.db
+							.select({
+								clubId: coach.clubId,
+								name: coach.name,
+								formation: coach.formation,
+							})
+							.from(coach)
+							.where(
+								inArray(
+									coach.clubId,
+									clubs.map((c) => c.clubId),
+								),
+							)
+					: [];
+			const coachOf = new Map(coaches.map((c) => [c.clubId, c]));
+			return clubs.map((c) => {
+				const k = coachOf.get(c.clubId);
+				return {
+					...c,
+					coach: k ? { name: k.name, formation: k.formation } : null,
+				};
+			});
 		}),
 
 	create: publicProcedure

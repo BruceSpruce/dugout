@@ -137,6 +137,14 @@ function ClubPicker({
 								<img alt={c.name} className="h-12 w-12" src={c.logoUrl} />
 							) : null}
 							<span className="text-sm font-semibold">{c.name}</span>
+							{c.coach ? (
+								<span className="text-xs text-white/70">
+									{t("home.coach", {
+										name: c.coach.name,
+										formation: c.coach.formation,
+									})}
+								</span>
+							) : null}
 						</button>
 					</li>
 				))}
