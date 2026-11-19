@@ -1,4 +1,9 @@
-import type { OpenFixture } from "./normalize";
+/** A fixture of the source being matched; keys are openfootball slugs or API team ids. */
+export type SourceFixture<K extends string | number> = {
+	homeKey: K;
+	awayKey: K;
+	kickoffAt: Date;
+};
 
 export type ExistingFixture = {
 	homeClubId: number;
@@ -10,21 +15,21 @@ const DAY = 86_400_000;
 const dayOf = (d: Date) => Math.floor(d.getTime() / DAY);
 
 /**
- * Maps openfootball club keys to existing club ids by voting over fixtures:
+ * Maps source club keys (openfootball slugs, API team ids) to existing club ids by voting over fixtures:
  * same UTC date first, +-1 day only when the date has no candidate.
  * Throws when the mapping is not a bijection or the pair sets differ.
  */
-export function matchClubsByFixtures(
-	open: Pick<OpenFixture, "homeKey" | "awayKey" | "kickoffAt">[],
+export function matchClubsByFixtures<K extends string | number>(
+	open: SourceFixture<K>[],
 	existing: ExistingFixture[],
-): Map<string, number> {
+): Map<K, number> {
 	const byDay = new Map<number, ExistingFixture[]>();
 	for (const e of existing) {
 		const k = dayOf(e.kickoffAt);
 		byDay.set(k, [...(byDay.get(k) ?? []), e]);
 	}
-	const votes = new Map<string, Map<number, number>>();
-	const vote = (key: string, id: number) => {
+	const votes = new Map<K, Map<number, number>>();
+	const vote = (key: K, id: number) => {
 		const m = votes.get(key) ?? new Map<number, number>();
 		m.set(id, (m.get(id) ?? 0) + 1);
 		votes.set(key, m);
@@ -41,12 +46,12 @@ export function matchClubsByFixtures(
 		}
 	}
 
-	const keys = new Set<string>();
+	const keys = new Set<K>();
 	for (const o of open) {
 		keys.add(o.homeKey);
 		keys.add(o.awayKey);
 	}
-	const result = new Map<string, number>();
+	const result = new Map<K, number>();
 	const problems: string[] = [];
 	for (const key of keys) {
 		const m = votes.get(key);
@@ -63,10 +68,11 @@ export function matchClubsByFixtures(
 		if (best === null || tie) problems.push(`${key}: no unique match`);
 		else result.set(key, best);
 	}
-	const used = new Map<number, string>();
+	const used = new Map<number, K>();
 	for (const [key, id] of result) {
 		const prev = used.get(id);
-		if (prev) problems.push(`${key} and ${prev} map to the same club ${id}`);
+		if (prev !== undefined)
+			problems.push(`${key} and ${prev} map to the same club ${id}`);
 		used.set(id, key);
 	}
 	const existingIds = new Set<number>();

@@ -75,10 +75,16 @@ export function parseMeasure(value: unknown): number | null {
 	return m?.[1] ? Math.round(Number(m[1])) : null;
 }
 
+const REGULAR_SEASON_ROUND = /^Regular Season - (\d+)$/;
+
+/** True for "Regular Season - N"; relegation rounds and play-offs are not part of the game. */
+export function isRegularSeasonRound(value: unknown): boolean {
+	return typeof value === "string" && REGULAR_SEASON_ROUND.test(value);
+}
+
 // "Regular Season - 12" -> 12; any other round format is an error (cups, play-offs: not supported).
 export function parseRound(value: unknown): number {
-	const m =
-		typeof value === "string" ? /^Regular Season - (\d+)$/.exec(value) : null;
+	const m = typeof value === "string" ? REGULAR_SEASON_ROUND.exec(value) : null;
 	if (!m?.[1])
 		throw new Error(`Unsupported round format: ${JSON.stringify(value)}`);
 	return Number(m[1]);
@@ -123,6 +129,15 @@ export function normalizeFixtures(raw: Raw): FixtureRow[] {
 			homeGoalsHt: nullableInt(half.home),
 			awayGoalsHt: nullableInt(half.away),
 		};
+	});
+}
+
+/** `normalizeFixtures` of the regular-season fixtures only (relegation rounds, play-offs dropped). */
+export function normalizeRegularSeasonFixtures(raw: Raw): FixtureRow[] {
+	return normalizeFixtures({
+		response: rows(raw, "fixtures").filter((row) =>
+			isRegularSeasonRound(obj(row.league).round),
+		),
 	});
 }
 
