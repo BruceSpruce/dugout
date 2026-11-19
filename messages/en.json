@@ -29,6 +29,8 @@
 			"noScorers": "No scorers yet",
 			"dataFrom": "Data from round {round}",
 			"nextMatch": "Next match",
+			"nextMatchVs": "Next match: {home} – {away}",
+			"formMatch": "{result}: {home} {homeGoals}–{awayGoals} {away}",
 			"tabs": {
 				"table": "Standings",
 				"form": "Form",
@@ -187,6 +189,10 @@
 	},
 	"home": {
 		"yourGames": "Your games",
+		"deleteGame": "Delete",
+		"deleteConfirm": "Delete this game? This cannot be undone.",
+		"deleteYes": "Delete game",
+		"deleteNo": "Cancel",
 		"gameItem": "{club} — {league}, season {season}, round {round}",
 		"newGame": "New game",
 		"chooseLeague": "Choose a league",

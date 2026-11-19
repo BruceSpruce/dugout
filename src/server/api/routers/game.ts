@@ -149,6 +149,20 @@ export const gameRouter = createTRPCRouter({
 		return rows;
 	}),
 
+	/** Deletes a saved game; its results, goals, lineup, player states and live match cascade. */
+	delete: publicProcedure
+		.input(z.object({ gameId }))
+		.mutation(async ({ ctx, input }) => {
+			const deleted = await ctx.db
+				.delete(game)
+				.where(eq(game.id, input.gameId))
+				.returning({ id: game.id });
+			if (deleted.length === 0) {
+				throw gameNotFound();
+			}
+			return { gameId: input.gameId };
+		}),
+
 	roundScreen: publicProcedure
 		.input(z.object({ gameId }))
 		.query(async ({ ctx, input }) => {

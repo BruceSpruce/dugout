@@ -187,7 +187,12 @@ export function LeagueTable(props: LeagueTableProps) {
 									) : null}
 									{live ? null : (
 										<td className="px-1.5 py-1">
-											<FormStrip form={r.form} next={r.next} />
+											<FormStrip
+												form={r.form}
+												formMatches={r.formMatches}
+												next={r.next}
+												nextMatch={r.nextMatch}
+											/>
 										</td>
 									)}
 								</tr>

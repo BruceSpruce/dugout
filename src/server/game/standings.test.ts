@@ -154,6 +154,23 @@ describe("buildStandings — form and next", () => {
 		// Away rounds 6, 4, 2: L W D.
 		expect(away?.form).toEqual(["L", "W", "D"]);
 		expect(all?.next).toBe(false);
+		expect(all?.nextMatch).toBeNull();
+	});
+
+	it("names both clubs and the score of every form match, home side first", () => {
+		const s = buildStandings({
+			clubs: [A, B],
+			fixtures,
+			results,
+			goals: [],
+		});
+		const all = s.table.all.find((r) => r.clubId === A.clubId);
+		// Round 6: Bravo at home 2:0 (Alpha lost 0:2); round 5: Alpha at home 1:1.
+		expect(all?.formMatches.slice(0, 2)).toEqual([
+			{ home: B.name, away: A.name, homeGoals: 2, awayGoals: 0 },
+			{ home: A.name, away: B.name, homeGoals: 1, awayGoals: 1 },
+		]);
+		expect(all?.formMatches).toHaveLength(all?.form.length ?? -1);
 	});
 
 	it("shows '?' only when the next match fits the filter", () => {
@@ -174,6 +191,13 @@ describe("buildStandings — form and next", () => {
 		expect(pick("away", A.clubId)).toBe(false);
 		expect(pick("home", B.clubId)).toBe(false);
 		expect(pick("away", B.clubId)).toBe(true);
+		expect(s.table.all.find((r) => r.clubId === B.clubId)?.nextMatch).toEqual({
+			home: A.name,
+			away: B.name,
+		});
+		expect(
+			s.table.away.find((r) => r.clubId === A.clubId)?.nextMatch,
+		).toBeNull();
 	});
 });
 

@@ -79,8 +79,19 @@ export type StandingRow = {
 	points: number;
 	/** Up to 5 latest results in this filter, newest first. */
 	form: FormResult[];
+	/** The matches behind `form`, same order (tooltip: who played whom and the score). */
+	formMatches: FormMatch[];
 	/** The club's next match exists and matches the filter (the "?" square). */
 	next: boolean;
+	/** That next match when `next` (tooltip). */
+	nextMatch: { home: string; away: string } | null;
+};
+
+export type FormMatch = {
+	home: string;
+	away: string;
+	homeGoals: number;
+	awayGoals: number;
 };
 
 export type OverUnderRow = {
@@ -123,6 +134,7 @@ type ClubMatch = {
 	round: number;
 	kickoff: number;
 	home: boolean;
+	opponentId: number;
 	goalsFor: number;
 	goalsAgainst: number;
 	/** Half-time score, only when the match has complete goal data. */
@@ -179,6 +191,7 @@ export function buildStandings(input: {
 			round: f.round,
 			kickoff,
 			home: true,
+			opponentId: f.awayClubId,
 			goalsFor: r.homeGoals,
 			goalsAgainst: r.awayGoals,
 			ht: complete ? { goalsFor: htHome, goalsAgainst: htAway } : null,
@@ -188,6 +201,7 @@ export function buildStandings(input: {
 			round: f.round,
 			kickoff,
 			home: false,
+			opponentId: f.homeClubId,
 			goalsFor: r.awayGoals,
 			goalsAgainst: r.homeGoals,
 			ht: complete ? { goalsFor: htAway, goalsAgainst: htHome } : null,
@@ -201,10 +215,18 @@ export function buildStandings(input: {
 		);
 	}
 
-	const nextHome = new Map<number, boolean>();
+	const clubName = new Map(input.clubs.map((c) => [c.clubId, c.name]));
+	const nameOf = (id: number) => clubName.get(id) ?? "?";
+	const nextOf = new Map<number, NextMatch>();
 	for (const f of input.nextFixtures ?? []) {
-		if (!nextHome.has(f.homeClubId)) nextHome.set(f.homeClubId, true);
-		if (!nextHome.has(f.awayClubId)) nextHome.set(f.awayClubId, false);
+		const m = {
+			home: nameOf(f.homeClubId),
+			away: nameOf(f.awayClubId),
+		};
+		if (!nextOf.has(f.homeClubId))
+			nextOf.set(f.homeClubId, { ...m, isHome: true });
+		if (!nextOf.has(f.awayClubId))
+			nextOf.set(f.awayClubId, { ...m, isHome: false });
 	}
 
 	const table = {} as Standings["table"];
@@ -212,7 +234,9 @@ export function buildStandings(input: {
 	const htft = {} as Standings["htft"];
 	for (const filter of STANDINGS_FILTERS) {
 		const rows = input.clubs
-			.map((c) => tableRow(c, matches.get(c.clubId) ?? [], filter, nextHome))
+			.map((c) =>
+				tableRow(c, matches.get(c.clubId) ?? [], filter, nextOf, nameOf),
+			)
 			.sort(
 				(a, b) =>
 					b.points - a.points ||
@@ -282,11 +306,14 @@ export function buildStandings(input: {
 
 const share = (r: OverUnderRow): number => (r.played ? r.over / r.played : 0);
 
+type NextMatch = { home: string; away: string; isHome: boolean };
+
 function tableRow(
 	club: StandingsClub,
 	all: ClubMatch[],
 	filter: StandingsFilter,
-	nextHome: Map<number, boolean>,
+	nextOf: Map<number, NextMatch>,
+	nameOf: (clubId: number) => string,
 ): Omit<StandingRow, "position"> {
 	const list = all.filter((m) => inFilter(filter, m.home));
 	let won = 0;
@@ -302,7 +329,9 @@ function tableRow(
 		goalsFor += m.goalsFor;
 		goalsAgainst += m.goalsAgainst;
 	}
-	const nextIsHome = nextHome.get(club.clubId);
+	const next = nextOf.get(club.clubId);
+	const hasNext = next !== undefined && inFilter(filter, next.isHome);
+	const latest = list.slice(0, FORM_LENGTH);
 	return {
 		clubId: club.clubId,
 		name: club.name,
@@ -316,10 +345,24 @@ function tableRow(
 		goalsAgainst,
 		goalDiff: goalsFor - goalsAgainst,
 		points: won * 3 + drawn,
-		form: list
-			.slice(0, FORM_LENGTH)
-			.map((m) => outcome(m.goalsFor, m.goalsAgainst)),
-		next: nextIsHome !== undefined && inFilter(filter, nextIsHome),
+		form: latest.map((m) => outcome(m.goalsFor, m.goalsAgainst)),
+		formMatches: latest.map((m) =>
+			m.home
+				? {
+						home: club.name,
+						away: nameOf(m.opponentId),
+						homeGoals: m.goalsFor,
+						awayGoals: m.goalsAgainst,
+					}
+				: {
+						home: nameOf(m.opponentId),
+						away: club.name,
+						homeGoals: m.goalsAgainst,
+						awayGoals: m.goalsFor,
+					},
+		),
+		next: hasNext,
+		nextMatch: hasNext ? { home: next.home, away: next.away } : null,
 	};
 }
 

@@ -1,7 +1,7 @@
-import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 
 import { NewGame } from "~/app/_components/new-game";
+import { SavedGames } from "~/app/_components/saved-games";
 import { api } from "~/trpc/server";
 
 export const dynamic = "force-dynamic";
@@ -16,28 +16,7 @@ export default async function Home() {
 			<h1 className="text-5xl font-extrabold tracking-tight sm:text-[5rem]">
 				Dugout
 			</h1>
-			{games.length > 0 ? (
-				<section className="w-full max-w-4xl">
-					<h2 className="mb-4 text-2xl font-bold">{t("yourGames")}</h2>
-					<ul className="flex flex-col gap-2">
-						{games.map((g) => (
-							<li key={g.gameId}>
-								<Link
-									className="block rounded-lg bg-white/10 p-3 hover:bg-white/20"
-									href={`/game/${g.gameId}`}
-								>
-									{t("gameItem", {
-										club: g.clubName,
-										league: g.leagueName,
-										season: g.seasonNo,
-										round: g.currentRound,
-									})}
-								</Link>
-							</li>
-						))}
-					</ul>
-				</section>
-			) : null}
+			{games.length > 0 ? <SavedGames games={games} /> : null}
 			{leagues.length > 0 ? (
 				<NewGame leagues={leagues} />
 			) : (

@@ -29,6 +29,8 @@
 			"noScorers": "Brak strzelców",
 			"dataFrom": "Dane od kolejki {round}",
 			"nextMatch": "Następny mecz",
+			"nextMatchVs": "Następny mecz: {home} – {away}",
+			"formMatch": "{result}: {home} {homeGoals}–{awayGoals} {away}",
 			"tabs": {
 				"table": "Tabela",
 				"form": "Forma",
@@ -187,6 +189,10 @@
 	},
 	"home": {
 		"yourGames": "Twoje gry",
+		"deleteGame": "Usuń",
+		"deleteConfirm": "Usunąć tę grę? Tego nie da się cofnąć.",
+		"deleteYes": "Usuń grę",
+		"deleteNo": "Anuluj",
 		"gameItem": "{club} — {league}, sezon {season}, kolejka {round}",
 		"newGame": "Nowa gra",
 		"chooseLeague": "Wybierz ligę",
