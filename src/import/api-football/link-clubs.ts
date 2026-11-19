@@ -18,7 +18,7 @@ import { type Db, lockSeason } from "./load";
 import {
 	type ClubRow,
 	type FixtureRow,
-	normalizeRegularSeasonFixtures,
+	normalizeFixtures,
 	normalizeTeams,
 } from "./normalize";
 
@@ -116,7 +116,7 @@ export async function linkLeagueClubs(
 ): Promise<LinkLeagueResult> {
 	const root = join(dataDir, String(league), String(season));
 	const apiTeams = normalizeTeams(await readRaw(join(root, "teams.json")));
-	const apiFixtures = normalizeRegularSeasonFixtures(
+	const apiFixtures = normalizeFixtures(
 		await readRaw(join(root, "fixtures.json")),
 	);
 

@@ -10,6 +10,7 @@ import {
 	lockSeason,
 	type TableCounts,
 	upsert,
+	upsertCompetitionSeason,
 } from "~/import/api-football/load";
 import { club, competitionSeason, fixture } from "~/server/db/schema";
 import {
@@ -136,12 +137,10 @@ export async function loadOpenSeason(
 				`Clubs of league ${leagueApiId} season ${season} already play in another league of the same season (same name?): ${clashes.join(", ")}`,
 			);
 
-		const compRes = await upsert(
-			tx,
-			competitionSeason,
-			[{ ...n.competition, squadSource: target.squadSource }],
-			["leagueApiId", "season", "squadSource"],
-		);
+		const compRes = await upsertCompetitionSeason(tx, {
+			...n.competition,
+			squadSource: target.squadSource,
+		});
 		const competitionSeasonId = idMap(compRes.rows, "leagueApiId").get(
 			leagueApiId,
 		);

@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
-import { loadSeason } from "../src/import/api-football/load";
+import { LOAD_TABLES, loadSeason } from "../src/import/api-football/load";
 import * as schema from "../src/server/db/schema";
 
 function arg(name: string, fallback?: string): string | undefined {
@@ -50,9 +50,18 @@ async function main(): Promise<number> {
 			maxPage,
 		});
 		console.log(`import:load league=${league} season=${season}`);
-		for (const [table, c] of Object.entries(result)) {
+		for (const table of LOAD_TABLES) {
+			const c = result.tables[table];
 			console.log(`  ${table}: inserted=${c.inserted} updated=${c.updated}`);
 		}
+		console.log(
+			`  skipped: fixtures=${result.skippedFixtures} teams=${result.skippedTeams} (relegation rounds, play-offs)`,
+		);
+		const sizes = result.squads.map((s) => s.players);
+		const short = result.squads.filter((s) => s.players < 11);
+		console.log(
+			`  squads: clubs=${sizes.length} players min=${Math.min(...sizes)} max=${Math.max(...sizes)}${short.length > 0 ? ` WARN below 11: ${short.map((s) => `${s.name} ${s.players}`).join(", ")}` : ""}`,
+		);
 		return 0;
 	} finally {
 		await conn.end();

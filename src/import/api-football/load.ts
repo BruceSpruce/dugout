@@ -5,7 +5,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { and, count, eq, getTableColumns, isNull, sql } from "drizzle-orm";
+import { getTableColumns, inArray, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 
@@ -18,12 +18,15 @@ import {
 	playerSeasonStats,
 	squadMember,
 } from "~/server/db/schema";
+import { loadSeasonVersions } from "~/server/engine-input/competition-season";
 import { playerFile, teamPageFile } from "./fetch";
 import {
+	countSkippedFixtures,
 	normalizeCompetitionSeason,
 	normalizeFixtures,
 	normalizePlayers,
 	normalizeTeams,
+	regularSeasonTeams,
 } from "./normalize";
 
 type Raw = { response?: unknown; paging?: { total?: number } };
@@ -41,15 +44,23 @@ export type LoadSeasonOptions = {
 };
 
 export type TableCounts = { inserted: number; updated: number };
-export type LoadSeasonResult = Record<
-	| "competitionSeason"
-	| "club"
-	| "player"
-	| "playerSeasonStats"
-	| "squadMember"
-	| "fixture",
-	TableCounts
->;
+export const LOAD_TABLES = [
+	"competitionSeason",
+	"club",
+	"player",
+	"playerSeasonStats",
+	"squadMember",
+	"fixture",
+] as const;
+export type LoadSeasonResult = {
+	tables: Record<(typeof LOAD_TABLES)[number], TableCounts>;
+	/** Relegation rounds and play-offs left out. */
+	skippedFixtures: number;
+	/** Teams of teams.json outside the regular season (play-off opponents). */
+	skippedTeams: number;
+	/** Squad size per club of the loaded version. */
+	squads: { apiId: number; name: string; players: number }[];
+};
 
 export class IncompleteDataError extends Error {
 	constructor(readonly missing: string[]) {
@@ -184,6 +195,20 @@ export async function upsert<T extends PgTable>(
 	return { rows, counts };
 }
 
+/** Upserts one squad version of a season; `ready_at` is set by calibration only, never reset here. */
+export function upsertCompetitionSeason(
+	tx: Tx,
+	row: typeof competitionSeason.$inferInsert & { squadSource: string },
+) {
+	return upsert(
+		tx,
+		competitionSeason,
+		[row],
+		["leagueApiId", "season", "squadSource"],
+		{ keep: ["readyAt"] },
+	);
+}
+
 export function idMap<K extends number | string = number>(
 	rows: Array<Record<string, unknown>>,
 	key: string,
@@ -202,43 +227,37 @@ function need<K extends number | string>(
 	return id;
 }
 
-// A league loaded from openfootball has fixtures without api_id; an API upsert on
-// ON CONFLICT (api_id) would duplicate them, so it is refused.
+// A league loaded from openfootball has clubs without api_id until `api:link-clubs` links them;
+// an API upsert on ON CONFLICT (api_id) would duplicate those clubs, so it is refused.
 export function apiLoadBlocked(counts: {
 	fixtures: number;
-	withoutApiId: number;
+	unlinked: number;
 }): boolean {
-	return counts.fixtures > 0 && counts.withoutApiId > 0;
+	return counts.fixtures > 0 && counts.unlinked > 0;
 }
 
 export function apiLoadBlockedMessage(
 	league: number,
 	season: number,
-	withoutApiId: number,
+	unlinked: number,
 ): string {
-	return `League ${league} season ${season} was loaded from openfootball (${withoutApiId} fixtures without api_id); loading it from API-Football would duplicate clubs and fixtures. Loading real squads into an openfootball league is not supported yet.`;
+	return `League ${league} season ${season} was loaded from openfootball and ${unlinked} of its fixtures have clubs without api_id; loading it from API-Football would duplicate clubs. Run npm run api:link-clubs -- --league ${league} first.`;
 }
 
-type Reader = Pick<Db, "select">;
+type Reader = Pick<Db, "execute">;
 
+// Fixtures of every version of (league, season) and how many have a club without api_id.
 async function sourceCounts(db: Reader, league: number, season: number) {
-	const [existing] = await db
-		.select({
-			fixtures: count(),
-			withoutApiId: count(sql`case when ${isNull(fixture.apiId)} then 1 end`),
-		})
-		.from(fixture)
-		.innerJoin(
-			competitionSeason,
-			eq(competitionSeason.id, fixture.competitionSeasonId),
-		)
-		.where(
-			and(
-				eq(competitionSeason.leagueApiId, league),
-				eq(competitionSeason.season, season),
-			),
-		);
-	return existing ?? { fixtures: 0, withoutApiId: 0 };
+	const [c] = await db.execute<{ fixtures: number; unlinked: number }>(
+		sql`select count(*)::int as fixtures,
+				count(*) filter (where hc.api_id is null or ac.api_id is null)::int as unlinked
+			from dugout_fixture f
+			join dugout_competition_season cs on cs.id = f.competition_season_id
+			join dugout_club hc on hc.id = f.home_club_id
+			join dugout_club ac on ac.id = f.away_club_id
+			where cs.league_api_id = ${league} and cs.season = ${season}`,
+	);
+	return c ?? { fixtures: 0, unlinked: 0 };
 }
 
 /** Message when loading (league, season) from the API would be refused, else null. */
@@ -249,7 +268,7 @@ export async function isApiLoadBlocked(
 ): Promise<string | null> {
 	const c = await sourceCounts(db, league, season);
 	return apiLoadBlocked(c)
-		? apiLoadBlockedMessage(league, season, c.withoutApiId)
+		? apiLoadBlockedMessage(league, season, c.unlinked)
 		: null;
 }
 
@@ -276,34 +295,61 @@ export async function loadSeason(
 		throw new Error(
 			`fixtures.json is for league ${comp.leagueApiId} season ${comp.season}, expected ${league}/${season}`,
 		);
-	const clubs = normalizeTeams(files.teams);
+	// Regular season only: relegation rounds, play-offs and their opponents stay out of the game.
 	const fixtures = normalizeFixtures(files.fixtures);
-	const people = normalizePlayers(files.playerPages, league);
+	const regular = regularSeasonTeams(fixtures);
+	const allClubs = normalizeTeams(files.teams);
+	const clubs = allClubs.filter((c) => regular.has(c.apiId));
+	const people = normalizePlayers(files.playerPages, league, regular);
 
 	return db.transaction(async (tx) => {
 		await lockSeason(tx, league, season);
 		const existing = await sourceCounts(tx, league, season);
 		if (apiLoadBlocked(existing))
-			throw new Error(
-				apiLoadBlockedMessage(league, season, existing.withoutApiId),
-			);
-
-		const compRes = await upsert(
-			tx,
-			competitionSeason,
-			[{ ...comp, squadSource: "api" }],
-			["leagueApiId", "season", "squadSource"],
+			throw new Error(apiLoadBlockedMessage(league, season, existing.unlinked));
+		// An openfootball league ("generated" version): its clubs are linked by api:link-clubs and are
+		// shared by both versions, so they are only looked up (names stay those of running games).
+		const linked = (await loadSeasonVersions(tx, league, season)).some(
+			(v) => v.squadSource === "generated",
 		);
+
+		const compRes = await upsertCompetitionSeason(tx, {
+			...comp,
+			squadSource: "api",
+		});
 		const competitionSeasonId = need(
 			idMap(compRes.rows, "leagueApiId"),
 			league,
 			"Competition",
 		);
 
-		const clubRes = await upsert(tx, club, clubs, ["apiId"], {
-			keep: ["sourceKey"],
-		});
-		const clubIds = idMap(clubRes.rows, "apiId");
+		let clubCounts: TableCounts = { inserted: 0, updated: 0 };
+		let clubIds: Map<number, number>;
+		if (linked) {
+			const rows = await tx
+				.select({ id: club.id, apiId: club.apiId })
+				.from(club)
+				.where(
+					inArray(
+						club.apiId,
+						clubs.map((c) => c.apiId),
+					),
+				);
+			clubIds = new Map(
+				rows.flatMap((r) => (r.apiId === null ? [] : [[r.apiId, r.id]])),
+			);
+			const missing = clubs.filter((c) => !clubIds.has(c.apiId));
+			if (missing.length > 0)
+				throw new Error(
+					`League ${league} season ${season}: ${missing.length} regular-season clubs are not linked (${missing.map((c) => c.name).join(", ")}); run npm run api:link-clubs -- --league ${league}`,
+				);
+		} else {
+			const clubRes = await upsert(tx, club, clubs, ["apiId"], {
+				keep: ["sourceKey"],
+			});
+			clubCounts = clubRes.counts;
+			clubIds = idMap(clubRes.rows, "apiId");
+		}
 
 		const playerRes = await upsert(tx, player, people.players, ["apiId"], {
 			keep: ["sourceKey"],
@@ -347,13 +393,27 @@ export async function loadSeason(
 			{ keep: ["sourceKey"] },
 		);
 
+		const sizes = new Map<number, number>();
+		for (const m of people.squad)
+			sizes.set(m.clubApiId, (sizes.get(m.clubApiId) ?? 0) + 1);
 		return {
-			competitionSeason: compRes.counts,
-			club: clubRes.counts,
-			player: playerRes.counts,
-			playerSeasonStats: statsRes.counts,
-			squadMember: squadRes.counts,
-			fixture: fixtureRes.counts,
+			tables: {
+				competitionSeason: compRes.counts,
+				club: clubCounts,
+				player: playerRes.counts,
+				playerSeasonStats: statsRes.counts,
+				squadMember: squadRes.counts,
+				fixture: fixtureRes.counts,
+			},
+			skippedFixtures: countSkippedFixtures(files.fixtures),
+			skippedTeams: allClubs.length - clubs.length,
+			squads: clubs
+				.map((c) => ({
+					apiId: c.apiId,
+					name: c.name ?? String(c.apiId),
+					players: sizes.get(c.apiId) ?? 0,
+				}))
+				.sort((a, b) => a.players - b.players),
 		};
 	});
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { type ClubLinkInput, planClubLinks } from "./link-clubs";
-import { normalizeRegularSeasonFixtures } from "./normalize";
+import { normalizeFixtures } from "./normalize";
 
 // Four clubs, double round robin, one match a day. API team ids 1..4, club ids 100..400.
 const TEAMS = [1, 2, 3, 4];
@@ -43,7 +43,7 @@ const rawFixtures = () => ({
 });
 
 const input = (): ClubLinkInput => ({
-	apiFixtures: normalizeRegularSeasonFixtures(rawFixtures()),
+	apiFixtures: normalizeFixtures(rawFixtures()),
 	apiTeams: [...TEAMS, PLAYOFF_TEAM].map((apiId, i) => ({
 		apiId,
 		name: `${NAMES[i] ?? "Playoff"} FC`,
@@ -64,9 +64,9 @@ const input = (): ClubLinkInput => ({
 	holders: new Map(),
 });
 
-describe("normalizeRegularSeasonFixtures", () => {
+describe("normalizeFixtures", () => {
 	it("drops relegation rounds and play-offs", () => {
-		const f = normalizeRegularSeasonFixtures(rawFixtures());
+		const f = normalizeFixtures(rawFixtures());
 		expect(f).toHaveLength(12);
 		expect(f.some((x) => x.awayClubApiId === PLAYOFF_TEAM)).toBe(false);
 	});

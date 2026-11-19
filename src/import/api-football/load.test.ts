@@ -14,6 +14,7 @@ import {
 	readSeasonFiles,
 	type Tx,
 	upsert,
+	upsertCompetitionSeason,
 } from "./load";
 
 let root: string;
@@ -65,13 +66,14 @@ describe("readSeasonFiles", () => {
 });
 
 describe("apiLoadBlocked", () => {
-	it("blocks a season that has fixtures without api_id", () => {
-		expect(apiLoadBlocked({ fixtures: 306, withoutApiId: 306 })).toBe(true);
-		expect(apiLoadBlocked({ fixtures: 380, withoutApiId: 1 })).toBe(true);
+	it("blocks a season whose clubs are not linked to API-Football", () => {
+		expect(apiLoadBlocked({ fixtures: 306, unlinked: 306 })).toBe(true);
+		expect(apiLoadBlocked({ fixtures: 380, unlinked: 1 })).toBe(true);
 	});
-	it("allows a new season and a pure API season", () => {
-		expect(apiLoadBlocked({ fixtures: 0, withoutApiId: 0 })).toBe(false);
-		expect(apiLoadBlocked({ fixtures: 380, withoutApiId: 0 })).toBe(false);
+	it("allows a new season, a pure API season and a linked openfootball season", () => {
+		expect(apiLoadBlocked({ fixtures: 0, unlinked: 0 })).toBe(false);
+		expect(apiLoadBlocked({ fixtures: 380, unlinked: 0 })).toBe(false);
+		expect(apiLoadBlocked({ fixtures: 306, unlinked: 0 })).toBe(false);
 	});
 });
 
@@ -115,6 +117,21 @@ describe("upsert keep", () => {
 		const set = setClause(captured[0] ?? "");
 		expect(set).toContain('"name" = excluded."name"');
 		expect(set).not.toContain("source_key");
+	});
+	it("never resets a season's ready_at and targets the squad version", async () => {
+		const { tx, captured } = captureTx();
+		await upsertCompetitionSeason(tx, {
+			leagueApiId: 140,
+			season: 2024,
+			name: "La Liga",
+			squadSource: "api",
+		});
+		const text = captured[0] ?? "";
+		expect(text).toContain(
+			'on conflict ("league_api_id","season","squad_source")',
+		);
+		expect(setClause(text)).toContain('"name" = excluded."name"');
+		expect(setClause(text)).not.toContain("ready_at");
 	});
 	it("updates every non-key column without keep", async () => {
 		const { tx, captured } = captureTx();

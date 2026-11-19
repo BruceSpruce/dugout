@@ -5,6 +5,7 @@ import pageA from "./__fixtures__/players-page-a.json";
 import pageB from "./__fixtures__/players-page-b.json";
 import teamsRaw from "./__fixtures__/teams.json";
 import {
+	countSkippedFixtures,
 	normalizeCompetitionSeason,
 	normalizeFixtures,
 	normalizePlayers,
@@ -91,12 +92,22 @@ describe("normalizeFixtures", () => {
 		});
 	});
 
-	it("fails on an unsupported round", () => {
+	it("skips relegation rounds and play-offs", () => {
 		const raw = structuredClone(fixturesRaw);
 		const r = raw.response[0];
 		if (!r) throw new Error("fixture missing");
-		r.league.round = "Relegation Play-offs";
-		expect(() => normalizeFixtures(raw)).toThrow(/Relegation Play-offs/);
+		r.league.round = "Relegation Round";
+		const out = normalizeFixtures(raw);
+		expect(out).toHaveLength(fixturesRaw.response.length - 1);
+		expect(out.map((f) => f.apiId)).not.toContain(r.fixture.id);
+		expect(countSkippedFixtures(raw)).toBe(1);
+	});
+
+	it("keeps a league without play-offs unchanged", () => {
+		expect(normalizeFixtures(fixturesRaw)).toHaveLength(
+			fixturesRaw.response.length,
+		);
+		expect(countSkippedFixtures(fixturesRaw)).toBe(0);
 	});
 
 	it("derives the competition season from the league object and kickoffs", () => {
@@ -179,6 +190,15 @@ describe("normalizePlayers", () => {
 	it("drops players without any entry in the imported league", () => {
 		const out = normalizePlayers([pageA], 999);
 		expect(out).toEqual({ players: [], stats: [], squad: [] });
+	});
+
+	it("limits statistics to the given clubs (play-off opponents left out)", () => {
+		const out = normalizePlayers([pageA, pageB], LEAGUE, new Set([902]));
+		expect(out.stats.every((s) => s.clubApiId === 902)).toBe(true);
+		expect(out.squad.every((s) => s.clubApiId === 902)).toBe(true);
+		expect(out.squad.find((s) => s.playerApiId === 9001)?.clubApiId).toBe(902);
+		expect(out.players.length).toBe(out.squad.length);
+		expect(out.players.length).toBeLessThan(all.players.length);
 	});
 
 	it("gives every player exactly one squad place", () => {

@@ -110,8 +110,12 @@ function toDate(value: unknown, what: string): Date {
 	return d;
 }
 
+/** Regular-season fixtures only: relegation rounds and play-offs are skipped (not part of the game). */
 export function normalizeFixtures(raw: Raw): FixtureRow[] {
-	return rows(raw, "fixtures").map((row) => {
+	const regular = rows(raw, "fixtures").filter((row) =>
+		isRegularSeasonRound(obj(row.league).round),
+	);
+	return regular.map((row) => {
 		const f = obj(row.fixture);
 		const teams = obj(row.teams);
 		const goals = obj(row.goals);
@@ -132,13 +136,16 @@ export function normalizeFixtures(raw: Raw): FixtureRow[] {
 	});
 }
 
-/** `normalizeFixtures` of the regular-season fixtures only (relegation rounds, play-offs dropped). */
-export function normalizeRegularSeasonFixtures(raw: Raw): FixtureRow[] {
-	return normalizeFixtures({
-		response: rows(raw, "fixtures").filter((row) =>
-			isRegularSeasonRound(obj(row.league).round),
-		),
-	});
+/** Number of fixtures `normalizeFixtures` skips (relegation rounds, play-offs). */
+export function countSkippedFixtures(raw: Raw): number {
+	return rows(raw, "fixtures").filter(
+		(row) => !isRegularSeasonRound(obj(row.league).round),
+	).length;
+}
+
+/** API team ids playing in the regular season. */
+export function regularSeasonTeams(fixtures: FixtureRow[]): Set<number> {
+	return new Set(fixtures.flatMap((f) => [f.homeClubApiId, f.awayClubApiId]));
 }
 
 const day = (d: Date) => d.toISOString().slice(0, 10);
@@ -253,9 +260,14 @@ export type NormalizedPlayers = {
 // A transferred player appears in several responses: rows are merged by player.id, their
 // statistics[] concatenated in input order, entries of other leagues dropped, and one row per
 // (player, club) kept (a later duplicate replaces an earlier one).
+/**
+ * `clubs` limits the statistics to these API team ids (regular-season clubs: a play-off opponent's
+ * players do not join the game); a player left without statistics is dropped.
+ */
 export function normalizePlayers(
 	rawPages: Raw[],
 	leagueApiId: number,
+	clubs?: ReadonlySet<number>,
 ): NormalizedPlayers {
 	const byPlayer = new Map<
 		number,
@@ -287,6 +299,7 @@ export function normalizePlayers(
 			for (const s of list) {
 				if (obj(s.league).id !== leagueApiId) continue;
 				const clubApiId = reqInt(obj(s.team).id, `player ${id} team.id`);
+				if (clubs && !clubs.has(clubApiId)) continue;
 				acc.clubs.delete(clubApiId);
 				acc.clubs.set(clubApiId, {
 					clubApiId,
