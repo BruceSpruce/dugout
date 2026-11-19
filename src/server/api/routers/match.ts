@@ -56,7 +56,7 @@ async function viewOf(ctx: Ctx, row: LiveMatchRow) {
 	if (!context) {
 		throw gameNotFound();
 	}
-	return matchView(row, context.clubs, context.results);
+	return matchView(row, context.clubs, context.results, context.leagueApiId);
 }
 
 type Tx = Parameters<Parameters<Ctx["db"]["transaction"]>[0]>[0];

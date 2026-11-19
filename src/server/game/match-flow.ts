@@ -4,7 +4,6 @@
 // The SQL layer is load-match.ts.
 
 import type { PlayerAttributes } from "~/engine/attributes";
-import { leagueTable, type TableRow } from "~/engine/club-strength";
 import {
 	FULL_TIME,
 	injuryAutoSubs,
@@ -21,11 +20,13 @@ import type { PlayerState, RedCard } from "~/engine/player-state";
 import { createRng } from "~/engine/rng";
 import type { FormationId, Role, Style, Tactic } from "~/engine/tactics";
 import { type AppErrorData, appError } from "~/server/app-error";
+import { type ZoneKind, zonesFor } from "./league-zones";
 import {
 	type LineupInput,
 	validateAvailability,
 	validateLineup,
 } from "./lineup";
+import { buildStandings, type StandingRow } from "./standings";
 
 export type FlowFixture = {
 	fixtureId: number;
@@ -314,6 +315,12 @@ export function isAbandoned(updatedAt: Date, now: Date): boolean {
 
 export type ClubName = { clubId: number; name: string };
 
+/** A club of the season with its crest data (live table). */
+export type SeasonClub = ClubName & {
+	code?: string | null;
+	logoUrl?: string | null;
+};
+
 /** A game result of an earlier round (game_result joined with its fixture). */
 export type PlayedResult = {
 	fixtureId: number;
@@ -390,7 +397,9 @@ export type MatchView = {
 		goals: { minute: number; side: Side }[];
 	}[];
 	/** Live table: earlier rounds plus the current scores of this round. */
-	table: TableRow[];
+	table: StandingRow[];
+	/** Zone per table position (index 0 = position 1). */
+	zones: (ZoneKind | null)[];
 };
 
 const round1 = (x: number) => Math.round(x * 10) / 10;
@@ -398,8 +407,9 @@ const round1 = (x: number) => Math.round(x * 10) / 10;
 /** The match screen at the row's minute: pure replay, no side effects. */
 export function matchView(
 	row: LiveMatchRow,
-	clubs: ClubName[],
+	clubs: SeasonClub[],
 	results: PlayedResult[],
+	leagueApiId: number | null = null,
 ): MatchView {
 	const names = new Map(clubs.map((c) => [c.clubId, c.name]));
 	const club = (clubId: number): ClubName => ({
@@ -476,24 +486,38 @@ export function matchView(
 		row.fixtureId,
 		...row.background.matches.map((m) => m.fixtureId),
 	]);
-	const table = leagueTable(
-		[
-			...results.filter((r) => !roundFixtures.has(r.fixtureId)),
-			...others.map((o) => ({
-				homeClubId: o.home.clubId,
-				awayClubId: o.away.clubId,
-				homeGoals: o.homeGoals,
-				awayGoals: o.awayGoals,
-			})),
-			{
-				homeClubId: row.setup.home.clubId,
-				awayClubId: row.setup.away.clubId,
-				homeGoals: live.score.home,
-				awayGoals: live.score.away,
-			},
-		],
-		clubs,
-	);
+	const current: PlayedResult[] = [
+		...others.map((o) => ({
+			fixtureId: o.fixtureId,
+			homeClubId: o.home.clubId,
+			awayClubId: o.away.clubId,
+			homeGoals: o.homeGoals,
+			awayGoals: o.awayGoals,
+		})),
+		{
+			fixtureId: row.fixtureId,
+			homeClubId: row.setup.home.clubId,
+			awayClubId: row.setup.away.clubId,
+			homeGoals: live.score.home,
+			awayGoals: live.score.away,
+		},
+	];
+	const played = [
+		...results.filter((r) => !roundFixtures.has(r.fixtureId)),
+		...current,
+	];
+	const table = buildStandings({
+		clubs: clubs.map((c) => ({
+			clubId: c.clubId,
+			name: c.name,
+			code: c.code ?? null,
+			logoUrl: c.logoUrl ?? null,
+		})),
+		// Round order does not matter here: the live table shows no form.
+		fixtures: played.map((r) => ({ ...r, round: 0 })),
+		results: played,
+		goals: [],
+	}).table.all;
 
 	return {
 		gameId: row.gameId,
@@ -526,6 +550,7 @@ export function matchView(
 			.reverse(),
 		others,
 		table,
+		zones: leagueApiId === null ? [] : zonesFor(leagueApiId, clubs.length),
 	};
 }
 

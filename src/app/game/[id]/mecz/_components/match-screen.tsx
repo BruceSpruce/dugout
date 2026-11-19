@@ -9,6 +9,7 @@ import { FORMATIONS, type FormationId, type Style } from "~/engine/tactics";
 import { appErrorOf, type ErrorKey, errorText } from "~/i18n/error-text";
 import { isStyle, STYLE_IDS } from "~/i18n/labels";
 import { api, type RouterOutputs } from "~/trpc/react";
+import { LeagueTable } from "../../_components/league-table";
 
 type MatchView = NonNullable<RouterOutputs["match"]["view"]>;
 type ViewEvent = MatchView["events"][number];
@@ -694,44 +695,13 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 			) : null}
 
 			{tab === "table" ? (
-				<section className="overflow-x-auto rounded-lg bg-white/10 p-4">
-					<table className="w-full text-left text-sm">
-						<thead className="text-green-200">
-							<tr>
-								<th className="py-1 pr-2">{t("common.table.position")}</th>
-								<th className="py-1 pr-2">{t("common.table.club")}</th>
-								<th className="py-1 pr-2 text-right">
-									{t("common.table.played")}
-								</th>
-								<th className="py-1 pr-2 text-right">
-									{t("common.table.points")}
-								</th>
-								<th className="py-1 pr-2 text-right">
-									{t("common.table.goalDiff")}
-								</th>
-								<th className="py-1 text-right">{t("common.table.goals")}</th>
-							</tr>
-						</thead>
-						<tbody>
-							{view.table.map((r) => (
-								<tr
-									className={
-										r.clubId === user?.clubId
-											? "bg-white/20 font-bold"
-											: "border-t border-white/10"
-									}
-									key={r.clubId}
-								>
-									<td className="py-1 pr-2">{r.position}</td>
-									<td className="py-1 pr-2">{r.name}</td>
-									<td className="py-1 pr-2 text-right">{r.played}</td>
-									<td className="py-1 pr-2 text-right">{r.points}</td>
-									<td className="py-1 pr-2 text-right">{r.goalDiff}</td>
-									<td className="py-1 text-right">{r.goalsFor}</td>
-								</tr>
-							))}
-						</tbody>
-					</table>
+				<section className="rounded-lg bg-white/10 p-4">
+					<LeagueTable
+						rows={view.table}
+						userClubId={user?.clubId ?? 0}
+						variant="live"
+						zones={view.zones}
+					/>
 				</section>
 			) : null}
 		</div>

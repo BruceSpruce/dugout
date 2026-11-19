@@ -56,9 +56,14 @@ export default async function HistoryPage({
 									<th className="py-1 pr-2">{t("season")}</th>
 									<th className="py-1 pr-2">{t("champion")}</th>
 									<th className="py-1 pr-2 text-right">{t("yourPosition")}</th>
-									<th className="py-1 pr-2 text-right">{tc("table.points")}</th>
-									<th className="py-1 pr-2 text-right">{t("record")}</th>
-									<th className="py-1 text-right">{tc("table.goals")}</th>
+									<th className="py-1 pr-2 text-right">{tc("table.won")}</th>
+									<th className="py-1 pr-2 text-right">{tc("table.drawn")}</th>
+									<th className="py-1 pr-2 text-right">{tc("table.lost")}</th>
+									<th className="py-1 pr-2 text-right">{tc("table.goals")}</th>
+									<th className="py-1 pr-2 text-right">
+										{tc("table.goalDiff")}
+									</th>
+									<th className="py-1 text-right">{tc("table.points")}</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -74,13 +79,14 @@ export default async function HistoryPage({
 										</td>
 										<td className="py-1 pr-2">{s.champion}</td>
 										<td className="py-1 pr-2 text-right">{s.position}</td>
-										<td className="py-1 pr-2 text-right">{s.points}</td>
+										<td className="py-1 pr-2 text-right">{s.won}</td>
+										<td className="py-1 pr-2 text-right">{s.drawn}</td>
+										<td className="py-1 pr-2 text-right">{s.lost}</td>
 										<td className="py-1 pr-2 text-right">
-											{s.won}-{s.drawn}-{s.lost}
-										</td>
-										<td className="py-1 text-right">
 											{s.goalsFor}:{s.goalsAgainst}
 										</td>
+										<td className="py-1 pr-2 text-right">{s.goalDiff}</td>
+										<td className="py-1 text-right font-bold">{s.points}</td>
 									</tr>
 								))}
 							</tbody>
@@ -101,6 +107,9 @@ export default async function HistoryPage({
 									<th className="py-1 pr-2 text-right">{tc("table.drawn")}</th>
 									<th className="py-1 pr-2 text-right">{tc("table.lost")}</th>
 									<th className="py-1 pr-2 text-right">{tc("table.goals")}</th>
+									<th className="py-1 pr-2 text-right">
+										{tc("table.goalDiff")}
+									</th>
 									<th className="py-1 text-right">{tc("table.points")}</th>
 								</tr>
 							</thead>
@@ -125,7 +134,8 @@ export default async function HistoryPage({
 										<td className="py-1 pr-2 text-right">
 											{r.goalsFor}:{r.goalsAgainst}
 										</td>
-										<td className="py-1 text-right">{r.points}</td>
+										<td className="py-1 pr-2 text-right">{r.goalDiff}</td>
+										<td className="py-1 text-right font-bold">{r.points}</td>
 									</tr>
 								))}
 							</tbody>

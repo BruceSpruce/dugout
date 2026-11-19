@@ -11,7 +11,12 @@ export type SeasonGame = {
 	clubId: number;
 	seasonNo: number;
 	leagueApiId: number;
-	clubs: { clubId: number; name: string }[];
+	clubs: {
+		clubId: number;
+		name: string;
+		code: string | null;
+		logoUrl: string | null;
+	}[];
 };
 
 /** The game's club, current season and the clubs of its competition season; null when no game. */
@@ -36,27 +41,31 @@ export async function loadSeasonGame(
 		clubId: g.club_id,
 		seasonNo: g.season_no,
 		leagueApiId: g.league_api_id,
-		clubs: clubs.map((c) => ({ clubId: c.clubId, name: c.name })),
+		clubs,
 	};
 }
 
-/** Results of one season of the game, with the fixture's clubs. */
+/** Results of one season of the game, with the fixture's id, round and clubs. */
 export async function loadSeasonResults(
 	db: Db,
 	gameId: number,
 	seasonNo: number,
-): Promise<FixtureResult[]> {
+): Promise<(FixtureResult & { fixtureId: number; round: number })[]> {
 	const rows = await db.execute<{
+		fixture_id: number;
+		round: number;
 		home_club_id: number;
 		away_club_id: number;
 		home_goals: number;
 		away_goals: number;
 	}>(
-		sql`select f.home_club_id, f.away_club_id, r.home_goals, r.away_goals
+		sql`select r.fixture_id, f.round, f.home_club_id, f.away_club_id, r.home_goals, r.away_goals
 			from dugout_game_result r join dugout_fixture f on f.id = r.fixture_id
 			where r.game_id = ${gameId} and r.season_no = ${seasonNo}`,
 	);
 	return rows.map((r) => ({
+		fixtureId: r.fixture_id,
+		round: r.round,
 		homeClubId: r.home_club_id,
 		awayClubId: r.away_club_id,
 		homeGoals: r.home_goals,

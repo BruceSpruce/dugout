@@ -34,17 +34,32 @@ export const ZONE_COLOR: Record<ZoneKind, string> = {
 const cell = "px-1.5 py-1 text-right tabular-nums";
 const head = "px-1.5 py-1 text-right font-semibold";
 
-export function LeagueTable({
-	standings,
-	zones,
-	userClubId,
-	variant = "full",
-}: {
-	standings: Standings;
+type LeagueTableProps = {
 	zones: (ZoneKind | null)[];
 	userClubId: number;
-	variant?: "full" | "live";
-}) {
+} & (
+	| { variant?: "full"; standings: Standings }
+	/** Live match: the overall table only, without tabs and form. */
+	| { variant: "live"; rows: StandingRow[] }
+);
+
+/** The live variant needs only `table.all`; the other tabs are never shown. */
+function liveStandings(rows: StandingRow[]): Standings {
+	const empty = { all: [], home: [], away: [] };
+	return {
+		table: { all: rows, home: [], away: [] },
+		overUnder: empty,
+		htft: empty,
+		scorers: [],
+		dataFromRound: null,
+	};
+}
+
+export function LeagueTable(props: LeagueTableProps) {
+	const { zones, userClubId } = props;
+	const variant = props.variant ?? "full";
+	const standings =
+		props.variant === "live" ? liveStandings(props.rows) : props.standings;
 	const t = useTranslations("common.table");
 	const format = useFormatter();
 	const [tab, setTab] = useState<Tab>("table");

@@ -17,12 +17,12 @@ import { loadCoachTactics } from "~/server/engine-input/coaches";
 import { loadPlayerStates } from "./lineup";
 import { loadSeasonClubs } from "./load-round-screen";
 import type {
-	ClubName,
 	FlowFixture,
 	LiveMatchRow,
 	LiveStatus,
 	PlayedResult,
 	RoundFinish,
+	SeasonClub,
 	StartInput,
 } from "./match-flow";
 
@@ -237,7 +237,11 @@ export async function updateLiveProgress(
 export async function loadViewContext(
 	db: Db,
 	gameId: number,
-): Promise<{ clubs: ClubName[]; results: PlayedResult[] } | null> {
+): Promise<{
+	clubs: SeasonClub[];
+	results: PlayedResult[];
+	leagueApiId: number;
+} | null> {
 	const g = await loadGame(db, gameId);
 	if (!g) return null;
 	const clubs = await loadSeasonClubs(db, g.competitionSeasonId);
@@ -253,7 +257,8 @@ export async function loadViewContext(
 			where r.game_id = ${gameId} and r.season_no = ${g.seasonNo}`,
 	);
 	return {
-		clubs: clubs.map((c) => ({ clubId: c.clubId, name: c.name })),
+		clubs,
+		leagueApiId: g.leagueApiId,
 		results: rows.map((r) => ({
 			fixtureId: r.fixture_id,
 			homeClubId: r.home_club_id,

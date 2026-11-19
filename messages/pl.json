@@ -270,7 +270,7 @@
 		"yourSeason": "Twój sezon",
 		"position": "Miejsce: {value}",
 		"points": "Punkty: {value}",
-		"record": "Bilans (W-R-P): {won}-{drawn}-{lost}",
+		"record": "Bilans (Z-R-P): {won}-{drawn}-{lost}",
 		"goals": "Bramki: {for}:{against}",
 		"finalTable": "Tabela końcowa",
 		"leagueStats": "Statystyki ligi",
@@ -288,7 +288,6 @@
 		"seasonLink": "Sezon {season}",
 		"champion": "Mistrz",
 		"yourPosition": "Twoje miejsce",
-		"record": "W-R-P",
 		"allTime": "Tabela wszech czasów",
 		"titles": "Tytuły"
 	}

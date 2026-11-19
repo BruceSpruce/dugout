@@ -105,6 +105,7 @@ describe("gameHistory", () => {
 				lost: 1,
 				goalsFor: 4,
 				goalsAgainst: 3,
+				goalDiff: 1,
 			},
 			{
 				seasonNo: 2,
@@ -116,6 +117,7 @@ describe("gameHistory", () => {
 				lost: 0,
 				goalsFor: 8,
 				goalsAgainst: 7,
+				goalDiff: 1,
 			},
 		]);
 	});
@@ -135,6 +137,7 @@ describe("gameHistory", () => {
 				lost: 1,
 				goalsFor: 10,
 				goalsAgainst: 6,
+				goalDiff: 4,
 				points: 9,
 			},
 			{
@@ -148,6 +151,7 @@ describe("gameHistory", () => {
 				lost: 1,
 				goalsFor: 12,
 				goalsAgainst: 10,
+				goalDiff: 2,
 				points: 9,
 			},
 			{
@@ -161,6 +165,7 @@ describe("gameHistory", () => {
 				lost: 3,
 				goalsFor: 6,
 				goalsAgainst: 10,
+				goalDiff: -4,
 				points: 7,
 			},
 			{
@@ -174,6 +179,7 @@ describe("gameHistory", () => {
 				lost: 2,
 				goalsFor: 3,
 				goalsAgainst: 5,
+				goalDiff: -2,
 				points: 6,
 			},
 		]);

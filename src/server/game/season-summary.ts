@@ -1,11 +1,8 @@
 // Season summary and game history: pure functions over the game's own results, no DB.
 
-import {
-	type FixtureResult,
-	leagueTable,
-	type TableRow,
-} from "~/engine/club-strength";
+import type { FixtureResult, TableRow } from "~/engine/club-strength";
 import { leagueStats } from "~/engine/season";
+import { buildStandings } from "./standings";
 
 type Club = { clubId: number; name: string };
 
@@ -49,6 +46,7 @@ export type GameHistory = {
 		lost: number;
 		goalsFor: number;
 		goalsAgainst: number;
+		goalDiff: number;
 	}[];
 	allTime: {
 		clubId: number;
@@ -61,30 +59,10 @@ export type GameHistory = {
 		lost: number;
 		goalsFor: number;
 		goalsAgainst: number;
+		goalDiff: number;
 		points: number;
 	}[];
 };
-
-/** W/D/L and goals against per club (leagueTable carries neither). */
-function recordOf(results: FixtureResult[]) {
-	const rec = new Map<
-		number,
-		{ won: number; drawn: number; lost: number; goalsAgainst: number }
-	>();
-	const apply = (id: number, gf: number, ga: number) => {
-		const r = rec.get(id) ?? { won: 0, drawn: 0, lost: 0, goalsAgainst: 0 };
-		if (gf > ga) r.won += 1;
-		else if (gf === ga) r.drawn += 1;
-		else r.lost += 1;
-		r.goalsAgainst += ga;
-		rec.set(id, r);
-	};
-	for (const r of results) {
-		apply(r.homeClubId, r.homeGoals, r.awayGoals);
-		apply(r.awayClubId, r.awayGoals, r.homeGoals);
-	}
-	return rec;
-}
 
 /** Table (same order as the round screen), champion, the user's line and league stats. */
 export function seasonSummary(input: {
@@ -94,10 +72,30 @@ export function seasonSummary(input: {
 	userClubId: number;
 }): SeasonSummary {
 	const { seasonNo, clubs, results, userClubId } = input;
-	const rec = recordOf(results);
-	const table: SummaryRow[] = leagueTable(results, clubs).map((row) => ({
-		...row,
-		...(rec.get(row.clubId) ?? { won: 0, drawn: 0, lost: 0, goalsAgainst: 0 }),
+	// Same model as the round screen; results carry no fixture ids here, so number them.
+	const numbered = results.map((r, i) => ({ ...r, fixtureId: i + 1 }));
+	const table: SummaryRow[] = buildStandings({
+		clubs: clubs.map((c) => ({
+			clubId: c.clubId,
+			name: c.name,
+			code: null,
+			logoUrl: null,
+		})),
+		fixtures: numbered.map((r) => ({ ...r, round: 0 })),
+		results: numbered,
+		goals: [],
+	}).table.all.map((r) => ({
+		clubId: r.clubId,
+		name: r.name,
+		position: r.position,
+		played: r.played,
+		points: r.points,
+		goalDiff: r.goalDiff,
+		goalsFor: r.goalsFor,
+		won: r.won,
+		drawn: r.drawn,
+		lost: r.lost,
+		goalsAgainst: r.goalsAgainst,
 	}));
 	const u = table.find((r) => r.clubId === userClubId);
 	const s = leagueStats(results, clubs);
@@ -144,7 +142,12 @@ export function gameHistory(input: {
 			results: season.results,
 			userClubId,
 		});
-		seasons.push({ seasonNo: s.seasonNo, champion: s.champion, ...s.user });
+		seasons.push({
+			seasonNo: s.seasonNo,
+			champion: s.champion,
+			...s.user,
+			goalDiff: s.user.goalsFor - s.user.goalsAgainst,
+		});
 		for (const row of s.table) {
 			const a = all.get(row.clubId) ?? {
 				clubId: row.clubId,
@@ -157,6 +160,7 @@ export function gameHistory(input: {
 				lost: 0,
 				goalsFor: 0,
 				goalsAgainst: 0,
+				goalDiff: 0,
 				points: 0,
 			};
 			a.seasons += 1;
@@ -167,6 +171,7 @@ export function gameHistory(input: {
 			a.lost += row.lost;
 			a.goalsFor += row.goalsFor;
 			a.goalsAgainst += row.goalsAgainst;
+			a.goalDiff += row.goalsFor - row.goalsAgainst;
 			a.points += row.points;
 			all.set(row.clubId, a);
 		}
@@ -174,7 +179,7 @@ export function gameHistory(input: {
 	const allTime = [...all.values()].sort(
 		(a, b) =>
 			b.points - a.points ||
-			b.goalsFor - b.goalsAgainst - (a.goalsFor - a.goalsAgainst) ||
+			b.goalDiff - a.goalDiff ||
 			b.goalsFor - a.goalsFor ||
 			a.name.localeCompare(b.name),
 	);

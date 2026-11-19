@@ -382,6 +382,18 @@ describe("matchView", () => {
 		}
 		const live = playLive(row.setup, row.seed, row.changes, 45);
 		expect(view.score).toEqual(live.score);
+		for (const t of view.table) {
+			expect(t.won + t.drawn + t.lost).toBe(t.played);
+			expect(t.points).toBe(t.won * 3 + t.drawn);
+		}
+		expect(
+			view.table.reduce((s, t) => s + t.goalsFor - t.goalsAgainst, 0),
+		).toBe(0);
+		expect(view.zones).toEqual([]);
+		const withZones = matchView(row, w.clubs, earlier, 39);
+		expect(withZones.zones).toHaveLength(w.clubs.length);
+		expect(withZones.zones[0]).toBe("ucl");
+		expect(withZones.table).toEqual(view.table);
 		const goalsInTable = view.table.reduce((s, t) => s + t.goalsFor, 0);
 		const current =
 			live.score.home +

@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 
 import { api } from "~/trpc/server";
+import { LeagueTable } from "../../_components/league-table";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +33,7 @@ export default async function SeasonSummaryPage({
 		if (e instanceof TRPCError && e.code === "NOT_FOUND") notFound();
 		throw e;
 	}
-	const { user, stats, table, userClubId } = data;
+	const { user, stats, userClubId } = data;
 	const t = await getTranslations("season");
 	const tc = await getTranslations("common");
 	const format = await getFormatter();
@@ -85,45 +86,11 @@ export default async function SeasonSummaryPage({
 
 			<section className="w-full max-w-3xl">
 				<h2 className="mb-2 text-xl font-bold">{t("finalTable")}</h2>
-				<table className="w-full text-left text-sm">
-					<thead className="text-green-200">
-						<tr>
-							<th className="py-1 pr-2">{tc("table.position")}</th>
-							<th className="py-1 pr-2">{tc("table.club")}</th>
-							<th className="py-1 pr-2 text-right">{tc("table.played")}</th>
-							<th className="py-1 pr-2 text-right">{tc("table.won")}</th>
-							<th className="py-1 pr-2 text-right">{tc("table.drawn")}</th>
-							<th className="py-1 pr-2 text-right">{tc("table.lost")}</th>
-							<th className="py-1 pr-2 text-right">{tc("table.goals")}</th>
-							<th className="py-1 pr-2 text-right">{tc("table.goalDiff")}</th>
-							<th className="py-1 text-right">{tc("table.points")}</th>
-						</tr>
-					</thead>
-					<tbody>
-						{table.map((r) => (
-							<tr
-								className={
-									r.clubId === userClubId
-										? "bg-white/20 font-bold"
-										: "border-t border-white/10"
-								}
-								key={r.clubId}
-							>
-								<td className="py-1 pr-2">{r.position}</td>
-								<td className="py-1 pr-2">{r.name}</td>
-								<td className="py-1 pr-2 text-right">{r.played}</td>
-								<td className="py-1 pr-2 text-right">{r.won}</td>
-								<td className="py-1 pr-2 text-right">{r.drawn}</td>
-								<td className="py-1 pr-2 text-right">{r.lost}</td>
-								<td className="py-1 pr-2 text-right">
-									{r.goalsFor}:{r.goalsAgainst}
-								</td>
-								<td className="py-1 pr-2 text-right">{r.goalDiff}</td>
-								<td className="py-1 text-right">{r.points}</td>
-							</tr>
-						))}
-					</tbody>
-				</table>
+				<LeagueTable
+					standings={data.standings}
+					userClubId={userClubId}
+					zones={data.zones}
+				/>
 			</section>
 
 			<section className="w-full max-w-3xl rounded-lg bg-white/10 p-4">

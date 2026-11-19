@@ -15,6 +15,7 @@ import {
 	game,
 	gameLineup,
 } from "~/server/db/schema";
+import { zonesFor } from "~/server/game/league-zones";
 import { loadLeagues } from "~/server/game/leagues";
 import {
 	aiProposal,
@@ -33,6 +34,7 @@ import {
 import {
 	loadCompletedResults,
 	loadSeasonGame,
+	loadSeasonGoals,
 	loadSeasonResults,
 } from "~/server/game/load-season";
 import { buildRoundScreen } from "~/server/game/round-screen";
@@ -41,6 +43,7 @@ import {
 	gameHistory,
 	seasonSummary,
 } from "~/server/game/season-summary";
+import { buildStandings } from "~/server/game/standings";
 
 const gameNotFound = () => appTRPCError("NOT_FOUND", appError("gameNotFound"));
 const MAX_INT = 2147483647;
@@ -172,13 +175,26 @@ export const gameRouter = createTRPCRouter({
 				input.gameId,
 				input.seasonNo,
 			);
+			const goals = await loadSeasonGoals(ctx.db, input.gameId, input.seasonNo);
 			const summary = seasonSummary({
 				seasonNo: input.seasonNo,
 				clubs: g.clubs,
 				results,
 				userClubId: g.clubId,
 			});
-			return { ...summary, userClubId: g.clubId };
+			// Finished season: no nextFixtures, so no "?" in the form.
+			const standings = buildStandings({
+				clubs: g.clubs,
+				fixtures: results,
+				results,
+				goals,
+			});
+			return {
+				...summary,
+				standings,
+				zones: zonesFor(g.leagueApiId, g.clubs.length),
+				userClubId: g.clubId,
+			};
 		}),
 
 	history: publicProcedure
