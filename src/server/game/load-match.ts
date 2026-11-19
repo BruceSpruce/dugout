@@ -6,6 +6,7 @@ import { computeAttributes, type PlayerAttributes } from "~/engine/attributes";
 import type { Db } from "~/import/api-football/load";
 import { AppError } from "~/server/app-error";
 import {
+	gameGoal,
 	gameLineup,
 	gameLiveMatch,
 	gamePlayerState,
@@ -322,6 +323,26 @@ export async function writeRoundFinish(
 			)
 			.onConflictDoNothing({
 				target: [gameResult.gameId, gameResult.seasonNo, gameResult.fixtureId],
+			});
+	}
+	// Same transaction as the results; a repeated finish does not duplicate goals.
+	if (finish.goals.length > 0) {
+		await db
+			.insert(gameGoal)
+			.values(
+				finish.goals.map((g) => ({
+					gameId,
+					seasonNo: finish.from.seasonNo,
+					...g,
+				})),
+			)
+			.onConflictDoNothing({
+				target: [
+					gameGoal.gameId,
+					gameGoal.seasonNo,
+					gameGoal.fixtureId,
+					gameGoal.seq,
+				],
 			});
 	}
 	for (let i = 0; i < finish.states.length; i += STATE_CHUNK) {

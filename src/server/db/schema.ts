@@ -245,6 +245,40 @@ export const gameResult = createTable(
 	],
 );
 
+// Goals of the game's own matches (minute, side, scorer); a match has complete goal data when
+// its row count equals home_goals + away_goals of its game_result. Rounds played before this
+// table existed have no rows.
+export const gameGoal = createTable(
+	"game_goal",
+	{
+		id: integer().primaryKey().generatedByDefaultAsIdentity(),
+		gameId: integer("game_id")
+			.notNull()
+			.references(() => game.id, { onDelete: "cascade" }),
+		seasonNo: integer("season_no").notNull(),
+		fixtureId: integer("fixture_id")
+			.notNull()
+			.references(() => fixture.id),
+		// 1.. within the match: by minute, home before away in the same minute.
+		seq: integer().notNull(),
+		// 1..90
+		minute: integer().notNull(),
+		// home | away
+		side: text().notNull(),
+		// Null = scorer unknown (round started before scorers were stored).
+		playerId: integer("player_id").references(() => player.id),
+	},
+	(t) => [
+		unique("game_goal_game_season_fixture_seq_uq").on(
+			t.gameId,
+			t.seasonNo,
+			t.fixtureId,
+			t.seq,
+		),
+		index("game_goal_fixture_idx").on(t.fixtureId),
+	],
+);
+
 // One saved lineup per game: starters in the slot order of the formation, bench of 0-9.
 export const gameLineup = createTable("game_lineup", {
 	gameId: integer("game_id")

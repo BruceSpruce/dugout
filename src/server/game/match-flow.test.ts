@@ -17,6 +17,7 @@ import {
 	type LiveMatchRow,
 	matchView,
 	nextPosition,
+	numberGoals,
 	type StartInput,
 	startRound,
 } from "./match-flow";
@@ -446,6 +447,65 @@ describe("finishRound", () => {
 		expect(bgStarter).toBeDefined();
 	});
 
+	it("gole kolejki: tyle co wynik kazdego meczu, seq od 1, mecz gracza ze zdarzen, strzelcy z kadry", () => {
+		// Several seeds so that the user's match and the background have goals.
+		for (const seed of [1, 2, 3, 4, 5]) {
+			const w = world();
+			const row = atMinute(started(baseInput(w, { seed })), 90);
+			const r = finishRound(row, TOTAL_ROUNDS);
+			if (!r.ok) throw new Error(r.error.code);
+			for (const res of r.results) {
+				const goals = r.goals.filter((g) => g.fixtureId === res.fixtureId);
+				expect(goals).toHaveLength(res.homeGoals + res.awayGoals);
+				expect(goals.filter((g) => g.side === "home")).toHaveLength(
+					res.homeGoals,
+				);
+				expect(goals.map((g) => g.seq)).toEqual(goals.map((_, i) => i + 1));
+				const match = row.background.matches.find(
+					(m) => m.fixtureId === res.fixtureId,
+				);
+				const homeClub = match?.homeClubId ?? row.setup.home.clubId;
+				const awayClub = match?.awayClubId ?? row.setup.away.clubId;
+				for (const g of goals) {
+					const club = g.side === "home" ? homeClub : awayClub;
+					const squad = (w.squads.get(club) ?? []).map((p) => p.playerId);
+					expect(g.playerId).not.toBeNull();
+					expect(squad).toContain(g.playerId);
+				}
+			}
+			const live = playLive(row.setup, row.seed, row.changes, 90);
+			expect(
+				r.goals
+					.filter((g) => g.fixtureId === row.fixtureId)
+					.map((g) => [g.minute, g.side, g.playerId]),
+			).toEqual(
+				live.events
+					.filter((e) => e.kind === "goal")
+					.map((e) => [e.minute, e.side, e.playerId]),
+			);
+		}
+	});
+
+	it("wiersz sprzed zapisu strzelcow (goals bez playerId): gole z playerId null", () => {
+		const w = world();
+		const row = atMinute(started(baseInput(w, { seed: 3 })), 90);
+		const old = {
+			...row,
+			background: {
+				...row.background,
+				matches: row.background.matches.map((m) => ({
+					...m,
+					goals: m.goals.map(({ minute, side }) => ({ minute, side })),
+				})),
+			},
+		};
+		const r = finishRound(old, TOTAL_ROUNDS);
+		if (!r.ok) throw new Error(r.error.code);
+		const bg = r.goals.filter((g) => g.fixtureId !== row.fixtureId);
+		expect(bg.length).toBeGreaterThan(0);
+		for (const g of bg) expect(g.playerId).toBeNull();
+	});
+
 	it("bez zmian kolejka 2 startuje ze stanem po kolejce 1", () => {
 		const w = world();
 		const r = finishRound(atMinute(started(baseInput(w)), 90), TOTAL_ROUNDS);
@@ -476,6 +536,22 @@ describe("finishRound", () => {
 		expect(r.from).toEqual({ seasonNo: 3, round: 2 });
 		expect(r.next).toEqual({ seasonNo: 4, round: 1, seasonEnded: true });
 		expect(r.results).toHaveLength(10);
+	});
+});
+
+describe("numberGoals", () => {
+	it("po minucie, w tej samej minucie gospodarze pierwsi; brak playerId = null", () => {
+		expect(
+			numberGoals(7, [
+				{ minute: 30, side: "away", playerId: 5 },
+				{ minute: 12, side: "home" },
+				{ minute: 30, side: "home", playerId: 3 },
+			]),
+		).toEqual([
+			{ fixtureId: 7, seq: 1, minute: 12, side: "home", playerId: null },
+			{ fixtureId: 7, seq: 2, minute: 30, side: "home", playerId: 3 },
+			{ fixtureId: 7, seq: 3, minute: 30, side: "away", playerId: 5 },
+		]);
 	});
 });
 

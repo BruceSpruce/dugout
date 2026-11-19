@@ -40,8 +40,39 @@ export type StoredBackgroundMatch = {
 	awayClubId: number;
 	homeGoals: number;
 	awayGoals: number;
-	goals: { minute: number; side: Side }[];
+	/** `playerId` missing in rows written before scorers were stored (= unknown scorer). */
+	goals: { minute: number; side: Side; playerId?: number | null }[];
 };
+
+/** A goal of a finished round as written to game_goal. */
+export type RoundGoal = {
+	fixtureId: number;
+	/** 1.. within the match: by minute, home before away in the same minute. */
+	seq: number;
+	minute: number;
+	side: Side;
+	playerId: number | null;
+};
+
+/** Numbers the goals of one match: by minute, home before away in the same minute. */
+export function numberGoals(
+	fixtureId: number,
+	goals: { minute: number; side: Side; playerId?: number | null }[],
+): RoundGoal[] {
+	return [...goals]
+		.sort(
+			(a, b) =>
+				a.minute - b.minute ||
+				(a.side === b.side ? 0 : a.side === "home" ? -1 : 1),
+		)
+		.map((g, i) => ({
+			fixtureId,
+			seq: i + 1,
+			minute: g.minute,
+			side: g.side,
+			playerId: g.playerId ?? null,
+		}));
+}
 
 /** game_live_match.background: the other matches of the round and the state after the round. */
 export type StoredBackground = {
@@ -521,6 +552,8 @@ export function nextPosition(
 export type RoundFinish = {
 	/** Every match of the round, the user's first. */
 	results: { fixtureId: number; homeGoals: number; awayGoals: number }[];
+	/** Goals of every match of the round (as many per match as its result). */
+	goals: RoundGoal[];
 	/** State of every squad player of the clubs that played (live outcome over the background state). */
 	states: { playerId: number; state: PlayerState }[];
 	/** Per player of the user's match who played: cards and injury (for logs/tests). */
@@ -568,6 +601,19 @@ export function finishRound(
 				homeGoals: m.homeGoals,
 				awayGoals: m.awayGoals,
 			})),
+		],
+		goals: [
+			...numberGoals(
+				row.fixtureId,
+				live.events.flatMap((e) =>
+					e.kind === "goal" && e.side
+						? [{ minute: e.minute, side: e.side, playerId: e.playerId }]
+						: [],
+				),
+			),
+			...row.background.matches.flatMap((m) =>
+				numberGoals(m.fixtureId, m.goals),
+			),
 		],
 		states: [...states].map(([playerId, state]) => ({ playerId, state })),
 		played: outcome.players.map((p) => ({

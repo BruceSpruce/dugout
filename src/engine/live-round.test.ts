@@ -4,7 +4,7 @@ import { LIVE_MODEL, playLive } from "./live-match";
 import { prepareRound } from "./live-round";
 import { freshState, type PlayerState, STATE_MODEL } from "./player-state";
 import { createRng } from "./rng";
-import { type SeasonFixture, simulateSeason } from "./season";
+import { pickBestEleven, type SeasonFixture, simulateSeason } from "./season";
 import { DEFAULT_TACTIC, FORMATIONS, type Tactic } from "./tactics";
 
 let nextId = 1;
@@ -84,6 +84,84 @@ describe("prepareRound", () => {
 		}
 		expect(round.fixture.id).toBe(32);
 		expect(Number.isInteger(round.seed)).toBe(true);
+	});
+
+	it("strzelcy tla nie zmieniaja losowania: wyniki, minuty, stan i seed jak przed zapisem strzelcow", () => {
+		// Values recorded on the code before scorers were drawn (2026-11-19).
+		const expected = [
+			{ seed: 77, live: 1880066949, bg: ["1:0 72h", "1:0 60h"], y: 15 },
+			{ seed: 1234, live: 2081496080, bg: ["0:0 ", "1:1 15a,24h"], y: 11 },
+		];
+		for (const e of expected) {
+			const { squads, fixtures } = world();
+			const r = prepareRound(
+				squads,
+				new Map(),
+				fixtures,
+				3,
+				null,
+				createRng(e.seed),
+			);
+			expect(r.seed).toBe(e.live);
+			expect(
+				r.background.map(
+					(b) =>
+						`${b.homeGoals}:${b.awayGoals} ${b.goals.map((g) => `${g.minute}${g.side[0]}`).join(",")}`,
+				),
+			).toEqual(e.bg);
+			const st = [...r.states.values()];
+			expect(st.reduce((a, s) => a + s.fitness, 0)).toBe(12672);
+			expect(
+				st.reduce(
+					(a, s) => a + s.yellowCount + s.suspendedFor + s.injuredFor,
+					0,
+				),
+			).toBe(e.y);
+		}
+	});
+
+	it("strzelec gola w tle z wyjsciowej jedenastki strzelajacej strony, deterministycznie", () => {
+		for (const seed of [1, 2, 3, 77, 1234]) {
+			const { squads, fixtures } = world();
+			const r = prepareRound(
+				squads,
+				new Map(),
+				fixtures,
+				3,
+				null,
+				createRng(seed),
+			);
+			const again = prepareRound(
+				squads,
+				new Map(),
+				fixtures,
+				3,
+				null,
+				createRng(seed),
+			);
+			expect(again.background.map((b) => b.goals)).toEqual(
+				r.background.map((b) => b.goals),
+			);
+			for (const b of r.background) {
+				for (const g of b.goals) {
+					const club =
+						g.side === "home" ? b.fixture.homeClubId : b.fixture.awayClubId;
+					const eleven = pickBestEleven(
+						squads.get(club) ?? [],
+						3,
+						DEFAULT_TACTIC,
+					)
+						.filter((p) => p !== null)
+						.map((p) => p.playerId);
+					expect(eleven).toContain(g.playerId);
+					// Goalkeepers never score (role weight 0).
+					const gk = squads
+						.get(club)
+						?.find((p) => p.playerId === g.playerId)?.position;
+					expect(gk).not.toBe("Goalkeeper");
+				}
+			}
+		}
 	});
 
 	it("stan po kolejce: cale kadry grajacych klubow, takze spoza skladu", () => {

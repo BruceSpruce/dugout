@@ -509,8 +509,7 @@ class Replay {
 			if (slot.playerId === null) continue;
 			const p = this.players.get(slot.playerId);
 			if (!p) continue;
-			const weight =
-				(p.attack + 1) * TACTICS_MODEL.roleWeights[slot.role].attack;
+			const weight = scorerWeight(p.attack, slot.role);
 			if (weight <= 0) continue;
 			weighted.push([slot.playerId, weight]);
 			total += weight;
@@ -1019,6 +1018,11 @@ function bestForVacancy(
 	minute: number,
 ): number | null {
 	return r.bestVacancySlot(s, minute)?.id ?? null;
+}
+
+/** Weight of a player in a role for scoring a goal (live match and background matches alike). */
+export function scorerWeight(attack: number, role: Role): number {
+	return (attack + 1) * TACTICS_MODEL.roleWeights[role].attack;
 }
 
 /** Score of a finished background-style match spread over minutes 1..90 (sorted), from `rng`. */

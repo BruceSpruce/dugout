@@ -5,16 +5,18 @@
 import type { PlayerAttributes } from "./attributes";
 import {
 	aiLiveTeam,
+	deriveSeed,
 	goalMinutes,
 	LIVE_MODEL,
 	type LiveModel,
 	type LiveSetup,
 	type LiveTeam,
 	type Side,
+	scorerWeight,
 } from "./live-match";
 import { simulateMatchRatings } from "./match";
 import type { PlayerState } from "./player-state";
-import type { Rng } from "./rng";
+import { createRng, type Rng } from "./rng";
 import {
 	afterClubMatch,
 	pickBestEleven,
@@ -41,9 +43,38 @@ export type BackgroundMatch<F extends SeasonFixture = SeasonFixture> = {
 	fixture: F;
 	homeGoals: number;
 	awayGoals: number;
-	/** Goal minutes for the live ticker, sorted. */
-	goals: { minute: number; side: Side }[];
+	/** Goal minutes for the live ticker, sorted; scorer from the side's eleven (null = empty eleven). */
+	goals: { minute: number; side: Side; playerId: number | null }[];
 };
+
+/** Key of the scorer sub-stream of the live seed (kept apart from the live match streams). */
+const SCORERS_KEY = 0x5c0e;
+
+/** Scorer from the eleven in slot order, weighted like the live match (scorerWeight). */
+function pickScorer(
+	picked: (PlayerAttributes | null)[],
+	tactic: Tactic,
+	w: number,
+): number | null {
+	const roles = FORMATIONS[tactic.formation];
+	const weighted: [number, number][] = [];
+	let total = 0;
+	picked.forEach((p, i) => {
+		const role = roles[i];
+		if (!p || !role) return;
+		const weight = scorerWeight(p.attack, role);
+		if (weight <= 0) return;
+		weighted.push([p.playerId, weight]);
+		total += weight;
+	});
+	if (total <= 0) return picked.find((p) => p !== null)?.playerId ?? null;
+	let pick = w * total;
+	for (const [id, weight] of weighted) {
+		if (pick < weight) return id;
+		pick -= weight;
+	}
+	return weighted[weighted.length - 1]?.[0] ?? null;
+}
 
 export type PreparedRound<F extends SeasonFixture = SeasonFixture> = {
 	round: number;
@@ -93,6 +124,11 @@ export function prepareRound<F extends SeasonFixture>(
 	const next = new Map(states);
 	const originals = new Map<number, PlayerAttributes>();
 	const background: BackgroundMatch<F>[] = [];
+	/** Eleven in slot order and tactic of both sides of each background match (for scorers). */
+	const elevens: {
+		home: { picked: (PlayerAttributes | null)[]; tactic: Tactic };
+		away: { picked: (PlayerAttributes | null)[]; tactic: Tactic };
+	}[] = [];
 	let setup: LiveSetup | null = null;
 
 	for (const f of fixtures) {
@@ -182,11 +218,30 @@ export function prepareRound<F extends SeasonFixture>(
 			totalRounds,
 		);
 		background.push({ fixture: f, homeGoals, awayGoals, goals: [] });
+		elevens.push({
+			home: { picked: home.picked, tactic: tacticOf(f.homeClubId) },
+			away: { picked: away.picked, tactic: tacticOf(f.awayClubId) },
+		});
 	}
-	for (const b of background) {
-		b.goals = goalMinutes(b.homeGoals, b.awayGoals, rng);
-	}
+	const minutes = background.map((b) =>
+		goalMinutes(b.homeGoals, b.awayGoals, rng),
+	);
 	const seed = Math.floor(rng() * 2 ** 31);
+	// Scorers come from their own sub-stream after `seed`: `rng` above is consumed exactly as
+	// before, so results, states and the live seed do not change.
+	background.forEach((b, i) => {
+		const sides = elevens[i];
+		const scorers = createRng(deriveSeed(seed, SCORERS_KEY, i));
+		b.goals = (minutes[i] ?? []).map((g) => {
+			const eleven = sides?.[g.side];
+			return {
+				...g,
+				playerId: eleven
+					? pickScorer(eleven.picked, eleven.tactic, scorers())
+					: null,
+			};
+		});
+	});
 	if (!setup) throw new Error("prepareRound: own fixture not prepared");
 	return { round, fixture: own, setup, seed, background, states: next };
 }
