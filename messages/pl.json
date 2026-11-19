@@ -11,14 +11,66 @@
 		"history": "Historia",
 		"table": {
 			"position": "#",
-			"club": "Klub",
+			"club": "Drużyna",
 			"played": "M",
-			"won": "W",
+			"won": "Z",
 			"drawn": "R",
 			"lost": "P",
-			"goals": "Bramki",
-			"goalDiff": "+/−",
-			"points": "Pkt"
+			"goals": "B",
+			"goalDiff": "RB",
+			"points": "P",
+			"form": "Forma",
+			"over": "Powyżej",
+			"under": "Poniżej",
+			"average": "Śr.",
+			"player": "Zawodnik",
+			"goalsScored": "Gole",
+			"threshold": "Próg",
+			"noScorers": "Brak strzelców",
+			"dataFrom": "Dane od kolejki {round}",
+			"nextMatch": "Następny mecz",
+			"tabs": {
+				"table": "Tabela",
+				"form": "Forma",
+				"overUnder": "Powyżej/Poniżej",
+				"htft": "HT/FT",
+				"scorers": "Strzelcy"
+			},
+			"filter": {
+				"all": "Ogółem",
+				"home": "U siebie",
+				"away": "Na wyjeździe"
+			},
+			"result": {
+				"W": "Z",
+				"D": "R",
+				"L": "P"
+			},
+			"resultName": {
+				"W": "Zwycięstwo",
+				"D": "Remis",
+				"L": "Porażka"
+			},
+			"htft": {
+				"WW": "Z/Z",
+				"WD": "Z/R",
+				"WL": "Z/P",
+				"DW": "R/Z",
+				"DD": "R/R",
+				"DL": "R/P",
+				"LW": "P/Z",
+				"LD": "P/R",
+				"LL": "P/P"
+			},
+			"zones": {
+				"promotion": "Awans",
+				"promotionPlayoff": "Baraże o awans",
+				"ucl": "Liga Mistrzów",
+				"uel": "Liga Europy",
+				"uecl": "Liga Konferencji",
+				"relegationPlayoff": "Baraże o utrzymanie",
+				"relegation": "Spadek"
+			}
 		}
 	},
 	"countries": {

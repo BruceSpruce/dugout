@@ -1,9 +1,14 @@
 // Round screen model: pure function, no DB. Uses only the game's own results.
 
-import { leagueTable, type TableRow } from "~/engine/club-strength";
 import type { LiveChange } from "~/engine/live-match";
+import { type ZoneKind, zonesFor } from "./league-zones";
 import { aiTakeover, type LiveStatus } from "./match-flow";
 import { seasonSummary } from "./season-summary";
+import {
+	buildStandings,
+	type Standings,
+	type StandingsGoal,
+} from "./standings";
 
 export type RoundScreenInput = {
 	clubId: number;
@@ -11,7 +16,14 @@ export type RoundScreenInput = {
 	seasonNo: number;
 	currentRound: number;
 	totalRounds: number;
-	clubs: { clubId: number; name: string }[];
+	/** League of the game's competition season (table zones). */
+	leagueApiId: number;
+	clubs: {
+		clubId: number;
+		name: string;
+		code?: string | null;
+		logoUrl?: string | null;
+	}[];
 	fixtures: {
 		fixtureId: number;
 		round: number;
@@ -20,6 +32,8 @@ export type RoundScreenInput = {
 		awayClubId: number;
 	}[];
 	results: { fixtureId: number; homeGoals: number; awayGoals: number }[];
+	/** Goals of the current season (game_goal); old rounds may have none. */
+	goals: StandingsGoal[];
 	/**
 	 * Results of season seasonNo - 1; loaded only for round 1 of a season > 1 before any
 	 * current-season result exists (empty otherwise).
@@ -54,7 +68,10 @@ export type RoundScreen = {
 		kickoffAt: Date;
 		round: number;
 	} | null;
-	table: TableRow[];
+	/** Every tab and filter of the league table (flashscore layout). */
+	standings: Standings;
+	/** Zone per table position (index 0 = position 1). */
+	zones: (ZoneKind | null)[];
 	previousRound: {
 		round: number;
 		matches: {
@@ -141,7 +158,19 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 					round: next.round,
 				}
 			: null,
-		table: leagueTable(played, clubs),
+		standings: buildStandings({
+			clubs: clubs.map((c) => ({
+				clubId: c.clubId,
+				name: c.name,
+				code: c.code ?? null,
+				logoUrl: c.logoUrl ?? null,
+			})),
+			fixtures,
+			results,
+			goals: input.goals,
+			nextFixtures: unplayed(input),
+		}),
+		zones: zonesFor(input.leagueApiId, clubs.length),
 		previousRound:
 			previous >= 1
 				? {
@@ -164,6 +193,17 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 				}
 			: null,
 	};
+}
+
+/** Unplayed fixtures of the season in play order (each club's first one drives the "?"). */
+function unplayed(input: RoundScreenInput) {
+	const played = new Set(input.results.map((r) => r.fixtureId));
+	return input.fixtures
+		.filter((f) => !played.has(f.fixtureId) && f.round <= input.totalRounds)
+		.sort(
+			(a, b) =>
+				a.round - b.round || a.kickoffAt.getTime() - b.kickoffAt.getTime(),
+		);
 }
 
 function aiFinishedOf(

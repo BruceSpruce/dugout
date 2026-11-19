@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 
 import { api } from "~/trpc/server";
+import { LeagueTable } from "./_components/league-table";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,7 @@ export default async function GamePage({
 		if (e instanceof TRPCError && e.code === "NOT_FOUND") notFound();
 		throw e;
 	}
-	const { nextMatch, table, previousRound } = screen;
+	const { nextMatch, previousRound } = screen;
 	const live = await api.match.view({ gameId });
 	const t = await getTranslations("round");
 	const tc = await getTranslations("common");
@@ -124,37 +125,11 @@ export default async function GamePage({
 
 			<section className="w-full max-w-3xl">
 				<h2 className="mb-2 text-xl font-bold">{t("table")}</h2>
-				<table className="w-full text-left text-sm">
-					<thead className="text-green-200">
-						<tr>
-							<th className="py-1 pr-2">{tc("table.position")}</th>
-							<th className="py-1 pr-2">{tc("table.club")}</th>
-							<th className="py-1 pr-2 text-right">{tc("table.played")}</th>
-							<th className="py-1 pr-2 text-right">{tc("table.points")}</th>
-							<th className="py-1 pr-2 text-right">{tc("table.goalDiff")}</th>
-							<th className="py-1 text-right">{tc("table.goals")}</th>
-						</tr>
-					</thead>
-					<tbody>
-						{table.map((r) => (
-							<tr
-								className={
-									r.clubId === screen.clubId
-										? "bg-white/20 font-bold"
-										: "border-t border-white/10"
-								}
-								key={r.clubId}
-							>
-								<td className="py-1 pr-2">{r.position}</td>
-								<td className="py-1 pr-2">{r.name}</td>
-								<td className="py-1 pr-2 text-right">{r.played}</td>
-								<td className="py-1 pr-2 text-right">{r.points}</td>
-								<td className="py-1 pr-2 text-right">{r.goalDiff}</td>
-								<td className="py-1 text-right">{r.goalsFor}</td>
-							</tr>
-						))}
-					</tbody>
-				</table>
+				<LeagueTable
+					standings={screen.standings}
+					userClubId={screen.clubId}
+					zones={screen.zones}
+				/>
 			</section>
 
 			<section className="w-full max-w-3xl">

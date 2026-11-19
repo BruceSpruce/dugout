@@ -4,6 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 
 import type { Db } from "~/import/api-football/load";
 import { gameLiveMatch, gameResult } from "~/server/db/schema";
+import { loadSeasonGoals } from "./load-season";
 import type { LiveStatus } from "./match-flow";
 import type { RoundScreenInput } from "./round-screen";
 
@@ -51,8 +52,11 @@ export async function loadRoundScreenInput(
 		season_no: number;
 		current_round: number;
 		competition_season_id: number;
+		league_api_id: number;
 	}>(
-		sql`select club_id, season_no, current_round, competition_season_id from dugout_game where id = ${gameId}`,
+		sql`select g.club_id, g.season_no, g.current_round, g.competition_season_id, s.league_api_id
+			from dugout_game g join dugout_competition_season s on s.id = g.competition_season_id
+			where g.id = ${gameId}`,
 	);
 	const g = gameRows[0];
 	if (!g) return null;
@@ -76,6 +80,7 @@ export async function loadRoundScreenInput(
 		sql`select fixture_id, home_goals, away_goals from dugout_game_result
 			where game_id = ${gameId} and season_no = ${g.season_no}`,
 	);
+	const goals = await loadSeasonGoals(db, gameId, g.season_no);
 	// The season just completed, only while the new one has no results (round-screen tile).
 	const previousRows =
 		g.season_no > 1 && g.current_round === 1 && resultRows.length === 0
@@ -120,7 +125,8 @@ export async function loadRoundScreenInput(
 		seasonNo: g.season_no,
 		currentRound: g.current_round,
 		totalRounds: fixtureRows.reduce((m, f) => Math.max(m, f.round), 0),
-		clubs: clubs.map((c) => ({ clubId: c.clubId, name: c.name })),
+		leagueApiId: g.league_api_id,
+		clubs,
 		fixtures: fixtureRows.map((f) => ({
 			fixtureId: f.id,
 			round: f.round,
@@ -133,6 +139,7 @@ export async function loadRoundScreenInput(
 			homeGoals: r.home_goals,
 			awayGoals: r.away_goals,
 		})),
+		goals,
 		previousSeasonResults: previousRows.map((r) => ({
 			fixtureId: r.fixture_id,
 			homeGoals: r.home_goals,

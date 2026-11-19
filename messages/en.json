@@ -11,14 +11,66 @@
 		"history": "History",
 		"table": {
 			"position": "#",
-			"club": "Club",
-			"played": "P",
+			"club": "Team",
+			"played": "MP",
 			"won": "W",
 			"drawn": "D",
 			"lost": "L",
-			"goals": "Goals",
+			"goals": "G",
 			"goalDiff": "GD",
-			"points": "Pts"
+			"points": "Pts",
+			"form": "Form",
+			"over": "Over",
+			"under": "Under",
+			"average": "Avg",
+			"player": "Player",
+			"goalsScored": "Goals",
+			"threshold": "Line",
+			"noScorers": "No scorers yet",
+			"dataFrom": "Data from round {round}",
+			"nextMatch": "Next match",
+			"tabs": {
+				"table": "Standings",
+				"form": "Form",
+				"overUnder": "Over/Under",
+				"htft": "HT/FT",
+				"scorers": "Top scorers"
+			},
+			"filter": {
+				"all": "Overall",
+				"home": "Home",
+				"away": "Away"
+			},
+			"result": {
+				"W": "W",
+				"D": "D",
+				"L": "L"
+			},
+			"resultName": {
+				"W": "Win",
+				"D": "Draw",
+				"L": "Loss"
+			},
+			"htft": {
+				"WW": "W/W",
+				"WD": "W/D",
+				"WL": "W/L",
+				"DW": "D/W",
+				"DD": "D/D",
+				"DL": "D/L",
+				"LW": "L/W",
+				"LD": "L/D",
+				"LL": "L/L"
+			},
+			"zones": {
+				"promotion": "Promotion",
+				"promotionPlayoff": "Promotion play-offs",
+				"ucl": "Champions League",
+				"uel": "Europa League",
+				"uecl": "Conference League",
+				"relegationPlayoff": "Relegation play-off",
+				"relegation": "Relegation"
+			}
 		}
 	},
 	"countries": {

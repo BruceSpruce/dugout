@@ -35,9 +35,11 @@ const base: RoundScreenInput = {
 	seasonNo: 1,
 	currentRound: 1,
 	totalRounds: 3,
+	leagueApiId: 39,
 	clubs,
 	fixtures,
 	results: [],
+	goals: [],
 	previousSeasonResults: [],
 	liveMatch: null,
 };
@@ -46,13 +48,15 @@ describe("buildRoundScreen", () => {
 	it("(a) round 1: no previous round, zero table alphabetical, next match at home", () => {
 		const s = buildRoundScreen(base);
 		expect(s.previousRound).toBeNull();
-		expect(s.table.map((r) => r.name)).toEqual([
+		expect(s.standings.table.all.map((r) => r.name)).toEqual([
 			"Alfa",
 			"Bravo",
 			"Charlie",
 			"Delta",
 		]);
-		expect(s.table.every((r) => r.points === 0 && r.played === 0)).toBe(true);
+		expect(
+			s.standings.table.all.every((r) => r.points === 0 && r.played === 0),
+		).toBe(true);
 		expect(s.nextMatch).toMatchObject({
 			fixtureId: 1,
 			opponent: "Alfa",
@@ -75,9 +79,11 @@ describe("buildRoundScreen", () => {
 				{ fixtureId: 4, homeGoals: 3, awayGoals: 0 },
 			],
 		});
-		const pts = Object.fromEntries(s.table.map((r) => [r.name, r.points]));
+		const pts = Object.fromEntries(
+			s.standings.table.all.map((r) => [r.name, r.points]),
+		);
 		expect(pts).toEqual({ Delta: 3, Alfa: 0, Charlie: 4, Bravo: 4 });
-		expect(s.table[0]?.name).toBe("Bravo");
+		expect(s.standings.table.all[0]?.name).toBe("Bravo");
 		expect(s.previousRound).toEqual({
 			round: 2,
 			matches: [
@@ -111,7 +117,9 @@ describe("buildRoundScreen", () => {
 			currentRound: 2,
 			results: [{ fixtureId: 999, homeGoals: 5, awayGoals: 0 }],
 		});
-		expect(s.table.every((r) => r.points === 0 && r.played === 0)).toBe(true);
+		expect(
+			s.standings.table.all.every((r) => r.points === 0 && r.played === 0),
+		).toBe(true);
 		expect(s.previousRound?.matches).toEqual([]);
 	});
 
