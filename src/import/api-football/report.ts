@@ -145,7 +145,8 @@ export async function queryAggregates(
 		ends_on: string | null;
 	}>(
 		sql`select id, name, starts_on::text as starts_on, ends_on::text as ends_on
-			from dugout_competition_season where league_api_id = ${league} and season = ${season}`,
+			from dugout_competition_season
+			where league_api_id = ${league} and season = ${season} and squad_source = 'api'`,
 	);
 	const s = seasonRows[0];
 	const empty: Aggregates = {

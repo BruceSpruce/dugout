@@ -10,20 +10,13 @@ import { loadCoachTactics } from "./coaches";
 
 export type CalibrationInput = Omit<CalibrationReportInput, "season">;
 
-/** Null when the season is not loaded (no competition_season row). */
+/** Null when there is no competition_season row with this id. */
 export async function loadSeasonInput(
 	db: Db,
-	league: number,
-	season: number,
+	id: number,
 ): Promise<CalibrationInput | null> {
-	const base = await loadAttributesInput(db, league, season);
+	const base = await loadAttributesInput(db, id);
 	if (!base) return null;
-	const seasonRows = await db.execute<{ id: number }>(
-		sql`select id from dugout_competition_season
-			where league_api_id = ${league} and season = ${season}`,
-	);
-	const id = seasonRows[0]?.id;
-	if (id === undefined) return null;
 	const rows = await db.execute<{
 		round: number;
 		home_club_id: number;

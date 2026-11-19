@@ -12,6 +12,10 @@ import {
 	upsert,
 } from "~/import/api-football/load";
 import { club, competitionSeason, fixture } from "~/server/db/schema";
+import {
+	loadSeasonVersions,
+	pickImportTarget,
+} from "~/server/engine-input/competition-season";
 import { matchClubsByFixtures } from "./match-clubs";
 import type { NormalizedOpenSeason } from "./normalize";
 
@@ -60,15 +64,11 @@ export async function loadOpenSeason(
 	return db.transaction(async (tx) => {
 		const { leagueApiId, season } = n.competition;
 		await lockSeason(tx, leagueApiId, season);
-		const [cs] = await tx
-			.select({ id: competitionSeason.id })
-			.from(competitionSeason)
-			.where(
-				and(
-					eq(competitionSeason.leagueApiId, leagueApiId),
-					eq(competitionSeason.season, season),
-				),
-			);
+		// Existing version of the league (Premier League: its only, "api" one), else a new "generated".
+		const target = pickImportTarget(
+			await loadSeasonVersions(tx, leagueApiId, season),
+		);
+		const cs = target.id === undefined ? undefined : { id: target.id };
 		let fixtures = 0;
 		let withApiId = 0;
 		if (cs) {
@@ -139,8 +139,8 @@ export async function loadOpenSeason(
 		const compRes = await upsert(
 			tx,
 			competitionSeason,
-			[n.competition],
-			["leagueApiId", "season"],
+			[{ ...n.competition, squadSource: target.squadSource }],
+			["leagueApiId", "season", "squadSource"],
 		);
 		const competitionSeasonId = idMap(compRes.rows, "leagueApiId").get(
 			leagueApiId,

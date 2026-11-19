@@ -8,12 +8,15 @@ import { leagueTable } from "~/engine/club-strength";
 import {
 	club,
 	coach,
-	competitionSeason,
 	fixture,
 	player,
 	playerSeasonStats,
 	squadMember,
 } from "~/server/db/schema";
+import {
+	loadSeasonVersions,
+	pickImportTarget,
+} from "~/server/engine-input/competition-season";
 import {
 	type Db,
 	idMap,
@@ -65,16 +68,11 @@ export async function loadSynthetic(
 	return db.transaction(async (tx) => {
 		await lockSeason(tx, league.leagueApiId, season);
 
-		const [comp] = await tx
-			.select({ id: competitionSeason.id })
-			.from(competitionSeason)
-			.where(
-				and(
-					eq(competitionSeason.leagueApiId, league.leagueApiId),
-					eq(competitionSeason.season, season),
-				),
-			);
-		if (!comp)
+		// The "generated" version (Premier League: its only, "api" one, topped up where squads are short).
+		const comp = pickImportTarget(
+			await loadSeasonVersions(tx, league.leagueApiId, season),
+		);
+		if (comp.id === undefined)
 			throw new Error(
 				`League ${league.code} (${league.leagueApiId}) season ${season} is not in the database; run npm run open:load first`,
 			);

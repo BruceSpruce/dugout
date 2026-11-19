@@ -291,8 +291,8 @@ export async function loadSeason(
 		const compRes = await upsert(
 			tx,
 			competitionSeason,
-			[comp],
-			["leagueApiId", "season"],
+			[{ ...comp, squadSource: "api" }],
+			["leagueApiId", "season", "squadSource"],
 		);
 		const competitionSeasonId = need(
 			idMap(compRes.rows, "leagueApiId"),

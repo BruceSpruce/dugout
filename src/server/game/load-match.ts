@@ -133,7 +133,7 @@ export async function loadStartInput(
 ): Promise<Omit<StartInput, "seed"> | null> {
 	const g = await loadGame(db, gameId);
 	if (!g) return null;
-	const attrs = await loadAttributesInput(db, g.leagueApiId, g.season);
+	const attrs = await loadAttributesInput(db, g.competitionSeasonId);
 	if (!attrs) return null;
 	const squads = new Map<number, PlayerAttributes[]>();
 	for (const p of computeAttributes(attrs.players)) {

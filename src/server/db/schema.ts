@@ -34,9 +34,17 @@ export const competitionSeason = createTable(
 		country: text(),
 		startsOn: date("starts_on", { mode: "string" }),
 		endsOn: date("ends_on", { mode: "string" }),
+		// Squad version of the season: "generated" (S-14 generator) or "api" (real squads).
+		squadSource: text("squad_source").notNull().default("generated"),
+		// Set on an "api" version once it passed calibration; new games pick it then.
+		readyAt: timestamp("ready_at", { withTimezone: true }),
 	},
 	(t) => [
-		unique("competition_season_league_season_uq").on(t.leagueApiId, t.season),
+		unique("competition_season_league_season_source_uq").on(
+			t.leagueApiId,
+			t.season,
+			t.squadSource,
+		),
 	],
 );
 

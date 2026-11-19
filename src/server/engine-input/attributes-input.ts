@@ -1,4 +1,5 @@
-// Engine input for one imported (league, season): `loadAttributesInput` is the thin SQL layer,
+// Engine input for one competition_season (one squad version of a league season):
+// `loadAttributesInput` is the thin SQL layer,
 // `aggregatePlayerRows` is pure (stat rows + squad + played matches in, PlayerInput[] out).
 
 import { sql } from "drizzle-orm";
@@ -140,15 +141,13 @@ type StatsSqlRow = {
 
 const snake = (s: string) => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 
-/** Null when the season is not loaded (no competition_season row). */
+/** Null when there is no competition_season row with this id. */
 export async function loadAttributesInput(
 	db: Db,
-	league: number,
-	season: number,
+	competitionSeasonId: number,
 ): Promise<AttributesInput | null> {
 	const seasonRows = await db.execute<{ id: number }>(
-		sql`select id from dugout_competition_season
-			where league_api_id = ${league} and season = ${season}`,
+		sql`select id from dugout_competition_season where id = ${competitionSeasonId}`,
 	);
 	const id = seasonRows[0]?.id;
 	if (id === undefined) return null;

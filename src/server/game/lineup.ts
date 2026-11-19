@@ -273,16 +273,14 @@ export async function loadClubSquad(
 	const rows = await db.execute<{
 		club_id: number;
 		current_round: number;
-		league_api_id: number;
-		season: number;
+		competition_season_id: number;
 	}>(
-		sql`select g.club_id, g.current_round, cs.league_api_id, cs.season
-			from dugout_game g join dugout_competition_season cs on cs.id = g.competition_season_id
-			where g.id = ${gameId}`,
+		sql`select club_id, current_round, competition_season_id from dugout_game
+			where id = ${gameId}`,
 	);
 	const g = rows[0];
 	if (!g) return null;
-	const input = await loadAttributesInput(db, g.league_api_id, g.season);
+	const input = await loadAttributesInput(db, g.competition_season_id);
 	if (!input) return null;
 	const squad = computeAttributes(input.players).filter(
 		(p) => p.clubId === g.club_id,
