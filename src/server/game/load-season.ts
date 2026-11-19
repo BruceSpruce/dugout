@@ -5,10 +5,12 @@ import { sql } from "drizzle-orm";
 import type { FixtureResult } from "~/engine/club-strength";
 import type { Db } from "~/import/api-football/load";
 import { loadSeasonClubs } from "./load-round-screen";
+import type { StandingsGoal } from "./standings";
 
 export type SeasonGame = {
 	clubId: number;
 	seasonNo: number;
+	leagueApiId: number;
 	clubs: { clubId: number; name: string }[];
 };
 
@@ -21,8 +23,11 @@ export async function loadSeasonGame(
 		club_id: number;
 		season_no: number;
 		competition_season_id: number;
+		league_api_id: number;
 	}>(
-		sql`select club_id, season_no, competition_season_id from dugout_game where id = ${gameId}`,
+		sql`select g.club_id, g.season_no, g.competition_season_id, s.league_api_id
+			from dugout_game g join dugout_competition_season s on s.id = g.competition_season_id
+			where g.id = ${gameId}`,
 	);
 	const g = rows[0];
 	if (!g) return null;
@@ -30,6 +35,7 @@ export async function loadSeasonGame(
 	return {
 		clubId: g.club_id,
 		seasonNo: g.season_no,
+		leagueApiId: g.league_api_id,
 		clubs: clubs.map((c) => ({ clubId: c.clubId, name: c.name })),
 	};
 }
@@ -81,5 +87,32 @@ export async function loadCompletedResults(
 		awayClubId: r.away_club_id,
 		homeGoals: r.home_goals,
 		awayGoals: r.away_goals,
+	}));
+}
+
+/** Goals of one season of the game with the scorer's name (null scorer = unknown). */
+export async function loadSeasonGoals(
+	db: Db,
+	gameId: number,
+	seasonNo: number,
+): Promise<StandingsGoal[]> {
+	const rows = await db.execute<{
+		fixture_id: number;
+		minute: number;
+		side: "home" | "away";
+		player_id: number | null;
+		player_name: string | null;
+	}>(
+		sql`select g.fixture_id, g.minute, g.side, g.player_id, p.name as player_name
+			from dugout_game_goal g left join dugout_player p on p.id = g.player_id
+			where g.game_id = ${gameId} and g.season_no = ${seasonNo}
+			order by g.fixture_id, g.seq`,
+	);
+	return rows.map((r) => ({
+		fixtureId: r.fixture_id,
+		minute: r.minute,
+		side: r.side,
+		playerId: r.player_id,
+		playerName: r.player_name,
 	}));
 }

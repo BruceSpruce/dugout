@@ -11,10 +11,18 @@ import type { RoundScreenInput } from "./round-screen";
 export async function loadSeasonClubs(
 	db: Db,
 	competitionSeasonId: number,
-): Promise<{ clubId: number; name: string; logoUrl: string | null }[]> {
+): Promise<
+	{
+		clubId: number;
+		name: string;
+		code: string | null;
+		logoUrl: string | null;
+	}[]
+> {
 	const rows = await db.execute<{
 		club_id: number;
 		name: string;
+		code: string | null;
 		logo_url: string | null;
 	}>(
 		sql`with season_clubs as (
@@ -22,12 +30,13 @@ export async function loadSeasonClubs(
 				union
 				select away_club_id from dugout_fixture where competition_season_id = ${competitionSeasonId}
 			)
-			select c.id as club_id, c.name, c.logo_url
+			select c.id as club_id, c.name, c.code, c.logo_url
 			from season_clubs sc join dugout_club c on c.id = sc.club_id order by c.name`,
 	);
 	return rows.map((r) => ({
 		clubId: r.club_id,
 		name: r.name,
+		code: r.code,
 		logoUrl: r.logo_url,
 	}));
 }
