@@ -32,6 +32,7 @@ type LeagueItem = {
 	season: number;
 	clubCount: number;
 	playable: boolean;
+	realSquads: boolean;
 };
 
 export function NewGame({ leagues }: { leagues: LeagueItem[] }) {
@@ -68,7 +69,17 @@ export function NewGame({ leagues }: { leagues: LeagueItem[] }) {
 											clubs: l.clubCount,
 										})}
 									</span>
-									{l.playable ? null : (
+									{l.playable ? (
+										<span
+											className={`rounded px-1.5 text-[11px] ${l.realSquads ? "bg-green-700/70" : "bg-white/15 text-white/70"}`}
+										>
+											{t(
+												l.realSquads
+													? "home.realSquads"
+													: "home.generatedSquads",
+											)}
+										</span>
+									) : (
 										<span className="text-xs text-white/60 italic">
 											{t("home.squadsSoon")}
 										</span>

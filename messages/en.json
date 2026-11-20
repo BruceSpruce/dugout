@@ -199,6 +199,8 @@
 		"chooseClub": "Choose a club",
 		"changeLeague": "Change league",
 		"leagueInfo": "{country} · {clubs, plural, one {# club} other {# clubs}}",
+		"realSquads": "real squads",
+		"generatedSquads": "generated squads",
 		"squadsSoon": "squads not generated — run npm run squads:generate",
 		"coach": "Coach: {name} · {formation}",
 		"loadingClubs": "Loading clubs…",

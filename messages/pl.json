@@ -199,6 +199,8 @@
 		"chooseClub": "Wybierz klub",
 		"changeLeague": "Zmień ligę",
 		"leagueInfo": "{country} · {clubs, plural, one {# klub} few {# kluby} many {# klubów} other {# klubu}}",
+		"realSquads": "prawdziwe kadry",
+		"generatedSquads": "kadry zmyślone",
 		"squadsSoon": "kadry nie wygenerowane — uruchom npm run squads:generate",
 		"coach": "Trener: {name} · {formation}",
 		"loadingClubs": "Ładowanie klubów…",
