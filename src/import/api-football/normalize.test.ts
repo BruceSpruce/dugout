@@ -103,6 +103,12 @@ describe("normalizeFixtures", () => {
 		expect(countSkippedFixtures(raw)).toBe(1);
 	});
 
+	it("fails when no fixture is from the regular season", () => {
+		const raw = structuredClone(fixturesRaw);
+		for (const r of raw.response) r.league.round = "1st Phase - 3";
+		expect(() => normalizeFixtures(raw)).toThrow(/1st Phase - 3/);
+	});
+
 	it("keeps a league without play-offs unchanged", () => {
 		expect(normalizeFixtures(fixturesRaw)).toHaveLength(
 			fixturesRaw.response.length,

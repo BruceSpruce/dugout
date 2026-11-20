@@ -35,9 +35,12 @@ describe("pickCompetitionSeason", () => {
 		expect(pickCompetitionSeason([generated], "api")).toBeUndefined();
 	});
 
-	it("is undefined when the season is not loaded or only a non-ready api exists", () => {
+	it("is undefined when the season is not loaded", () => {
 		expect(pickCompetitionSeason([])).toBeUndefined();
-		expect(pickCompetitionSeason([apiNotReady])).toBeUndefined();
+	});
+
+	it("reads an API-only league's only version before calibration", () => {
+		expect(pickCompetitionSeason([apiNotReady])).toBe(11);
 	});
 });
 

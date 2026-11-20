@@ -112,9 +112,14 @@ function toDate(value: unknown, what: string): Date {
 
 /** Regular-season fixtures only: relegation rounds and play-offs are skipped (not part of the game). */
 export function normalizeFixtures(raw: Raw): FixtureRow[] {
-	const regular = rows(raw, "fixtures").filter((row) =>
+	const all = rows(raw, "fixtures");
+	const regular = all.filter((row) =>
 		isRegularSeasonRound(obj(row.league).round),
 	);
+	if (all.length > 0 && regular.length === 0)
+		throw new Error(
+			`No "Regular Season - N" fixture among ${all.length} (round format ${JSON.stringify(obj(all[0]?.league).round)} not supported)`,
+		);
 	return regular.map((row) => {
 		const f = obj(row.fixture);
 		const teams = obj(row.teams);

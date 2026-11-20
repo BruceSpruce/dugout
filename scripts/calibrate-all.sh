@@ -4,7 +4,9 @@
 #
 # Run:   bash scripts/calibrate-all.sh            (SEASONS=20 bash scripts/calibrate-all.sh for a quick pass)
 #        SOURCE=api bash scripts/calibrate-all.sh  real-squad versions with --mark-ready: ready_at is set
-#                                                  exactly for the leagues that pass (rho informational)
+#                                                  exactly for the leagues that pass (rho informational;
+#                                                  PL has no generated fallback and is not gated);
+#                                                  the gate needs SEASONS >= 100
 # Needs: DATABASE_URL in .env, leagues loaded (import:season for PL, open:load, squads:generate;
 #        SOURCE=api also api:link-clubs and import:load per league).
 set -u
@@ -27,7 +29,11 @@ for entry in $LEAGUES; do
 	id="${entry%%:*}"
 	name="${entry#*:}"
 	# PL has only its api version; the others are read by explicit version.
-	if [[ "$SOURCE" == "api" ]]; then
+	if [[ "$SOURCE" == "api" && " $REAL_SQUADS " == *" $id "* ]]; then
+		# No generated fallback: a FAIL must not hide the league from new games, so no gate here.
+		calSource=(--source api)
+		attrSource=(--source api)
+	elif [[ "$SOURCE" == "api" ]]; then
 		calSource=(--source api --mark-ready)
 		attrSource=(--source api)
 	elif [[ " $REAL_SQUADS " == *" $id "* ]]; then

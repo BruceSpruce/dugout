@@ -50,6 +50,12 @@ async function main(): Promise<number> {
 		console.error("--mark-ready needs --source api");
 		return 1;
 	}
+	if (markReady && Number(arg("seasons", "100")) < 100) {
+		console.error(
+			"--mark-ready needs --seasons 100 or more (a quick pass must not move the gate)",
+		);
+		return 1;
+	}
 	if (
 		!Number.isInteger(league) ||
 		!Number.isInteger(season) ||

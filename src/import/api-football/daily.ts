@@ -18,7 +18,7 @@ export type EntryState = {
 	completedAt?: string;
 	loadedAt?: string;
 	loadExit?: number;
-	/** Set when the load was skipped because the league is already loaded from openfootball. */
+	/** Set when the load was skipped: an openfootball league whose clubs are not linked to API ids. */
 	loadBlocked?: string;
 };
 
@@ -41,7 +41,7 @@ export type DailyDeps = {
 	fetchSeason: (o: FetchSeasonOptions) => Promise<FetchSeasonResult>;
 	/** Runs load + report for a complete entry; returns the exit code (0 ok, 3 warnings, 1 error). */
 	load: (e: QueueEntry) => Promise<number>;
-	/** Reason the load is refused (league already loaded from openfootball), else null. */
+	/** Reason the load is refused (openfootball league with unlinked clubs), else null. */
 	loadBlocked?: (e: QueueEntry) => Promise<string | null>;
 	now?: () => Date;
 };
@@ -150,7 +150,7 @@ export function statusLine(
 		? plState?.loadedAt
 			? `${pl.name} loaded (report exit ${plState.loadExit})`
 			: plState?.loadBlocked
-				? `${pl.name} load skipped (already loaded from openfootball)`
+				? `${pl.name} load skipped (openfootball clubs not linked, run api:link-clubs)`
 				: `${pl.name} not loaded yet`
 		: "";
 	return [

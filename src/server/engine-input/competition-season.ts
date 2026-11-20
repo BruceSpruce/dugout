@@ -19,8 +19,10 @@ export type SeasonVersion = {
 };
 
 /**
- * Id of the version to read. Without `source`: the ready "api" version when there is one, else
- * "generated". With `source`: exactly that version. Undefined when it does not exist.
+ * Id of the version to read in CLI reports. Without `source`: the ready "api" version when there is
+ * one, else "generated", else the league's only version (an API-only league before calibration).
+ * With `source`: exactly that version. Undefined when it does not exist. The new-game list applies
+ * the stricter gate of `leagueRows` (a lone non-ready api version is not offered).
  */
 export function pickCompetitionSeason(
 	versions: SeasonVersion[],
@@ -29,7 +31,9 @@ export function pickCompetitionSeason(
 	if (source) return versions.find((v) => v.squadSource === source)?.id;
 	const readyApi = versions.find((v) => v.squadSource === "api" && v.ready);
 	return (
-		readyApi?.id ?? versions.find((v) => v.squadSource === "generated")?.id
+		readyApi?.id ??
+		versions.find((v) => v.squadSource === "generated")?.id ??
+		(versions.length === 1 ? versions[0]?.id : undefined)
 	);
 }
 
@@ -121,7 +125,7 @@ export async function loadShortSquads(
 			join dugout_club c on c.id = sc.club_id
 			left join dugout_squad_member m
 				on m.competition_season_id = ${competitionSeasonId} and m.club_id = sc.club_id
-			group by c.name
+			group by c.id, c.name
 			having count(m.player_id) < ${minSquad}
 			order by players, c.name`,
 	);

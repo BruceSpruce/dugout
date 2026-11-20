@@ -171,7 +171,12 @@ export async function linkLeagueClubs(
 		for (const l of links) {
 			await tx
 				.update(club)
-				.set({ apiId: l.apiId, logoUrl: l.logoUrl, code: l.code })
+				// Keep an existing logo or code when teams.json has none.
+				.set({
+					apiId: l.apiId,
+					logoUrl: sql`coalesce(${l.logoUrl}, ${club.logoUrl})`,
+					code: sql`coalesce(${l.code}, ${club.code})`,
+				})
 				.where(eq(club.id, l.clubId));
 		}
 		return { league, clubs: clubs.length, links };
