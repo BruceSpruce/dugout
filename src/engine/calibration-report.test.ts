@@ -3,6 +3,8 @@ import type { Counters, PlayerInput, Position } from "./attributes";
 import {
 	buildCalibrationReport,
 	type CalibrationReportInput,
+	GOALS_RANGE,
+	leagueRange,
 	POINTS_STD_RANGE,
 	pointsStdRange,
 } from "./calibration-report";
@@ -85,11 +87,18 @@ function build(): CalibrationReportInput {
 					homeClubId: h,
 					awayClubId: a,
 				});
+				// Results inside the PRD ranges, the stronger club (lower id) favoured:
+				// 25% draws, ~44% home wins, ~2.7 goals per match.
+				const k = results.length % 20;
+				let score: [number, number];
+				if (k < 5) score = [1, 1];
+				else if (h < a) score = [2, 1];
+				else score = k < 8 ? [2, 1] : [1, 2];
 				results.push({
 					homeClubId: h,
 					awayClubId: a,
-					homeGoals: h < a ? 2 : 1,
-					awayGoals: 1,
+					homeGoals: score[0],
+					awayGoals: score[1],
 				});
 			}
 			ids.splice(1, 0, ids.pop() ?? 0);
@@ -324,6 +333,61 @@ describe("buildCalibrationReport", () => {
 		});
 		expect(b.lines).toEqual(a.lines);
 		expect(c.lines).not.toEqual(a.lines);
+	});
+});
+
+// Real league with ~3.08 goals per match (gate range ~2.88-3.28): every 3rd home team scores one more.
+const highScoring = (): CalibrationReportInput => {
+	const input = build();
+	return {
+		...input,
+		results: input.results.map((r, i) => ({
+			...r,
+			homeGoals: r.homeGoals + (i % 3 === 0 ? 1 : 0),
+		})),
+	};
+};
+
+describe("league goal range in the report", () => {
+	const goalsLine = (lines: string[]) =>
+		lines.find((l) => l.startsWith("gole/mecz")) ?? "";
+	const run = (logBaseGoals: number) =>
+		buildCalibrationReport(highScoring(), {
+			seasons: SEASONS,
+			now: fixedNow,
+			model: { ...CALIBRATED_MATCH, logBaseGoals },
+		});
+
+	it("passes the goals gate when the simulation is within 0.2 of the real league", () => {
+		const r = run(-0.05);
+		expect(goalsLine(r.lines)).toMatch(/2\.9\d\s+3\.08\s+2\.88–3\.28 PASS$/);
+		expect(r.lines[r.lines.length - 1]).not.toMatch(/goalsPerMatch/);
+	}, 15_000);
+
+	it("fails the goals gate when the simulation is outside real ± 0.2", () => {
+		const r = run(-0.1);
+		expect(goalsLine(r.lines)).toMatch(/2\.8\d\s+3\.08\s+2\.88–3\.28 FAIL$/);
+		expect(r.lines[r.lines.length - 1]).toMatch(/^→ FAIL \(.*goalsPerMatch/);
+	}, 15_000);
+
+	it("labels the range column 'zakres'", () => {
+		expect(run(-0.05).lines[1]).toContain("zakres");
+	}, 15_000);
+});
+
+describe("leagueRange", () => {
+	it("real value ± tolerance when the league has results", () => {
+		expect(leagueRange(3.1, 0.2, GOALS_RANGE)).toEqual([2.9, 3.3]);
+		expect(leagueRange(44, 5, [40, 48])).toEqual([39, 49]);
+	});
+
+	it("falls back to the PRD range without results", () => {
+		expect(leagueRange(null, 0.2, GOALS_RANGE)).toEqual(GOALS_RANGE);
+		expect(leagueRange(Number.NaN, 5, [22, 28])).toEqual([22, 28]);
+	});
+
+	it("rounds to 2 decimals", () => {
+		expect(leagueRange(2.8763, 0.2, GOALS_RANGE)).toEqual([2.68, 3.08]);
 	});
 });
 

@@ -23,12 +23,31 @@ import {
 } from "./season";
 import { DEFAULT_TACTIC, type Tactic } from "./tactics";
 
-/** PRD ranges (inclusive). */
+/** PRD ranges (inclusive); fallback for a league without real results. */
 export const GOALS_RANGE: readonly [number, number] = [2.5, 2.9];
 export const HOME_WIN_PCT_RANGE: readonly [number, number] = [40, 48];
 export const DRAW_PCT_RANGE: readonly [number, number] = [22, 28];
 export const POINTS_STD_RANGE: readonly [number, number] = [15, 21];
 export const YELLOWS_PER_MATCH_RANGE: readonly [number, number] = [3.6, 4.8];
+
+/** Tolerance around the real league value, about 2 sigma of one season's noise. */
+export const GOALS_TOLERANCE = 0.2;
+export const HOME_WIN_TOLERANCE_PP = 5;
+export const DRAW_TOLERANCE_PP = 5;
+
+/**
+ * Gate range of a league statistic: real value ± tolerance (2 decimals) when the league has
+ * results, otherwise the fallback (PRD) range.
+ */
+export function leagueRange(
+	real: number | null,
+	tolerance: number,
+	fallback: readonly [number, number],
+): readonly [number, number] {
+	if (real === null || !Number.isFinite(real)) return fallback;
+	const r2 = (x: number) => Math.round(x * 100) / 100;
+	return [r2(real - tolerance), r2(real + tolerance)];
+}
 
 export type CalibrationReportInput = {
 	/** Label printed in the header, e.g. "39/2024". */
@@ -135,6 +154,22 @@ export function buildCalibrationReport(
 	const stdRange = pointsStdRange(
 		input.results.length > 0 ? real.pointsStd : null,
 	);
+	const hasResults = input.results.length > 0;
+	const goalsRange = leagueRange(
+		hasResults ? real.goalsPerMatch : null,
+		GOALS_TOLERANCE,
+		GOALS_RANGE,
+	);
+	const homeWinRange = leagueRange(
+		hasResults ? real.homeWinPct : null,
+		HOME_WIN_TOLERANCE_PP,
+		HOME_WIN_PCT_RANGE,
+	);
+	const drawRange = leagueRange(
+		hasResults ? real.drawPct : null,
+		DRAW_TOLERANCE_PP,
+		DRAW_PCT_RANGE,
+	);
 	const seasonInput: SeasonInput = {
 		fixtures: input.fixtures,
 		squads,
@@ -163,28 +198,28 @@ export function buildCalibrationReport(
 
 	const lines = [
 		`kalibracja ${input.season}: sezonów ${seasons}, seed ${seed}, ${Math.round(elapsed)} ms (${f(seasons > 0 ? elapsed / seasons : 0, 1)} ms/sezon), kluby ${input.clubs.length}`,
-		`${"metryka".padEnd(18)} ${"sim".padStart(7)} ${"real".padStart(7)} ${"PRD".padStart(9)} wynik`,
+		`${"metryka".padEnd(18)} ${"sim".padStart(7)} ${"real".padStart(7)} ${"zakres".padStart(9)} wynik`,
 		row(
 			"gole/mecz",
 			s.goalsPerMatch,
 			real.goalsPerMatch,
-			`${GOALS_RANGE[0]}–${GOALS_RANGE[1]}`,
-			gate("goalsPerMatch", inRange(s.goalsPerMatch, GOALS_RANGE)),
+			`${goalsRange[0]}–${goalsRange[1]}`,
+			gate("goalsPerMatch", inRange(s.goalsPerMatch, goalsRange)),
 		),
 		row(
 			"wygrane gosp. %",
 			s.homeWinPct,
 			real.homeWinPct,
-			`${HOME_WIN_PCT_RANGE[0]}–${HOME_WIN_PCT_RANGE[1]}`,
-			gate("homeWinPct", inRange(s.homeWinPct, HOME_WIN_PCT_RANGE)),
+			`${homeWinRange[0]}–${homeWinRange[1]}`,
+			gate("homeWinPct", inRange(s.homeWinPct, homeWinRange)),
 			1,
 		),
 		row(
 			"remisy %",
 			s.drawPct,
 			real.drawPct,
-			`${DRAW_PCT_RANGE[0]}–${DRAW_PCT_RANGE[1]}`,
-			gate("drawPct", inRange(s.drawPct, DRAW_PCT_RANGE)),
+			`${drawRange[0]}–${drawRange[1]}`,
+			gate("drawPct", inRange(s.drawPct, drawRange)),
 			1,
 		),
 		row("wygrane gości %", s.awayWinPct, real.awayWinPct, "", "info", 1),
