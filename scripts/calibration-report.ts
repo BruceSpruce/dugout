@@ -1,28 +1,38 @@
-// Calibration report: simulated seasons vs. the real league and PRD ranges for one imported (league, season). Read-only.
+// Calibration report: simulated seasons vs. the real league and PRD ranges for one imported (league, season). Read-only unless --fit or --mark-ready.
 //
-// Run:   npm run calibration:report -- --league 39 --season 2024 [--source generated|api [--mark-ready]] [--seasons 100] [--seed 1] [--club <name|apiId>]
+// Run:   npm run calibration:report -- --league 39 --season 2024 [--source generated|api [--fit] [--mark-ready]] [--seasons 100] [--seed 1] [--club <name|apiId>]
 // Needs: DATABASE_URL in .env.
+// --fit (with --source, needs league results): fits strengthBeta and logBaseGoals of the version to the
+//         real goals per match and points spread (30 seasons, seed 2), saves them (also when not
+//         converged: best found) and reports on the saved model. A version with a club below 11
+//         players is skipped and keeps its parameters.
 // --mark-ready (with --source api): sets ready_at of the api version on PASS with every club >= 11
 //         players (new games then use real squads), clears it otherwise and prints why.
-// Exit:  0 pass, 3 a gate failed (league stats, lineup test, or --mark-ready refused), 1 error (usage, unknown club, season not loaded).
+// Exit:  0 pass, 3 a gate failed (league stats, lineup test, --mark-ready refused, or --fit skipped for short squads), 1 error (usage, unknown club, season not loaded, --fit without results).
 
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
-import { buildCalibrationReport } from "../src/engine/calibration-report";
+import { fitMatchModel } from "../src/engine/calibration-fit";
+import {
+	buildCalibrationReport,
+	calibrationFitInput,
+} from "../src/engine/calibration-report";
 import * as schema from "../src/server/db/schema";
 import {
 	findCompetitionSeason,
 	isSquadSource,
+	loadSeasonMatchModel,
 	loadShortSquads,
 	readyDecision,
+	saveSeasonMatchModel,
 	setSeasonReady,
 } from "../src/server/engine-input/competition-season";
 import { loadSeasonInput } from "../src/server/engine-input/season-input";
 import { MIN_SQUAD_SIZE } from "../src/server/game/leagues";
 
 const USAGE =
-	"Usage: npm run calibration:report -- --league 39 --season 2024 [--source generated|api [--mark-ready]] [--seasons 100] [--seed 1] [--club <name|apiId>]";
+	"Usage: npm run calibration:report -- --league 39 --season 2024 [--source generated|api [--fit] [--mark-ready]] [--seasons 100] [--seed 1] [--club <name|apiId>]";
 
 function arg(name: string, fallback?: string): string | undefined {
 	const i = process.argv.indexOf(`--${name}`);
@@ -46,6 +56,11 @@ async function main(): Promise<number> {
 	const seed = Number(arg("seed", "1"));
 	const club = arg("club");
 	const markReady = process.argv.includes("--mark-ready");
+	const fit = process.argv.includes("--fit");
+	if (fit && source === undefined) {
+		console.error("--fit needs --source generated|api");
+		return 1;
+	}
 	if (markReady && source !== "api") {
 		console.error("--mark-ready needs --source api");
 		return 1;
@@ -79,17 +94,38 @@ async function main(): Promise<number> {
 		const short =
 			id === undefined ? [] : await loadShortSquads(db, id, MIN_SQUAD_SIZE);
 		let exitCode: number;
-		if (markReady && short.length > 0) {
+		if ((markReady || fit) && short.length > 0) {
 			exitCode = 3;
 			console.log(
-				`kalibracja ${league}/${season} (api) pominięta: ${short.length} klub(y) bez grywalnej kadry`,
+				`kalibracja ${league}/${season} (${source}) pominięta: ${short.length} klub(y) bez grywalnej kadry`,
 			);
 			console.log("→ FAIL (kadry)");
 		} else {
-			const report = buildCalibrationReport(
-				{ season: `${league}/${season}`, ...input },
-				{ seasons, seed, club },
-			);
+			const reportInput = { season: `${league}/${season}`, ...input };
+			if (fit && id !== undefined) {
+				const { season: fitSeason, target } = calibrationFitInput(reportInput);
+				if (!target) {
+					console.error(
+						`--fit needs league results — ${league}/${season} has none`,
+					);
+					return 1;
+				}
+				const fitted = fitMatchModel(fitSeason, target);
+				await saveSeasonMatchModel(db, id, {
+					strengthBeta: fitted.model.strengthBeta,
+					logBaseGoals: fitted.model.logBaseGoals,
+				});
+				// The report runs on the model as stored.
+				reportInput.model = await loadSeasonMatchModel(db, id);
+				console.log(
+					`model ${league}/${season} ${source}: strengthBeta ${reportInput.model.strengthBeta.toFixed(4)} logBaseGoals ${reportInput.model.logBaseGoals.toFixed(4)} (iteracji ${fitted.iterations}, zbieżne ${fitted.converged ? "tak" : "nie"})`,
+				);
+			}
+			const report = buildCalibrationReport(reportInput, {
+				seasons,
+				seed,
+				club,
+			});
 			const out = report.exitCode === 1 ? console.error : console.log;
 			for (const line of report.lines) out(line);
 			exitCode = report.exitCode;

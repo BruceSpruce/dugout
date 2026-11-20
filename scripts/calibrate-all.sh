@@ -7,6 +7,8 @@
 #                                                  exactly for the leagues that pass (rho informational;
 #                                                  PL has no generated fallback and is not gated);
 #                                                  the gate needs SEASONS >= 100
+#        FIT=1 bash scripts/calibrate-all.sh       also fits and saves strengthBeta/logBaseGoals per version
+#                                                  (--fit) before the report; works with SOURCE=api too
 # Needs: DATABASE_URL in .env, leagues loaded (import:season for PL, open:load, squads:generate;
 #        SOURCE=api also api:link-clubs and import:load per league).
 set -u
@@ -15,6 +17,7 @@ cd "$(dirname "$0")/.." || exit 1
 
 SEASONS="${SEASONS:-100}"
 SOURCE="${SOURCE:-generated}"
+FIT="${FIT:-}"
 if [[ "$SOURCE" != "generated" && "$SOURCE" != "api" ]]; then
 	echo "SOURCE must be generated or api" >&2
 	exit 1
@@ -37,15 +40,19 @@ for entry in $LEAGUES; do
 		calSource=(--source api --mark-ready)
 		attrSource=(--source api)
 	elif [[ " $REAL_SQUADS " == *" $id "* ]]; then
-		calSource=()
+		# PL has only its api version; --fit needs an explicit source (ready_at stays untouched).
+		if [[ -n "$FIT" ]]; then calSource=(--source api); else calSource=(); fi
 		attrSource=()
 	else
 		calSource=(--source generated)
 		attrSource=(--source generated)
 	fi
+	if [[ -n "$FIT" ]]; then calSource+=(--fit); fi
 	cal="$(npm run --silent calibration:report -- --league "$id" --season 2024 "${calSource[@]}" --seasons "$SEASONS" --seed 1 2>&1)"
 	attr="$(npm run --silent attributes:report -- --league "$id" --season 2024 "${attrSource[@]}" 2>&1)"
 	ready="$(printf '%s\n' "$cal" | grep -E '^ready_at ' | sed -E 's/^ready_at [^:]+: //')"
+	# "model <league>/<season> <source>: strengthBeta B logBaseGoals L (iteracji N, zbieżne tak|nie)" (only with --fit).
+	model="$(printf '%s\n' "$cal" | grep -E '^model ' | sed -E 's/^.*strengthBeta ([-0-9.]+) logBaseGoals ([-0-9.]+) \(iteracji ([0-9]+), zbieżne ([a-z]+)\)$/beta=\1 base=\2 iter=\3 conv=\4/')"
 
 	verdict="$(printf '%s\n' "$cal" | grep -E '^→ ' | tail -n 1)"
 	if [[ "$verdict" == "→ PASS" ]]; then
@@ -77,8 +84,8 @@ for entry in $LEAGUES; do
 
 	echo "${id} ${name} calibration=${calibration} rho=${rho:-?}${rhoNote} top6=${top6:-?} ms/season=${ms:-?}" \
 		"| goals=${goals:-?} home%=${home:-?} draws%=${draws:-?} ptsStd=${std:-?} yellows=${yellows:-?}" \
-		"${ready:+| ready_at: ${ready}}"
+		"${model:+| ${model}}${model:+${ready:+ }}${ready:+| ready_at: ${ready}}"
 done
 
-echo "source=${SOURCE} seasons=${SEASONS} result=$([[ $failed -eq 0 ]] && echo PASS || echo FAIL)"
+echo "source=${SOURCE} seasons=${SEASONS}${FIT:+ fit=1} result=$([[ $failed -eq 0 ]] && echo PASS || echo FAIL)"
 exit "$failed"

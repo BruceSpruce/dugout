@@ -100,6 +100,41 @@ function findClub(input: CalibrationReportInput, query: string) {
 	);
 }
 
+function squadsOf(
+	input: Pick<CalibrationReportInput, "players" | "clubs">,
+): Map<number, PlayerAttributes[]> {
+	const squads = new Map<number, PlayerAttributes[]>();
+	for (const c of input.clubs) squads.set(c.clubId, []);
+	for (const a of computeAttributes(input.players)) {
+		const list = squads.get(a.clubId);
+		if (list) list.push(a);
+		else squads.set(a.clubId, [a]);
+	}
+	return squads;
+}
+
+/**
+ * Inputs of the match-model fit (calibration-fit.ts): the season the report simulates and the
+ * real season's goals per match and points spread; target is null without results.
+ */
+export function calibrationFitInput(input: CalibrationReportInput): {
+	season: SeasonInput & { tactics?: Map<number, Tactic> };
+	target: { goalsPerMatch: number; pointsStd: number } | null;
+} {
+	const season = {
+		fixtures: input.fixtures,
+		squads: squadsOf(input),
+		clubs: input.clubs,
+		...(input.tactics ? { tactics: input.tactics } : {}),
+	};
+	if (input.results.length === 0) return { season, target: null };
+	const real = leagueStats(input.results, input.clubs);
+	return {
+		season,
+		target: { goalsPerMatch: real.goalsPerMatch, pointsStd: real.pointsStd },
+	};
+}
+
 export function buildCalibrationReport(
 	input: CalibrationReportInput,
 	opts: CalibrationReportOptions = {},
@@ -120,13 +155,7 @@ export function buildCalibrationReport(
 		return { lines: [`Unknown club: ${opts.club}`], exitCode: 1 };
 	}
 
-	const squads = new Map<number, PlayerAttributes[]>();
-	for (const c of input.clubs) squads.set(c.clubId, []);
-	for (const a of computeAttributes(input.players)) {
-		const list = squads.get(a.clubId);
-		if (list) list.push(a);
-		else squads.set(a.clubId, [a]);
-	}
+	const squads = squadsOf(input);
 
 	const ranking = input.clubs
 		.map((c) => ({
