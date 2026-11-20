@@ -4,6 +4,7 @@ import {
 	isSquadSource,
 	pickCompetitionSeason,
 	pickImportTarget,
+	readyDecision,
 	type SeasonVersion,
 } from "./competition-season";
 
@@ -62,5 +63,28 @@ describe("isSquadSource", () => {
 		expect(isSquadSource("api")).toBe(true);
 		expect(isSquadSource("generated")).toBe(true);
 		expect(isSquadSource("openfootball")).toBe(false);
+	});
+});
+
+describe("readyDecision", () => {
+	const ok = { exitCode: 0, shortSquads: [], minSquad: 11 };
+
+	it("is ready only on a passing report with full squads", () => {
+		expect(readyDecision(ok)).toEqual({ ready: true, reasons: [] });
+	});
+
+	it("is not ready when calibration failed", () => {
+		const d = readyDecision({ ...ok, exitCode: 3 });
+		expect(d.ready).toBe(false);
+		expect(d.reasons).toEqual(["calibration did not pass (exit 3)"]);
+	});
+
+	it("is not ready when a club has no playable squad, even on PASS", () => {
+		const d = readyDecision({
+			...ok,
+			shortSquads: [{ name: "Estrela", players: 0 }],
+		});
+		expect(d.ready).toBe(false);
+		expect(d.reasons).toEqual(["Estrela: 0 players (min 11)"]);
 	});
 });

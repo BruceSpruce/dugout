@@ -52,6 +52,23 @@ export function pickImportTarget(versions: SeasonVersion[]):
 	);
 }
 
+/**
+ * Calibration gate of an "api" version: ready only when the report passed (exit 0) and every club
+ * has a playable squad. `reasons` is empty exactly when `ready`.
+ */
+export function readyDecision(input: {
+	exitCode: number;
+	shortSquads: { name: string; players: number }[];
+	minSquad: number;
+}): { ready: boolean; reasons: string[] } {
+	const reasons: string[] = [];
+	if (input.exitCode !== 0)
+		reasons.push(`calibration did not pass (exit ${input.exitCode})`);
+	for (const c of input.shortSquads)
+		reasons.push(`${c.name}: ${c.players} players (min ${input.minSquad})`);
+	return { ready: reasons.length === 0, reasons };
+}
+
 type Reader = Pick<Db, "execute">;
 
 export async function loadSeasonVersions(
@@ -85,4 +102,43 @@ export async function findCompetitionSeason(
 		await loadSeasonVersions(db, league, season),
 		source,
 	);
+}
+
+/** Clubs of the version's fixtures with fewer than `minSquad` squad members, fewest first. */
+export async function loadShortSquads(
+	db: Reader,
+	competitionSeasonId: number,
+	minSquad: number,
+): Promise<{ name: string; players: number }[]> {
+	const rows = await db.execute<{ name: string; players: number }>(
+		sql`with season_clubs as (
+				select home_club_id as club_id from dugout_fixture where competition_season_id = ${competitionSeasonId}
+				union
+				select away_club_id from dugout_fixture where competition_season_id = ${competitionSeasonId}
+			)
+			select c.name, count(m.player_id)::int as players
+			from season_clubs sc
+			join dugout_club c on c.id = sc.club_id
+			left join dugout_squad_member m
+				on m.competition_season_id = ${competitionSeasonId} and m.club_id = sc.club_id
+			group by c.name
+			having count(m.player_id) < ${minSquad}
+			order by players, c.name`,
+	);
+	return rows.map((r) => ({ name: r.name, players: Number(r.players) }));
+}
+
+/** Sets (ready) or clears `ready_at` of one "api" version; true when the row was updated. */
+export async function setSeasonReady(
+	db: Reader,
+	competitionSeasonId: number,
+	ready: boolean,
+): Promise<boolean> {
+	const rows = await db.execute<{ id: number }>(
+		sql`update dugout_competition_season
+			set ready_at = ${ready ? sql`now()` : sql`null`}
+			where id = ${competitionSeasonId} and squad_source = 'api'
+			returning id`,
+	);
+	return rows.length > 0;
 }

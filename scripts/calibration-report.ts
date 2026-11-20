@@ -1,8 +1,10 @@
 // Calibration report: simulated seasons vs. the real league and PRD ranges for one imported (league, season). Read-only.
 //
-// Run:   npm run calibration:report -- --league 39 --season 2024 [--source generated|api] [--seasons 100] [--seed 1] [--club <name|apiId>]
+// Run:   npm run calibration:report -- --league 39 --season 2024 [--source generated|api [--mark-ready]] [--seasons 100] [--seed 1] [--club <name|apiId>]
 // Needs: DATABASE_URL in .env.
-// Exit:  0 pass, 3 a gate failed (league stats or lineup test), 1 error (usage, unknown club, season not loaded).
+// --mark-ready (with --source api): sets ready_at of the api version on PASS with every club >= 11
+//         players (new games then use real squads), clears it otherwise and prints why.
+// Exit:  0 pass, 3 a gate failed (league stats, lineup test, or --mark-ready refused), 1 error (usage, unknown club, season not loaded).
 
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -12,11 +14,15 @@ import * as schema from "../src/server/db/schema";
 import {
 	findCompetitionSeason,
 	isSquadSource,
+	loadShortSquads,
+	readyDecision,
+	setSeasonReady,
 } from "../src/server/engine-input/competition-season";
 import { loadSeasonInput } from "../src/server/engine-input/season-input";
+import { MIN_SQUAD_SIZE } from "../src/server/game/leagues";
 
 const USAGE =
-	"Usage: npm run calibration:report -- --league 39 --season 2024 [--source generated|api] [--seasons 100] [--seed 1] [--club <name|apiId>]";
+	"Usage: npm run calibration:report -- --league 39 --season 2024 [--source generated|api [--mark-ready]] [--seasons 100] [--seed 1] [--club <name|apiId>]";
 
 function arg(name: string, fallback?: string): string | undefined {
 	const i = process.argv.indexOf(`--${name}`);
@@ -39,6 +45,11 @@ async function main(): Promise<number> {
 	const seasons = Number(arg("seasons", "100"));
 	const seed = Number(arg("seed", "1"));
 	const club = arg("club");
+	const markReady = process.argv.includes("--mark-ready");
+	if (markReady && source !== "api") {
+		console.error("--mark-ready needs --source api");
+		return 1;
+	}
 	if (
 		!Number.isInteger(league) ||
 		!Number.isInteger(season) ||
@@ -58,13 +69,38 @@ async function main(): Promise<number> {
 			console.error("Season not loaded — run npm run import:season first");
 			return 1;
 		}
-		const report = buildCalibrationReport(
-			{ season: `${league}/${season}`, ...input },
-			{ seasons, seed, club },
+		// A version with an empty squad cannot be simulated meaningfully: refuse it before the run.
+		const short =
+			id === undefined ? [] : await loadShortSquads(db, id, MIN_SQUAD_SIZE);
+		let exitCode: number;
+		if (markReady && short.length > 0) {
+			exitCode = 3;
+			console.log(
+				`kalibracja ${league}/${season} (api) pominięta: ${short.length} klub(y) bez grywalnej kadry`,
+			);
+			console.log("→ FAIL (kadry)");
+		} else {
+			const report = buildCalibrationReport(
+				{ season: `${league}/${season}`, ...input },
+				{ seasons, seed, club },
+			);
+			const out = report.exitCode === 1 ? console.error : console.log;
+			for (const line of report.lines) out(line);
+			exitCode = report.exitCode;
+		}
+		if (!markReady || id === undefined || exitCode === 1) return exitCode;
+		const decision = readyDecision({
+			exitCode,
+			shortSquads: short,
+			minSquad: MIN_SQUAD_SIZE,
+		});
+		await setSeasonReady(db, id, decision.ready);
+		console.log(
+			decision.ready
+				? `ready_at ${league}/${season} api: ustawione (nowe gry na prawdziwych kadrach)`
+				: `ready_at ${league}/${season} api: puste — ${decision.reasons.join("; ")}`,
 		);
-		const out = report.exitCode === 1 ? console.error : console.log;
-		for (const line of report.lines) out(line);
-		return report.exitCode;
+		return decision.ready ? 0 : 3;
 	} finally {
 		await conn.end();
 	}

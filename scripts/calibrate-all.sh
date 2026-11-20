@@ -3,12 +3,20 @@
 # One line per league; exit 1 when a league fails calibration or (generated squads) has rho < 0.7.
 #
 # Run:   bash scripts/calibrate-all.sh            (SEASONS=20 bash scripts/calibrate-all.sh for a quick pass)
-# Needs: DATABASE_URL in .env, leagues loaded (import:season for PL, open:load, squads:generate).
+#        SOURCE=api bash scripts/calibrate-all.sh  real-squad versions with --mark-ready: ready_at is set
+#                                                  exactly for the leagues that pass (rho informational)
+# Needs: DATABASE_URL in .env, leagues loaded (import:season for PL, open:load, squads:generate;
+#        SOURCE=api also api:link-clubs and import:load per league).
 set -u
 
 cd "$(dirname "$0")/.." || exit 1
 
 SEASONS="${SEASONS:-100}"
+SOURCE="${SOURCE:-generated}"
+if [[ "$SOURCE" != "generated" && "$SOURCE" != "api" ]]; then
+	echo "SOURCE must be generated or api" >&2
+	exit 1
+fi
 MIN_RHO="0.7"
 # PL (39) has real squads: its rho is informational.
 REAL_SQUADS="39"
@@ -18,8 +26,20 @@ failed=0
 for entry in $LEAGUES; do
 	id="${entry%%:*}"
 	name="${entry#*:}"
-	cal="$(npm run --silent calibration:report -- --league "$id" --season 2024 --seasons "$SEASONS" --seed 1 2>&1)"
-	attr="$(npm run --silent attributes:report -- --league "$id" --season 2024 2>&1)"
+	# PL has only its api version; the others are read by explicit version.
+	if [[ "$SOURCE" == "api" ]]; then
+		calSource=(--source api --mark-ready)
+		attrSource=(--source api)
+	elif [[ " $REAL_SQUADS " == *" $id "* ]]; then
+		calSource=()
+		attrSource=()
+	else
+		calSource=(--source generated)
+		attrSource=(--source generated)
+	fi
+	cal="$(npm run --silent calibration:report -- --league "$id" --season 2024 "${calSource[@]}" --seasons "$SEASONS" --seed 1 2>&1)"
+	attr="$(npm run --silent attributes:report -- --league "$id" --season 2024 "${attrSource[@]}" 2>&1)"
+	ready="$(printf '%s\n' "$cal" | grep -E '^ready_at ' | sed -E 's/^ready_at [^:]+: //')"
 
 	verdict="$(printf '%s\n' "$cal" | grep -E '^→ ' | tail -n 1)"
 	if [[ "$verdict" == "→ PASS" ]]; then
@@ -42,7 +62,7 @@ for entry in $LEAGUES; do
 
 	rhoNote=""
 	if [[ "$calibration" != "PASS" ]]; then failed=1; fi
-	if [[ " $REAL_SQUADS " == *" $id "* ]]; then
+	if [[ "$SOURCE" == "api" || " $REAL_SQUADS " == *" $id "* ]]; then
 		rhoNote=" (info)"
 	elif [[ -z "$rho" ]] || ! awk -v r="$rho" -v m="$MIN_RHO" 'BEGIN { exit !(r >= m) }'; then
 		rhoNote=" (<${MIN_RHO})"
@@ -50,8 +70,9 @@ for entry in $LEAGUES; do
 	fi
 
 	echo "${id} ${name} calibration=${calibration} rho=${rho:-?}${rhoNote} top6=${top6:-?} ms/season=${ms:-?}" \
-		"| goals=${goals:-?} home%=${home:-?} draws%=${draws:-?} ptsStd=${std:-?} yellows=${yellows:-?}"
+		"| goals=${goals:-?} home%=${home:-?} draws%=${draws:-?} ptsStd=${std:-?} yellows=${yellows:-?}" \
+		"${ready:+| ready_at: ${ready}}"
 done
 
-echo "seasons=${SEASONS} result=$([[ $failed -eq 0 ]] && echo PASS || echo FAIL)"
+echo "source=${SOURCE} seasons=${SEASONS} result=$([[ $failed -eq 0 ]] && echo PASS || echo FAIL)"
 exit "$failed"
