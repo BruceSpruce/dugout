@@ -195,7 +195,10 @@ export async function upsert<T extends PgTable>(
 	return { rows, counts };
 }
 
-/** Upserts one squad version of a season; `ready_at` is set by calibration only, never reset here. */
+/**
+ * Upserts one squad version of a season; `ready_at` and the fitted match model are set by
+ * calibration only, never reset here.
+ */
 export function upsertCompetitionSeason(
 	tx: Tx,
 	row: typeof competitionSeason.$inferInsert & { squadSource: string },
@@ -205,7 +208,7 @@ export function upsertCompetitionSeason(
 		competitionSeason,
 		[row],
 		["leagueApiId", "season", "squadSource"],
-		{ keep: ["readyAt"] },
+		{ keep: ["readyAt", "strengthBeta", "logBaseGoals"] },
 	);
 }
 

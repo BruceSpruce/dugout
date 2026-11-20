@@ -4,6 +4,7 @@
 
 import {
 	date,
+	doublePrecision,
 	index,
 	integer,
 	jsonb,
@@ -38,6 +39,9 @@ export const competitionSeason = createTable(
 		squadSource: text("squad_source").notNull().default("generated"),
 		// Set on an "api" version once it passed calibration; new games pick it then.
 		readyAt: timestamp("ready_at", { withTimezone: true }),
+		// Match model fitted to the real season by calibration; null = MATCH_MODEL value.
+		strengthBeta: doublePrecision("strength_beta"),
+		logBaseGoals: doublePrecision("log_base_goals"),
 	},
 	(t) => [
 		unique("competition_season_league_season_source_uq").on(

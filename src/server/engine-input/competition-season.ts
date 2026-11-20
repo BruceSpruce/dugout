@@ -4,6 +4,7 @@
 
 import { sql } from "drizzle-orm";
 
+import { MATCH_MODEL, type MatchModel } from "~/engine/match";
 import type { Db } from "~/import/api-football/load";
 
 export const SQUAD_SOURCES = ["generated", "api"] as const;
@@ -142,6 +143,57 @@ export async function setSeasonReady(
 		sql`update dugout_competition_season
 			set ready_at = ${ready ? sql`now()` : sql`null`}
 			where id = ${competitionSeasonId} and squad_source = 'api'
+			returning id`,
+	);
+	return rows.length > 0;
+}
+
+export type SeasonModelParams = {
+	strengthBeta: number | null;
+	logBaseGoals: number | null;
+};
+
+/**
+ * Match model of a version: the fitted columns, each falling back to MATCH_MODEL when null;
+ * homeAdvantage and drawRho are always the global ones.
+ */
+export function seasonMatchModel(row: SeasonModelParams): MatchModel {
+	return {
+		...MATCH_MODEL,
+		strengthBeta: row.strengthBeta ?? MATCH_MODEL.strengthBeta,
+		logBaseGoals: row.logBaseGoals ?? MATCH_MODEL.logBaseGoals,
+	};
+}
+
+/** Match model of one version (MATCH_MODEL when the row does not exist or is not fitted). */
+export async function loadSeasonMatchModel(
+	db: Reader,
+	competitionSeasonId: number,
+): Promise<MatchModel> {
+	const rows = await db.execute<{
+		strength_beta: number | null;
+		log_base_goals: number | null;
+	}>(
+		sql`select strength_beta, log_base_goals from dugout_competition_season
+			where id = ${competitionSeasonId}`,
+	);
+	const r = rows[0];
+	return seasonMatchModel({
+		strengthBeta: r?.strength_beta == null ? null : Number(r.strength_beta),
+		logBaseGoals: r?.log_base_goals == null ? null : Number(r.log_base_goals),
+	});
+}
+
+/** Stores the fitted match model of one version; true when the row was updated. */
+export async function saveSeasonMatchModel(
+	db: Reader,
+	competitionSeasonId: number,
+	params: { strengthBeta: number; logBaseGoals: number },
+): Promise<boolean> {
+	const rows = await db.execute<{ id: number }>(
+		sql`update dugout_competition_season
+			set strength_beta = ${params.strengthBeta}, log_base_goals = ${params.logBaseGoals}
+			where id = ${competitionSeasonId}
 			returning id`,
 	);
 	return rows.length > 0;

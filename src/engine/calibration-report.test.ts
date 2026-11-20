@@ -165,6 +165,28 @@ describe("buildCalibrationReport", () => {
 		expect(last).toMatch(/^→ FAIL \(.*goalsPerMatch/);
 	});
 
+	it("simulates with the input's model, which opts.model overrides", () => {
+		const inflated: MatchModel = {
+			logBaseGoals: 1.5,
+			homeAdvantage: 0.22,
+			strengthBeta: 0.02,
+			drawRho: 0,
+		};
+		const input = { ...build(), model: inflated };
+		const opts = { seasons: SEASONS, now: fixedNow };
+		const own = buildCalibrationReport(input, opts);
+		expect(own.lines[own.lines.length - 1]).toMatch(
+			/^→ FAIL \(.*goalsPerMatch/,
+		);
+		const overridden = buildCalibrationReport(input, {
+			...opts,
+			model: CALIBRATED_MATCH,
+		});
+		expect(overridden.lines[overridden.lines.length - 1]).not.toMatch(
+			/goalsPerMatch/,
+		);
+	}, 15_000);
+
 	it("passes all gates for a calibrated model on a 20-club league", () => {
 		const r = buildCalibrationReport(build(), {
 			seasons: SEASONS,

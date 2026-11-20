@@ -9,6 +9,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
 import { buildLiveCalibrationReport } from "../src/engine/live-calibration";
+import { LIVE_MODEL } from "../src/engine/live-match";
 import * as schema from "../src/server/db/schema";
 import {
 	findCompetitionSeason,
@@ -60,7 +61,7 @@ async function main(): Promise<number> {
 		}
 		const report = buildLiveCalibrationReport(
 			{ season: `${league}/${season}`, ...input },
-			{ matches, seed },
+			{ matches, seed, model: { ...LIVE_MODEL, match: input.model } },
 		);
 		for (const line of report.lines) console.log(line);
 		return report.exitCode;

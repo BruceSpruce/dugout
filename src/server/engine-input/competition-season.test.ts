@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 
+import { MATCH_MODEL } from "~/engine/match";
 import {
 	isSquadSource,
 	pickCompetitionSeason,
 	pickImportTarget,
 	readyDecision,
 	type SeasonVersion,
+	seasonMatchModel,
 } from "./competition-season";
 
 const generated: SeasonVersion = {
@@ -89,5 +91,35 @@ describe("readyDecision", () => {
 		});
 		expect(d.ready).toBe(false);
 		expect(d.reasons).toEqual(["Estrela: 0 players (min 11)"]);
+	});
+});
+
+describe("seasonMatchModel", () => {
+	it("falls back to MATCH_MODEL for empty columns", () => {
+		expect(
+			seasonMatchModel({ strengthBeta: null, logBaseGoals: null }),
+		).toEqual(MATCH_MODEL);
+	});
+
+	it("overrides each fitted column independently", () => {
+		expect(
+			seasonMatchModel({ strengthBeta: 0.035, logBaseGoals: null }),
+		).toEqual({ ...MATCH_MODEL, strengthBeta: 0.035 });
+		expect(
+			seasonMatchModel({ strengthBeta: null, logBaseGoals: 0.04 }),
+		).toEqual({
+			...MATCH_MODEL,
+			logBaseGoals: 0.04,
+		});
+	});
+
+	it("keeps homeAdvantage and drawRho global", () => {
+		const m = seasonMatchModel({ strengthBeta: 0.04, logBaseGoals: 0.1 });
+		expect(m).toEqual({
+			strengthBeta: 0.04,
+			logBaseGoals: 0.1,
+			homeAdvantage: MATCH_MODEL.homeAdvantage,
+			drawRho: MATCH_MODEL.drawRho,
+		});
 	});
 });

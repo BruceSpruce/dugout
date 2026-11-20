@@ -39,6 +39,8 @@ export type CalibrationReportInput = {
 	fixtures: SeasonFixture[];
 	/** Tactic per club id (coach formations); missing = DEFAULT_TACTIC. */
 	tactics?: Map<number, Tactic>;
+	/** Match model of the season version; `opts.model` overrides it, missing = MATCH_MODEL. */
+	model?: MatchModel;
 };
 
 /**
@@ -86,8 +88,9 @@ export function buildCalibrationReport(
 	const seasons = opts.seasons ?? 100;
 	const seed = opts.seed ?? 1;
 	const now = opts.now ?? (() => performance.now());
+	const model = opts.model ?? input.model;
 	const modelOpts = {
-		...(opts.model ? { model: opts.model } : {}),
+		...(model ? { model } : {}),
 		...(opts.stateModel ? { stateModel: opts.stateModel } : {}),
 		...(input.tactics ? { tactics: input.tactics } : {}),
 	};
