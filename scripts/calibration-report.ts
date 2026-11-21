@@ -61,6 +61,11 @@ async function main(): Promise<number> {
 		console.error("--fit needs --source generated|api");
 		return 1;
 	}
+	if (fit && club !== undefined) {
+		// The fit is per league and writes to the DB before the report validates --club.
+		console.error("--fit fits the whole league — drop --club");
+		return 1;
+	}
 	if (markReady && source !== "api") {
 		console.error("--mark-ready needs --source api");
 		return 1;
@@ -108,6 +113,8 @@ async function main(): Promise<number> {
 					console.error(
 						`--fit needs league results — ${league}/${season} has none`,
 					);
+					// No fit means no gate: a stale ready_at must not survive it.
+					if (markReady) await setSeasonReady(db, id, false);
 					return 1;
 				}
 				const fitted = fitMatchModel(fitSeason, target);

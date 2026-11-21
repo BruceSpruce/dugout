@@ -126,6 +126,20 @@ const injured = (matches: number): PlayerState => ({
 const errorOf = (r: { ok: boolean; error?: AppErrorData }) =>
 	r.ok ? null : (r.error ?? null);
 
+describe("startRound: model meczu wersji sezonu (real-squad-calibration p4)", () => {
+	it("zapisuje matchModel w setup, a mecze tla graja tym modelem", () => {
+		const w = world();
+		const fitted = { ...MATCH_MODEL, strengthBeta: 0.09, logBaseGoals: 0.4 };
+		const base = started(baseInput(w));
+		const row = started(baseInput(w, { matchModel: fitted }));
+		expect(base.setup.matchModel).toEqual(MATCH_MODEL);
+		expect(row.setup.matchModel).toEqual(fitted);
+		const goals = (r: LiveMatchRow) =>
+			r.background.matches.map((m) => [m.homeGoals, m.awayGoals]);
+		expect(goals(row)).not.toEqual(goals(base));
+	});
+});
+
 describe("startRound", () => {
 	it("bez zapisanego skladu: AI z dostepnych zawodnikow (kontuzjowany pominiety)", () => {
 		const w = world();
@@ -243,8 +257,10 @@ describe("advanceMatch / applyChange", () => {
 		const w = world();
 		const row = atMinute(started(baseInput(w)), 60);
 		const out = row.setup.home.eleven[10]?.playerId ?? -1;
-		const inId = row.setup.home.bench[0]?.playerId ?? -1;
 		const live = playLive(row.setup, row.seed, row.changes, 60);
+		// A player still on the bench at 60' (bench[0] of the setup may already have come on
+		// for an injured one, depending on player ids).
+		const inId = live.sides.home.bench[0] ?? -1;
 		const onPitch = live.onPitch.home.some((s) => s.playerId === out);
 		const r = applyChange(row, { kind: "sub", out, in: inId });
 		if (onPitch) {
@@ -613,19 +629,5 @@ describe("validateAvailability", () => {
 				reason: { code: "unavailableInjury", params: { n: 5 } },
 			},
 		});
-	});
-});
-
-describe("startRound: model meczu wersji sezonu (real-squad-calibration p4)", () => {
-	it("zapisuje matchModel w setup, a mecze tla graja tym modelem", () => {
-		const w = world();
-		const fitted = { ...MATCH_MODEL, strengthBeta: 0.09, logBaseGoals: 0.4 };
-		const base = started(baseInput(w));
-		const row = started(baseInput(w, { matchModel: fitted }));
-		expect(base.setup.matchModel).toEqual(MATCH_MODEL);
-		expect(row.setup.matchModel).toEqual(fitted);
-		const goals = (r: LiveMatchRow) =>
-			r.background.matches.map((m) => [m.homeGoals, m.awayGoals]);
-		expect(goals(row)).not.toEqual(goals(base));
 	});
 });

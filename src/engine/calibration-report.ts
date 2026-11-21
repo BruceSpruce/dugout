@@ -223,11 +223,11 @@ export function buildCalibrationReport(
 		pf: string,
 		d = 2,
 	) =>
-		`${label.padEnd(18)} ${f(simV, d).padStart(7)} ${(Number.isNaN(realV) ? "—" : f(realV, d)).padStart(7)} ${range.padStart(9)} ${pf}`;
+		`${label.padEnd(18)} ${f(simV, d).padStart(7)} ${(Number.isNaN(realV) ? "—" : f(realV, d)).padStart(7)} ${range.padStart(11)} ${pf}`;
 
 	const lines = [
 		`kalibracja ${input.season}: sezonów ${seasons}, seed ${seed}, ${Math.round(elapsed)} ms (${f(seasons > 0 ? elapsed / seasons : 0, 1)} ms/sezon), kluby ${input.clubs.length}`,
-		`${"metryka".padEnd(18)} ${"sim".padStart(7)} ${"real".padStart(7)} ${"zakres".padStart(9)} wynik`,
+		`${"metryka".padEnd(18)} ${"sim".padStart(7)} ${"real".padStart(7)} ${"zakres".padStart(11)} wynik`,
 		row(
 			"gole/mecz",
 			s.goalsPerMatch,

@@ -144,4 +144,16 @@ describe("fitMatchModel", () => {
 		expect(fit.iterations).toBe(5);
 		expect(fit.model.strengthBeta).toBe(BETA_RANGE[1]);
 	}, 30_000);
+
+	it("stops without a step when the simulation scores no goals", () => {
+		const fit = fitMatchModel(
+			input,
+			{ goalsPerMatch: 2.7, pointsStd: 9 },
+			{ ...opts, base: { ...MATCH_MODEL, logBaseGoals: -50 } },
+		);
+		expect(fit.sim.goalsPerMatch).toBe(0);
+		expect(fit.converged).toBe(false);
+		expect(fit.iterations).toBe(1);
+		expect(fit.model.logBaseGoals).toBe(-50);
+	}, 30_000);
 });

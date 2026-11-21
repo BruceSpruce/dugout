@@ -62,8 +62,10 @@ export function fitMatchModel(
 		| { beta: number; logBaseGoals: number; lnGoals: number }
 		| undefined;
 	let best: (FitResult & { error: number }) | undefined;
+	let iterations = 0;
 
 	for (let i = 1; i <= maxIterations; i++) {
+		iterations = i;
 		const model: MatchModel = { ...base, strengthBeta: beta, logBaseGoals };
 		const { stats } = simulateSeasons(input, seasons, seed, {
 			model,
@@ -133,12 +135,15 @@ export function fitMatchModel(
 						[1, 4],
 					)
 				: 1;
+		const logBaseBefore = logBaseGoals;
 		if (sim.goalsPerMatch > 0 && target.goalsPerMatch > 0) {
 			gPrev = { beta, logBaseGoals, lnGoals: h + logBaseGoals };
 			logBaseGoals +=
 				Math.log(target.goalsPerMatch / sim.goalsPerMatch) / damp -
 				hSlope * (next - beta);
 		}
+		// No step (e.g. zero simulated goals): the next evaluation would repeat this one.
+		if (next === beta && logBaseGoals === logBaseBefore) break;
 		if (next !== beta) hPrev = { beta, h };
 		beta = next;
 	}
@@ -147,7 +152,7 @@ export function fitMatchModel(
 	return {
 		model: best.model,
 		sim: best.sim,
-		iterations: maxIterations,
+		iterations,
 		converged: false,
 	};
 }
