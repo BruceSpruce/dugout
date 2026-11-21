@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { PlayerAttributes, Position } from "~/engine/attributes";
 import { playLive } from "~/engine/live-match";
+import { MATCH_MODEL } from "~/engine/match";
 import { freshState, type PlayerState } from "~/engine/player-state";
 import type { AppErrorData } from "~/server/app-error";
 import { aiProposal, validateAvailability } from "./lineup";
@@ -101,6 +102,7 @@ const baseInput = (
 	lineup: null,
 	existing: null,
 	seed: 42,
+	matchModel: MATCH_MODEL,
 	...over,
 });
 
@@ -611,5 +613,19 @@ describe("validateAvailability", () => {
 				reason: { code: "unavailableInjury", params: { n: 5 } },
 			},
 		});
+	});
+});
+
+describe("startRound: model meczu wersji sezonu (real-squad-calibration p4)", () => {
+	it("zapisuje matchModel w setup, a mecze tla graja tym modelem", () => {
+		const w = world();
+		const fitted = { ...MATCH_MODEL, strengthBeta: 0.09, logBaseGoals: 0.4 };
+		const base = started(baseInput(w));
+		const row = started(baseInput(w, { matchModel: fitted }));
+		expect(base.setup.matchModel).toEqual(MATCH_MODEL);
+		expect(row.setup.matchModel).toEqual(fitted);
+		const goals = (r: LiveMatchRow) =>
+			r.background.matches.map((m) => [m.homeGoals, m.awayGoals]);
+		expect(goals(row)).not.toEqual(goals(base));
 	});
 });

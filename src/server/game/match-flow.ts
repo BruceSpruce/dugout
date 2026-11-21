@@ -7,6 +7,7 @@ import type { PlayerAttributes } from "~/engine/attributes";
 import {
 	FULL_TIME,
 	injuryAutoSubs,
+	LIVE_MODEL,
 	type LiveChange,
 	type LiveEventKind,
 	type LiveSetup,
@@ -16,6 +17,7 @@ import {
 	validateChange,
 } from "~/engine/live-match";
 import { type OwnLineup, prepareRound } from "~/engine/live-round";
+import type { MatchModel } from "~/engine/match";
 import type { PlayerState, RedCard } from "~/engine/player-state";
 import { createRng } from "~/engine/rng";
 import type { FormationId, Role, Style, Tactic } from "~/engine/tactics";
@@ -138,6 +140,8 @@ export type StartInput = {
 	tactics?: Map<number, Tactic>;
 	/** Last round of the season (yellow-card ban cutoffs); missing = 38. */
 	totalRounds?: number;
+	/** Match model of the game's season version (loadSeasonMatchModel); stored in the live setup. */
+	matchModel: MatchModel;
 };
 
 /**
@@ -186,7 +190,7 @@ export function startRound(
 		input.clubId,
 		ownLineup,
 		createRng(input.seed),
-		undefined,
+		{ ...LIVE_MODEL, match: input.matchModel },
 		{ tactics: input.tactics, totalRounds: input.totalRounds },
 	);
 
@@ -208,7 +212,7 @@ export function startRound(
 			seasonNo: input.seasonNo,
 			round: prepared.round,
 			seed: prepared.seed,
-			setup: prepared.setup,
+			setup: { ...prepared.setup, matchModel: input.matchModel },
 			background: {
 				matches: prepared.background.map((b) => ({
 					fixtureId: b.fixture.fixtureId,

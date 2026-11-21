@@ -99,6 +99,12 @@ export type LiveSetup = {
 	states: Record<number, PlayerState>;
 	/** Rounds in the season (yellow-card ban cutoffs); missing in rows stored before it = 38. */
 	totalRounds?: number;
+	/**
+	 * Match model the match started with (the version's fitted model); every replay uses it, so a
+	 * later refit of the league does not change a match in progress. Missing = the caller's
+	 * `model.match` (rows stored before it played MATCH_MODEL).
+	 */
+	matchModel?: MatchModel;
 };
 
 export type LiveChange =
@@ -328,12 +334,15 @@ class Replay {
 	readonly home: SideState;
 	readonly away: SideState;
 	readonly goals: { home: GoalCandidate[]; away: GoalCandidate[] };
+	/** setup.matchModel ?? model.match. */
+	readonly match: MatchModel;
 
 	constructor(
 		readonly setup: LiveSetup,
 		readonly seed: number,
 		readonly model: LiveModel,
 	) {
+		this.match = setup.matchModel ?? model.match;
 		for (const team of [setup.home, setup.away]) {
 			for (const p of [...team.eleven, ...team.bench]) {
 				if (!p) continue;
@@ -350,14 +359,14 @@ class Replay {
 		}
 		const r0home = this.ratings(this.home, 0);
 		const r0away = this.ratings(this.away, 0);
-		const lambda0 = expectedGoalsRatings(r0home, r0away, model.match);
+		const lambda0 = expectedGoalsRatings(r0home, r0away, this.match);
 		this.home.lambda0 = lambda0.home;
 		this.away.lambda0 = lambda0.away;
 		const kickoff = simulateMatchRatings(
 			r0home,
 			r0away,
 			streamOf(seed, STREAM_SCORE),
-			model.match,
+			this.match,
 		);
 		this.goals = {
 			home: this.candidates("home", kickoff.homeGoals, lambda0.home),
@@ -490,7 +499,7 @@ class Replay {
 		return expectedGoalsRatings(
 			this.ratings(this.home, minute),
 			this.ratings(this.away, minute),
-			this.model.match,
+			this.match,
 		);
 	}
 

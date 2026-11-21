@@ -18,7 +18,12 @@ import {
 	playLive,
 	validateChange,
 } from "./live-match";
-import { expectedGoalsRatings, scoreProbabilities } from "./match";
+import {
+	expectedGoalsRatings,
+	MATCH_MODEL,
+	type MatchModel,
+	scoreProbabilities,
+} from "./match";
 import { STATE_MODEL } from "./player-state";
 import type { SeasonFixture } from "./season";
 import { DEFAULT_TACTIC, FORMATIONS, teamRatings } from "./tactics";
@@ -173,6 +178,66 @@ describe("determinizm i stabilnosc (1.2)", () => {
 		expect(full.finished).toBe(true);
 		expect(full.events.at(-1)?.kind).toBe("full-time");
 		expect(full.events.some((e) => e.kind === "half-time")).toBe(true);
+	});
+});
+
+describe("model meczu z setupu (real-squad-calibration p4)", () => {
+	const STRONG = teamOf(LEAGUE.squads, 20);
+	const WEAK = teamOf(LEAGUE.squads, 1);
+	const withModel = (setup: LiveSetup, matchModel: MatchModel): LiveSetup => ({
+		...setup,
+		matchModel,
+	});
+	const homeWinShare = (setup: LiveSetup, seeds: number): number => {
+		let wins = 0;
+		for (let seed = 1; seed <= seeds; seed++) {
+			const { score } = playLive(setup, seed, [], 90);
+			if (score.home > score.away) wins++;
+		}
+		return wins / seeds;
+	};
+
+	it("brak matchModel = MATCH_MODEL: zapis sprzed zmiany odtwarza sie identycznie", () => {
+		for (let seed = 1; seed <= 30; seed++) {
+			const changes = [sub(60, starter(H, 9), benchAt(H, 0))];
+			expect(
+				playLive(withModel(setupOf(H, A), MATCH_MODEL), seed, changes, 90),
+			).toEqual(playLive(setupOf(H, A), seed, changes, 90));
+		}
+	});
+
+	it("setup.matchModel wygrywa z model.match (rozegrany mecz nie zmienia sie po kalibracji)", () => {
+		const fitted: MatchModel = {
+			...MATCH_MODEL,
+			strengthBeta: 0.035,
+			logBaseGoals: 0.05,
+		};
+		const setup = withModel(setupOf(H, A), fitted);
+		for (let seed = 1; seed <= 30; seed++) {
+			const own = playLive(setup, seed, [], 90);
+			expect(
+				playLive(setup, seed, [], 90, {
+					...LIVE_MODEL,
+					match: { ...MATCH_MODEL, strengthBeta: 0.09 },
+				}),
+			).toEqual(own);
+			expect(
+				playLive(setupOf(H, A), seed, [], 90, { ...LIVE_MODEL, match: fitted }),
+			).toEqual(own);
+		}
+	});
+
+	it("inna beta w setupie daje inny rozklad wynikow", () => {
+		const setup = setupOf(STRONG, WEAK, null);
+		const low = homeWinShare(
+			withModel(setup, { ...MATCH_MODEL, strengthBeta: 0.02 }),
+			600,
+		);
+		const high = homeWinShare(
+			withModel(setup, { ...MATCH_MODEL, strengthBeta: 0.09 }),
+			600,
+		);
+		expect(high - low).toBeGreaterThan(0.15);
 	});
 });
 
