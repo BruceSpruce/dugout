@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 
 import type { FixtureResult } from "~/engine/club-strength";
 import type { Db } from "~/import/api-football/load";
+import { loadCareer } from "./load-career";
 import { loadSeasonClubs } from "./load-round-screen";
 import type { StandingsGoal } from "./standings";
 
@@ -19,28 +20,18 @@ export type SeasonGame = {
 	}[];
 };
 
-/** The game's club, current season and the clubs of its competition season; null when no game. */
+/** The human's club, the current season and the clubs of the human's league; null when no game. */
 export async function loadSeasonGame(
 	db: Db,
 	gameId: number,
 ): Promise<SeasonGame | null> {
-	const rows = await db.execute<{
-		club_id: number;
-		season_no: number;
-		competition_season_id: number;
-		league_api_id: number;
-	}>(
-		sql`select g.club_id, g.season_no, g.competition_season_id, s.league_api_id
-			from dugout_game g join dugout_competition_season s on s.id = g.competition_season_id
-			where g.id = ${gameId}`,
-	);
-	const g = rows[0];
-	if (!g) return null;
-	const clubs = await loadSeasonClubs(db, g.competition_season_id);
+	const career = await loadCareer(db, gameId);
+	if (!career) return null;
+	const clubs = await loadSeasonClubs(db, career.human.competitionSeasonId);
 	return {
-		clubId: g.club_id,
-		seasonNo: g.season_no,
-		leagueApiId: g.league_api_id,
+		clubId: career.human.clubId,
+		seasonNo: career.seasonNo,
+		leagueApiId: career.human.leagueApiId,
 		clubs,
 	};
 }

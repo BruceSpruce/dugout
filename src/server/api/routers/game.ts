@@ -1,22 +1,16 @@
-import { desc, eq, inArray, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { bestElevenFor, teamRatings } from "~/engine/tactics";
+import { LOCALE_COOKIE, resolveLocale } from "~/i18n/locale";
 import {
 	appTRPCError,
 	createTRPCRouter,
 	publicProcedure,
 } from "~/server/api/trpc";
 import { appError } from "~/server/app-error";
-import {
-	club,
-	coach,
-	competitionSeason,
-	game,
-	gameLineup,
-} from "~/server/db/schema";
+import { game, gameLineup } from "~/server/db/schema";
 import { zonesFor } from "~/server/game/league-zones";
-import { loadLeagues } from "~/server/game/leagues";
 import {
 	aiProposal,
 	FORMATION_IDS,
@@ -28,9 +22,11 @@ import {
 	validateLineup,
 } from "~/server/game/lineup";
 import {
-	loadRoundScreenInput,
-	loadSeasonClubs,
-} from "~/server/game/load-round-screen";
+	createCareer,
+	loadCareerList,
+	loadWorldClubs,
+} from "~/server/game/load-career";
+import { loadRoundScreenInput } from "~/server/game/load-round-screen";
 import {
 	loadCompletedResults,
 	loadSeasonGame,
@@ -44,6 +40,9 @@ import {
 	seasonSummary,
 } from "~/server/game/season-summary";
 import { buildStandings } from "~/server/game/standings";
+import { POOL_TIER } from "~/server/game/world";
+import en from "../../../../messages/en.json";
+import pl from "../../../../messages/pl.json";
 
 const gameNotFound = () => appTRPCError("NOT_FOUND", appError("gameNotFound"));
 const MAX_INT = 2147483647;
@@ -53,101 +52,57 @@ const formationInput = z.enum(FORMATION_IDS);
 const styleInput = z.enum(STYLE_IDS);
 const bench = z.array(id).max(9);
 
-const seasonNotLoaded = () =>
-	appTRPCError("NOT_FOUND", appError("seasonNotLoaded"));
+const MAX_COACH_NAME = 60;
+
+/** The default coach name in the request's language (locale cookie, else Accept-Language). */
+function defaultCoachName(headers: Headers): string {
+	const cookie = headers
+		.get("cookie")
+		?.split(";")
+		.map((c) => c.trim().split("="))
+		.find(([k]) => k === LOCALE_COOKIE)?.[1];
+	const locale = resolveLocale(cookie, headers.get("accept-language"));
+	return (locale === "pl" ? pl : en).career.defaultCoachName;
+}
 
 export const gameRouter = createTRPCRouter({
-	leagues: publicProcedure.query(({ ctx }) => loadLeagues(ctx.db)),
-
-	clubs: publicProcedure
-		.input(z.object({ competitionSeasonId: id }))
-		.query(async ({ ctx, input }) => {
-			const [season] = await ctx.db
-				.select({ id: competitionSeason.id })
-				.from(competitionSeason)
-				.where(eq(competitionSeason.id, input.competitionSeasonId));
-			if (!season) {
-				throw seasonNotLoaded();
-			}
-			const clubs = await loadSeasonClubs(ctx.db, season.id);
-			const coaches =
-				clubs.length > 0
-					? await ctx.db
-							.select({
-								clubId: coach.clubId,
-								name: coach.name,
-								formation: coach.formation,
-							})
-							.from(coach)
-							.where(
-								inArray(
-									coach.clubId,
-									clubs.map((c) => c.clubId),
-								),
-							)
-					: [];
-			const coachOf = new Map(coaches.map((c) => [c.clubId, c]));
-			return clubs.map((c) => {
-				const k = coachOf.get(c.clubId);
-				return {
-					...c,
-					coach: k ? { name: k.name, formation: k.formation } : null,
-				};
-			});
-		}),
-
-	create: publicProcedure
-		.input(z.object({ competitionSeasonId: id, clubId: id }))
-		.mutation(async ({ ctx, input }) => {
-			const leagues = await loadLeagues(ctx.db);
-			const league = leagues.find(
-				(l) => l.competitionSeasonId === input.competitionSeasonId,
-			);
-			if (!league) {
-				throw seasonNotLoaded();
-			}
-			if (!league.playable) {
-				throw appTRPCError("BAD_REQUEST", appError("leagueNoSquads"));
-			}
-			const clubs = await loadSeasonClubs(ctx.db, league.competitionSeasonId);
-			if (!clubs.some((c) => c.clubId === input.clubId)) {
-				throw appTRPCError("BAD_REQUEST", appError("clubNotInSeason"));
-			}
-			const [created] = await ctx.db
-				.insert(game)
-				.values({
-					competitionSeasonId: league.competitionSeasonId,
-					clubId: input.clubId,
-				})
-				.returning({ id: game.id });
-			if (!created) {
-				throw appTRPCError(
-					"INTERNAL_SERVER_ERROR",
-					appError("gameCreateFailed"),
-				);
-			}
-			return { gameId: created.id };
-		}),
-
-	list: publicProcedure.query(async ({ ctx }) => {
-		const rows = await ctx.db
-			.select({
-				gameId: game.id,
-				clubName: club.name,
-				leagueName: competitionSeason.name,
-				seasonNo: game.seasonNo,
-				currentRound: game.currentRound,
-				createdAt: game.createdAt,
-			})
-			.from(game)
-			.innerJoin(club, eq(club.id, game.clubId))
-			.innerJoin(
-				competitionSeason,
-				eq(competitionSeason.id, game.competitionSeasonId),
-			)
-			.orderBy(desc(game.createdAt), desc(game.id));
-		return rows;
+	/** Clubs of tiers 1-4 of the career world (by tier) with their coach; worldNotLoaded otherwise. */
+	worldClubs: publicProcedure.query(async ({ ctx }) => {
+		const loaded = await loadWorldClubs(ctx.db);
+		if (!loaded.ok) throw appTRPCError("NOT_FOUND", loaded.error);
+		return loaded.world.filter((c) => c.tier < POOL_TIER);
 	}),
+
+	/**
+	 * Creates a career: without `clubId` at a random League Two club; `coachName` empty = the
+	 * translated default ("Ty" / "You") of the request's language.
+	 */
+	create: publicProcedure
+		.input(
+			z.object({
+				clubId: id.optional(),
+				coachName: z.string().trim().max(MAX_COACH_NAME).optional(),
+			}),
+		)
+		.mutation(async ({ ctx, input }) => {
+			const created = await createCareer(ctx.db, {
+				clubId: input.clubId,
+				coachName: input.coachName || defaultCoachName(ctx.headers),
+				rng: Math.random,
+			});
+			if (!created.ok) {
+				const status =
+					created.error.code === "worldNotLoaded"
+						? "NOT_FOUND"
+						: created.error.code === "clubNotInWorld"
+							? "BAD_REQUEST"
+							: "INTERNAL_SERVER_ERROR";
+				throw appTRPCError(status, created.error);
+			}
+			return { gameId: created.gameId };
+		}),
+
+	list: publicProcedure.query(({ ctx }) => loadCareerList(ctx.db)),
 
 	/** Deletes a saved game; its results, goals, lineup, player states and live match cascade. */
 	delete: publicProcedure

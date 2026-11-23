@@ -98,6 +98,8 @@
 		"clubNotInSeason": "This club does not play in the loaded season.",
 		"leagueNoSquads": "This league has no squads yet, so a game cannot be started in it.",
 		"gameCreateFailed": "Could not create the game.",
+		"worldNotLoaded": "The career world is not loaded — missing leagues: {leagues}",
+		"clubNotInWorld": "This club does not play in the career world leagues (tiers 1–4).",
 		"noMatchToFinish": "There is no match to finish (no match is live or it has not reached minute 90).",
 		"matchInProgress": "A match is already in progress.",
 		"matchNotLive": "No match is in progress.",
@@ -194,17 +196,25 @@
 		"deleteYes": "Delete game",
 		"deleteNo": "Cancel",
 		"gameItem": "{club} — {league}, season {season}, round {round}",
-		"newGame": "New game",
-		"chooseLeague": "Choose a league",
+		"newGame": "New career",
+		"coach": "Coach: {name} · {formation}"
+	},
+	"career": {
+		"defaultCoachName": "You",
+		"coachName": "Coach name",
+		"coachNamePlaceholder": "optional — defaults to “{name}”",
+		"randomClub": "Random League Two club",
 		"chooseClub": "Choose a club",
-		"changeLeague": "Change league",
-		"leagueInfo": "{country} · {clubs, plural, one {# club} other {# clubs}}",
-		"realSquads": "real squads",
-		"generatedSquads": "generated squads",
-		"squadsSoon": "squads not generated — run npm run squads:generate",
-		"coach": "Coach: {name} · {formation}",
-		"loadingClubs": "Loading clubs…",
-		"noLeagues": "No leagues in the database — run npm run open:load and npm run squads:generate"
+		"loadingWorld": "Loading the career world…",
+		"worldNotLoadedHint": "Load the missing leagues (import:load, squads:generate, pool:generate) and refresh the page.",
+		"league": {
+			"39": "Premier League",
+			"40": "Championship",
+			"41": "League One",
+			"42": "League Two",
+			"900001": "Non-League A",
+			"900002": "Non-League B"
+		}
 	},
 	"round": {
 		"backToGames": "← Games",

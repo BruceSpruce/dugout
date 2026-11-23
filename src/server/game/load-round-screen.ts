@@ -4,6 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 
 import type { Db } from "~/import/api-football/load";
 import { gameLiveMatch, gameResult } from "~/server/db/schema";
+import { loadCareer } from "./load-career";
 import { loadSeasonGoals } from "./load-season";
 import type { LiveStatus } from "./match-flow";
 import type { RoundScreenInput } from "./round-screen";
@@ -47,21 +48,10 @@ export async function loadRoundScreenInput(
 	db: Db,
 	gameId: number,
 ): Promise<RoundScreenInput | null> {
-	const gameRows = await db.execute<{
-		club_id: number;
-		season_no: number;
-		current_round: number;
-		competition_season_id: number;
-		league_api_id: number;
-	}>(
-		sql`select g.club_id, g.season_no, g.current_round, g.competition_season_id, s.league_api_id
-			from dugout_game g join dugout_competition_season s on s.id = g.competition_season_id
-			where g.id = ${gameId}`,
-	);
-	const g = gameRows[0];
-	if (!g) return null;
-
-	const clubs = await loadSeasonClubs(db, g.competition_season_id);
+	const career = await loadCareer(db, gameId);
+	if (!career) return null;
+	const { human, seasonNo } = career;
+	const clubs = await loadSeasonClubs(db, human.competitionSeasonId);
 	const fixtureRows = await db.execute<{
 		id: number;
 		round: number;
@@ -70,7 +60,7 @@ export async function loadRoundScreenInput(
 		away_club_id: number;
 	}>(
 		sql`select id, round, kickoff_at, home_club_id, away_club_id from dugout_fixture
-			where competition_season_id = ${g.competition_season_id}`,
+			where competition_season_id = ${human.competitionSeasonId}`,
 	);
 	const resultRows = await db.execute<{
 		fixture_id: number;
@@ -78,19 +68,19 @@ export async function loadRoundScreenInput(
 		away_goals: number;
 	}>(
 		sql`select fixture_id, home_goals, away_goals from dugout_game_result
-			where game_id = ${gameId} and season_no = ${g.season_no}`,
+			where game_id = ${gameId} and season_no = ${seasonNo}`,
 	);
-	const goals = await loadSeasonGoals(db, gameId, g.season_no);
+	const goals = await loadSeasonGoals(db, gameId, seasonNo);
 	// The season just completed, only while the new one has no results (round-screen tile).
 	const previousRows =
-		g.season_no > 1 && g.current_round === 1 && resultRows.length === 0
+		seasonNo > 1 && career.step === 1 && resultRows.length === 0
 			? await db.execute<{
 					fixture_id: number;
 					home_goals: number;
 					away_goals: number;
 				}>(
 					sql`select fixture_id, home_goals, away_goals from dugout_game_result
-						where game_id = ${gameId} and season_no = ${g.season_no - 1}`,
+						where game_id = ${gameId} and season_no = ${seasonNo - 1}`,
 				)
 			: [];
 	const [live] = await db
@@ -121,11 +111,11 @@ export async function loadRoundScreenInput(
 		: [];
 
 	return {
-		clubId: g.club_id,
-		seasonNo: g.season_no,
-		currentRound: g.current_round,
+		clubId: human.clubId,
+		seasonNo,
+		currentRound: career.step,
 		totalRounds: fixtureRows.reduce((m, f) => Math.max(m, f.round), 0),
-		leagueApiId: g.league_api_id,
+		leagueApiId: human.leagueApiId,
 		clubs,
 		fixtures: fixtureRows.map((f) => ({
 			fixtureId: f.id,

@@ -98,6 +98,8 @@
 		"clubNotInSeason": "Ten klub nie gra w załadowanym sezonie.",
 		"leagueNoSquads": "Ta liga nie ma jeszcze kadr — nie można w niej zacząć gry.",
 		"gameCreateFailed": "Nie udało się utworzyć gry.",
+		"worldNotLoaded": "Świat kariery nie jest wczytany — brakuje lig: {leagues}",
+		"clubNotInWorld": "Tego klubu nie ma w ligach świata kariery (poziomy 1–4).",
 		"noMatchToFinish": "Nie ma meczu do zakończenia (mecz nie trwa albo nie doszedł do 90. minuty).",
 		"matchInProgress": "Mecz już trwa.",
 		"matchNotLive": "Mecz nie trwa.",
@@ -194,17 +196,25 @@
 		"deleteYes": "Usuń grę",
 		"deleteNo": "Anuluj",
 		"gameItem": "{club} — {league}, sezon {season}, kolejka {round}",
-		"newGame": "Nowa gra",
-		"chooseLeague": "Wybierz ligę",
+		"newGame": "Nowa kariera",
+		"coach": "Trener: {name} · {formation}"
+	},
+	"career": {
+		"defaultCoachName": "Ty",
+		"coachName": "Nazwisko trenera",
+		"coachNamePlaceholder": "opcjonalnie — domyślnie „{name}”",
+		"randomClub": "Losowy klub League Two",
 		"chooseClub": "Wybierz klub",
-		"changeLeague": "Zmień ligę",
-		"leagueInfo": "{country} · {clubs, plural, one {# klub} few {# kluby} many {# klubów} other {# klubu}}",
-		"realSquads": "prawdziwe kadry",
-		"generatedSquads": "kadry zmyślone",
-		"squadsSoon": "kadry nie wygenerowane — uruchom npm run squads:generate",
-		"coach": "Trener: {name} · {formation}",
-		"loadingClubs": "Ładowanie klubów…",
-		"noLeagues": "Brak lig w bazie — uruchom npm run open:load i npm run squads:generate"
+		"loadingWorld": "Ładowanie świata kariery…",
+		"worldNotLoadedHint": "Wczytaj brakujące ligi (import:load, squads:generate, pool:generate) i odśwież stronę.",
+		"league": {
+			"39": "Premier League",
+			"40": "Championship",
+			"41": "League One",
+			"42": "League Two",
+			"900001": "Pula spoza ligi A",
+			"900002": "Pula spoza ligi B"
+		}
 	},
 	"round": {
 		"backToGames": "← Gry",

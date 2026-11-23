@@ -13,9 +13,10 @@ import {
 	gameResult,
 } from "~/server/db/schema";
 import { loadAttributesInput } from "~/server/engine-input/attributes-input";
-import { loadCoachTactics } from "~/server/engine-input/coaches";
+import { loadGameCoachTactics } from "~/server/engine-input/coaches";
 import { loadSeasonMatchModel } from "~/server/engine-input/competition-season";
 import { loadPlayerStates } from "./lineup";
+import { type DbOrTx, loadCareer, loadTotalRounds } from "./load-career";
 import { loadSeasonClubs } from "./load-round-screen";
 import type {
 	FlowFixture,
@@ -27,43 +28,7 @@ import type {
 	StartInput,
 } from "./match-flow";
 
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
-/** The database or a transaction. */
-export type DbOrTx = Db | Tx;
-
-type GameRow = {
-	clubId: number;
-	seasonNo: number;
-	currentRound: number;
-	competitionSeasonId: number;
-	leagueApiId: number;
-	season: number;
-};
-
-async function loadGame(db: Db, gameId: number): Promise<GameRow | null> {
-	const rows = await db.execute<{
-		club_id: number;
-		season_no: number;
-		current_round: number;
-		competition_season_id: number;
-		league_api_id: number;
-		season: number;
-	}>(
-		sql`select g.club_id, g.season_no, g.current_round, g.competition_season_id, cs.league_api_id, cs.season
-			from dugout_game g join dugout_competition_season cs on cs.id = g.competition_season_id
-			where g.id = ${gameId}`,
-	);
-	const g = rows[0];
-	if (!g) return null;
-	return {
-		clubId: g.club_id,
-		seasonNo: g.season_no,
-		currentRound: g.current_round,
-		competitionSeasonId: g.competition_season_id,
-		leagueApiId: g.league_api_id,
-		season: g.season,
-	};
-}
+export type { DbOrTx } from "./load-career";
 
 const asRow = (r: typeof gameLiveMatch.$inferSelect): LiveMatchRow => ({
 	gameId: r.gameId,
@@ -132,9 +97,10 @@ export async function loadStartInput(
 	db: Db,
 	gameId: number,
 ): Promise<Omit<StartInput, "seed"> | null> {
-	const g = await loadGame(db, gameId);
-	if (!g) return null;
-	const attrs = await loadAttributesInput(db, g.competitionSeasonId);
+	const career = await loadCareer(db, gameId);
+	if (!career) return null;
+	const { human } = career;
+	const attrs = await loadAttributesInput(db, human.competitionSeasonId);
 	if (!attrs) return null;
 	const squads = new Map<number, PlayerAttributes[]>();
 	for (const p of computeAttributes(attrs.players)) {
@@ -149,7 +115,7 @@ export async function loadStartInput(
 		away_club_id: number;
 	}>(
 		sql`select id, round, home_club_id, away_club_id from dugout_fixture
-			where competition_season_id = ${g.competitionSeasonId} and round = ${g.currentRound}`,
+			where competition_season_id = ${human.competitionSeasonId} and round = ${career.step}`,
 	);
 	const fixtures: FlowFixture[] = fixtureRows.map((f) => ({
 		fixtureId: f.id,
@@ -172,17 +138,18 @@ export async function loadStartInput(
 		.where(eq(gameLiveMatch.gameId, gameId));
 	return {
 		gameId,
-		clubId: g.clubId,
-		seasonNo: g.seasonNo,
-		currentRound: g.currentRound,
+		clubId: human.clubId,
+		seasonNo: career.seasonNo,
+		currentRound: career.step,
 		fixtures,
 		squads,
 		states: await loadPlayerStates(db, gameId),
 		lineup: saved ?? null,
 		existing: (existing?.status as LiveStatus | undefined) ?? null,
-		tactics: await loadCoachTactics(db, g.competitionSeasonId),
-		totalRounds: (await loadTotalRounds(db, gameId)) ?? undefined,
-		matchModel: await loadSeasonMatchModel(db, g.competitionSeasonId),
+		tactics: await loadGameCoachTactics(db, gameId),
+		totalRounds:
+			(await loadTotalRounds(db, human.competitionSeasonId)) ?? undefined,
+		matchModel: await loadSeasonMatchModel(db, human.competitionSeasonId),
 	};
 }
 
@@ -235,7 +202,7 @@ export async function updateLiveProgress(
 		);
 }
 
-/** Clubs of the game's season and its results of earlier rounds of the current season (for the live table). */
+/** Clubs of the human's league and the game's results of the current season (for the live table). */
 export async function loadViewContext(
 	db: Db,
 	gameId: number,
@@ -244,9 +211,9 @@ export async function loadViewContext(
 	results: PlayedResult[];
 	leagueApiId: number;
 } | null> {
-	const g = await loadGame(db, gameId);
-	if (!g) return null;
-	const clubs = await loadSeasonClubs(db, g.competitionSeasonId);
+	const career = await loadCareer(db, gameId);
+	if (!career) return null;
+	const clubs = await loadSeasonClubs(db, career.human.competitionSeasonId);
 	const rows = await db.execute<{
 		fixture_id: number;
 		home_club_id: number;
@@ -256,11 +223,12 @@ export async function loadViewContext(
 	}>(
 		sql`select r.fixture_id, f.home_club_id, f.away_club_id, r.home_goals, r.away_goals
 			from dugout_game_result r join dugout_fixture f on f.id = r.fixture_id
-			where r.game_id = ${gameId} and r.season_no = ${g.seasonNo}`,
+			where r.game_id = ${gameId} and r.season_no = ${career.seasonNo}
+				and f.competition_season_id = ${career.human.competitionSeasonId}`,
 	);
 	return {
 		clubs,
-		leagueApiId: g.leagueApiId,
+		leagueApiId: career.human.leagueApiId,
 		results: rows.map((r) => ({
 			fixtureId: r.fixture_id,
 			homeClubId: r.home_club_id,
@@ -293,25 +261,13 @@ export async function claimFinish(
 	return r ? asRow(r) : null;
 }
 
-/** Last round of the fixtures of the game's season; null when the game does not exist. */
-export async function loadTotalRounds(
-	db: DbOrTx,
-	gameId: number,
-): Promise<number | null> {
-	const rows = await db.execute<{ total_rounds: number | null }>(
-		sql`select max(f.round) as total_rounds
-			from dugout_game g join dugout_fixture f on f.competition_season_id = g.competition_season_id
-			where g.id = ${gameId}`,
-	);
-	return rows[0]?.total_rounds ?? null;
-}
-
 const STATE_CHUNK = 1000;
 
 /**
  * Writes the round: results of `finish.from.seasonNo` (on conflict do nothing), player states
  * (upsert), at the end of a season fitness 100 and yellow cards 0 for every player state of the
- * game, then moves the game to `finish.next` guarded by `finish.from`.
+ * game and the world copied to the next season, then moves the game to `finish.next` guarded by
+ * `finish.from`.
  */
 export async function writeRoundFinish(
 	db: DbOrTx,
@@ -384,6 +340,14 @@ export async function writeRoundFinish(
 		await db.execute(
 			sql`update dugout_game_player_state set fitness = 100, yellow_count = 0
 				where game_id = ${gameId}`,
+		);
+		// The same world plays the next season (no promotion or relegation yet).
+		await db.execute(
+			sql`insert into dugout_game_competition (game_id, season_no, tier, competition_season_id)
+				select game_id, ${finish.next.seasonNo}, tier, competition_season_id
+				from dugout_game_competition
+				where game_id = ${gameId} and season_no = ${finish.from.seasonNo}
+				on conflict do nothing`,
 		);
 	}
 	const advanced = await db.execute(

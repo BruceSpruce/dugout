@@ -23,6 +23,8 @@ export const APP_ERROR_CODES = [
 	"leagueNoSquads",
 	"gameCreateFailed",
 	"noMatchToFinish",
+	"worldNotLoaded",
+	"clubNotInWorld",
 	// match flow
 	"matchInProgress",
 	"matchNotLive",

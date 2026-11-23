@@ -1,4 +1,4 @@
-// AI tactics of one season: the favourite formation of each club's coach, balanced style.
+// AI tactics: the favourite formation of each club's coach (global per season, or the game's seat), balanced style.
 
 import { sql } from "drizzle-orm";
 
@@ -32,6 +32,17 @@ export async function loadCoachTactics(
 				union
 				select away_club_id from dugout_fixture where competition_season_id = ${competitionSeasonId}
 			)`,
+	);
+	return new Map(rows.map((r) => [r.club_id, coachTactic(r.formation)]));
+}
+
+/** Tactic per club id from the coaching seats of a game (dugout_game_coach), human seat included. */
+export async function loadGameCoachTactics(
+	db: Db,
+	gameId: number,
+): Promise<Map<number, Tactic>> {
+	const rows = await db.execute<{ club_id: number; formation: string }>(
+		sql`select club_id, formation from dugout_game_coach where game_id = ${gameId}`,
 	);
 	return new Map(rows.map((r) => [r.club_id, coachTactic(r.formation)]));
 }

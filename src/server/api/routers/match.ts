@@ -9,12 +9,12 @@ import {
 } from "~/server/api/trpc";
 import { type AppErrorData, appError, isAppError } from "~/server/app-error";
 import { FORMATION_IDS, STYLE_IDS } from "~/server/game/lineup";
+import { loadCareer, loadTotalRounds } from "~/server/game/load-career";
 import {
 	claimFinish,
 	insertLiveRow,
 	loadLiveRow,
 	loadStartInput,
-	loadTotalRounds,
 	loadViewContext,
 	lockLiveRow,
 	lockLiveRowAged,
@@ -71,7 +71,9 @@ async function finishInTx(tx: Tx, gameId: number) {
 	if (!row) {
 		throw bad(appError("noMatchToFinish"));
 	}
-	const totalRounds = await loadTotalRounds(tx, gameId);
+	const career = await loadCareer(tx, gameId);
+	const totalRounds =
+		career && (await loadTotalRounds(tx, career.human.competitionSeasonId));
 	if (!totalRounds) {
 		throw gameNotFound();
 	}

@@ -1,6 +1,6 @@
 // Lineup logic for the squad screen: `validateLineup`, `aiProposal` and the availability helpers
-// are pure; `loadClubSquad` / `loadPlayerStates` are the thin DB layer (attributes of the game's
-// club for the game's season, stored player state of the game).
+// are pure; `loadClubSquad` / `loadPlayerStates` are the thin DB layer (attributes of the human's
+// club in its league of the current season, stored player state of the game).
 
 import { sql } from "drizzle-orm";
 
@@ -20,6 +20,7 @@ import {
 import type { Db } from "~/import/api-football/load";
 import { type AppErrorData, appError } from "~/server/app-error";
 import { loadAttributesInput } from "~/server/engine-input/attributes-input";
+import { loadCareer } from "./load-career";
 
 export const FORMATION_IDS = Object.keys(FORMATIONS) as [
 	FormationId,
@@ -270,23 +271,16 @@ export async function loadClubSquad(
 	squad: PlayerAttributes[];
 	states: Map<number, PlayerState>;
 } | null> {
-	const rows = await db.execute<{
-		club_id: number;
-		current_round: number;
-		competition_season_id: number;
-	}>(
-		sql`select club_id, current_round, competition_season_id from dugout_game
-			where id = ${gameId}`,
-	);
-	const g = rows[0];
-	if (!g) return null;
-	const input = await loadAttributesInput(db, g.competition_season_id);
+	const career = await loadCareer(db, gameId);
+	if (!career) return null;
+	const { clubId, competitionSeasonId } = career.human;
+	const input = await loadAttributesInput(db, competitionSeasonId);
 	if (!input) return null;
 	const squad = computeAttributes(input.players).filter(
-		(p) => p.clubId === g.club_id,
+		(p) => p.clubId === clubId,
 	);
 	return {
-		game: { clubId: g.club_id, currentRound: g.current_round },
+		game: { clubId, currentRound: career.step },
 		squad,
 		states: await loadPlayerStates(db, gameId),
 	};

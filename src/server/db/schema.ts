@@ -2,7 +2,10 @@
 // (drizzle.config.ts filters on that prefix). Change the schema via `npm run db:generate` +
 // `npm run db:migrate`; migrations live in `drizzle/` and are committed.
 
+import { sql } from "drizzle-orm";
 import {
+	boolean,
+	check,
 	date,
 	doublePrecision,
 	index,
@@ -15,6 +18,7 @@ import {
 	text,
 	timestamp,
 	unique,
+	uniqueIndex,
 } from "drizzle-orm/pg-core";
 
 import type { LiveChange, LiveSetup } from "~/engine/live-match";
@@ -213,24 +217,67 @@ export const fixture = createTable(
 
 // Game state. Results are the game's own, never the real fixture goals.
 
-export const game = createTable(
-	"game",
+export const game = createTable("game", {
+	id: integer().primaryKey().generatedByDefaultAsIdentity(),
+	// Round of the human's league (its own fixture rounds) until the world calendar lands.
+	currentRound: integer("current_round").notNull().default(1),
+	// Season of the game, from 1; every season replays the same fixtures.
+	seasonNo: integer("season_no").notNull().default(1),
+	createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+		.notNull()
+		.defaultNow(),
+});
+
+// The career world of a game per season: one row per competition (tiers 1-4 = leagues, tier 5 =
+// the two non-league pool groups).
+export const gameCompetition = createTable(
+	"game_competition",
 	{
-		id: integer().primaryKey().generatedByDefaultAsIdentity(),
+		gameId: integer("game_id")
+			.notNull()
+			.references(() => game.id, { onDelete: "cascade" }),
+		seasonNo: integer("season_no").notNull(),
+		// 1-4 = league tier, 5 = pool.
+		tier: integer().notNull(),
 		competitionSeasonId: integer("competition_season_id")
 			.notNull()
 			.references(() => competitionSeason.id),
+	},
+	(t) => [
+		primaryKey({
+			columns: [t.gameId, t.seasonNo, t.competitionSeasonId],
+		}),
+		index("game_competition_competition_season_idx").on(t.competitionSeasonId),
+		check("game_competition_tier_ck", sql`${t.tier} between 1 and 5`),
+	],
+);
+
+// Coaching seats of a game: one per club of the world, AI or the human (at most one per game).
+// The formation of an AI seat drives its club's tactic; the human's is his starting formation.
+export const gameCoach = createTable(
+	"game_coach",
+	{
+		id: integer().primaryKey().generatedByDefaultAsIdentity(),
+		gameId: integer("game_id")
+			.notNull()
+			.references(() => game.id, { onDelete: "cascade" }),
 		clubId: integer("club_id")
 			.notNull()
 			.references(() => club.id),
-		currentRound: integer("current_round").notNull().default(1),
-		// Season of the game, from 1; every season replays the same fixtures.
-		seasonNo: integer("season_no").notNull().default(1),
+		isHuman: boolean("is_human").notNull().default(false),
+		name: text().notNull(),
+		formation: text().notNull(),
 		createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
 			.notNull()
 			.defaultNow(),
 	},
-	(t) => [index("game_competition_season_idx").on(t.competitionSeasonId)],
+	(t) => [
+		unique("game_coach_game_club_uq").on(t.gameId, t.clubId),
+		uniqueIndex("game_coach_one_human_uq")
+			.on(t.gameId)
+			.where(sql`${t.isHuman}`),
+		index("game_coach_club_idx").on(t.clubId),
+	],
 );
 
 export const gameResult = createTable(

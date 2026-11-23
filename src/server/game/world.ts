@@ -1,0 +1,126 @@
+// Career world builder (pure): which version of each world league a new career plays, the coaching
+// seats of every club of the world and the random League Two club. The DB layer is in
+// load-career.ts and the game router.
+
+import { DEFAULT_TACTIC } from "~/engine/tactics";
+import { CAREER_TIERS, POOL_GROUPS, POOL_SEASON } from "~/import/world/england";
+import { type AppErrorData, appError } from "~/server/app-error";
+import { isPlayable, type LeagueAggregate } from "./leagues";
+
+/** Tier of the League Two clubs a random career starts in. */
+export const START_TIER = 4;
+
+/** Tier of the non-league pool groups. */
+export const POOL_TIER = 5;
+
+/** Every competition of the career world: tiers 1-4, then the pool groups (tier 5). */
+export const WORLD_LEAGUES: { tier: number; leagueApiId: number }[] = [
+	...CAREER_TIERS.map((t) => ({ tier: t.tier, leagueApiId: t.leagueApiId })),
+	...POOL_GROUPS.map((g) => ({ tier: g.tier, leagueApiId: g.leagueApiId })),
+];
+
+/**
+ * Version a career plays for one league (all versions of one league and season): the ready,
+ * playable api version, else a playable generated one, else the lone playable api version
+ * (calibration FAIL allowed). Extends `offeredVersion` of the free-mode league list.
+ */
+export function pickWorldVersion(
+	versions: LeagueAggregate[],
+): LeagueAggregate | undefined {
+	const playable = versions.filter(isPlayable);
+	return (
+		playable.find((v) => v.squadSource === "api" && v.ready) ??
+		playable.find((v) => v.squadSource === "generated") ??
+		playable.find((v) => v.squadSource === "api")
+	);
+}
+
+export type WorldCompetition = {
+	tier: number;
+	leagueApiId: number;
+	competitionSeasonId: number;
+};
+
+export type WorldResult =
+	| { ok: true; competitions: WorldCompetition[] }
+	| { ok: false; error: AppErrorData; missing: number[] };
+
+/**
+ * The world of a new career from the loaded competition seasons: one version per world league
+ * of the world season (WORLD_LEAGUES order). `worldNotLoaded` with the leagueApiIds of the
+ * leagues that have no playable version (param `leagues`, comma separated).
+ */
+export function buildWorld(available: LeagueAggregate[]): WorldResult {
+	const competitions: WorldCompetition[] = [];
+	const missing: number[] = [];
+	for (const league of WORLD_LEAGUES) {
+		const picked = pickWorldVersion(
+			available.filter(
+				(a) => a.leagueApiId === league.leagueApiId && a.season === POOL_SEASON,
+			),
+		);
+		if (picked) {
+			competitions.push({
+				tier: league.tier,
+				leagueApiId: league.leagueApiId,
+				competitionSeasonId: picked.competitionSeasonId,
+			});
+		} else {
+			missing.push(league.leagueApiId);
+		}
+	}
+	if (missing.length > 0) {
+		return {
+			ok: false,
+			missing,
+			error: appError("worldNotLoaded", { leagues: missing.join(",") }),
+		};
+	}
+	return { ok: true, competitions };
+}
+
+export type CoachSeat = {
+	clubId: number;
+	isHuman: boolean;
+	name: string;
+	formation: string;
+};
+
+/**
+ * One coaching seat per club of the world (duplicates ignored, input order kept): AI seats take
+ * the name and formation of the club's global coach (no coach = DEFAULT_TACTIC formation, empty
+ * name); the human's club gets the human seat with `humanName` and its former AI coach's
+ * formation as the starting one. Throws when the human's club is not in `clubIds`.
+ */
+export function coachSeats(
+	clubIds: number[],
+	coaches: { clubId: number; name: string; formation: string }[],
+	humanClubId: number,
+	humanName: string,
+): CoachSeat[] {
+	const coachOf = new Map(coaches.map((c) => [c.clubId, c]));
+	const seats: CoachSeat[] = [];
+	const seen = new Set<number>();
+	for (const clubId of clubIds) {
+		if (seen.has(clubId)) continue;
+		seen.add(clubId);
+		const coach = coachOf.get(clubId);
+		const formation = coach?.formation ?? DEFAULT_TACTIC.formation;
+		seats.push(
+			clubId === humanClubId
+				? { clubId, isHuman: true, name: humanName, formation }
+				: { clubId, isHuman: false, name: coach?.name ?? "", formation },
+		);
+	}
+	if (!seen.has(humanClubId)) {
+		throw new Error(`coachSeats: club ${humanClubId} is not in the world`);
+	}
+	return seats;
+}
+
+/** A uniformly random club id (rng in [0, 1)); throws on an empty list. */
+export function pickRandomClub(clubIds: number[], rng: () => number): number {
+	if (clubIds.length === 0) throw new Error("pickRandomClub: no clubs");
+	const i = Math.min(clubIds.length - 1, Math.floor(rng() * clubIds.length));
+	return clubIds[i] as number;
+}

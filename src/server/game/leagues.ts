@@ -35,7 +35,8 @@ export type LeagueRow = {
 	realSquads: boolean;
 };
 
-const isPlayable = (a: LeagueAggregate) =>
+/** Every club of the season has a squad of at least MIN_SQUAD_SIZE. */
+export const isPlayable = (a: LeagueAggregate) =>
 	a.clubCount > 0 && a.clubsWithSquad === a.clubCount;
 
 /**

@@ -1,0 +1,213 @@
+import { describe, expect, it } from "vitest";
+
+import type { LeagueAggregate } from "./leagues";
+import {
+	buildWorld,
+	coachSeats,
+	pickRandomClub,
+	pickWorldVersion,
+	WORLD_LEAGUES,
+} from "./world";
+
+const agg = (over: Partial<LeagueAggregate>): LeagueAggregate => ({
+	competitionSeasonId: 1,
+	leagueApiId: 42,
+	name: "League Two",
+	country: "England",
+	season: 2024,
+	clubCount: 24,
+	clubsWithSquad: 24,
+	squadSource: "api",
+	ready: false,
+	...over,
+});
+
+/** One playable version per world league, ids 101.. in WORLD_LEAGUES order. */
+const fullWorld = () =>
+	WORLD_LEAGUES.map((l, i) =>
+		agg({
+			competitionSeasonId: 101 + i,
+			leagueApiId: l.leagueApiId,
+			squadSource: l.tier === 5 ? "generated" : "api",
+		}),
+	);
+
+describe("pickWorldVersion", () => {
+	it("prefers the ready, playable api version over generated", () => {
+		const v = pickWorldVersion([
+			agg({ competitionSeasonId: 1, squadSource: "generated" }),
+			agg({ competitionSeasonId: 2, ready: true }),
+		]);
+		expect(v?.competitionSeasonId).toBe(2);
+	});
+
+	it("takes generated when the api version is not ready", () => {
+		const v = pickWorldVersion([
+			agg({ competitionSeasonId: 1, squadSource: "generated" }),
+			agg({ competitionSeasonId: 2 }),
+		]);
+		expect(v?.competitionSeasonId).toBe(1);
+	});
+
+	it("takes generated when the ready api version is not playable", () => {
+		const v = pickWorldVersion([
+			agg({ competitionSeasonId: 1, squadSource: "generated" }),
+			agg({ competitionSeasonId: 2, ready: true, clubsWithSquad: 23 }),
+		]);
+		expect(v?.competitionSeasonId).toBe(1);
+	});
+
+	it("takes a lone api version that failed calibration (not ready) when it is playable", () => {
+		expect(
+			pickWorldVersion([agg({ competitionSeasonId: 7 })])?.competitionSeasonId,
+		).toBe(7);
+	});
+
+	it("rejects a lone api version with a club under 11 players", () => {
+		expect(pickWorldVersion([agg({ clubsWithSquad: 23 })])).toBeUndefined();
+		expect(
+			pickWorldVersion([agg({ clubCount: 0, clubsWithSquad: 0 })]),
+		).toBeUndefined();
+	});
+});
+
+describe("buildWorld", () => {
+	it("returns the 4 tiers and 2 pool groups in world order", () => {
+		const world = buildWorld(fullWorld());
+		expect(world.ok).toBe(true);
+		if (!world.ok) return;
+		expect(world.competitions.map((c) => [c.tier, c.leagueApiId])).toEqual([
+			[1, 39],
+			[2, 40],
+			[3, 41],
+			[4, 42],
+			[5, 900001],
+			[5, 900002],
+		]);
+		expect(world.competitions.map((c) => c.competitionSeasonId)).toEqual([
+			101, 102, 103, 104, 105, 106,
+		]);
+	});
+
+	it("picks the version per league (ready api over generated)", () => {
+		const world = buildWorld([
+			...fullWorld(),
+			agg({ competitionSeasonId: 200, leagueApiId: 40, ready: true }),
+			agg({
+				competitionSeasonId: 201,
+				leagueApiId: 40,
+				squadSource: "generated",
+			}),
+		]);
+		expect(world.ok && world.competitions[1]?.competitionSeasonId).toBe(200);
+	});
+
+	it("ignores other seasons and leagues outside the world", () => {
+		const world = buildWorld([
+			...fullWorld().filter((a) => a.leagueApiId !== 41),
+			agg({ competitionSeasonId: 300, leagueApiId: 41, season: 2023 }),
+			agg({ competitionSeasonId: 301, leagueApiId: 140 }),
+		]);
+		expect(world.ok).toBe(false);
+		if (world.ok) return;
+		expect(world.missing).toEqual([41]);
+	});
+
+	it("is worldNotLoaded with the list of missing leagues", () => {
+		const world = buildWorld(
+			fullWorld().filter(
+				(a) => a.leagueApiId !== 41 && a.leagueApiId !== 900002,
+			),
+		);
+		expect(world).toEqual({
+			ok: false,
+			missing: [41, 900002],
+			error: { code: "worldNotLoaded", params: { leagues: "41,900002" } },
+		});
+	});
+
+	it("counts an unplayable league as missing", () => {
+		const world = buildWorld(
+			fullWorld().map((a) =>
+				a.leagueApiId === 42 ? { ...a, clubsWithSquad: 10 } : a,
+			),
+		);
+		expect(!world.ok && world.missing).toEqual([42]);
+	});
+});
+
+describe("coachSeats", () => {
+	// 92 league clubs (20 + 3 x 24) and 48 pool clubs.
+	const clubIds = Array.from({ length: 140 }, (_, i) => i + 1);
+	const coaches = clubIds.map((clubId) => ({
+		clubId,
+		name: `Coach ${clubId}`,
+		formation: clubId % 2 === 0 ? "4-3-3" : "4-4-2",
+	}));
+
+	it("gives every club of the world one seat with exactly one human", () => {
+		const seats = coachSeats(clubIds, coaches, 100, "Mirek");
+		expect(seats).toHaveLength(140);
+		expect(new Set(seats.map((s) => s.clubId)).size).toBe(140);
+		const humans = seats.filter((s) => s.isHuman);
+		expect(humans).toEqual([
+			{ clubId: 100, isHuman: true, name: "Mirek", formation: "4-3-3" },
+		]);
+	});
+
+	it("AI seats carry the global coach's name and formation", () => {
+		const seats = coachSeats(clubIds, coaches, 100, "Mirek");
+		expect(seats[0]).toEqual({
+			clubId: 1,
+			isHuman: false,
+			name: "Coach 1",
+			formation: "4-4-2",
+		});
+		expect(seats.filter((s) => !s.isHuman)).toHaveLength(139);
+	});
+
+	it("skips duplicate clubs and falls back to the default formation", () => {
+		const seats = coachSeats([5, 6, 5], [], 6, "You");
+		expect(seats).toEqual([
+			{ clubId: 5, isHuman: false, name: "", formation: "4-4-2" },
+			{ clubId: 6, isHuman: true, name: "You", formation: "4-4-2" },
+		]);
+	});
+
+	it("throws when the human's club is not in the world", () => {
+		expect(() => coachSeats([1, 2], coaches, 999, "You")).toThrow();
+	});
+});
+
+describe("pickRandomClub", () => {
+	const clubs = Array.from({ length: 24 }, (_, i) => 1000 + i);
+
+	it("maps the rng range onto the list", () => {
+		expect(pickRandomClub(clubs, () => 0)).toBe(1000);
+		expect(pickRandomClub(clubs, () => 0.999999)).toBe(1023);
+		expect(pickRandomClub(clubs, () => 0.5)).toBe(1012);
+	});
+
+	it("is uniform over the League Two clubs", () => {
+		// Deterministic LCG; 24 000 draws, every club within ±15% of 1000.
+		let x = 12345;
+		const rng = () => {
+			x = (x * 1103515245 + 12345) % 2 ** 31;
+			return x / 2 ** 31;
+		};
+		const counts = new Map<number, number>();
+		for (let i = 0; i < 24_000; i++) {
+			const c = pickRandomClub(clubs, rng);
+			counts.set(c, (counts.get(c) ?? 0) + 1);
+		}
+		expect(counts.size).toBe(24);
+		for (const n of counts.values()) {
+			expect(n).toBeGreaterThan(850);
+			expect(n).toBeLessThan(1150);
+		}
+	});
+
+	it("throws on an empty list", () => {
+		expect(() => pickRandomClub([], () => 0)).toThrow();
+	});
+});
