@@ -24,7 +24,11 @@ import {
 	updateLiveProgress,
 } from "../src/server/game/load-match";
 import { advanceMatch } from "../src/server/game/match-flow";
-import { finishInTx, startInDb } from "../src/server/game/round-tx";
+import {
+	dropStaleRowOnRoundMoved,
+	finishInTx,
+	startInDb,
+} from "../src/server/game/round-tx";
 
 const USAGE =
 	"Usage: npm run career:smoke -- [--steps 46] [--club <club id>] [--seed 1] [--keep]";
@@ -131,10 +135,12 @@ async function main(): Promise<number> {
 			});
 			q0 = queries;
 			t0 = performance.now();
-			const summary = await db.transaction((tx) => finishInTx(tx, id));
+			const summary = await dropStaleRowOnRoundMoved(db, id, () =>
+				db.transaction((tx) => finishInTx(tx, id)),
+			);
 			const tFinish = performance.now() - t0;
 			const qFinish = queries - q0;
-			const from = row.background.fromStep ?? row.round;
+			const from = row.background.fromStep;
 			played += row.round - from + 1;
 			seasonEnded = summary.seasonEnded;
 			startMs.push(tStart);

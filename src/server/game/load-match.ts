@@ -27,6 +27,7 @@ import type {
 	FlowCompetition,
 	FlowFixture,
 	LiveMatchRow,
+	LiveRowLite,
 	LiveStatus,
 	PlayedResult,
 	RoundFinish,
@@ -49,30 +50,60 @@ const asRow = (r: typeof gameLiveMatch.$inferSelect): LiveMatchRow => ({
 	status: r.status as LiveStatus,
 });
 
+/**
+ * Columns of a live row without `background.states` (jsonb minus the key, cut in Postgres): the
+ * clock, changes, exit and the view run on every tick and do not need the world's states.
+ */
+const liteColumns = {
+	gameId: gameLiveMatch.gameId,
+	fixtureId: gameLiveMatch.fixtureId,
+	seasonNo: gameLiveMatch.seasonNo,
+	round: gameLiveMatch.round,
+	seed: gameLiveMatch.seed,
+	setup: gameLiveMatch.setup,
+	background: sql<
+		LiveRowLite["background"]
+	>`${gameLiveMatch.background} - 'states'`,
+	changes: gameLiveMatch.changes,
+	minute: gameLiveMatch.minute,
+	status: gameLiveMatch.status,
+};
+
+type LiteSelect = {
+	[K in keyof typeof liteColumns]: K extends "background"
+		? LiveRowLite["background"]
+		: (typeof gameLiveMatch.$inferSelect)[K];
+};
+
+const asLite = (r: LiteSelect): LiveRowLite => ({
+	...r,
+	status: r.status as LiveStatus,
+});
+
 export async function loadLiveRow(
 	db: Db,
 	gameId: number,
-): Promise<LiveMatchRow | null> {
+): Promise<LiveRowLite | null> {
 	const [r] = await db
-		.select()
+		.select(liteColumns)
 		.from(gameLiveMatch)
 		.where(eq(gameLiveMatch.gameId, gameId));
-	return r ? asRow(r) : null;
+	return r ? asLite(r) : null;
 }
 
-/** Live row locked for update (inside a transaction), only when status = live. */
+/** Live row (without states) locked for update (inside a transaction), only when status = live. */
 export async function lockLiveRow(
 	db: DbOrTx,
 	gameId: number,
-): Promise<LiveMatchRow | null> {
+): Promise<LiveRowLite | null> {
 	const [r] = await db
-		.select()
+		.select(liteColumns)
 		.from(gameLiveMatch)
 		.where(
 			and(eq(gameLiveMatch.gameId, gameId), eq(gameLiveMatch.status, "live")),
 		)
 		.for("update");
-	return r ? asRow(r) : null;
+	return r ? asLite(r) : null;
 }
 
 /**
@@ -82,27 +113,30 @@ export async function lockLiveRow(
 export async function lockLiveRowAged(
 	db: DbOrTx,
 	gameId: number,
-): Promise<{ row: LiveMatchRow; updatedAt: Date; dbNow: Date } | null> {
+): Promise<{ row: LiveRowLite; updatedAt: Date; dbNow: Date } | null> {
 	const [r] = await db
-		.select({ live: gameLiveMatch, dbNow: sql<string | Date>`now()` })
+		.select({
+			...liteColumns,
+			updatedAt: gameLiveMatch.updatedAt,
+			dbNow: sql<string | Date>`now()`,
+		})
 		.from(gameLiveMatch)
 		.where(
 			and(eq(gameLiveMatch.gameId, gameId), eq(gameLiveMatch.status, "live")),
 		)
 		.for("update");
 	if (!r) return null;
-	return {
-		row: asRow(r.live),
-		updatedAt: r.live.updatedAt,
-		dbNow: new Date(r.dbNow),
-	};
+	const { updatedAt, dbNow, ...row } = r;
+	return { row: asLite(row), updatedAt, dbNow: new Date(dbNow) };
 }
 
 /**
  * Everything startRound needs except the seed, for the whole world of the game's season: per
  * competition its fixtures, rounds, match model and squads with attributes (computed per
  * competition season from its full stats pool), each player in one club (loadWorldClubOf); the
- * coaching seats' tactics and the game's player states. Null when the game or a season is missing.
+ * coaching seats' tactics and the game's player states. Null when the game is missing; throws
+ * AppError `worldNotLoaded` (params.leagues: comma-separated league api ids) when a world
+ * competition has no attributes input or fixtures.
  */
 export async function loadStartInput(
 	db: Db,
@@ -114,10 +148,14 @@ export async function loadStartInput(
 	const clubOf = await loadWorldClubOf(db, career);
 	const squads = new Map<number, PlayerAttributes[]>();
 	const competitions: FlowCompetition[] = [];
+	const missing: number[] = [];
 	for (const c of career.competitions) {
 		const attrs = await loadAttributesInput(db, c.competitionSeasonId);
 		const totalRounds = await loadTotalRounds(db, c.competitionSeasonId);
-		if (!attrs || totalRounds === null) return null;
+		if (!attrs || totalRounds === null) {
+			missing.push(c.leagueApiId);
+			continue;
+		}
 		for (const p of computeAttributes(attrs.players)) {
 			if (clubOf.get(p.playerId) !== p.clubId) continue;
 			const list = squads.get(p.clubId);
@@ -129,6 +167,9 @@ export async function loadStartInput(
 			totalRounds,
 			matchModel: await loadSeasonMatchModel(db, c.competitionSeasonId),
 		});
+	}
+	if (missing.length > 0) {
+		throw new AppError("worldNotLoaded", { leagues: missing.join(",") });
 	}
 	const ids = career.competitions.map((c) => c.competitionSeasonId);
 	const fixtureRows = await db.execute<{

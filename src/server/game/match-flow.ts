@@ -56,10 +56,9 @@ export type FlowCompetition = {
 
 export type StoredBackgroundMatch = {
 	fixtureId: number;
-	/** Missing in rows written before the world step (= the user's league). */
-	competitionSeasonId?: number;
-	/** World step the match was played in; missing in rows written before it (= the row's round). */
-	step?: number;
+	competitionSeasonId: number;
+	/** World step the match was played in. */
+	step: number;
 	homeClubId: number;
 	awayClubId: number;
 	homeGoals: number;
@@ -110,8 +109,8 @@ export type StoredBackground = {
 	 * overrides those who played).
 	 */
 	states: { playerId: number; state: PlayerState }[];
-	/** First world step the row plays (the game's step at start); missing = the row's round. */
-	fromStep?: number;
+	/** First world step the row plays (the game's step at start). */
+	fromStep: number;
 };
 
 export type LiveStatus = "live" | "finished";
@@ -129,6 +128,14 @@ export type LiveMatchRow = {
 	changes: LiveChange[];
 	minute: number;
 	status: LiveStatus;
+};
+
+/**
+ * A live row read without `background.states` (the whole world, ~5000 entries): what the clock,
+ * changes, exit and the view need. Only finish (claimFinish) reads the states.
+ */
+export type LiveRowLite = Omit<LiveMatchRow, "background"> & {
+	background: Omit<StoredBackground, "states">;
 };
 
 export type FlowResult<T> =
@@ -507,7 +514,7 @@ const round1 = (x: number) => Math.round(x * 10) / 10;
  * = every competition of that step).
  */
 export function matchView(
-	row: LiveMatchRow,
+	row: LiveRowLite,
 	clubs: SeasonClub[],
 	results: PlayedResult[],
 	leagueApiId: number | null = null,
@@ -574,9 +581,8 @@ export function matchView(
 
 	const ownStep = row.background.matches.filter(
 		(m) =>
-			(m.step ?? row.round) === row.round &&
+			m.step === row.round &&
 			(competitionSeasonId === null ||
-				m.competitionSeasonId === undefined ||
 				m.competitionSeasonId === competitionSeasonId),
 	);
 	const others = ownStep.map((m) => {
@@ -760,7 +766,7 @@ export function finishRound(
 		})),
 		from: {
 			seasonNo: row.seasonNo,
-			round: row.background.fromStep ?? row.round,
+			round: row.background.fromStep,
 		},
 		next: nextPosition(
 			{ seasonNo: row.seasonNo, round: row.round },

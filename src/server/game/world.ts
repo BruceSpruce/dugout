@@ -4,7 +4,7 @@
 
 import { DEFAULT_TACTIC } from "~/engine/tactics";
 import { CAREER_TIERS, POOL_GROUPS, POOL_SEASON } from "~/import/world/england";
-import { type AppErrorData, appError } from "~/server/app-error";
+import { AppError, type AppErrorData, appError } from "~/server/app-error";
 import { isPlayable, type LeagueAggregate, MIN_SQUAD_SIZE } from "./leagues";
 
 /** Tier of the League Two clubs a random career starts in. */
@@ -150,7 +150,7 @@ const keeps = (a: WorldSquadEntry, b: WorldSquadEntry): boolean => {
  * One club of the world per player (the `pickGameClub` rule widened to the world): most minutes,
  * on a tie the higher rating (null lowest), then the higher level (lower `tier`), then the lower
  * club id. Returns club id per player id; the player leaves the squads of his other clubs. Throws
- * with the club's name when a club (every club of `clubs`, else every club of `entries`) keeps
+ * AppError `worldSquadTooSmall` (club name, players, min) when a club (every club of `clubs`, else every club of `entries`) keeps
  * fewer than MIN_SQUAD_SIZE players, so an AI lineup cannot fail in the middle of a step.
  */
 export function worldSquads(
@@ -177,9 +177,11 @@ export function worldSquads(
 	for (const c of checked) {
 		const n = size.get(c.clubId) ?? 0;
 		if (n < MIN_SQUAD_SIZE) {
-			throw new Error(
-				`worldSquads: club ${c.name} (${c.clubId}) has ${n} players after deduplication, needs ${MIN_SQUAD_SIZE}`,
-			);
+			throw new AppError("worldSquadTooSmall", {
+				club: c.name,
+				players: n,
+				min: MIN_SQUAD_SIZE,
+			});
 		}
 	}
 	return clubOf;

@@ -1,3 +1,5 @@
+import { POOL_GROUPS } from "~/import/world/england";
+
 // Table zones per league (2024/25 rules, league position only: no places for domestic cups).
 
 export type ZoneKind =
@@ -49,8 +51,12 @@ const ZONES: Record<number, Range[]> = {
 		[23, 24, "relegation"],
 	],
 	// Non-league pool groups
-	900001: [[1, 1, "promotion"]],
-	900002: [[1, 1, "promotion"]],
+	...Object.fromEntries(
+		POOL_GROUPS.map((g): [number, Range[]] => [
+			g.leagueApiId,
+			[[1, 1, "promotion"]],
+		]),
+	),
 	// La Liga
 	140: [
 		[1, 5, "ucl"],

@@ -95,7 +95,7 @@ async function loadLeagueResults(
 
 /**
  * The round screen input of a game; `competitionSeasonId` picks a league tab other than the
- * user's (one of the game's world competitions of the current season, else `clubNotInWorld`).
+ * user's (one of the game's world competitions of the current season, else `competitionNotInWorld`).
  */
 export async function loadRoundScreenInput(
 	db: Db,
@@ -115,7 +115,7 @@ export async function loadRoundScreenInput(
 					(c) => c.competitionSeasonId === competitionSeasonId,
 				);
 	if (viewed === undefined) {
-		return { ok: false, error: appError("clubNotInWorld") };
+		return { ok: false, error: appError("competitionNotInWorld") };
 	}
 	const clubs = await loadSeasonClubs(db, human.competitionSeasonId);
 	const { fixtures, totalRounds } = await loadFixtures(

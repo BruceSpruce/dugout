@@ -1,7 +1,6 @@
 // Single source of truth of the career world (England): four tiers backed by API-Football leagues
 // and two non-league pool groups with generated clubs. Pure config: no DB, no framework.
 
-import queue from "../../../scripts/league-queue.json";
 import { OPEN_SEASON, type OpenLeague } from "../openfootball/leagues";
 
 /**
@@ -9,27 +8,22 @@ import { OPEN_SEASON, type OpenLeague } from "../openfootball/leagues";
  * OPEN_LEAGUES, which drives open:load, api:link-clubs and the league order. Shape matches OpenLeague
  * (squads:generate reads country, leagueApiId, code).
  */
-const API_ONLY_BASE: Omit<OpenLeague, "name">[] = [
+export const API_ONLY_LEAGUES: OpenLeague[] = [
 	{
 		code: "api.41",
+		name: "League One",
 		leagueApiId: 41,
 		country: "England",
 		timeZone: "Europe/London",
 	},
 	{
 		code: "api.42",
+		name: "League Two",
 		leagueApiId: 42,
 		country: "England",
 		timeZone: "Europe/London",
 	},
 ];
-
-export const API_ONLY_LEAGUES: OpenLeague[] = API_ONLY_BASE.map((l) => {
-	const q = queue.find((e) => e.league === l.leagueApiId);
-	if (!q)
-		throw new Error(`league ${l.leagueApiId} missing in league-queue.json`);
-	return { ...l, name: q.name };
-});
 
 /** Career tiers 1-4: API-Football league id per tier. */
 export const CAREER_TIERS: { tier: 1 | 2 | 3 | 4; leagueApiId: number }[] = [

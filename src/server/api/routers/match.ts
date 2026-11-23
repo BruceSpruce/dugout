@@ -24,10 +24,15 @@ import {
 	advanceMatch,
 	applyChange,
 	isAbandoned,
-	type LiveMatchRow,
+	type LiveRowLite,
 	matchView,
 } from "~/server/game/match-flow";
-import { exitInTx, finishInTx, startInDb } from "~/server/game/round-tx";
+import {
+	dropStaleRowOnRoundMoved,
+	exitInTx,
+	finishInTx,
+	startInDb,
+} from "~/server/game/round-tx";
 
 const MAX_INT = 2147483647;
 const id = z.number().int().positive().max(MAX_INT);
@@ -48,7 +53,7 @@ const noLiveMatch = () => bad(appError("matchNotLive"));
 
 type Ctx = { db: Parameters<typeof loadViewContext>[0] };
 
-async function viewOf(ctx: Ctx, row: LiveMatchRow) {
+async function viewOf(ctx: Ctx, row: LiveRowLite) {
 	const context = await loadViewContext(ctx.db, row.gameId);
 	if (!context) {
 		throw gameNotFound();
@@ -143,7 +148,9 @@ export const matchRouter = createTRPCRouter({
 		.input(z.object({ gameId }))
 		.mutation(async ({ ctx, input }) => {
 			return mapped(() =>
-				ctx.db.transaction((tx) => finishInTx(tx, input.gameId)),
+				dropStaleRowOnRoundMoved(ctx.db, input.gameId, () =>
+					ctx.db.transaction((tx) => finishInTx(tx, input.gameId)),
+				),
 			);
 		}),
 
@@ -156,11 +163,13 @@ export const matchRouter = createTRPCRouter({
 		.input(z.object({ gameId }))
 		.mutation(async ({ ctx, input }) => {
 			return mapped(() =>
-				ctx.db.transaction(async (tx) => {
-					const locked = await lockLiveRow(tx, input.gameId);
-					if (!locked) throw noLiveMatch();
-					return exitInTx(tx, input.gameId, locked);
-				}),
+				dropStaleRowOnRoundMoved(ctx.db, input.gameId, () =>
+					ctx.db.transaction(async (tx) => {
+						const locked = await lockLiveRow(tx, input.gameId);
+						if (!locked) throw noLiveMatch();
+						return exitInTx(tx, input.gameId, locked);
+					}),
+				),
 			);
 		}),
 
@@ -173,17 +182,21 @@ export const matchRouter = createTRPCRouter({
 		.input(z.object({ gameId }))
 		.mutation(async ({ ctx, input }) => {
 			try {
-				return await ctx.db.transaction(async (tx) => {
-					const aged = await lockLiveRowAged(tx, input.gameId);
-					if (!aged || !isAbandoned(aged.updatedAt, aged.dbNow)) {
-						return { settled: false };
-					}
-					await exitInTx(tx, input.gameId, aged.row);
-					return { settled: true };
-				});
+				return await dropStaleRowOnRoundMoved(ctx.db, input.gameId, () =>
+					ctx.db.transaction(async (tx) => {
+						const aged = await lockLiveRowAged(tx, input.gameId);
+						if (!aged || !isAbandoned(aged.updatedAt, aged.dbNow)) {
+							return { settled: false };
+						}
+						await exitInTx(tx, input.gameId, aged.row);
+						return { settled: true };
+					}),
+				);
 			} catch (e) {
 				// Called while rendering the game pages: never let a failed settle break them.
-				if (!isAppError(e, "roundMoved")) {
+				if (isAppError(e, "roundMoved")) {
+					console.warn("match.settle: round moved", input.gameId);
+				} else {
 					console.error("match.settle failed", input.gameId, e);
 				}
 				return { settled: false };

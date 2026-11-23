@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { AppError } from "~/server/app-error";
 import type { LeagueAggregate } from "./leagues";
 import {
 	buildWorld,
@@ -10,6 +11,17 @@ import {
 	type WorldSquadEntry,
 	worldSquads,
 } from "./world";
+
+/** The code and params of the AppError `f` throws (fails when it throws anything else). */
+function thrown(f: () => unknown) {
+	try {
+		f();
+	} catch (e) {
+		if (e instanceof AppError) return { code: e.code, params: e.params };
+		throw e;
+	}
+	throw new Error("expected an AppError");
+}
 
 const agg = (over: Partial<LeagueAggregate>): LeagueAggregate => ({
 	competitionSeasonId: 1,
@@ -271,18 +283,28 @@ describe("worldSquads", () => {
 			),
 			entry({ playerId: 1, clubId: 20, tier: 1, minutes: 2000 }),
 		];
-		expect(() =>
-			worldSquads(entries, [
-				{ clubId: 10, name: "Grimsby Town" },
-				{ clubId: 20, name: "Arsenal" },
-			]),
-		).toThrow(/Grimsby Town.*10 players/);
+		expect(
+			thrown(() =>
+				worldSquads(entries, [
+					{ clubId: 10, name: "Grimsby Town" },
+					{ clubId: 20, name: "Arsenal" },
+				]),
+			),
+		).toEqual({
+			code: "worldSquadTooSmall",
+			params: { club: "Grimsby Town", players: 10, min: 11 },
+		});
 		// A club of the list with no squad rows at all is also an error.
-		expect(() =>
-			worldSquads(fillers(20), [
-				{ clubId: 20, name: "Arsenal" },
-				{ clubId: 30, name: "Empty FC" },
-			]),
-		).toThrow(/Empty FC/);
+		expect(
+			thrown(() =>
+				worldSquads(fillers(20), [
+					{ clubId: 20, name: "Arsenal" },
+					{ clubId: 30, name: "Empty FC" },
+				]),
+			),
+		).toEqual({
+			code: "worldSquadTooSmall",
+			params: { club: "Empty FC", players: 0, min: 11 },
+		});
 	});
 });

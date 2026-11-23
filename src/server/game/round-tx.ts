@@ -2,8 +2,10 @@
 // startRound, live row), finish and exit. Errors are thrown as AppError; the router maps them to
 // tRPC errors.
 
+import { sql } from "drizzle-orm";
+
 import type { Db } from "~/import/api-football/load";
-import { AppError } from "~/server/app-error";
+import { AppError, isAppError } from "~/server/app-error";
 import type { DbOrTx } from "./load-career";
 import {
 	claimFinish,
@@ -16,6 +18,7 @@ import {
 	exitMatch,
 	finishRound,
 	type LiveMatchRow,
+	type LiveRowLite,
 	startRound,
 } from "./match-flow";
 
@@ -79,7 +82,7 @@ export async function finishInTx(
 export async function exitInTx(
 	tx: DbOrTx,
 	gameId: number,
-	locked: LiveMatchRow,
+	locked: LiveRowLite,
 ): Promise<FinishSummary> {
 	const next = exitMatch(locked);
 	if (!next.ok) throw AppError.from(next.error);
@@ -88,4 +91,46 @@ export async function exitInTx(
 		changes: next.changes,
 	});
 	return finishInTx(tx, gameId);
+}
+
+/**
+ * Deletes the game's live row only when it is stale: the game's position is no longer the one the
+ * row started from (season_no and current_round = background.fromStep, the guard of
+ * writeRoundFinish). A valid row never matches. Returns whether a row was deleted.
+ */
+export async function dropStaleLiveRow(
+	db: DbOrTx,
+	gameId: number,
+): Promise<boolean> {
+	const deleted = await db.execute(
+		sql`delete from dugout_game_live_match l
+			where l.game_id = ${gameId}
+				and not exists (
+					select 1 from dugout_game g
+					where g.id = l.game_id and g.season_no = l.season_no
+						and g.current_round = (l.background->>'fromStep')::int
+				)
+			returning l.game_id`,
+	);
+	return deleted.length > 0;
+}
+
+/**
+ * Runs a finish/exit/settle transaction. On `roundMoved` the transaction has rolled back, so the
+ * live row would fail the same way forever; the stale row is deleted in a separate transaction
+ * (its results were never written) and the error is rethrown.
+ */
+export async function dropStaleRowOnRoundMoved<T>(
+	db: Db,
+	gameId: number,
+	f: () => Promise<T>,
+): Promise<T> {
+	try {
+		return await f();
+	} catch (e) {
+		if (isAppError(e, "roundMoved")) {
+			await db.transaction((tx) => dropStaleLiveRow(tx, gameId));
+		}
+		throw e;
+	}
 }

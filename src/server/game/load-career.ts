@@ -6,7 +6,7 @@ import { inArray, sql } from "drizzle-orm";
 
 import { roundAtStep, WORLD_STEPS } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
-import { type AppErrorData, appError } from "~/server/app-error";
+import { AppError, type AppErrorData, appError } from "~/server/app-error";
 import { coach, game, gameCoach, gameCompetition } from "~/server/db/schema";
 import { loadLeagueAggregates } from "./leagues";
 import { loadSeasonClubs } from "./load-round-screen";
@@ -302,7 +302,8 @@ export async function loadWorldClubs(
 /**
  * Creates a career in one transaction: the game, the world of season 1 (game_competition) and a
  * coaching seat for every club of the world, the human's at `clubId` (a club of tiers 1-4) or at a
- * random League Two club. `clubNotInWorld` for a club outside tiers 1-4.
+ * random League Two club. `clubNotInWorld` for a club outside tiers 1-4, `worldSquadTooSmall` when
+ * a club of the world keeps fewer than 11 players after the world's player assignment.
  */
 export async function createCareer(
 	db: Db,
@@ -336,25 +337,36 @@ export async function createCareer(
 		clubId,
 		input.coachName,
 	);
-	const gameId = await db.transaction(async (tx) => {
-		const [created] = await tx
-			.insert(game)
-			.values({})
-			.returning({ id: game.id });
-		if (!created) return null;
-		await tx.insert(gameCompetition).values(
-			world.map((c) => ({
-				gameId: created.id,
-				seasonNo: 1,
-				tier: c.tier,
-				competitionSeasonId: c.competitionSeasonId,
-			})),
-		);
-		await tx
-			.insert(gameCoach)
-			.values(seats.map((s) => ({ gameId: created.id, ...s })));
-		return created.id;
-	});
+	let gameId: number | null;
+	try {
+		gameId = await db.transaction(async (tx) => {
+			const [created] = await tx
+				.insert(game)
+				.values({})
+				.returning({ id: game.id });
+			if (!created) return null;
+			await tx.insert(gameCompetition).values(
+				world.map((c) => ({
+					gameId: created.id,
+					seasonNo: 1,
+					tier: c.tier,
+					competitionSeasonId: c.competitionSeasonId,
+				})),
+			);
+			await tx
+				.insert(gameCoach)
+				.values(seats.map((s) => ({ gameId: created.id, ...s })));
+			// Every club of the world keeps >= 11 players after the world's player assignment, or
+			// the career would fail at its first start; worldSquadTooSmall rolls the creation back.
+			await loadWorldClubOf(tx, { gameId: created.id, seasonNo: 1 });
+			return created.id;
+		});
+	} catch (e) {
+		if (e instanceof AppError && e.code === "worldSquadTooSmall") {
+			return { ok: false, error: appError(e.code, e.params) };
+		}
+		throw e;
+	}
 	if (gameId === null)
 		return { ok: false, error: appError("gameCreateFailed") };
 	return { ok: true, gameId, clubId };

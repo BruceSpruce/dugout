@@ -96,7 +96,8 @@ export const gameRouter = createTRPCRouter({
 			});
 			if (!created.ok) {
 				const status =
-					created.error.code === "worldNotLoaded"
+					created.error.code === "worldNotLoaded" ||
+					created.error.code === "worldSquadTooSmall"
 						? "NOT_FOUND"
 						: created.error.code === "clubNotInWorld"
 							? "BAD_REQUEST"
@@ -124,7 +125,7 @@ export const gameRouter = createTRPCRouter({
 
 	/**
 	 * The round screen; `competitionSeasonId` shows another league of the game's world in the
-	 * table and the last results (`clubNotInWorld` for a competition outside it).
+	 * table and the last results (`competitionNotInWorld` for a competition outside it).
 	 */
 	roundScreen: publicProcedure
 		.input(z.object({ gameId, competitionSeasonId: id.optional() }))
