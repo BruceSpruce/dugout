@@ -33,6 +33,17 @@ export const ZONE_COLOR: Record<ZoneKind, string> = {
 };
 
 const cell = "px-1.5 py-1 text-right tabular-nums";
+
+/**
+ * Frame of a table row whose club played the hovered form match: inset shadows on the cells
+ * (box-shadow on <tr> is not drawn by every browser), sides only on the first and last cell.
+ */
+const FRAME = {
+	first:
+		"shadow-[inset_2px_0_0_#facc15,inset_0_2px_0_#facc15,inset_0_-2px_0_#facc15]",
+	middle: "shadow-[inset_0_2px_0_#facc15,inset_0_-2px_0_#facc15]",
+	last: "shadow-[inset_-2px_0_0_#facc15,inset_0_2px_0_#facc15,inset_0_-2px_0_#facc15]",
+} as const;
 const head = "px-1.5 py-1 text-right font-semibold";
 
 type LeagueTableProps = {
@@ -50,6 +61,7 @@ function liveStandings(rows: StandingRow[]): Standings {
 	const empty = { all: [], home: [], away: [] };
 	return {
 		table: { all: rows, home: [], away: [] },
+		formTable: { all: [], home: [], away: [] },
 		overUnder: empty,
 		htft: empty,
 		scorers: [],
@@ -67,6 +79,8 @@ export function LeagueTable(props: LeagueTableProps) {
 	const [tab, setTab] = useState<Tab>("table");
 	const [filter, setFilter] = useState<StandingsFilter>("all");
 	const [threshold, setThreshold] = useState(2.5);
+	/** Clubs of the form match under the pointer or focus (their rows get a frame). */
+	const [framed, setFramed] = useState<readonly number[] | null>(null);
 	const live = variant === "live";
 	const current: Tab = live ? "table" : tab;
 
@@ -75,6 +89,8 @@ export function LeagueTable(props: LeagueTableProps) {
 		clubId === userClubId
 			? "bg-white/20 font-bold"
 			: "border-t border-white/10";
+	const frame = (clubId: number, part: keyof typeof FRAME) =>
+		framed?.includes(clubId) ? FRAME[part] : "";
 	const zoneOfPosition = (position: number) => zones[position - 1] ?? null;
 	const usedZones = ZONE_KINDS.filter((z) => zones.includes(z));
 
@@ -138,16 +154,12 @@ export function LeagueTable(props: LeagueTableProps) {
 									{t("club")}
 								</th>
 								<th className={head}>{t("played")}</th>
-								{current === "table" ? (
-									<>
-										<th className={head}>{t("won")}</th>
-										<th className={head}>{t("drawn")}</th>
-										<th className={head}>{t("lost")}</th>
-										<th className={head}>{t("goals")}</th>
-										<th className={head}>{t("goalDiff")}</th>
-										<th className={head}>{t("points")}</th>
-									</>
-								) : null}
+								<th className={head}>{t("won")}</th>
+								<th className={head}>{t("drawn")}</th>
+								<th className={head}>{t("lost")}</th>
+								<th className={head}>{t("goals")}</th>
+								<th className={head}>{t("goalDiff")}</th>
+								<th className={head}>{t("points")}</th>
 								{live ? null : (
 									<th className="px-1.5 py-1 text-left font-semibold">
 										{t("form")}
@@ -156,39 +168,56 @@ export function LeagueTable(props: LeagueTableProps) {
 							</tr>
 						</thead>
 						<tbody>
-							{standings.table[live ? "all" : filter].map((r) => (
+							{(current === "form"
+								? standings.formTable[filter]
+								: standings.table[live ? "all" : filter]
+							).map((r) => (
 								<tr className={rowClass(r.clubId)} key={r.clubId}>
-									<td className="px-1.5 py-1">
+									<td className={`px-1.5 py-1 ${frame(r.clubId, "first")}`}>
 										<Position
 											position={r.position}
 											zone={
-												filter === "all" ? zoneOfPosition(r.position) : null
+												filter === "all" && current === "table"
+													? zoneOfPosition(r.position)
+													: null
 											}
 										/>
 									</td>
-									<td className="px-1.5 py-1">
+									<td className={`px-1.5 py-1 ${frame(r.clubId, "middle")}`}>
 										<Club row={r} />
 									</td>
-									<td className={cell}>{r.played}</td>
-									{current === "table" ? (
-										<>
-											<td className={cell}>{r.won}</td>
-											<td className={cell}>{r.drawn}</td>
-											<td className={cell}>{r.lost}</td>
-											<td className={cell}>
-												{r.goalsFor}:{r.goalsAgainst}
-											</td>
-											<td className={cell}>{r.goalDiff}</td>
-											<td className={`${cell} font-bold`}>{r.points}</td>
-										</>
-									) : null}
+									<td className={`${cell} ${frame(r.clubId, "middle")}`}>
+										{r.played}
+									</td>
+									<td className={`${cell} ${frame(r.clubId, "middle")}`}>
+										{r.won}
+									</td>
+									<td className={`${cell} ${frame(r.clubId, "middle")}`}>
+										{r.drawn}
+									</td>
+									<td className={`${cell} ${frame(r.clubId, "middle")}`}>
+										{r.lost}
+									</td>
+									<td className={`${cell} ${frame(r.clubId, "middle")}`}>
+										{r.goalsFor}:{r.goalsAgainst}
+									</td>
+									<td className={`${cell} ${frame(r.clubId, "middle")}`}>
+										{r.goalDiff}
+									</td>
+									<td
+										className={`${cell} font-bold ${frame(r.clubId, live ? "last" : "middle")}`}
+									>
+										{r.points}
+									</td>
+
 									{live ? null : (
-										<td className="px-1.5 py-1">
+										<td className={`px-1.5 py-1 ${frame(r.clubId, "last")}`}>
 											<FormStrip
 												form={r.form}
 												formMatches={r.formMatches}
 												next={r.next}
 												nextMatch={r.nextMatch}
+												onFrame={setFramed}
 											/>
 										</td>
 									)}

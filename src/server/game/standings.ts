@@ -84,12 +84,20 @@ export type StandingRow = {
 	/** The club's next match exists and matches the filter (the "?" square). */
 	next: boolean;
 	/** That next match when `next` (tooltip). */
-	nextMatch: { home: string; away: string } | null;
+	nextMatch: {
+		home: string;
+		away: string;
+		homeClubId: number;
+		awayClubId: number;
+	} | null;
 };
 
 export type FormMatch = {
 	home: string;
 	away: string;
+	/** Club ids of both sides (the table frames their rows when the form box is hovered). */
+	homeClubId: number;
+	awayClubId: number;
 	homeGoals: number;
 	awayGoals: number;
 };
@@ -118,6 +126,11 @@ export type ScorerRow = {
 
 export type Standings = {
 	table: Record<StandingsFilter, StandingRow[]>;
+	/**
+	 * Flashscore "Form" tab: the same rows counted from each club's last FORM_LENGTH matches of the
+	 * filter only (points, goals, W/D/L), sorted by them.
+	 */
+	formTable: Record<StandingsFilter, StandingRow[]>;
 	overUnder: Record<
 		StandingsFilter,
 		{ threshold: number; rows: OverUnderRow[] }[]
@@ -222,6 +235,8 @@ export function buildStandings(input: {
 		const m = {
 			home: nameOf(f.homeClubId),
 			away: nameOf(f.awayClubId),
+			homeClubId: f.homeClubId,
+			awayClubId: f.awayClubId,
 		};
 		if (!nextOf.has(f.homeClubId))
 			nextOf.set(f.homeClubId, { ...m, isHome: true });
@@ -230,22 +245,33 @@ export function buildStandings(input: {
 	}
 
 	const table = {} as Standings["table"];
+	const formTable = {} as Standings["formTable"];
 	const overUnder = {} as Standings["overUnder"];
 	const htft = {} as Standings["htft"];
 	for (const filter of STANDINGS_FILTERS) {
-		const rows = input.clubs
-			.map((c) =>
-				tableRow(c, matches.get(c.clubId) ?? [], filter, nextOf, nameOf),
-			)
-			.sort(
-				(a, b) =>
-					b.points - a.points ||
-					b.goalDiff - a.goalDiff ||
-					b.goalsFor - a.goalsFor ||
-					a.name.localeCompare(b.name),
-			)
-			.map((r, i) => ({ ...r, position: i + 1 }));
+		const ranked = (limit?: number) =>
+			input.clubs
+				.map((c) =>
+					tableRow(
+						c,
+						matches.get(c.clubId) ?? [],
+						filter,
+						nextOf,
+						nameOf,
+						limit,
+					),
+				)
+				.sort(
+					(a, b) =>
+						b.points - a.points ||
+						b.goalDiff - a.goalDiff ||
+						b.goalsFor - a.goalsFor ||
+						a.name.localeCompare(b.name),
+				)
+				.map((r, i) => ({ ...r, position: i + 1 }));
+		const rows = ranked();
 		table[filter] = rows;
+		formTable[filter] = ranked(FORM_LENGTH);
 		const names = new Map(rows.map((r) => [r.clubId, r.name]));
 
 		overUnder[filter] = OVER_UNDER_THRESHOLDS.map((threshold) => ({
@@ -296,6 +322,7 @@ export function buildStandings(input: {
 
 	return {
 		table,
+		formTable,
 		overUnder,
 		htft,
 		scorers: topScorers(input.goals, fixtureById),
@@ -306,7 +333,13 @@ export function buildStandings(input: {
 
 const share = (r: OverUnderRow): number => (r.played ? r.over / r.played : 0);
 
-type NextMatch = { home: string; away: string; isHome: boolean };
+type NextMatch = {
+	home: string;
+	away: string;
+	homeClubId: number;
+	awayClubId: number;
+	isHome: boolean;
+};
 
 function tableRow(
 	club: StandingsClub,
@@ -314,8 +347,11 @@ function tableRow(
 	filter: StandingsFilter,
 	nextOf: Map<number, NextMatch>,
 	nameOf: (clubId: number) => string,
+	/** Count only the latest `limit` matches of the filter (the form table); all when undefined. */
+	limit?: number,
 ): Omit<StandingRow, "position"> {
-	const list = all.filter((m) => inFilter(filter, m.home));
+	const inScope = all.filter((m) => inFilter(filter, m.home));
+	const list = limit === undefined ? inScope : inScope.slice(0, limit);
 	let won = 0;
 	let drawn = 0;
 	let lost = 0;
@@ -351,18 +387,29 @@ function tableRow(
 				? {
 						home: club.name,
 						away: nameOf(m.opponentId),
+						homeClubId: club.clubId,
+						awayClubId: m.opponentId,
 						homeGoals: m.goalsFor,
 						awayGoals: m.goalsAgainst,
 					}
 				: {
 						home: nameOf(m.opponentId),
 						away: club.name,
+						homeClubId: m.opponentId,
+						awayClubId: club.clubId,
 						homeGoals: m.goalsAgainst,
 						awayGoals: m.goalsFor,
 					},
 		),
 		next: hasNext,
-		nextMatch: hasNext ? { home: next.home, away: next.away } : null,
+		nextMatch: hasNext
+			? {
+					home: next.home,
+					away: next.away,
+					homeClubId: next.homeClubId,
+					awayClubId: next.awayClubId,
+				}
+			: null,
 	};
 }
 

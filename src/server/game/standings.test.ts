@@ -167,8 +167,22 @@ describe("buildStandings — form and next", () => {
 		const all = s.table.all.find((r) => r.clubId === A.clubId);
 		// Round 6: Bravo at home 2:0 (Alpha lost 0:2); round 5: Alpha at home 1:1.
 		expect(all?.formMatches.slice(0, 2)).toEqual([
-			{ home: B.name, away: A.name, homeGoals: 2, awayGoals: 0 },
-			{ home: A.name, away: B.name, homeGoals: 1, awayGoals: 1 },
+			{
+				home: B.name,
+				away: A.name,
+				homeClubId: B.clubId,
+				awayClubId: A.clubId,
+				homeGoals: 2,
+				awayGoals: 0,
+			},
+			{
+				home: A.name,
+				away: B.name,
+				homeClubId: A.clubId,
+				awayClubId: B.clubId,
+				homeGoals: 1,
+				awayGoals: 1,
+			},
 		]);
 		expect(all?.formMatches).toHaveLength(all?.form.length ?? -1);
 	});
@@ -194,10 +208,80 @@ describe("buildStandings — form and next", () => {
 		expect(s.table.all.find((r) => r.clubId === B.clubId)?.nextMatch).toEqual({
 			home: A.name,
 			away: B.name,
+			homeClubId: A.clubId,
+			awayClubId: B.clubId,
 		});
 		expect(
 			s.table.away.find((r) => r.clubId === A.clubId)?.nextMatch,
 		).toBeNull();
+	});
+});
+
+describe("buildStandings — form table", () => {
+	it("counts only the last 5 matches of the filter and sorts by them", () => {
+		// 8 rounds against C/D: Alpha wins rounds 1-5 then loses 6-8; Bravo loses 1-3 then wins 4-8.
+		const fixtures: StandingsFixture[] = [];
+		const results: StandingsResult[] = [];
+		for (let round = 1; round <= 8; round++) {
+			const a = fx(round, A, C);
+			const b = fx(round, B, D);
+			fixtures.push(a, b);
+			results.push(res(a, round <= 5 ? 2 : 0, round <= 5 ? 0 : 1));
+			results.push(res(b, round <= 3 ? 0 : 3, round <= 3 ? 1 : 0));
+		}
+		const s = buildStandings({ clubs: CLUBS, fixtures, results, goals: [] });
+		const row = (t: "table" | "formTable", c: StandingsClub) =>
+			s[t].all.find((r) => r.clubId === c.clubId);
+
+		// Whole season: both 15 pts (5W 3L); Bravo ahead on goal difference (15:3 vs 10:3).
+		expect(row("table", A)).toMatchObject({ played: 8, won: 5, points: 15 });
+		expect(row("table", B)).toMatchObject({ played: 8, won: 5, points: 15 });
+		expect(row("table", B)?.position).toBeLessThan(
+			row("table", A)?.position ?? 0,
+		);
+
+		// Last 5 (rounds 4-8): Alpha 2W 3L = 6 pts, 4:3; Bravo 5W = 15 pts, 15:0.
+		expect(row("formTable", A)).toMatchObject({
+			played: 5,
+			won: 2,
+			lost: 3,
+			points: 6,
+			goalsFor: 4,
+			goalsAgainst: 3,
+		});
+		expect(row("formTable", B)).toMatchObject({
+			played: 5,
+			won: 5,
+			points: 15,
+			goalsFor: 15,
+			goalsAgainst: 0,
+			position: 1,
+		});
+		// C lost to Alpha in rounds 4-5 and won 6-8: 9 pts, ahead of Alpha in the form table only.
+		expect(row("formTable", C)?.points).toBe(9);
+		expect(row("formTable", C)?.position).toBeLessThan(
+			row("formTable", A)?.position ?? 0,
+		);
+		expect(row("table", A)?.position).toBeLessThan(
+			row("table", C)?.position ?? 0,
+		);
+		// The form strip itself is the same in both tables.
+		expect(row("formTable", A)?.form).toEqual(row("table", A)?.form);
+	});
+
+	it("takes the last 5 home matches for the home filter", () => {
+		const fixtures: StandingsFixture[] = [];
+		const results: StandingsResult[] = [];
+		for (let round = 1; round <= 12; round++) {
+			const f = round % 2 ? fx(round, A, B) : fx(round, B, A);
+			fixtures.push(f);
+			results.push(res(f, 1, 0));
+		}
+		const s = buildStandings({ clubs: [A, B], fixtures, results, goals: [] });
+		const home = s.formTable.home.find((r) => r.clubId === A.clubId);
+		expect(home).toMatchObject({ played: 5, won: 5, points: 15 });
+		const away = s.formTable.away.find((r) => r.clubId === A.clubId);
+		expect(away).toMatchObject({ played: 5, lost: 5, points: 0 });
 	});
 });
 
