@@ -8,6 +8,7 @@
 		"api:link-clubs": "tsx --env-file=.env scripts/api-link-clubs.ts",
 		"attributes:report": "tsx --env-file=.env scripts/attributes-report.ts",
 		"calibration:report": "tsx --env-file=.env scripts/calibration-report.ts",
+		"career:smoke": "tsx --env-file=.env scripts/career-smoke.ts",
 		"live:calibration": "tsx --env-file=.env scripts/live-calibration.ts",
 		"build": "next build",
 		"check": "biome check .",

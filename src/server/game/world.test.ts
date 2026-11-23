@@ -7,6 +7,8 @@ import {
 	pickRandomClub,
 	pickWorldVersion,
 	WORLD_LEAGUES,
+	type WorldSquadEntry,
+	worldSquads,
 } from "./world";
 
 const agg = (over: Partial<LeagueAggregate>): LeagueAggregate => ({
@@ -209,5 +211,78 @@ describe("pickRandomClub", () => {
 
 	it("throws on an empty list", () => {
 		expect(() => pickRandomClub([], () => 0)).toThrow();
+	});
+});
+
+describe("worldSquads", () => {
+	const entry = (over: Partial<WorldSquadEntry>): WorldSquadEntry => ({
+		playerId: 1,
+		clubId: 10,
+		tier: 1,
+		minutes: 0,
+		rating: null,
+		...over,
+	});
+	/** Eleven fillers per club so the size check passes (ids from 1000 + 100 x club). */
+	const fillers = (...clubIds: number[]) =>
+		clubIds.flatMap((clubId) =>
+			Array.from({ length: 11 }, (_, i) =>
+				entry({ playerId: 1000 + 100 * clubId + i, clubId, minutes: 900 }),
+			),
+		);
+
+	it("najwiecej minut wygrywa, zawodnik znika z drugiej kadry", () => {
+		const clubOf = worldSquads([
+			...fillers(10, 20),
+			entry({ playerId: 1, clubId: 10, tier: 1, minutes: 300, rating: 8 }),
+			entry({ playerId: 1, clubId: 20, tier: 2, minutes: 1200, rating: 6 }),
+		]);
+		expect(clubOf.get(1)).toBe(20);
+		expect([...clubOf.values()].filter((c) => c === 10)).toHaveLength(11);
+		expect([...clubOf.values()].filter((c) => c === 20)).toHaveLength(12);
+	});
+
+	it("remis minut: wyzszy rating, null najnizej", () => {
+		const clubOf = worldSquads([
+			...fillers(10, 20, 30),
+			entry({ playerId: 1, clubId: 10, tier: 1, minutes: 500, rating: 6.8 }),
+			entry({ playerId: 1, clubId: 20, tier: 2, minutes: 500, rating: 7.1 }),
+			entry({ playerId: 2, clubId: 10, tier: 1, minutes: 0, rating: null }),
+			entry({ playerId: 2, clubId: 30, tier: 3, minutes: 0, rating: 6 }),
+		]);
+		expect(clubOf.get(1)).toBe(20);
+		expect(clubOf.get(2)).toBe(30);
+	});
+
+	it("remis minut i ratingu: wyzszy poziom (nizszy tier)", () => {
+		const clubOf = worldSquads([
+			...fillers(10, 20),
+			entry({ playerId: 1, clubId: 20, tier: 3, minutes: 0, rating: null }),
+			entry({ playerId: 1, clubId: 10, tier: 2, minutes: 0, rating: null }),
+		]);
+		expect(clubOf.get(1)).toBe(10);
+	});
+
+	it("klub z mniej niz 11 zawodnikami po deduplikacji: blad z nazwa klubu", () => {
+		const entries = [
+			...fillers(20),
+			...Array.from({ length: 11 }, (_, i) =>
+				entry({ playerId: 1 + i, clubId: 10, tier: 2, minutes: 100 }),
+			),
+			entry({ playerId: 1, clubId: 20, tier: 1, minutes: 2000 }),
+		];
+		expect(() =>
+			worldSquads(entries, [
+				{ clubId: 10, name: "Grimsby Town" },
+				{ clubId: 20, name: "Arsenal" },
+			]),
+		).toThrow(/Grimsby Town.*10 players/);
+		// A club of the list with no squad rows at all is also an error.
+		expect(() =>
+			worldSquads(fillers(20), [
+				{ clubId: 20, name: "Arsenal" },
+				{ clubId: 30, name: "Empty FC" },
+			]),
+		).toThrow(/Empty FC/);
 	});
 });

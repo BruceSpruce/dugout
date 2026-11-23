@@ -1,6 +1,7 @@
 // Round screen model: pure function, no DB. Uses only the game's own results.
 
 import type { LiveChange } from "~/engine/live-match";
+import { WORLD_STEPS } from "~/engine/world-calendar";
 import { type ZoneKind, zonesFor } from "./league-zones";
 import { aiTakeover, type LiveStatus } from "./match-flow";
 import { seasonSummary } from "./season-summary";
@@ -14,6 +15,9 @@ export type RoundScreenInput = {
 	clubId: number;
 	/** Current season of the game; `results` are of this season only. */
 	seasonNo: number;
+	/** World step of the game (dugout_game.current_round, 1..WORLD_STEPS). */
+	currentStep: number;
+	/** Round of the user's league at that step: its first round not played yet (roundAtStep). */
 	currentRound: number;
 	totalRounds: number;
 	/** League of the game's competition season (table zones). */
@@ -35,7 +39,7 @@ export type RoundScreenInput = {
 	/** Goals of the current season (game_goal); old rounds may have none. */
 	goals: StandingsGoal[];
 	/**
-	 * Results of season seasonNo - 1; loaded only for round 1 of a season > 1 before any
+	 * Results of season seasonNo - 1; loaded only for step 1 of a season > 1 before any
 	 * current-season result exists (empty otherwise).
 	 */
 	previousSeasonResults: {
@@ -88,7 +92,7 @@ export type RoundScreen = {
 		score: { home: number; away: number };
 		fromMinute: number;
 	} | null;
-	/** Round 1 of a season > 1, before its matches: the season just completed. */
+	/** Step 1 of a season > 1, before its matches: the season just completed. */
 	lastSeason: { seasonNo: number; champion: string; position: number } | null;
 };
 
@@ -118,7 +122,7 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 
 	const lastSeasonNo = input.seasonNo - 1;
 	const last =
-		lastSeasonNo >= 1 && currentRound === 1 && results.length === 0
+		lastSeasonNo >= 1 && input.currentStep === 1 && results.length === 0
 			? seasonSummary({
 					seasonNo: lastSeasonNo,
 					clubs,
@@ -211,11 +215,12 @@ function aiFinishedOf(
 	nameOf: (clubId: number) => string,
 ): RoundScreen["aiFinished"] {
 	const live = input.liveMatch;
-	// The previous position: round 1 of a later season follows the last round of the one before.
+	// The live row's step is the step before the game's: step 1 of a later season follows the
+	// last world step of the one before.
 	const previous =
-		input.currentRound > 1
-			? { seasonNo: input.seasonNo, round: input.currentRound - 1 }
-			: { seasonNo: input.seasonNo - 1, round: input.totalRounds };
+		input.currentStep > 1
+			? { seasonNo: input.seasonNo, round: input.currentStep - 1 }
+			: { seasonNo: input.seasonNo - 1, round: WORLD_STEPS };
 	if (
 		live?.status !== "finished" ||
 		previous.seasonNo < 1 ||

@@ -14,7 +14,7 @@ import {
 	type Side,
 	scorerWeight,
 } from "./live-match";
-import { simulateMatchRatings } from "./match";
+import { type MatchModel, simulateMatchRatings } from "./match";
 import type { PlayerState } from "./player-state";
 import { createRng, type Rng } from "./rng";
 import {
@@ -36,6 +36,16 @@ export type RoundOptions = {
 	/** Tactic per AI club id; missing = DEFAULT_TACTIC. The user's club ignores it. */
 	tactics?: Map<number, Tactic>;
 	/** Rounds in the season (yellow-card ban cutoffs); default 38. */
+	totalRounds?: number;
+};
+
+/**
+ * A fixture of the round. In a world step the fixtures of several leagues play together: each one
+ * carries its league's match model and rounds (missing = the call's `model.match` and
+ * `options.totalRounds`); `round` is the fixture's own league round.
+ */
+export type RoundFixture = SeasonFixture & {
+	model?: MatchModel;
 	totalRounds?: number;
 };
 
@@ -92,16 +102,122 @@ export type PreparedRound<F extends SeasonFixture = SeasonFixture> = {
 	states: Map<number, PlayerState>;
 };
 
+/** Eleven in slot order and tactic of both sides of a background match (for scorers). */
+type Elevens = {
+	home: { picked: (PlayerAttributes | null)[]; tactic: Tactic };
+	away: { picked: (PlayerAttributes | null)[]; tactic: Tactic };
+};
+
+/**
+ * One background match exactly like a batch round (prepareClubRound -> simulateMatchRatings ->
+ * afterClubMatch home then away) on the fixture's own round, match model and rounds; `next` is
+ * updated in place.
+ */
+function playBackground<F extends RoundFixture>(
+	f: F,
+	squads: Map<number, PlayerAttributes[]>,
+	next: Map<number, PlayerState>,
+	originals: Map<number, PlayerAttributes>,
+	rng: Rng,
+	model: LiveModel,
+	tacticOf: (clubId: number) => Tactic,
+	defaultTotalRounds: number,
+): { match: BackgroundMatch<F>; elevens: Elevens } {
+	const totalRounds = f.totalRounds ?? defaultTotalRounds;
+	const sides = [f.homeClubId, f.awayClubId].map((clubId) => {
+		const squad = squads.get(clubId) ?? [];
+		for (const p of squad) originals.set(p.playerId, p);
+		return prepareClubRound(
+			squad,
+			next,
+			f.round,
+			tacticOf(clubId),
+			pickBestEleven,
+			model.state,
+		);
+	});
+	const [home, away] = sides as [
+		ReturnType<typeof prepareClubRound>,
+		ReturnType<typeof prepareClubRound>,
+	];
+	const { homeGoals, awayGoals } = simulateMatchRatings(
+		home.ratings,
+		away.ratings,
+		rng,
+		f.model ?? model.match,
+	);
+	afterClubMatch(
+		home.lineup,
+		originals,
+		next,
+		f.round,
+		homeGoals,
+		awayGoals,
+		rng,
+		model.state,
+		totalRounds,
+	);
+	afterClubMatch(
+		away.lineup,
+		originals,
+		next,
+		f.round,
+		awayGoals,
+		homeGoals,
+		rng,
+		model.state,
+		totalRounds,
+	);
+	return {
+		match: { fixture: f, homeGoals, awayGoals, goals: [] },
+		elevens: {
+			home: { picked: home.picked, tactic: tacticOf(f.homeClubId) },
+			away: { picked: away.picked, tactic: tacticOf(f.awayClubId) },
+		},
+	};
+}
+
+/**
+ * Goal minutes of every background match from `rng`, then a seed, then the scorers from their own
+ * sub-stream of that seed (so the scorers do not change `rng`). Returns the seed.
+ */
+function drawGoals<F extends SeasonFixture>(
+	background: BackgroundMatch<F>[],
+	elevens: Elevens[],
+	rng: Rng,
+): number {
+	const minutes = background.map((b) =>
+		goalMinutes(b.homeGoals, b.awayGoals, rng),
+	);
+	const seed = Math.floor(rng() * 2 ** 31);
+	background.forEach((b, i) => {
+		const sides = elevens[i];
+		const scorers = createRng(deriveSeed(seed, SCORERS_KEY, i));
+		b.goals = (minutes[i] ?? []).map((g) => {
+			const eleven = sides?.[g.side];
+			return {
+				...g,
+				playerId: eleven
+					? pickScorer(eleven.picked, eleven.tactic, scorers())
+					: null,
+			};
+		});
+	});
+	return seed;
+}
+
 /**
  * Prepares a round: `beforeRound` for every squad player of a playing club, the user's eleven and
  * bench from available players (throws on an unavailable or unknown player; the caller validates
  * first), the rival as AI (best eleven for its tactic, bench of 9). Background fixtures run in
  * input order exactly like a batch round (prepareClubRound -> simulateMatchRatings -> afterClubMatch
- * home then away); goal minutes and the live seed are drawn from `rng` afterwards. AI clubs play
- * `options.tactics.get(clubId)` (missing = DEFAULT_TACTIC); the user's club plays its own lineup.
- * `options.totalRounds` (default 38) scales the yellow-card ban cutoffs and goes to the live setup.
+ * home then away), each on its own round, match model and rounds (RoundFixture; missing =
+ * `model.match` / `options.totalRounds`); goal minutes and the live seed are drawn from `rng`
+ * afterwards. AI clubs play `options.tactics.get(clubId)` (missing = DEFAULT_TACTIC); the user's
+ * club plays its own lineup. `options.totalRounds` (default 38) scales the yellow-card ban cutoffs;
+ * the user's fixture's `totalRounds` (else `options.totalRounds`) goes to the live setup.
  */
-export function prepareRound<F extends SeasonFixture>(
+export function prepareRound<F extends RoundFixture>(
 	squads: Map<number, PlayerAttributes[]>,
 	states: Map<number, PlayerState>,
 	fixtures: F[],
@@ -121,14 +237,11 @@ export function prepareRound<F extends SeasonFixture>(
 		throw new Error(`prepareRound: club ${ownClubId} has no fixture`);
 	}
 	const round = own.round;
+	const ownTotalRounds = own.totalRounds ?? options.totalRounds;
 	const next = new Map(states);
 	const originals = new Map<number, PlayerAttributes>();
 	const background: BackgroundMatch<F>[] = [];
-	/** Eleven in slot order and tactic of both sides of each background match (for scorers). */
-	const elevens: {
-		home: { picked: (PlayerAttributes | null)[]; tactic: Tactic };
-		away: { picked: (PlayerAttributes | null)[]; tactic: Tactic };
-	}[] = [];
+	const elevens: Elevens[] = [];
 	let setup: LiveSetup | null = null;
 
 	for (const f of fixtures) {
@@ -169,81 +282,69 @@ export function prepareRound<F extends SeasonFixture>(
 				home,
 				away,
 				states: pre,
-				...(options.totalRounds !== undefined ? { totalRounds } : {}),
+				...(ownTotalRounds !== undefined
+					? { totalRounds: ownTotalRounds }
+					: {}),
 			};
 			continue;
 		}
-		const sides = [f.homeClubId, f.awayClubId].map((clubId) => {
-			const squad = squads.get(clubId) ?? [];
-			for (const p of squad) originals.set(p.playerId, p);
-			return prepareClubRound(
-				squad,
-				next,
-				round,
-				tacticOf(clubId),
-				pickBestEleven,
-				model.state,
-			);
-		});
-		const [home, away] = sides as [
-			ReturnType<typeof prepareClubRound>,
-			ReturnType<typeof prepareClubRound>,
-		];
-		const { homeGoals, awayGoals } = simulateMatchRatings(
-			home.ratings,
-			away.ratings,
-			rng,
-			model.match,
-		);
-		afterClubMatch(
-			home.lineup,
-			originals,
+		const played = playBackground(
+			f,
+			squads,
 			next,
-			round,
-			homeGoals,
-			awayGoals,
+			originals,
 			rng,
-			model.state,
+			model,
+			tacticOf,
 			totalRounds,
 		);
-		afterClubMatch(
-			away.lineup,
-			originals,
-			next,
-			round,
-			awayGoals,
-			homeGoals,
-			rng,
-			model.state,
-			totalRounds,
-		);
-		background.push({ fixture: f, homeGoals, awayGoals, goals: [] });
-		elevens.push({
-			home: { picked: home.picked, tactic: tacticOf(f.homeClubId) },
-			away: { picked: away.picked, tactic: tacticOf(f.awayClubId) },
-		});
+		background.push(played.match);
+		elevens.push(played.elevens);
 	}
-	const minutes = background.map((b) =>
-		goalMinutes(b.homeGoals, b.awayGoals, rng),
-	);
-	const seed = Math.floor(rng() * 2 ** 31);
-	// Scorers come from their own sub-stream after `seed`: `rng` above is consumed exactly as
-	// before, so results, states and the live seed do not change.
-	background.forEach((b, i) => {
-		const sides = elevens[i];
-		const scorers = createRng(deriveSeed(seed, SCORERS_KEY, i));
-		b.goals = (minutes[i] ?? []).map((g) => {
-			const eleven = sides?.[g.side];
-			return {
-				...g,
-				playerId: eleven
-					? pickScorer(eleven.picked, eleven.tactic, scorers())
-					: null,
-			};
-		});
-	});
+	// Scorers come from their own sub-stream after `seed`: `rng` is consumed exactly as before
+	// scorers were stored, so results, states and the live seed do not change.
+	const seed = drawGoals(background, elevens, rng);
 	if (!setup) throw new Error("prepareRound: own fixture not prepared");
 	return { round, fixture: own, setup, seed, background, states: next };
+}
+
+/**
+ * A world step without the user's match: every fixture as a background match of prepareRound
+ * (own round, match model and rounds per fixture; goal minutes, then a seed for the scorers, from
+ * `rng`). Returns the state of every squad player of the clubs that played (whole squads, input
+ * map not mutated) and the matches in input order.
+ */
+export function simulateBackgroundStep<F extends RoundFixture>(
+	squads: Map<number, PlayerAttributes[]>,
+	states: Map<number, PlayerState>,
+	fixtures: F[],
+	rng: Rng,
+	model: LiveModel = LIVE_MODEL,
+	options: RoundOptions = {},
+): { states: Map<number, PlayerState>; matches: BackgroundMatch<F>[] } {
+	const tacticOf = (clubId: number): Tactic =>
+		options.tactics?.get(clubId) ?? DEFAULT_TACTIC;
+	const totalRounds = options.totalRounds ?? 38;
+	const next = new Map(states);
+	const originals = new Map<number, PlayerAttributes>();
+	const matches: BackgroundMatch<F>[] = [];
+	const elevens: Elevens[] = [];
+	for (const f of fixtures) {
+		const played = playBackground(
+			f,
+			squads,
+			next,
+			originals,
+			rng,
+			model,
+			tacticOf,
+			totalRounds,
+		);
+		matches.push(played.match);
+		elevens.push(played.elevens);
+	}
+	drawGoals(matches, elevens, rng);
+	return { states: next, matches };
 }
 
 function userTeam(

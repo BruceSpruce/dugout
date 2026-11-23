@@ -1,5 +1,6 @@
-// Round flow of a game with the user's match played live: pure functions, no DB. `startRound`
-// builds the game_live_match row, `advanceMatch` / `applyChange` compute its next state,
+// Round flow of a game with the user's match played live: pure functions, no DB. A round is a
+// step of the world calendar (world-calendar.ts): `startRound` plays every world match of the
+// steps up to the user's next match and builds the game_live_match row, `advanceMatch` / `applyChange` compute its next state,
 // `matchView` is what the match screen shows, `finishRound` is what the end of the round writes.
 // The SQL layer is load-match.ts.
 
@@ -16,11 +17,17 @@ import {
 	type Side,
 	validateChange,
 } from "~/engine/live-match";
-import { type OwnLineup, prepareRound } from "~/engine/live-round";
+import {
+	type OwnLineup,
+	prepareRound,
+	type RoundFixture,
+	simulateBackgroundStep,
+} from "~/engine/live-round";
 import type { MatchModel } from "~/engine/match";
 import type { PlayerState, RedCard } from "~/engine/player-state";
 import { createRng } from "~/engine/rng";
 import type { FormationId, Role, Style, Tactic } from "~/engine/tactics";
+import { nextOwnStep, stepOfRound, WORLD_STEPS } from "~/engine/world-calendar";
 import { type AppErrorData, appError } from "~/server/app-error";
 import { type ZoneKind, zonesFor } from "./league-zones";
 import {
@@ -32,13 +39,27 @@ import { buildStandings, type StandingRow } from "./standings";
 
 export type FlowFixture = {
 	fixtureId: number;
+	/** Round of the fixture's own league. */
 	round: number;
 	homeClubId: number;
 	awayClubId: number;
+	competitionSeasonId: number;
+};
+
+/** A competition of the world for the round flow: its rounds and the version's match model. */
+export type FlowCompetition = {
+	competitionSeasonId: number;
+	/** Last round of its fixtures (world-calendar mapping, yellow-card ban cutoffs). */
+	totalRounds: number;
+	matchModel: MatchModel;
 };
 
 export type StoredBackgroundMatch = {
 	fixtureId: number;
+	/** Missing in rows written before the world step (= the user's league). */
+	competitionSeasonId?: number;
+	/** World step the match was played in; missing in rows written before it (= the row's round). */
+	step?: number;
 	homeClubId: number;
 	awayClubId: number;
 	homeGoals: number;
@@ -77,15 +98,20 @@ export function numberGoals(
 		}));
 }
 
-/** game_live_match.background: the other matches of the round and the state after the round. */
+/**
+ * game_live_match.background: every other world match of the steps `fromStep`..row round and the
+ * state after them.
+ */
 export type StoredBackground = {
 	matches: StoredBackgroundMatch[];
 	/**
-	 * State per player of every squad of a club that plays the round: background clubs after
-	 * their match, both clubs of the user's match after beforeRound only (the live outcome
+	 * State per player of every squad of a club that plays in those steps: background clubs after
+	 * their last match, both clubs of the user's match after beforeRound only (the live outcome
 	 * overrides those who played).
 	 */
 	states: { playerId: number; state: PlayerState }[];
+	/** First world step the row plays (the game's step at start); missing = the row's round. */
+	fromStep?: number;
 };
 
 export type LiveStatus = "live" | "finished";
@@ -95,6 +121,7 @@ export type LiveMatchRow = {
 	fixtureId: number;
 	/** Season of the game the row was started in. */
 	seasonNo: number;
+	/** World step of the user's match (1..WORLD_STEPS). */
 	round: number;
 	seed: number;
 	setup: LiveSetup;
@@ -123,10 +150,15 @@ export type StartInput = {
 	clubId: number;
 	/** Current season of the game. */
 	seasonNo: number;
-	currentRound: number;
-	/** Fixtures of the season (or only of the current round). */
+	/** World step of the game (dugout_game.current_round, 1..WORLD_STEPS). */
+	step: number;
+	/** Competition season of the user's league. */
+	ownCompetitionSeasonId: number;
+	/** Every competition of the world (fixtures of other competitions are ignored). */
+	competitions: FlowCompetition[];
+	/** Fixtures of the world season (or only of the steps to play). */
 	fixtures: FlowFixture[];
-	/** Squad per club (base attributes). */
+	/** Squad per club (base attributes), one club per player (worldSquads). */
 	squads: Map<number, PlayerAttributes[]>;
 	/** Stored player state of the game; missing = freshState. */
 	states: Map<number, PlayerState>;
@@ -138,26 +170,53 @@ export type StartInput = {
 	seed: number;
 	/** Coach tactic per AI club id; missing = DEFAULT_TACTIC. */
 	tactics?: Map<number, Tactic>;
-	/** Last round of the season (yellow-card ban cutoffs); missing = 38. */
-	totalRounds?: number;
-	/** Match model of the game's season version (loadSeasonMatchModel); stored in the live setup. */
-	matchModel: MatchModel;
 };
 
+type EngineFixture = FlowFixture & RoundFixture;
+
 /**
- * Prepares the round: the user's match setup (saved lineup or AI from available players, the
- * rival as AI), the background matches already played, and the state after the round of every
- * squad player of the clubs that play. Errors are codes (AppErrorData).
+ * Prepares the round: from the game's step `s` to `t`, the next step with a match of the user's
+ * league (nextOwnStep), every world match of steps s..t-1 is played in the background step by
+ * step (simulateBackgroundStep, states carried over), then step t with the user's match
+ * (prepareRound: saved lineup or AI from available players, the rival as AI). Each match plays its
+ * league's round, match model and rounds. Stores the matches of all steps and the state after them
+ * of every squad player of the clubs that played. Errors are codes (AppErrorData).
  */
 export function startRound(
 	input: StartInput,
 ): FlowResult<{ row: LiveMatchRow }> {
 	if (input.existing === "live") return fail("matchInProgress");
-	const fixtures = input.fixtures
-		.filter((f) => f.round === input.currentRound)
-		.sort((a, b) => a.fixtureId - b.fixtureId);
-	const own = fixtures.find(
-		(f) => f.homeClubId === input.clubId || f.awayClubId === input.clubId,
+	const competitions = new Map(
+		input.competitions.map((c) => [c.competitionSeasonId, c]),
+	);
+	const ownCompetition = competitions.get(input.ownCompetitionSeasonId);
+	if (
+		!ownCompetition ||
+		!Number.isInteger(input.step) ||
+		input.step < 1 ||
+		input.step > WORLD_STEPS
+	) {
+		return fail("noOwnFixture");
+	}
+	const lastStep = nextOwnStep(input.step, ownCompetition.totalRounds);
+	const byStep = new Map<number, EngineFixture[]>();
+	for (const f of input.fixtures) {
+		const c = competitions.get(f.competitionSeasonId);
+		if (!c || f.round < 1 || f.round > c.totalRounds) continue;
+		const step = stepOfRound(f.round, c.totalRounds);
+		if (step < input.step || step > lastStep) continue;
+		const list = byStep.get(step) ?? [];
+		list.push({ ...f, model: c.matchModel, totalRounds: c.totalRounds });
+		byStep.set(step, list);
+	}
+	for (const list of byStep.values()) {
+		list.sort((a, b) => a.fixtureId - b.fixtureId);
+	}
+	const ownStep = byStep.get(lastStep) ?? [];
+	const own = ownStep.find(
+		(f) =>
+			f.competitionSeasonId === input.ownCompetitionSeasonId &&
+			(f.homeClubId === input.clubId || f.awayClubId === input.clubId),
 	);
 	if (!own) return fail("noOwnFixture");
 
@@ -183,24 +242,68 @@ export function startRound(
 		};
 	}
 
+	const rng = createRng(input.seed);
+	const model = { ...LIVE_MODEL, match: ownCompetition.matchModel };
+	const options = {
+		tactics: input.tactics,
+		totalRounds: ownCompetition.totalRounds,
+	};
+	const matches: StoredBackgroundMatch[] = [];
+	const stored = (
+		step: number,
+		b: {
+			fixture: EngineFixture;
+			homeGoals: number;
+			awayGoals: number;
+			goals: StoredBackgroundMatch["goals"];
+		},
+	): StoredBackgroundMatch => ({
+		fixtureId: b.fixture.fixtureId,
+		competitionSeasonId: b.fixture.competitionSeasonId,
+		step,
+		homeClubId: b.fixture.homeClubId,
+		awayClubId: b.fixture.awayClubId,
+		homeGoals: b.homeGoals,
+		awayGoals: b.awayGoals,
+		goals: b.goals,
+	});
+	let states = input.states;
+	for (let step = input.step; step < lastStep; step++) {
+		const played = simulateBackgroundStep(
+			input.squads,
+			states,
+			byStep.get(step) ?? [],
+			rng,
+			model,
+			options,
+		);
+		states = played.states;
+		for (const m of played.matches) matches.push(stored(step, m));
+	}
 	const prepared = prepareRound(
 		input.squads,
-		input.states,
-		fixtures,
+		states,
+		ownStep,
 		input.clubId,
 		ownLineup,
-		createRng(input.seed),
-		{ ...LIVE_MODEL, match: input.matchModel },
-		{ tactics: input.tactics, totalRounds: input.totalRounds },
+		rng,
+		model,
+		options,
 	);
+	for (const m of prepared.background) matches.push(stored(lastStep, m));
 
-	const states: StoredBackground["states"] = [];
-	for (const f of fixtures) {
-		for (const clubId of [f.homeClubId, f.awayClubId]) {
-			for (const p of input.squads.get(clubId) ?? []) {
-				const state = prepared.states.get(p.playerId);
-				if (state) states.push({ playerId: p.playerId, state });
-			}
+	const playedClubs = new Set<number>();
+	for (const list of byStep.values()) {
+		for (const f of list) {
+			playedClubs.add(f.homeClubId);
+			playedClubs.add(f.awayClubId);
+		}
+	}
+	const finalStates: StoredBackground["states"] = [];
+	for (const clubId of playedClubs) {
+		for (const p of input.squads.get(clubId) ?? []) {
+			const state = prepared.states.get(p.playerId);
+			if (state) finalStates.push({ playerId: p.playerId, state });
 		}
 	}
 
@@ -210,20 +313,10 @@ export function startRound(
 			gameId: input.gameId,
 			fixtureId: own.fixtureId,
 			seasonNo: input.seasonNo,
-			round: prepared.round,
+			round: lastStep,
 			seed: prepared.seed,
-			setup: { ...prepared.setup, matchModel: input.matchModel },
-			background: {
-				matches: prepared.background.map((b) => ({
-					fixtureId: b.fixture.fixtureId,
-					homeClubId: b.fixture.homeClubId,
-					awayClubId: b.fixture.awayClubId,
-					homeGoals: b.homeGoals,
-					awayGoals: b.awayGoals,
-					goals: b.goals,
-				})),
-				states,
-			},
+			setup: { ...prepared.setup, matchModel: ownCompetition.matchModel },
+			background: { matches, states: finalStates, fromStep: input.step },
 			changes: [],
 			minute: 0,
 			status: "live",
@@ -408,12 +501,17 @@ export type MatchView = {
 
 const round1 = (x: number) => Math.round(x * 10) / 10;
 
-/** The match screen at the row's minute: pure replay, no side effects. */
+/**
+ * The match screen at the row's minute: pure replay, no side effects. "Other matches" and the live
+ * table hold only the matches of the row's step in the user's league (`competitionSeasonId`; null
+ * = every competition of that step).
+ */
 export function matchView(
 	row: LiveMatchRow,
 	clubs: SeasonClub[],
 	results: PlayedResult[],
 	leagueApiId: number | null = null,
+	competitionSeasonId: number | null = null,
 ): MatchView {
 	const names = new Map(clubs.map((c) => [c.clubId, c.name]));
 	const club = (clubId: number): ClubName => ({
@@ -474,7 +572,14 @@ export function matchView(
 		};
 	};
 
-	const others = row.background.matches.map((m) => {
+	const ownStep = row.background.matches.filter(
+		(m) =>
+			(m.step ?? row.round) === row.round &&
+			(competitionSeasonId === null ||
+				m.competitionSeasonId === undefined ||
+				m.competitionSeasonId === competitionSeasonId),
+	);
+	const others = ownStep.map((m) => {
 		const goals = m.goals.filter((g) => g.minute <= live.minute);
 		return {
 			fixtureId: m.fixtureId,
@@ -488,7 +593,7 @@ export function matchView(
 
 	const roundFixtures = new Set([
 		row.fixtureId,
-		...row.background.matches.map((m) => m.fixtureId),
+		...ownStep.map((m) => m.fixtureId),
 	]);
 	const current: PlayedResult[] = [
 		...others.map((o) => ({
@@ -560,7 +665,7 @@ export function matchView(
 
 // --- finish -----------------------------------------------------------------------------------
 
-/** A point of the game: round `round` of season `seasonNo`. */
+/** A point of the game: world step `round` of season `seasonNo`. */
 export type GamePosition = { seasonNo: number; round: number };
 
 export type NextPosition = GamePosition & {
@@ -568,20 +673,20 @@ export type NextPosition = GamePosition & {
 	seasonEnded: boolean;
 };
 
-/** Where the game goes after round `at`: the next round, or round 1 of the next season. */
+/** Where the game goes after step `at`: the next step, or step 1 of the next season. */
 export function nextPosition(
 	at: GamePosition,
-	totalRounds: number,
+	totalSteps: number = WORLD_STEPS,
 ): NextPosition {
-	return at.round >= totalRounds
+	return at.round >= totalSteps
 		? { seasonNo: at.seasonNo + 1, round: 1, seasonEnded: true }
 		: { seasonNo: at.seasonNo, round: at.round + 1, seasonEnded: false };
 }
 
 export type RoundFinish = {
-	/** Every match of the round, the user's first. */
+	/** Every match of the row's steps, the user's first. */
 	results: { fixtureId: number; homeGoals: number; awayGoals: number }[];
-	/** Goals of every match of the round (as many per match as its result). */
+	/** Goals of every match of the row's steps (as many per match as its result). */
 	goals: RoundGoal[];
 	/** State of every squad player of the clubs that played (live outcome over the background state). */
 	states: { playerId: number; state: PlayerState }[];
@@ -593,19 +698,20 @@ export type RoundFinish = {
 		red: RedCard;
 		injured: number;
 	}[];
-	/** The round that was played (the guard of the game update). */
+	/** The game's step when the row started (the guard of the game update). */
 	from: GamePosition;
 	/** Where the game moves. */
 	next: NextPosition;
 };
 
 /**
- * What the end of the round writes; only at minute 90. `totalRounds` = last round of the
- * season's fixtures: after it the game moves to round 1 of the next season.
+ * What the end of the round writes; only at minute 90: every match of the row's steps, the states
+ * and the move from the row's first step to the step after the user's match (after step
+ * `totalSteps` = WORLD_STEPS, step 1 of the next season).
  */
 export function finishRound(
 	row: LiveMatchRow,
-	totalRounds: number,
+	totalSteps: number = WORLD_STEPS,
 ): FlowResult<RoundFinish> {
 	if (row.minute < FULL_TIME) return fail("matchStillRunning");
 	const live = playLive(row.setup, row.seed, row.changes, FULL_TIME);
@@ -652,10 +758,13 @@ export function finishRound(
 			red: p.red,
 			injured: p.injured,
 		})),
-		from: { seasonNo: row.seasonNo, round: row.round },
+		from: {
+			seasonNo: row.seasonNo,
+			round: row.background.fromStep ?? row.round,
+		},
 		next: nextPosition(
 			{ seasonNo: row.seasonNo, round: row.round },
-			totalRounds,
+			totalSteps,
 		),
 	};
 }

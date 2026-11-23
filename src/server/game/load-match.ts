@@ -16,9 +16,15 @@ import { loadAttributesInput } from "~/server/engine-input/attributes-input";
 import { loadGameCoachTactics } from "~/server/engine-input/coaches";
 import { loadSeasonMatchModel } from "~/server/engine-input/competition-season";
 import { loadPlayerStates } from "./lineup";
-import { type DbOrTx, loadCareer, loadTotalRounds } from "./load-career";
+import {
+	type DbOrTx,
+	loadCareer,
+	loadTotalRounds,
+	loadWorldClubOf,
+} from "./load-career";
 import { loadSeasonClubs } from "./load-round-screen";
 import type {
+	FlowCompetition,
 	FlowFixture,
 	LiveMatchRow,
 	LiveStatus,
@@ -92,7 +98,12 @@ export async function lockLiveRowAged(
 	};
 }
 
-/** Everything startRound needs except the seed; null when the game or its season is missing. */
+/**
+ * Everything startRound needs except the seed, for the whole world of the game's season: per
+ * competition its fixtures, rounds, match model and squads with attributes (computed per
+ * competition season from its full stats pool), each player in one club (loadWorldClubOf); the
+ * coaching seats' tactics and the game's player states. Null when the game or a season is missing.
+ */
 export async function loadStartInput(
 	db: Db,
 	gameId: number,
@@ -100,28 +111,45 @@ export async function loadStartInput(
 	const career = await loadCareer(db, gameId);
 	if (!career) return null;
 	const { human } = career;
-	const attrs = await loadAttributesInput(db, human.competitionSeasonId);
-	if (!attrs) return null;
+	const clubOf = await loadWorldClubOf(db, career);
 	const squads = new Map<number, PlayerAttributes[]>();
-	for (const p of computeAttributes(attrs.players)) {
-		const list = squads.get(p.clubId);
-		if (list) list.push(p);
-		else squads.set(p.clubId, [p]);
+	const competitions: FlowCompetition[] = [];
+	for (const c of career.competitions) {
+		const attrs = await loadAttributesInput(db, c.competitionSeasonId);
+		const totalRounds = await loadTotalRounds(db, c.competitionSeasonId);
+		if (!attrs || totalRounds === null) return null;
+		for (const p of computeAttributes(attrs.players)) {
+			if (clubOf.get(p.playerId) !== p.clubId) continue;
+			const list = squads.get(p.clubId);
+			if (list) list.push(p);
+			else squads.set(p.clubId, [p]);
+		}
+		competitions.push({
+			competitionSeasonId: c.competitionSeasonId,
+			totalRounds,
+			matchModel: await loadSeasonMatchModel(db, c.competitionSeasonId),
+		});
 	}
+	const ids = career.competitions.map((c) => c.competitionSeasonId);
 	const fixtureRows = await db.execute<{
 		id: number;
 		round: number;
 		home_club_id: number;
 		away_club_id: number;
+		competition_season_id: number;
 	}>(
-		sql`select id, round, home_club_id, away_club_id from dugout_fixture
-			where competition_season_id = ${human.competitionSeasonId} and round = ${career.step}`,
+		sql`select id, round, home_club_id, away_club_id, competition_season_id from dugout_fixture
+			where competition_season_id in (${sql.join(
+				ids.map((id) => sql`${id}`),
+				sql`, `,
+			)})`,
 	);
 	const fixtures: FlowFixture[] = fixtureRows.map((f) => ({
 		fixtureId: f.id,
 		round: f.round,
 		homeClubId: f.home_club_id,
 		awayClubId: f.away_club_id,
+		competitionSeasonId: f.competition_season_id,
 	}));
 	const [saved] = await db
 		.select({
@@ -140,16 +168,15 @@ export async function loadStartInput(
 		gameId,
 		clubId: human.clubId,
 		seasonNo: career.seasonNo,
-		currentRound: career.step,
+		step: career.step,
+		ownCompetitionSeasonId: human.competitionSeasonId,
+		competitions,
 		fixtures,
 		squads,
 		states: await loadPlayerStates(db, gameId),
 		lineup: saved ?? null,
 		existing: (existing?.status as LiveStatus | undefined) ?? null,
 		tactics: await loadGameCoachTactics(db, gameId),
-		totalRounds:
-			(await loadTotalRounds(db, human.competitionSeasonId)) ?? undefined,
-		matchModel: await loadSeasonMatchModel(db, human.competitionSeasonId),
 	};
 }
 
@@ -210,6 +237,7 @@ export async function loadViewContext(
 	clubs: SeasonClub[];
 	results: PlayedResult[];
 	leagueApiId: number;
+	competitionSeasonId: number;
 } | null> {
 	const career = await loadCareer(db, gameId);
 	if (!career) return null;
@@ -229,6 +257,7 @@ export async function loadViewContext(
 	return {
 		clubs,
 		leagueApiId: career.human.leagueApiId,
+		competitionSeasonId: career.human.competitionSeasonId,
 		results: rows.map((r) => ({
 			fixtureId: r.fixture_id,
 			homeClubId: r.home_club_id,
@@ -264,10 +293,11 @@ export async function claimFinish(
 const STATE_CHUNK = 1000;
 
 /**
- * Writes the round: results of `finish.from.seasonNo` (on conflict do nothing), player states
- * (upsert), at the end of a season fitness 100 and yellow cards 0 for every player state of the
+ * Writes the round: results and goals of every world match of the row's steps in
+ * `finish.from.seasonNo` (on conflict do nothing), player states of the whole world (upsert in
+ * chunks), after the last world step fitness 100 and yellow cards 0 for every player state of the
  * game and the world copied to the next season, then moves the game to `finish.next` guarded by
- * `finish.from`.
+ * `finish.from` (the step the row started at).
  */
 export async function writeRoundFinish(
 	db: DbOrTx,

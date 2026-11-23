@@ -1,7 +1,7 @@
 // DB layer for the round screen and the club list: thin SQL, the logic lives in round-screen.ts.
 
 import { and, eq, sql } from "drizzle-orm";
-
+import { roundAtStep } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { gameLiveMatch, gameResult } from "~/server/db/schema";
 import { loadCareer } from "./load-career";
@@ -62,26 +62,29 @@ export async function loadRoundScreenInput(
 		sql`select id, round, kickoff_at, home_club_id, away_club_id from dugout_fixture
 			where competition_season_id = ${human.competitionSeasonId}`,
 	);
-	const resultRows = await db.execute<{
-		fixture_id: number;
-		home_goals: number;
-		away_goals: number;
-	}>(
-		sql`select fixture_id, home_goals, away_goals from dugout_game_result
-			where game_id = ${gameId} and season_no = ${seasonNo}`,
+	// Results of the human's league only: the game holds the results of the whole world.
+	const resultsOf = (season: number) =>
+		db.execute<{
+			fixture_id: number;
+			home_goals: number;
+			away_goals: number;
+		}>(
+			sql`select r.fixture_id, r.home_goals, r.away_goals
+				from dugout_game_result r join dugout_fixture f on f.id = r.fixture_id
+				where r.game_id = ${gameId} and r.season_no = ${season}
+					and f.competition_season_id = ${human.competitionSeasonId}`,
+		);
+	const resultRows = await resultsOf(seasonNo);
+	const goals = await loadSeasonGoals(
+		db,
+		gameId,
+		seasonNo,
+		human.competitionSeasonId,
 	);
-	const goals = await loadSeasonGoals(db, gameId, seasonNo);
-	// The season just completed, only while the new one has no results (round-screen tile).
+	// The season just completed, only in world step 1 of the new one (round-screen tile).
 	const previousRows =
 		seasonNo > 1 && career.step === 1 && resultRows.length === 0
-			? await db.execute<{
-					fixture_id: number;
-					home_goals: number;
-					away_goals: number;
-				}>(
-					sql`select fixture_id, home_goals, away_goals from dugout_game_result
-						where game_id = ${gameId} and season_no = ${seasonNo - 1}`,
-				)
+			? await resultsOf(seasonNo - 1)
 			: [];
 	const [live] = await db
 		.select({
@@ -110,11 +113,15 @@ export async function loadRoundScreenInput(
 				)
 		: [];
 
+	const totalRounds = fixtureRows.reduce((m, f) => Math.max(m, f.round), 0);
 	return {
 		clubId: human.clubId,
 		seasonNo,
-		currentRound: career.step,
-		totalRounds: fixtureRows.reduce((m, f) => Math.max(m, f.round), 0),
+		currentStep: career.step,
+		// The human league's current round at the world step (its next match may be steps away).
+		currentRound:
+			totalRounds > 0 ? roundAtStep(career.step, totalRounds) : career.step,
+		totalRounds,
 		leagueApiId: human.leagueApiId,
 		clubs,
 		fixtures: fixtureRows.map((f) => ({

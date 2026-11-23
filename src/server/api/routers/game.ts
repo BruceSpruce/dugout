@@ -143,8 +143,14 @@ export const gameRouter = createTRPCRouter({
 				ctx.db,
 				input.gameId,
 				input.seasonNo,
+				g.competitionSeasonId,
 			);
-			const goals = await loadSeasonGoals(ctx.db, input.gameId, input.seasonNo);
+			const goals = await loadSeasonGoals(
+				ctx.db,
+				input.gameId,
+				input.seasonNo,
+				g.competitionSeasonId,
+			);
 			const summary = seasonSummary({
 				seasonNo: input.seasonNo,
 				clubs: g.clubs,
@@ -173,7 +179,12 @@ export const gameRouter = createTRPCRouter({
 			if (!g) {
 				throw gameNotFound();
 			}
-			const rows = await loadCompletedResults(ctx.db, input.gameId, g.seasonNo);
+			const rows = await loadCompletedResults(
+				ctx.db,
+				input.gameId,
+				g.seasonNo,
+				g.competitionSeasonId,
+			);
 			const history = gameHistory({
 				clubs: g.clubs,
 				seasons: completedSeasons(rows, g.seasonNo),

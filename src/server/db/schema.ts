@@ -219,7 +219,7 @@ export const fixture = createTable(
 
 export const game = createTable("game", {
 	id: integer().primaryKey().generatedByDefaultAsIdentity(),
-	// Round of the human's league (its own fixture rounds) until the world calendar lands.
+	// Step of the world calendar, 1..46 (src/engine/world-calendar.ts); every league maps its rounds onto it.
 	currentRound: integer("current_round").notNull().default(1),
 	// Season of the game, from 1; every season replays the same fixtures.
 	seasonNo: integer("season_no").notNull().default(1),

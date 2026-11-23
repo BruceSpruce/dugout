@@ -1,4 +1,3 @@
-import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { FULL_TIME } from "~/engine/live-match";
@@ -7,30 +6,28 @@ import {
 	createTRPCRouter,
 	publicProcedure,
 } from "~/server/api/trpc";
-import { type AppErrorData, appError, isAppError } from "~/server/app-error";
-import { FORMATION_IDS, STYLE_IDS } from "~/server/game/lineup";
-import { loadCareer, loadTotalRounds } from "~/server/game/load-career";
 import {
-	claimFinish,
-	insertLiveRow,
+	AppError,
+	type AppErrorData,
+	appError,
+	isAppError,
+} from "~/server/app-error";
+import { FORMATION_IDS, STYLE_IDS } from "~/server/game/lineup";
+import {
 	loadLiveRow,
-	loadStartInput,
 	loadViewContext,
 	lockLiveRow,
 	lockLiveRowAged,
 	updateLiveProgress,
-	writeRoundFinish,
 } from "~/server/game/load-match";
 import {
 	advanceMatch,
 	applyChange,
-	exitMatch,
-	finishRound,
 	isAbandoned,
 	type LiveMatchRow,
 	matchView,
-	startRound,
 } from "~/server/game/match-flow";
+import { exitInTx, finishInTx, startInDb } from "~/server/game/round-tx";
 
 const MAX_INT = 2147483647;
 const id = z.number().int().positive().max(MAX_INT);
@@ -56,53 +53,25 @@ async function viewOf(ctx: Ctx, row: LiveMatchRow) {
 	if (!context) {
 		throw gameNotFound();
 	}
-	return matchView(row, context.clubs, context.results, context.leagueApiId);
+	return matchView(
+		row,
+		context.clubs,
+		context.results,
+		context.leagueApiId,
+		context.competitionSeasonId,
+	);
 }
 
-type Tx = Parameters<Parameters<Ctx["db"]["transaction"]>[0]>[0];
-
-/**
- * The end of the round inside a transaction, shared by finish, exit and settle: conditional
- * takeover of the live row at minute 90, then results, player states and the next round (or
- * round 1 of the next season after the last round).
- */
-async function finishInTx(tx: Tx, gameId: number) {
-	const row = await claimFinish(tx, gameId);
-	if (!row) {
-		throw bad(appError("noMatchToFinish"));
-	}
-	const career = await loadCareer(tx, gameId);
-	const totalRounds =
-		career && (await loadTotalRounds(tx, career.human.competitionSeasonId));
-	if (!totalRounds) {
-		throw gameNotFound();
-	}
-	const finish = finishRound(row, totalRounds);
-	if (!finish.ok) throw bad(finish.error);
+/** Runs `f`, mapping an AppError to BAD_REQUEST (gameNotFound to NOT_FOUND). */
+async function mapped<T>(f: () => Promise<T>): Promise<T> {
 	try {
-		await writeRoundFinish(tx, gameId, finish);
+		return await f();
 	} catch (e) {
-		if (isAppError(e, "roundMoved")) throw bad(e.toData());
+		if (e instanceof AppError) {
+			throw e.code === "gameNotFound" ? gameNotFound() : bad(e.toData());
+		}
 		throw e;
 	}
-	return {
-		round: row.round,
-		nextRound: finish.next.round,
-		seasonEnded: finish.next.seasonEnded,
-		results: finish.results.length,
-		states: finish.states.length,
-	};
-}
-
-/** Exit inside a transaction on a locked live row: AI takeover, clock to 90, end of the round. */
-async function exitInTx(tx: Tx, gameId: number, locked: LiveMatchRow) {
-	const next = exitMatch(locked);
-	if (!next.ok) throw bad(next.error);
-	await updateLiveProgress(tx, gameId, {
-		minute: next.minute,
-		changes: next.changes,
-	});
-	return finishInTx(tx, gameId);
 }
 
 export const matchRouter = createTRPCRouter({
@@ -110,19 +79,10 @@ export const matchRouter = createTRPCRouter({
 	start: publicProcedure
 		.input(z.object({ gameId }))
 		.mutation(async ({ ctx, input }) => {
-			const data = await loadStartInput(ctx.db, input.gameId);
-			if (!data) {
-				throw gameNotFound();
-			}
-			const started = startRound({
-				...data,
-				seed: Math.floor(Math.random() * 2 ** 31),
-			});
-			if (!started.ok) throw bad(started.error);
-			if (!(await insertLiveRow(ctx.db, started.row))) {
-				throw bad(appError("matchInProgress"));
-			}
-			return viewOf(ctx, started.row);
+			const row = await mapped(() =>
+				startInDb(ctx.db, input.gameId, Math.floor(Math.random() * 2 ** 31)),
+			);
+			return viewOf(ctx, row);
 		}),
 
 	/** The live match at the stored minute; null when no match is live. Pure read. */
@@ -182,7 +142,9 @@ export const matchRouter = createTRPCRouter({
 	finish: publicProcedure
 		.input(z.object({ gameId }))
 		.mutation(async ({ ctx, input }) => {
-			return ctx.db.transaction((tx) => finishInTx(tx, input.gameId));
+			return mapped(() =>
+				ctx.db.transaction((tx) => finishInTx(tx, input.gameId)),
+			);
 		}),
 
 	/**
@@ -193,11 +155,13 @@ export const matchRouter = createTRPCRouter({
 	exit: publicProcedure
 		.input(z.object({ gameId }))
 		.mutation(async ({ ctx, input }) => {
-			return ctx.db.transaction(async (tx) => {
-				const locked = await lockLiveRow(tx, input.gameId);
-				if (!locked) throw noLiveMatch();
-				return exitInTx(tx, input.gameId, locked);
-			});
+			return mapped(() =>
+				ctx.db.transaction(async (tx) => {
+					const locked = await lockLiveRow(tx, input.gameId);
+					if (!locked) throw noLiveMatch();
+					return exitInTx(tx, input.gameId, locked);
+				}),
+			);
 		}),
 
 	/**
@@ -219,7 +183,7 @@ export const matchRouter = createTRPCRouter({
 				});
 			} catch (e) {
 				// Called while rendering the game pages: never let a failed settle break them.
-				if (!(e instanceof TRPCError && isAppError(e.cause, "roundMoved"))) {
+				if (!isAppError(e, "roundMoved")) {
 					console.error("match.settle failed", input.gameId, e);
 				}
 				return { settled: false };

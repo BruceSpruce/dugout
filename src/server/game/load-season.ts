@@ -12,6 +12,8 @@ export type SeasonGame = {
 	clubId: number;
 	seasonNo: number;
 	leagueApiId: number;
+	/** Competition season of the human's league (the same world plays every season). */
+	competitionSeasonId: number;
 	clubs: {
 		clubId: number;
 		name: string;
@@ -32,15 +34,17 @@ export async function loadSeasonGame(
 		clubId: career.human.clubId,
 		seasonNo: career.seasonNo,
 		leagueApiId: career.human.leagueApiId,
+		competitionSeasonId: career.human.competitionSeasonId,
 		clubs,
 	};
 }
 
-/** Results of one season of the game, with the fixture's id, round and clubs. */
+/** Results of one season of the game in one competition season, with the fixture's id, round and clubs. */
 export async function loadSeasonResults(
 	db: Db,
 	gameId: number,
 	seasonNo: number,
+	competitionSeasonId: number,
 ): Promise<(FixtureResult & { fixtureId: number; round: number })[]> {
 	const rows = await db.execute<{
 		fixture_id: number;
@@ -52,7 +56,8 @@ export async function loadSeasonResults(
 	}>(
 		sql`select r.fixture_id, f.round, f.home_club_id, f.away_club_id, r.home_goals, r.away_goals
 			from dugout_game_result r join dugout_fixture f on f.id = r.fixture_id
-			where r.game_id = ${gameId} and r.season_no = ${seasonNo}`,
+			where r.game_id = ${gameId} and r.season_no = ${seasonNo}
+				and f.competition_season_id = ${competitionSeasonId}`,
 	);
 	return rows.map((r) => ({
 		fixtureId: r.fixture_id,
@@ -64,11 +69,12 @@ export async function loadSeasonResults(
 	}));
 }
 
-/** Results of all completed seasons (season_no < the game's current season_no). */
+/** Results of all completed seasons (season_no < the game's current season_no) of one competition season. */
 export async function loadCompletedResults(
 	db: Db,
 	gameId: number,
 	currentSeasonNo: number,
+	competitionSeasonId: number,
 ): Promise<(FixtureResult & { seasonNo: number })[]> {
 	const rows = await db.execute<{
 		season_no: number;
@@ -79,7 +85,8 @@ export async function loadCompletedResults(
 	}>(
 		sql`select r.season_no, f.home_club_id, f.away_club_id, r.home_goals, r.away_goals
 			from dugout_game_result r join dugout_fixture f on f.id = r.fixture_id
-			where r.game_id = ${gameId} and r.season_no < ${currentSeasonNo}`,
+			where r.game_id = ${gameId} and r.season_no < ${currentSeasonNo}
+				and f.competition_season_id = ${competitionSeasonId}`,
 	);
 	return rows.map((r) => ({
 		seasonNo: r.season_no,
@@ -90,11 +97,12 @@ export async function loadCompletedResults(
 	}));
 }
 
-/** Goals of one season of the game with the scorer's name (null scorer = unknown). */
+/** Goals of one season of the game in one competition season with the scorer's name (null scorer = unknown). */
 export async function loadSeasonGoals(
 	db: Db,
 	gameId: number,
 	seasonNo: number,
+	competitionSeasonId: number,
 ): Promise<StandingsGoal[]> {
 	const rows = await db.execute<{
 		fixture_id: number;
@@ -104,8 +112,11 @@ export async function loadSeasonGoals(
 		player_name: string | null;
 	}>(
 		sql`select g.fixture_id, g.minute, g.side, g.player_id, p.name as player_name
-			from dugout_game_goal g left join dugout_player p on p.id = g.player_id
+			from dugout_game_goal g
+			join dugout_fixture f on f.id = g.fixture_id
+			left join dugout_player p on p.id = g.player_id
 			where g.game_id = ${gameId} and g.season_no = ${seasonNo}
+				and f.competition_season_id = ${competitionSeasonId}
 			order by g.fixture_id, g.seq`,
 	);
 	return rows.map((r) => ({

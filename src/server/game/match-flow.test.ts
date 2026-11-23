@@ -59,26 +59,33 @@ const squadOf = (clubId: number, base: number) => {
 };
 
 const OWN = 1;
-/** Rounds of a real season (the test world only has fixtures of rounds 1 and 2). */
-const TOTAL_ROUNDS = 38;
+/** Competition season of the user's league in the test world. */
+const CS = 1;
+/** The user's league has 46 rounds in the plain test world: step = round. */
+const TOTAL_ROUNDS = 46;
 
-/** 20 clubs, rounds 1 and 2 with 10 fixtures each; the user's club 1 plays club 2 at home in round 1. */
-const world = () => {
+/**
+ * 20 clubs, rounds `a` and `b` with 10 fixtures each (ids 100.. and 200..); the user's club 1 plays
+ * club 2 at home in round `a`.
+ */
+const world = (a = 1, b = 2) => {
 	const squads = new Map<number, PlayerAttributes[]>();
 	for (let c = 1; c <= 20; c++) squads.set(c, squadOf(c, 60 + c));
 	const fixtures: FlowFixture[] = [];
 	for (let i = 0; i < 10; i++) {
 		fixtures.push({
 			fixtureId: 100 + i,
-			round: 1,
+			round: a,
 			homeClubId: 2 * i + 1,
 			awayClubId: 2 * i + 2,
+			competitionSeasonId: CS,
 		});
 		fixtures.push({
 			fixtureId: 200 + i,
-			round: 2,
+			round: b,
 			homeClubId: 2 * i + 2,
 			awayClubId: 2 * i + 1,
+			competitionSeasonId: CS,
 		});
 	}
 	const clubs = [...squads.keys()].map((clubId) => ({
@@ -95,14 +102,21 @@ const baseInput = (
 	gameId: 7,
 	clubId: OWN,
 	seasonNo: 1,
-	currentRound: 1,
+	step: 1,
+	ownCompetitionSeasonId: CS,
+	competitions: [
+		{
+			competitionSeasonId: CS,
+			totalRounds: TOTAL_ROUNDS,
+			matchModel: MATCH_MODEL,
+		},
+	],
 	fixtures: w.fixtures,
 	squads: w.squads,
 	states: new Map(),
 	lineup: null,
 	existing: null,
 	seed: 42,
-	matchModel: MATCH_MODEL,
 	...over,
 });
 
@@ -131,7 +145,17 @@ describe("startRound: model meczu wersji sezonu (real-squad-calibration p4)", ()
 		const w = world();
 		const fitted = { ...MATCH_MODEL, strengthBeta: 0.09, logBaseGoals: 0.4 };
 		const base = started(baseInput(w));
-		const row = started(baseInput(w, { matchModel: fitted }));
+		const row = started(
+			baseInput(w, {
+				competitions: [
+					{
+						competitionSeasonId: CS,
+						totalRounds: TOTAL_ROUNDS,
+						matchModel: fitted,
+					},
+				],
+			}),
+		);
 		expect(base.setup.matchModel).toEqual(MATCH_MODEL);
 		expect(row.setup.matchModel).toEqual(fitted);
 		const goals = (r: LiveMatchRow) =>
@@ -221,7 +245,7 @@ describe("startRound", () => {
 		expect(errorOf(startRound(baseInput(w, { existing: "live" })))).toEqual({
 			code: "matchInProgress",
 		});
-		expect(errorOf(startRound(baseInput(w, { currentRound: 3 })))).toEqual({
+		expect(errorOf(startRound(baseInput(w, { step: 3 })))).toEqual({
 			code: "noOwnFixture",
 		});
 		expect(startRound(baseInput(w, { existing: "finished" })).ok).toBe(true);
@@ -327,14 +351,11 @@ describe("exitMatch / isAbandoned / aiTakeover", () => {
 		const takeovers = r.changes.filter((c) => c.kind === "takeover");
 		expect(takeovers).toEqual([{ minute: 37, by: "ai", kind: "takeover" }]);
 		expect(aiTakeover(r.changes)).toBe(37);
-		const finish = finishRound(
-			{
-				...row,
-				minute: r.minute,
-				changes: r.changes,
-			},
-			TOTAL_ROUNDS,
-		);
+		const finish = finishRound({
+			...row,
+			minute: r.minute,
+			changes: r.changes,
+		});
 		expect(finish.ok).toBe(true);
 	});
 
@@ -432,7 +453,7 @@ describe("finishRound", () => {
 	it("przed 90' -> blad", () => {
 		const w = world();
 		const row = atMinute(started(baseInput(w)), 89);
-		expect(errorOf(finishRound(row, TOTAL_ROUNDS))).toEqual({
+		expect(errorOf(finishRound(row))).toEqual({
 			code: "matchStillRunning",
 		});
 	});
@@ -445,7 +466,7 @@ describe("finishRound", () => {
 			started(baseInput(w, { states: new Map([[reserve, injured(3)]]) })),
 			90,
 		);
-		const r = finishRound(row, TOTAL_ROUNDS);
+		const r = finishRound(row);
 		if (!r.ok) throw new Error(r.error.code);
 		expect(r.from).toEqual({ seasonNo: 1, round: 1 });
 		expect(r.next).toEqual({ seasonNo: 1, round: 2, seasonEnded: false });
@@ -482,7 +503,7 @@ describe("finishRound", () => {
 		for (const seed of [1, 2, 3, 4, 5]) {
 			const w = world();
 			const row = atMinute(started(baseInput(w, { seed })), 90);
-			const r = finishRound(row, TOTAL_ROUNDS);
+			const r = finishRound(row);
 			if (!r.ok) throw new Error(r.error.code);
 			for (const res of r.results) {
 				const goals = r.goals.filter((g) => g.fixtureId === res.fixtureId);
@@ -529,7 +550,7 @@ describe("finishRound", () => {
 				})),
 			},
 		};
-		const r = finishRound(old, TOTAL_ROUNDS);
+		const r = finishRound(old);
 		if (!r.ok) throw new Error(r.error.code);
 		const bg = r.goals.filter((g) => g.fixtureId !== row.fixtureId);
 		expect(bg.length).toBeGreaterThan(0);
@@ -538,13 +559,13 @@ describe("finishRound", () => {
 
 	it("bez zmian kolejka 2 startuje ze stanem po kolejce 1", () => {
 		const w = world();
-		const r = finishRound(atMinute(started(baseInput(w)), 90), TOTAL_ROUNDS);
+		const r = finishRound(atMinute(started(baseInput(w)), 90));
 		if (!r.ok) throw new Error(r.error.code);
 		const states = new Map(r.states.map((s) => [s.playerId, s.state]));
 		const next = startRound(
 			baseInput(w, {
 				seasonNo: r.next.seasonNo,
-				currentRound: r.next.round,
+				step: r.next.round,
 				states,
 				existing: "finished",
 			}),
@@ -554,16 +575,14 @@ describe("finishRound", () => {
 		expect(next.ok && next.row.setup.userSide).toBe("away");
 	});
 
-	it("w ostatniej kolejce sezonu: nastepna pozycja to 1. kolejka kolejnego sezonu", () => {
-		const w = world();
-		const row = atMinute(
-			started(baseInput(w, { seasonNo: 3, currentRound: 2 })),
-			90,
-		);
+	it("po kroku 46: nastepna pozycja to krok 1 kolejnego sezonu", () => {
+		const w = world(45, 46);
+		const row = atMinute(started(baseInput(w, { seasonNo: 3, step: 46 })), 90);
 		expect(row.seasonNo).toBe(3);
-		const r = finishRound(row, 2);
+		expect(row.round).toBe(46);
+		const r = finishRound(row);
 		if (!r.ok) throw new Error(r.error.code);
-		expect(r.from).toEqual({ seasonNo: 3, round: 2 });
+		expect(r.from).toEqual({ seasonNo: 3, round: 46 });
 		expect(r.next).toEqual({ seasonNo: 4, round: 1, seasonEnded: true });
 		expect(r.results).toHaveLength(10);
 	});
@@ -628,6 +647,154 @@ describe("validateAvailability", () => {
 				name: `P${id}`,
 				reason: { code: "unavailableInjury", params: { n: 5 } },
 			},
+		});
+	});
+});
+
+describe("krok swiata (career-world-l2 p3)", () => {
+	/** Second league, 46 rounds: clubs 21-30, rounds 1 and 2 (ids 300.. and 400..). */
+	const OTHER = 2;
+	const twoLeagues = () => {
+		// The user's league has 38 rounds: round 1 plays in step 2, so step 1 is a pause.
+		const w = world(1, 2);
+		for (let c = 21; c <= 30; c++) w.squads.set(c, squadOf(c, 55 + c - 20));
+		for (let i = 0; i < 5; i++) {
+			w.fixtures.push({
+				fixtureId: 300 + i,
+				round: 1,
+				homeClubId: 21 + 2 * i,
+				awayClubId: 22 + 2 * i,
+				competitionSeasonId: OTHER,
+			});
+			w.fixtures.push({
+				fixtureId: 400 + i,
+				round: 2,
+				homeClubId: 22 + 2 * i,
+				awayClubId: 21 + 2 * i,
+				competitionSeasonId: OTHER,
+			});
+			w.fixtures.push({
+				fixtureId: 500 + i,
+				round: 3,
+				homeClubId: 21 + 2 * i,
+				awayClubId: 24 + 2 * i,
+				competitionSeasonId: OTHER,
+			});
+		}
+		const input = baseInput(w, {
+			competitions: [
+				{ competitionSeasonId: CS, totalRounds: 38, matchModel: MATCH_MODEL },
+				{
+					competitionSeasonId: OTHER,
+					totalRounds: 46,
+					matchModel: { ...MATCH_MODEL, logBaseGoals: 0.2 },
+				},
+			],
+		});
+		return { w, input };
+	};
+
+	it("krok z pauza ligi gracza: tlo kroku 1, potem krok 2 z meczem gracza", () => {
+		const { input } = twoLeagues();
+		const row = started(input);
+		expect(row.round).toBe(2);
+		expect(row.setup.round).toBe(1);
+		expect(row.setup.totalRounds).toBe(38);
+		expect(row.fixtureId).toBe(100);
+		expect(row.background.fromStep).toBe(1);
+		const at = (step: number, cs: number) =>
+			row.background.matches
+				.filter((m) => m.step === step && m.competitionSeasonId === cs)
+				.map((m) => m.fixtureId);
+		expect(at(1, OTHER)).toEqual([300, 301, 302, 303, 304]);
+		expect(at(1, CS)).toEqual([]);
+		expect(at(2, OTHER)).toEqual([400, 401, 402, 403, 404]);
+		expect(at(2, CS)).toHaveLength(9);
+		// Round 3 of the other league is step 3: not played yet.
+		expect(row.background.matches.some((m) => m.fixtureId >= 500)).toBe(false);
+		// Clubs of the other league played twice: their starters lost fitness twice.
+		const states = new Map(
+			row.background.states.map((s) => [s.playerId, s.state]),
+		);
+		const starter = input.squads.get(21)?.[0]?.playerId ?? -1;
+		expect(states.get(starter)?.fitness).toBeLessThan(100);
+		expect(states.size).toBe(30 * 25);
+	});
+
+	it("finishRound z meczami kilku krokow: wszystkie wyniki, przesuniecie s -> t+1", () => {
+		const { input } = twoLeagues();
+		const row = atMinute(started(input), 90);
+		const stored = JSON.parse(JSON.stringify(row)) as LiveMatchRow;
+		const r = finishRound(stored);
+		if (!r.ok) throw new Error(r.error.code);
+		expect(r.results).toHaveLength(1 + 9 + 10);
+		expect(new Set(r.results.map((x) => x.fixtureId)).size).toBe(20);
+		expect(r.results[0]?.fixtureId).toBe(100);
+		for (const res of r.results) {
+			expect(r.goals.filter((g) => g.fixtureId === res.fixtureId)).toHaveLength(
+				res.homeGoals + res.awayGoals,
+			);
+		}
+		expect(r.states).toHaveLength(30 * 25);
+		expect(r.from).toEqual({ seasonNo: 1, round: 1 });
+		expect(r.next).toEqual({ seasonNo: 1, round: 3, seasonEnded: false });
+	});
+
+	it("deterministyczny, a dla jednego kroku bez pauzy zgodny z dawnym przebiegiem jednej ligi", () => {
+		const { input } = twoLeagues();
+		expect(started(input)).toEqual(started(input));
+		// Step 2 of the 46-round league alone: one step, the same as before the world step.
+		const w = world();
+		const a = started(baseInput(w, { step: 2 }));
+		expect(a.round).toBe(2);
+		expect(a.background.fromStep).toBe(2);
+		expect(a.background.matches.every((m) => m.step === 2)).toBe(true);
+	});
+
+	it("matchView: Pozostale mecze i tabela tylko z ligi gracza w biezacym kroku", () => {
+		const { w, input } = twoLeagues();
+		const row = atMinute(started(input), 90);
+		const view = matchView(row, w.clubs, [], 39, CS);
+		expect(view.others).toHaveLength(9);
+		expect(
+			view.others.every((o) => o.fixtureId >= 100 && o.fixtureId < 300),
+		).toBe(true);
+		expect(view.others.some((o) => o.home.name.startsWith("#"))).toBe(false);
+		expect(view.table).toHaveLength(20);
+		expect(view.table.every((t) => t.played === 1)).toBe(true);
+		// Without the league filter: every match of the current step (both leagues).
+		expect(matchView(row, w.clubs, []).others).toHaveLength(14);
+	});
+
+	it("rollover po kroku 46: liga 38 konczy w kroku 46, potem sezon+1 krok 1", () => {
+		const w = world(37, 38);
+		const row = atMinute(
+			started(
+				baseInput(w, {
+					step: 46,
+					competitions: [
+						{
+							competitionSeasonId: CS,
+							totalRounds: 38,
+							matchModel: MATCH_MODEL,
+						},
+					],
+				}),
+			),
+			90,
+		);
+		// Round 38 of 38 is step 46 (round 37 is step 45).
+		expect(row.round).toBe(46);
+		expect(row.setup.round).toBe(38);
+		const r = finishRound(row);
+		if (!r.ok) throw new Error(r.error.code);
+		expect(r.from).toEqual({ seasonNo: 1, round: 46 });
+		expect(r.next).toEqual({ seasonNo: 2, round: 1, seasonEnded: true });
+		expect(r.results).toHaveLength(10);
+		expect(nextPosition({ seasonNo: 1, round: 45 })).toEqual({
+			seasonNo: 1,
+			round: 46,
+			seasonEnded: false,
 		});
 	});
 });

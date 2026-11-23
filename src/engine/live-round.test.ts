@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { PlayerAttributes, Position } from "./attributes";
 import { LIVE_MODEL, playLive } from "./live-match";
-import { prepareRound } from "./live-round";
+import { prepareRound, simulateBackgroundStep } from "./live-round";
+import { MATCH_MODEL } from "./match";
 import { freshState, type PlayerState, STATE_MODEL } from "./player-state";
 import { createRng } from "./rng";
 import { pickBestEleven, type SeasonFixture, simulateSeason } from "./season";
@@ -324,5 +325,155 @@ describe("prepareRound", () => {
 		);
 		expect(plain.setup.away.tactic).toEqual(DEFAULT_TACTIC);
 		expect(plain.setup.totalRounds).toBeUndefined();
+	});
+});
+
+describe("swiat: model, kolejka i totalRounds per mecz (career-world-l2 p3)", () => {
+	it("regresja jednej ligi: fixture z modelem i totalRounds ligi = wywolanie z opcjami", () => {
+		for (const seed of [77, 1234]) {
+			const { squads, fixtures } = world();
+			const plain = prepareRound(
+				squads,
+				new Map(),
+				fixtures,
+				3,
+				null,
+				createRng(seed),
+				undefined,
+				{ totalRounds: 38 },
+			);
+			const carried = prepareRound(
+				squads,
+				new Map(),
+				fixtures.map((f) => ({ ...f, model: MATCH_MODEL, totalRounds: 38 })),
+				3,
+				null,
+				createRng(seed),
+			);
+			expect(carried.seed).toBe(plain.seed);
+			expect(
+				carried.background.map((b) => [b.homeGoals, b.awayGoals, b.goals]),
+			).toEqual(
+				plain.background.map((b) => [b.homeGoals, b.awayGoals, b.goals]),
+			);
+			expect([...carried.states]).toEqual([...plain.states]);
+			expect(carried.setup.totalRounds).toBe(38);
+		}
+	});
+
+	it("model per liga: mecz gra modelem swojej ligi, wczesniejsze mecze bez zmian", () => {
+		const goalsOf = (r: ReturnType<typeof prepareRound>, id: number) => {
+			const b = r.background.find(
+				(m) => (m.fixture as { id?: number }).id === id,
+			);
+			return (b?.homeGoals ?? 0) + (b?.awayGoals ?? 0);
+		};
+		let base = 0;
+		let rich = 0;
+		for (let seed = 1; seed <= 40; seed++) {
+			const { squads, fixtures } = world();
+			const a = prepareRound(
+				squads,
+				new Map(),
+				fixtures,
+				3,
+				null,
+				createRng(seed),
+			);
+			const goalLeague = { ...MATCH_MODEL, logBaseGoals: 1.5 };
+			const b = prepareRound(
+				squads,
+				new Map(),
+				fixtures.map((f) => (f.id === 33 ? { ...f, model: goalLeague } : f)),
+				3,
+				null,
+				createRng(seed),
+			);
+			// Fixture 31 plays before 33 on the same rng: same result.
+			expect(goalsOf(b, 31)).toBe(goalsOf(a, 31));
+			base += goalsOf(a, 33);
+			rich += goalsOf(b, 33);
+		}
+		expect(rich).toBeGreaterThan(2 * base);
+	});
+
+	it("simulateBackgroundStep = tlo prepareRound bez meczu gracza (wyniki, gole, stany)", () => {
+		for (const seed of [1, 9, 77]) {
+			const { squads, fixtures } = world();
+			const injured: PlayerState = { ...freshState(), injuredFor: 2 };
+			const ownPlayer = squads.get(3)?.[0]?.playerId ?? -1;
+			const states = new Map([[ownPlayer, injured]]);
+			const round = prepareRound(
+				squads,
+				states,
+				fixtures,
+				3,
+				null,
+				createRng(seed),
+			);
+			const step = simulateBackgroundStep(
+				squads,
+				states,
+				fixtures.filter((f) => f.id !== 32),
+				createRng(seed),
+			);
+			expect(
+				step.matches.map((m) => [
+					m.fixture.id,
+					m.homeGoals,
+					m.awayGoals,
+					m.goals,
+				]),
+			).toEqual(
+				round.background.map((m) => [
+					m.fixture.id,
+					m.homeGoals,
+					m.awayGoals,
+					m.goals,
+				]),
+			);
+			for (const c of [1, 2, 5, 6]) {
+				for (const id of ids(squads.get(c))) {
+					expect(step.states.get(id)).toEqual(round.states.get(id));
+				}
+			}
+			// Clubs without a match keep their state; the input map is not mutated.
+			expect(step.states.get(ownPlayer)).toEqual(injured);
+			expect(step.states.has(squads.get(4)?.[0]?.playerId ?? -1)).toBe(false);
+			expect(states.size).toBe(1);
+		}
+	});
+
+	it("prog zoltych kartek z wlasnej kolejki i totalRounds meczu (liga 38 w swiecie 46)", () => {
+		let found = 0;
+		const { squads, fixtures } = world();
+		const states = new Map<number, PlayerState>();
+		for (const p of [...squads.values()].flat()) {
+			states.set(p.playerId, { ...freshState(), yellowCount: 4 });
+		}
+		const club = [...ids(squads.get(1)), ...ids(squads.get(2))];
+		for (let seed = 1; seed <= 30; seed++) {
+			// The user's match is in round 3; the background fixture 31 in its own round.
+			const variant = (round: number, totalRounds: number) => {
+				const fx = fixtures.map((f) =>
+					f.id === 31 ? { ...f, round, totalRounds } : f,
+				);
+				return {
+					r: prepareRound(squads, states, fx, 3, null, createRng(seed)),
+					club,
+				};
+			};
+			const late = variant(20, 38); // 5th yellow after round 19 of 38: no ban
+			const scaled = variant(20, 46); // cutoff round(19 * 46 / 38) = 23: ban
+			const early = variant(19, 38); // by round 19 of 38: ban
+			for (const id of late.club) {
+				const a = late.r.states.get(id);
+				if (a?.yellowCount !== 5) continue;
+				found++;
+				expect(scaled.r.states.get(id)?.suspendedFor).toBe(a.suspendedFor + 1);
+				expect(early.r.states.get(id)?.suspendedFor).toBe(a.suspendedFor + 1);
+			}
+		}
+		expect(found).toBeGreaterThan(0);
 	});
 });

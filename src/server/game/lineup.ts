@@ -20,7 +20,7 @@ import {
 import type { Db } from "~/import/api-football/load";
 import { type AppErrorData, appError } from "~/server/app-error";
 import { loadAttributesInput } from "~/server/engine-input/attributes-input";
-import { loadCareer } from "./load-career";
+import { loadCareer, loadWorldClubOf } from "./load-career";
 
 export const FORMATION_IDS = Object.keys(FORMATIONS) as [
 	FormationId,
@@ -276,8 +276,10 @@ export async function loadClubSquad(
 	const { clubId, competitionSeasonId } = career.human;
 	const input = await loadAttributesInput(db, competitionSeasonId);
 	if (!input) return null;
+	// Each player belongs to one club of the world (the same rule as the round start).
+	const clubOf = await loadWorldClubOf(db, career);
 	const squad = computeAttributes(input.players).filter(
-		(p) => p.clubId === clubId,
+		(p) => p.clubId === clubId && clubOf.get(p.playerId) === clubId,
 	);
 	return {
 		game: { clubId, currentRound: career.step },

@@ -34,6 +34,7 @@ const base: RoundScreenInput = {
 	clubId: 1,
 	seasonNo: 1,
 	currentRound: 1,
+	currentStep: 1,
 	totalRounds: 3,
 	leagueApiId: 39,
 	clubs,
@@ -72,6 +73,7 @@ describe("buildRoundScreen", () => {
 		const s = buildRoundScreen({
 			...base,
 			currentRound: 3,
+			currentStep: 3,
 			results: [
 				{ fixtureId: 1, homeGoals: 2, awayGoals: 0 },
 				{ fixtureId: 2, homeGoals: 1, awayGoals: 1 },
@@ -99,13 +101,14 @@ describe("buildRoundScreen", () => {
 			...base,
 			clubId: 1,
 			currentRound: 2,
+			currentStep: 2,
 			fixtures: fixtures.filter((f) => f.fixtureId !== 3),
 		});
 		expect(s.nextMatch).toMatchObject({ fixtureId: 5, round: 3 });
 	});
 
 	it("(d) after the last round nextMatch is null", () => {
-		const s = buildRoundScreen({ ...base, currentRound: 4 });
+		const s = buildRoundScreen({ ...base, currentRound: 4, currentStep: 4 });
 		expect(s.nextMatch).toBeNull();
 		expect(s.previousRound?.round).toBe(3);
 		expect(s.previousRound?.matches).toEqual([]);
@@ -115,6 +118,7 @@ describe("buildRoundScreen", () => {
 		const s = buildRoundScreen({
 			...base,
 			currentRound: 2,
+			currentStep: 2,
 			results: [{ fixtureId: 999, homeGoals: 5, awayGoals: 0 }],
 		});
 		expect(
@@ -124,7 +128,7 @@ describe("buildRoundScreen", () => {
 	});
 
 	it("(f) last round with a match: next match in that round, kickoff date kept", () => {
-		const s = buildRoundScreen({ ...base, currentRound: 3 });
+		const s = buildRoundScreen({ ...base, currentRound: 3, currentStep: 3 });
 		expect(s.nextMatch).toMatchObject({ fixtureId: 5, round: 3, home: true });
 		expect(s.nextMatch?.kickoffAt).toEqual(new Date(Date.UTC(2024, 7, 3)));
 		expect(s.clubId).toBe(1);
@@ -136,6 +140,7 @@ describe("aiFinished", () => {
 	const afterRound1: RoundScreenInput = {
 		...base,
 		currentRound: 2,
+		currentStep: 2,
 		results: [
 			{ fixtureId: 1, homeGoals: 2, awayGoals: 1 },
 			{ fixtureId: 2, homeGoals: 0, awayGoals: 0 },
@@ -169,7 +174,7 @@ describe("aiFinished", () => {
 			{ ...afterRound1, liveMatch: { ...live, changes: [] } },
 			{ ...afterRound1, liveMatch: { ...live, status: "live", round: 2 } },
 			{ ...afterRound1, liveMatch: { ...live, status: "live" } },
-			{ ...afterRound1, currentRound: 3 },
+			{ ...afterRound1, currentRound: 3, currentStep: 3 },
 			{ ...afterRound1, liveMatch: null },
 		];
 		for (const v of variants) expect(buildRoundScreen(v).aiFinished).toBeNull();
@@ -181,11 +186,13 @@ describe("aiFinished", () => {
 		...base,
 		seasonNo: 2,
 		currentRound: 1,
+		currentStep: 1,
 		results: [],
 		liveMatch: {
 			status: "finished",
 			seasonNo: 1,
-			round: 3,
+			// The last world step of season 1.
+			round: 46,
 			fixtureId: 5,
 			changes: [{ minute: 60, by: "ai", kind: "takeover" }],
 			result: { homeGoals: 1, awayGoals: 3 },
@@ -207,7 +214,7 @@ describe("aiFinished", () => {
 		const live = seasonTurn.liveMatch;
 		if (!live) throw new Error("fixture");
 		const variants: RoundScreenInput[] = [
-			{ ...seasonTurn, currentRound: 2 },
+			{ ...seasonTurn, currentRound: 2, currentStep: 2 },
 			{ ...seasonTurn, liveMatch: { ...live, seasonNo: 2 } },
 			{ ...seasonTurn, seasonNo: 1, liveMatch: { ...live, seasonNo: 0 } },
 			{ ...seasonTurn, liveMatch: { ...live, result: null } },
@@ -230,6 +237,7 @@ describe("buildRoundScreen lastSeason", () => {
 		...base,
 		seasonNo: 2,
 		currentRound: 1,
+		currentStep: 1,
 		previousSeasonResults: season1,
 	};
 
@@ -246,10 +254,28 @@ describe("buildRoundScreen lastSeason", () => {
 	it("null once a current-season result exists, in later rounds and in season 1", () => {
 		const variants: RoundScreenInput[] = [
 			{ ...turn, results: [{ fixtureId: 1, homeGoals: 0, awayGoals: 0 }] },
-			{ ...turn, currentRound: 2 },
+			{ ...turn, currentRound: 2, currentStep: 2 },
 			{ ...turn, seasonNo: 1 },
 		];
 		for (const v of variants) expect(buildRoundScreen(v).lastSeason).toBeNull();
 		expect(buildRoundScreen(base).seasonNo).toBe(1);
+	});
+});
+
+describe("buildRoundScreen w kroku swiata (career-world-l2 p3)", () => {
+	it("pauza ligi gracza: krok 3, ale kolejka ligi 2 i nastepny mecz z kolejki 2", () => {
+		const s = buildRoundScreen({
+			...base,
+			currentStep: 3,
+			currentRound: 2,
+			results: [
+				{ fixtureId: 1, homeGoals: 2, awayGoals: 1 },
+				{ fixtureId: 2, homeGoals: 0, awayGoals: 0 },
+			],
+		});
+		expect(s.round).toBe(2);
+		expect(s.nextMatch?.round).toBe(2);
+		expect(s.previousRound?.round).toBe(1);
+		expect(s.previousRound?.matches).toHaveLength(2);
 	});
 });
