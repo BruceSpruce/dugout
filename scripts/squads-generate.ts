@@ -2,7 +2,7 @@
 // leagues have no squads). Reads clubs and results from the database, makes no network calls.
 // Idempotent: a repeated run changes nothing. Clubs with a partial squad are left untouched.
 //
-// Run:   npm run squads:generate [-- --league en.1]   (default: all 8 leagues)
+// Run:   npm run squads:generate [-- --league en.1|41]   (openfootball code or API-only league id; default: all)
 // Needs: DATABASE_URL in .env, leagues loaded with open:load.
 // Exit:  0 done, 1 error.
 
@@ -11,6 +11,7 @@ import postgres from "postgres";
 
 import { OPEN_LEAGUES } from "../src/import/openfootball/leagues";
 import { loadSynthetic } from "../src/import/synthetic/load";
+import { API_ONLY_LEAGUES } from "../src/import/world/england";
 import * as schema from "../src/server/db/schema";
 
 function arg(name: string): string | undefined {
@@ -25,12 +26,13 @@ async function main(): Promise<number> {
 		return 1;
 	}
 	const code = arg("league");
+	const all = [...OPEN_LEAGUES, ...API_ONLY_LEAGUES];
 	const leagues = code
-		? OPEN_LEAGUES.filter((l) => l.code === code)
-		: OPEN_LEAGUES;
+		? all.filter((l) => l.code === code || String(l.leagueApiId) === code)
+		: all;
 	if (leagues.length === 0) {
 		console.error(
-			`Unknown league "${code}". Known: ${OPEN_LEAGUES.map((l) => l.code).join(", ")}`,
+			`Unknown league "${code}". Known: ${OPEN_LEAGUES.map((l) => l.code).join(", ")}, ${API_ONLY_LEAGUES.map((l) => l.leagueApiId).join(", ")}`,
 		);
 		return 1;
 	}

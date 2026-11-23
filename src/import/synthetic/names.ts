@@ -136,3 +136,31 @@ export const NAME_POOLS: Record<Country, { first: string[]; last: string[] }> =
 			Fontes Garcia Jesus Louro Macedo Norte Pires Rebelo Seixas Barreto Cordeiro Delgado Estrela Fialho Granja Lobo Mouta Peixoto Rangel Sampaio Telles`,
 		),
 	};
+
+// Non-league pool of the career world: invented club names "<town> <suffix>" from English towns.
+export const POOL_TOWNS: string[] =
+	`Ashford Aylesbury Banbury Barnsley Basildon Bedford Bexley Bicester Blyth Bodmin Bolton Boston Bracknell
+Braintree Bridgwater Bromley Buxton Camborne Canterbury Carlisle Chatham Chelmsford Chesham Chester Chippenham
+Clacton Colne Corby Crawley Crewe Dartford Daventry Dereham Dorchester Droitwich Dudley Durham Eastleigh Ely
+Evesham Exmouth Fareham Farnham Feltham Frome Gateshead Glossop Gosport Grantham Guildford Halifax Harlow
+Hartlepool Hastings Hereford Hertford Hitchin Horsham Hyde Ilkley Keswick Kidderminster Kingswood Lancaster
+Leatherhead Leek Lewes Lichfield Louth Lowestoft Macclesfield Maldon Marlow Matlock Melton Morpeth Nantwich
+Newbury Northwich Nuneaton Oldbury Ormskirk Oswestry Penrith Poole Radcliffe Redditch Rugby Runcorn Salisbury
+Sandbach Selby Shrewsbury Sittingbourne Skelmersdale Slough Solihull Stafford Stamford Stroud Sudbury Tamworth
+Taunton Tiverton Truro Tunbridge Uxbridge Wantage Warwick Wellingborough Whitby Widnes Wimborne Woking Worksop
+Yeovil`.split(/\s+/);
+
+export const POOL_SUFFIXES: string[] = [
+	"Town",
+	"United",
+	"City",
+	"Athletic",
+	"Rovers",
+	"Wanderers",
+	"Albion",
+	"Rangers",
+	"Borough",
+	"Rovers FC",
+	"Dynamos",
+	"Villa",
+];

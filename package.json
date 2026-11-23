@@ -23,6 +23,7 @@
 		"import:fetch": "tsx --env-file=.env scripts/import-fetch.ts",
 		"open:load": "tsx --env-file=.env scripts/openfootball-load.ts",
 		"squads:generate": "tsx --env-file=.env scripts/squads-generate.ts",
+		"pool:generate": "tsx --env-file=.env scripts/pool-generate.ts",
 		"import:load": "tsx --env-file=.env scripts/import-load.ts",
 		"import:report": "tsx --env-file=.env scripts/import-report.ts",
 		"import:season": "tsx --env-file=.env scripts/import-season.ts",

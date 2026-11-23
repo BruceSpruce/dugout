@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Calibration of all 8 leagues (season 2024): calibration:report (100 seasons, seed 1) and attributes:report.
+# Calibration of all 10 leagues (season 2024): calibration:report (100 seasons, seed 1) and attributes:report.
 # One line per league; exit 1 when a league fails calibration or (generated squads) has rho < 0.7.
 #
 # Run:   bash scripts/calibrate-all.sh            (SEASONS=20 bash scripts/calibrate-all.sh for a quick pass)
@@ -25,7 +25,7 @@ fi
 MIN_RHO="0.7"
 # PL (39) has real squads: its rho is informational.
 REAL_SQUADS="39"
-LEAGUES="39:PL 40:Championship 140:LaLiga 78:Bundesliga 135:SerieA 61:Ligue1 88:Eredivisie 94:PrimeiraLiga"
+LEAGUES="39:PL 40:Championship 140:LaLiga 78:Bundesliga 135:SerieA 61:Ligue1 88:Eredivisie 94:PrimeiraLiga 41:LeagueOne 42:LeagueTwo"
 
 failed=0
 for entry in $LEAGUES; do

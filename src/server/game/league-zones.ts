@@ -36,6 +36,21 @@ const ZONES: Record<number, Range[]> = {
 		[3, 6, "promotionPlayoff"],
 		[22, 24, "relegation"],
 	],
+	// League One
+	41: [
+		[1, 2, "promotion"],
+		[3, 6, "promotionPlayoff"],
+		[21, 24, "relegation"],
+	],
+	// League Two
+	42: [
+		[1, 3, "promotion"],
+		[4, 7, "promotionPlayoff"],
+		[23, 24, "relegation"],
+	],
+	// Non-league pool groups
+	900001: [[1, 1, "promotion"]],
+	900002: [[1, 1, "promotion"]],
 	// La Liga
 	140: [
 		[1, 5, "ucl"],
