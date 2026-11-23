@@ -1,7 +1,7 @@
 // Round screen model: pure function, no DB. Uses only the game's own results.
 
 import type { LiveChange } from "~/engine/live-match";
-import { WORLD_STEPS } from "~/engine/world-calendar";
+import { roundAtStep, WORLD_STEPS } from "~/engine/world-calendar";
 import { type ZoneKind, zonesFor } from "./league-zones";
 import { aiTakeover, type LiveStatus } from "./match-flow";
 import { seasonSummary } from "./season-summary";
@@ -11,8 +11,33 @@ import {
 	type StandingsGoal,
 } from "./standings";
 
+/** A world competition of the season (a league tab). */
+export type RoundScreenTab = {
+	competitionSeasonId: number;
+	leagueApiId: number;
+	tier: number;
+};
+
+/** Another world league shown in the table and the last results instead of the user's. */
+export type LeagueViewInput = {
+	competitionSeasonId: number;
+	leagueApiId: number;
+	totalRounds: number;
+	clubs: RoundScreenInput["clubs"];
+	fixtures: RoundScreenInput["fixtures"];
+	/** Results of the current season of this league only. */
+	results: RoundScreenInput["results"];
+	goals: StandingsGoal[];
+};
+
 export type RoundScreenInput = {
 	clubId: number;
+	/** Competition season of the user's league. */
+	competitionSeasonId: number;
+	/** World competitions of the current season, by tier (the league tabs). */
+	competitions: RoundScreenTab[];
+	/** The league picked in the tabs when it is not the user's; null = the user's league. */
+	view: LeagueViewInput | null;
 	/** Current season of the game; `results` are of this season only. */
 	seasonNo: number;
 	/** World step of the game (dugout_game.current_round, 1..WORLD_STEPS). */
@@ -61,6 +86,12 @@ export type RoundScreenInput = {
 
 export type RoundScreen = {
 	clubId: number;
+	/** League tabs (the season's world competitions, by tier); `own` = the user's league. */
+	tabs: (RoundScreenTab & { own: boolean })[];
+	/** The league of the table and the last results; `own` = the user's league. */
+	league: { competitionSeasonId: number; leagueApiId: number; own: boolean };
+	/** Club highlighted in the table: the user's in his league, none in another one. */
+	highlightClubId: number | null;
 	clubName: string;
 	seasonNo: number;
 	round: number;
@@ -72,10 +103,11 @@ export type RoundScreen = {
 		kickoffAt: Date;
 		round: number;
 	} | null;
-	/** Every tab and filter of the league table (flashscore layout). */
+	/** Every tab and filter of the shown league's table (flashscore layout). */
 	standings: Standings;
-	/** Zone per table position (index 0 = position 1). */
+	/** Zone per table position of the shown league (index 0 = position 1). */
 	zones: (ZoneKind | null)[];
+	/** The shown league's last round played before the current world step. */
 	previousRound: {
 		round: number;
 		matches: {
@@ -118,7 +150,6 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 					]
 				: [];
 		});
-	const played = withFixtures(results);
 
 	const lastSeasonNo = input.seasonNo - 1;
 	const last =
@@ -143,10 +174,39 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 				a.round - b.round || a.kickoffAt.getTime() - b.kickoffAt.getTime(),
 		)[0];
 
-	const previous = currentRound - 1;
+	const view = input.view;
+	const shown = view
+		? leagueScreen(view, roundOf(input.currentStep, view.totalRounds))
+		: leagueScreen(
+				{
+					leagueApiId: input.leagueApiId,
+					totalRounds,
+					clubs,
+					fixtures,
+					results,
+					goals: input.goals,
+				},
+				currentRound,
+			);
 	return {
 		aiFinished: aiFinishedOf(input, nameOf),
 		clubId,
+		tabs: input.competitions.map((c) => ({
+			...c,
+			own: c.competitionSeasonId === input.competitionSeasonId,
+		})),
+		league: view
+			? {
+					competitionSeasonId: view.competitionSeasonId,
+					leagueApiId: view.leagueApiId,
+					own: false,
+				}
+			: {
+					competitionSeasonId: input.competitionSeasonId,
+					leagueApiId: input.leagueApiId,
+					own: true,
+				},
+		highlightClubId: view ? null : clubId,
 		clubName: nameOf(clubId),
 		seasonNo: input.seasonNo,
 		round: currentRound,
@@ -162,33 +222,7 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 					round: next.round,
 				}
 			: null,
-		standings: buildStandings({
-			clubs: clubs.map((c) => ({
-				clubId: c.clubId,
-				name: c.name,
-				code: c.code ?? null,
-				logoUrl: c.logoUrl ?? null,
-			})),
-			fixtures,
-			results,
-			goals: input.goals,
-			nextFixtures: unplayed(input),
-		}),
-		zones: zonesFor(input.leagueApiId, clubs.length),
-		previousRound:
-			previous >= 1
-				? {
-						round: previous,
-						matches: played
-							.filter((p) => p.round === previous)
-							.map((p) => ({
-								home: nameOf(p.homeClubId),
-								away: nameOf(p.awayClubId),
-								homeGoals: p.homeGoals,
-								awayGoals: p.awayGoals,
-							})),
-					}
-				: null,
+		...shown,
 		lastSeason: last
 			? {
 					seasonNo: last.seasonNo,
@@ -199,8 +233,64 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 	};
 }
 
+/** The current round of a league at a world step; 1 for a league without fixtures. */
+function roundOf(step: number, totalRounds: number): number {
+	return totalRounds >= 1 && totalRounds <= WORLD_STEPS
+		? roundAtStep(step, totalRounds)
+		: 1;
+}
+
+type LeagueData = Omit<LeagueViewInput, "competitionSeasonId">;
+
+/** Table, zones and the last played round of one league whose current round is `currentRound`. */
+function leagueScreen(
+	league: LeagueData,
+	currentRound: number,
+): Pick<RoundScreen, "standings" | "zones" | "previousRound"> {
+	const names = new Map(league.clubs.map((c) => [c.clubId, c.name]));
+	const nameOf = (id: number) => names.get(id) ?? `#${id}`;
+	const fixtureById = new Map(league.fixtures.map((f) => [f.fixtureId, f]));
+	const previous = currentRound - 1;
+	return {
+		standings: buildStandings({
+			clubs: league.clubs.map((c) => ({
+				clubId: c.clubId,
+				name: c.name,
+				code: c.code ?? null,
+				logoUrl: c.logoUrl ?? null,
+			})),
+			fixtures: league.fixtures,
+			results: league.results,
+			goals: league.goals,
+			nextFixtures: unplayed(league),
+		}),
+		zones: zonesFor(league.leagueApiId, league.clubs.length),
+		previousRound:
+			previous >= 1
+				? {
+						round: previous,
+						matches: league.results.flatMap((r) => {
+							const f = fixtureById.get(r.fixtureId);
+							return f && f.round === previous
+								? [
+										{
+											home: nameOf(f.homeClubId),
+											away: nameOf(f.awayClubId),
+											homeGoals: r.homeGoals,
+											awayGoals: r.awayGoals,
+										},
+									]
+								: [];
+						}),
+					}
+				: null,
+	};
+}
+
 /** Unplayed fixtures of the season in play order (each club's first one drives the "?"). */
-function unplayed(input: RoundScreenInput) {
+function unplayed(
+	input: Pick<LeagueData, "results" | "fixtures" | "totalRounds">,
+) {
 	const played = new Set(input.results.map((r) => r.fixtureId));
 	return input.fixtures
 		.filter((f) => !played.has(f.fixtureId) && f.round <= input.totalRounds)

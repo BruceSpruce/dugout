@@ -180,7 +180,9 @@ export type CareerListItem = {
 	gameId: number;
 	coachName: string;
 	clubName: string;
+	/** Name from the database; the UI translates `leagueApiId` (career.league.<id>) first. */
 	leagueName: string;
+	leagueApiId: number | null;
 	seasonNo: number;
 	/** Round of the human's league at the game's world step. */
 	currentRound: number;
@@ -194,18 +196,19 @@ export async function loadCareerList(db: DbOrTx): Promise<CareerListItem[]> {
 		coach_name: string;
 		club_name: string;
 		league_name: string | null;
+		league_api_id: number | null;
 		total_rounds: number | null;
 		season_no: number;
 		current_round: number;
 		created_at: Date | string;
 	}>(
 		sql`select g.id as game_id, h.name as coach_name, c.name as club_name, l.name as league_name,
-				l.total_rounds, g.season_no, g.current_round, g.created_at
+				l.league_api_id, l.total_rounds, g.season_no, g.current_round, g.created_at
 			from dugout_game g
 			join dugout_game_coach h on h.game_id = g.id and h.is_human
 			join dugout_club c on c.id = h.club_id
 			left join lateral (
-				select cs.name,
+				select cs.name, cs.league_api_id,
 					(select max(f.round) from dugout_fixture f
 						where f.competition_season_id = gc.competition_season_id) as total_rounds
 				from dugout_game_competition gc
@@ -225,6 +228,7 @@ export async function loadCareerList(db: DbOrTx): Promise<CareerListItem[]> {
 		coachName: r.coach_name,
 		clubName: r.club_name,
 		leagueName: r.league_name ?? "",
+		leagueApiId: r.league_api_id,
 		seasonNo: r.season_no,
 		currentRound:
 			r.total_rounds && r.total_rounds <= WORLD_STEPS

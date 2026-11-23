@@ -3,6 +3,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { roundAtStep } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
+import { type AppErrorData, appError } from "~/server/app-error";
 import { gameLiveMatch, gameResult } from "~/server/db/schema";
 import { loadCareer } from "./load-career";
 import { loadSeasonGoals } from "./load-season";
@@ -43,16 +44,9 @@ export async function loadSeasonClubs(
 	}));
 }
 
-/** Null when the game does not exist. */
-export async function loadRoundScreenInput(
-	db: Db,
-	gameId: number,
-): Promise<RoundScreenInput | null> {
-	const career = await loadCareer(db, gameId);
-	if (!career) return null;
-	const { human, seasonNo } = career;
-	const clubs = await loadSeasonClubs(db, human.competitionSeasonId);
-	const fixtureRows = await db.execute<{
+/** Fixtures of a competition season and their last round. */
+async function loadFixtures(db: Db, competitionSeasonId: number) {
+	const rows = await db.execute<{
 		id: number;
 		round: number;
 		kickoff_at: Date;
@@ -60,20 +54,76 @@ export async function loadRoundScreenInput(
 		away_club_id: number;
 	}>(
 		sql`select id, round, kickoff_at, home_club_id, away_club_id from dugout_fixture
-			where competition_season_id = ${human.competitionSeasonId}`,
+			where competition_season_id = ${competitionSeasonId}`,
 	);
-	// Results of the human's league only: the game holds the results of the whole world.
+	const fixtures = rows.map((f) => ({
+		fixtureId: f.id,
+		round: f.round,
+		kickoffAt: new Date(f.kickoff_at),
+		homeClubId: f.home_club_id,
+		awayClubId: f.away_club_id,
+	}));
+	return {
+		fixtures,
+		totalRounds: fixtures.reduce((m, f) => Math.max(m, f.round), 0),
+	};
+}
+
+/** Game results of one season in one competition season (the game holds the whole world's). */
+async function loadLeagueResults(
+	db: Db,
+	gameId: number,
+	seasonNo: number,
+	competitionSeasonId: number,
+) {
+	const rows = await db.execute<{
+		fixture_id: number;
+		home_goals: number;
+		away_goals: number;
+	}>(
+		sql`select r.fixture_id, r.home_goals, r.away_goals
+			from dugout_game_result r join dugout_fixture f on f.id = r.fixture_id
+			where r.game_id = ${gameId} and r.season_no = ${seasonNo}
+				and f.competition_season_id = ${competitionSeasonId}`,
+	);
+	return rows.map((r) => ({
+		fixtureId: r.fixture_id,
+		homeGoals: r.home_goals,
+		awayGoals: r.away_goals,
+	}));
+}
+
+/**
+ * The round screen input of a game; `competitionSeasonId` picks a league tab other than the
+ * user's (one of the game's world competitions of the current season, else `clubNotInWorld`).
+ */
+export async function loadRoundScreenInput(
+	db: Db,
+	gameId: number,
+	competitionSeasonId?: number,
+): Promise<
+	{ ok: true; input: RoundScreenInput } | { ok: false; error: AppErrorData }
+> {
+	const career = await loadCareer(db, gameId);
+	if (!career) return { ok: false, error: appError("gameNotFound") };
+	const { human, seasonNo } = career;
+	const viewed =
+		competitionSeasonId === undefined ||
+		competitionSeasonId === human.competitionSeasonId
+			? null
+			: career.competitions.find(
+					(c) => c.competitionSeasonId === competitionSeasonId,
+				);
+	if (viewed === undefined) {
+		return { ok: false, error: appError("clubNotInWorld") };
+	}
+	const clubs = await loadSeasonClubs(db, human.competitionSeasonId);
+	const { fixtures, totalRounds } = await loadFixtures(
+		db,
+		human.competitionSeasonId,
+	);
 	const resultsOf = (season: number) =>
-		db.execute<{
-			fixture_id: number;
-			home_goals: number;
-			away_goals: number;
-		}>(
-			sql`select r.fixture_id, r.home_goals, r.away_goals
-				from dugout_game_result r join dugout_fixture f on f.id = r.fixture_id
-				where r.game_id = ${gameId} and r.season_no = ${season}
-					and f.competition_season_id = ${human.competitionSeasonId}`,
-		);
+		loadLeagueResults(db, gameId, season, human.competitionSeasonId);
 	const resultRows = await resultsOf(seasonNo);
 	const goals = await loadSeasonGoals(
 		db,
@@ -86,6 +136,26 @@ export async function loadRoundScreenInput(
 		seasonNo > 1 && career.step === 1 && resultRows.length === 0
 			? await resultsOf(seasonNo - 1)
 			: [];
+	const view = viewed
+		? {
+				competitionSeasonId: viewed.competitionSeasonId,
+				leagueApiId: viewed.leagueApiId,
+				clubs: await loadSeasonClubs(db, viewed.competitionSeasonId),
+				...(await loadFixtures(db, viewed.competitionSeasonId)),
+				results: await loadLeagueResults(
+					db,
+					gameId,
+					seasonNo,
+					viewed.competitionSeasonId,
+				),
+				goals: await loadSeasonGoals(
+					db,
+					gameId,
+					seasonNo,
+					viewed.competitionSeasonId,
+				),
+			}
+		: null;
 	const [live] = await db
 		.select({
 			status: gameLiveMatch.status,
@@ -113,44 +183,35 @@ export async function loadRoundScreenInput(
 				)
 		: [];
 
-	const totalRounds = fixtureRows.reduce((m, f) => Math.max(m, f.round), 0);
 	return {
-		clubId: human.clubId,
-		seasonNo,
-		currentStep: career.step,
-		// The human league's current round at the world step (its next match may be steps away).
-		currentRound:
-			totalRounds > 0 ? roundAtStep(career.step, totalRounds) : career.step,
-		totalRounds,
-		leagueApiId: human.leagueApiId,
-		clubs,
-		fixtures: fixtureRows.map((f) => ({
-			fixtureId: f.id,
-			round: f.round,
-			kickoffAt: new Date(f.kickoff_at),
-			homeClubId: f.home_club_id,
-			awayClubId: f.away_club_id,
-		})),
-		results: resultRows.map((r) => ({
-			fixtureId: r.fixture_id,
-			homeGoals: r.home_goals,
-			awayGoals: r.away_goals,
-		})),
-		goals,
-		previousSeasonResults: previousRows.map((r) => ({
-			fixtureId: r.fixture_id,
-			homeGoals: r.home_goals,
-			awayGoals: r.away_goals,
-		})),
-		liveMatch: live
-			? {
-					status: live.status as LiveStatus,
-					seasonNo: live.seasonNo,
-					round: live.round,
-					fixtureId: live.fixtureId,
-					changes: live.changes,
-					result: liveResult ?? null,
-				}
-			: null,
+		ok: true,
+		input: {
+			clubId: human.clubId,
+			competitionSeasonId: human.competitionSeasonId,
+			competitions: career.competitions,
+			view,
+			seasonNo,
+			currentStep: career.step,
+			// The human league's current round at the world step (its next match may be steps away).
+			currentRound:
+				totalRounds > 0 ? roundAtStep(career.step, totalRounds) : career.step,
+			totalRounds,
+			leagueApiId: human.leagueApiId,
+			clubs,
+			fixtures,
+			results: resultRows,
+			goals,
+			previousSeasonResults: previousRows,
+			liveMatch: live
+				? {
+						status: live.status as LiveStatus,
+						seasonNo: live.seasonNo,
+						round: live.round,
+						fixtureId: live.fixtureId,
+						changes: live.changes,
+						result: liveResult ?? null,
+					}
+				: null,
+		},
 	};
 }

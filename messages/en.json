@@ -195,7 +195,7 @@
 		"deleteConfirm": "Delete this game? This cannot be undone.",
 		"deleteYes": "Delete game",
 		"deleteNo": "Cancel",
-		"gameItem": "{club} — {league}, season {season}, round {round}",
+		"gameItem": "{coach} · {club} — {league}, season {season}, round {round}",
 		"newGame": "New career",
 		"coach": "Coach: {name} · {formation}"
 	},
@@ -230,7 +230,16 @@
 		"playMatch": "Play match",
 		"table": "Table",
 		"previousRound": "Previous round",
-		"noPreviousRound": "None — this is the first round"
+		"noPreviousRound": "None — this is the first round",
+		"leagues": "World leagues",
+		"leagueTab": {
+			"39": "Premier League",
+			"40": "Championship",
+			"41": "League One",
+			"42": "League Two",
+			"900001": "Pool A",
+			"900002": "Pool B"
+		}
 	},
 	"match": {
 		"title": "Match",
@@ -296,7 +305,8 @@
 		"goalsPerMatch": "Goals per match: {value}",
 		"homeWins": "Home wins: {value}%",
 		"draws": "Draws: {value}%",
-		"awayWins": "Away wins: {value}%"
+		"awayWins": "Away wins: {value}%",
+		"league": "League: {league}"
 	},
 	"history": {
 		"title": "History",
@@ -307,6 +317,8 @@
 		"champion": "Champions",
 		"yourPosition": "Your position",
 		"allTime": "All-time table",
-		"titles": "Titles"
+		"titles": "Titles",
+		"league": "League",
+		"allTimeNote": "Matches in your club's league in every completed season."
 	}
 }

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 
+import { leagueKeyOf } from "~/i18n/labels";
 import { api } from "~/trpc/server";
 import { LeagueTable } from "../../_components/league-table";
 
@@ -36,6 +37,8 @@ export default async function SeasonSummaryPage({
 	const { user, stats, userClubId } = data;
 	const t = await getTranslations("season");
 	const tc = await getTranslations("common");
+	const tl = await getTranslations("career.league");
+	const leagueKey = leagueKeyOf(data.leagueApiId);
 	const format = await getFormatter();
 	/** Decimal in the player's language, fixed digits. */
 	const num = (v: number, digits: number) =>
@@ -61,6 +64,11 @@ export default async function SeasonSummaryPage({
 				<h1 className="mt-2 text-3xl font-extrabold">
 					{t("title", { season: data.seasonNo })}
 				</h1>
+				{leagueKey ? (
+					<p className="text-green-100">
+						{t("league", { league: tl(leagueKey) })}
+					</p>
+				) : null}
 				<p className="text-green-100">
 					{t("champion", { champion: data.champion })}
 				</p>

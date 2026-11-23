@@ -26,9 +26,13 @@ import {
 	loadCareerList,
 	loadWorldClubs,
 } from "~/server/game/load-career";
-import { loadRoundScreenInput } from "~/server/game/load-round-screen";
+import {
+	loadRoundScreenInput,
+	loadSeasonClubs,
+} from "~/server/game/load-round-screen";
 import {
 	loadCompletedResults,
+	loadHumanLeagues,
 	loadSeasonGame,
 	loadSeasonGoals,
 	loadSeasonResults,
@@ -118,25 +122,40 @@ export const gameRouter = createTRPCRouter({
 			return { gameId: input.gameId };
 		}),
 
+	/**
+	 * The round screen; `competitionSeasonId` shows another league of the game's world in the
+	 * table and the last results (`clubNotInWorld` for a competition outside it).
+	 */
 	roundScreen: publicProcedure
-		.input(z.object({ gameId }))
+		.input(z.object({ gameId, competitionSeasonId: id.optional() }))
 		.query(async ({ ctx, input }) => {
-			const data = await loadRoundScreenInput(ctx.db, input.gameId);
-			if (!data) {
-				throw gameNotFound();
+			const loaded = await loadRoundScreenInput(
+				ctx.db,
+				input.gameId,
+				input.competitionSeasonId,
+			);
+			if (!loaded.ok) {
+				throw loaded.error.code === "gameNotFound"
+					? gameNotFound()
+					: appTRPCError("BAD_REQUEST", loaded.error);
 			}
-			return buildRoundScreen(data);
+			return buildRoundScreen(loaded.input);
 		}),
 
 	season: publicProcedure
 		.input(z.object({ gameId, seasonNo: id }))
 		.query(async ({ ctx, input }) => {
-			const g = await loadSeasonGame(ctx.db, input.gameId);
-			if (!g) {
+			const current = await loadSeasonGame(ctx.db, input.gameId);
+			if (!current) {
 				throw gameNotFound();
 			}
 			// Only completed seasons: the current one is still running, later ones do not exist.
-			if (input.seasonNo >= g.seasonNo) {
+			if (input.seasonNo >= current.seasonNo) {
+				throw appTRPCError("NOT_FOUND", appError("seasonNotCompleted"));
+			}
+			// The human's league in that season (game_competition of the season).
+			const g = await loadSeasonGame(ctx.db, input.gameId, input.seasonNo);
+			if (!g) {
 				throw appTRPCError("NOT_FOUND", appError("seasonNotCompleted"));
 			}
 			const results = await loadSeasonResults(
@@ -166,6 +185,7 @@ export const gameRouter = createTRPCRouter({
 			});
 			return {
 				...summary,
+				leagueApiId: g.leagueApiId,
 				standings,
 				zones: zonesFor(g.leagueApiId, g.clubs.length),
 				userClubId: g.clubId,
@@ -179,18 +199,41 @@ export const gameRouter = createTRPCRouter({
 			if (!g) {
 				throw gameNotFound();
 			}
+			// Each completed season in the human's league of that season.
+			const leagues = await loadHumanLeagues(ctx.db, input.gameId);
 			const rows = await loadCompletedResults(
 				ctx.db,
 				input.gameId,
 				g.seasonNo,
-				g.competitionSeasonId,
+				leagues,
 			);
+			const clubsOf = new Map(
+				await Promise.all(
+					[...new Set(leagues.map((l) => l.competitionSeasonId))].map(
+						async (cs) => [cs, await loadSeasonClubs(ctx.db, cs)] as const,
+					),
+				),
+			);
+			const leagueOf = new Map(leagues.map((l) => [l.seasonNo, l]));
 			const history = gameHistory({
 				clubs: g.clubs,
-				seasons: completedSeasons(rows, g.seasonNo),
+				seasons: completedSeasons(rows, g.seasonNo).map((s) => {
+					const league = leagueOf.get(s.seasonNo);
+					return {
+						...s,
+						clubs: league ? clubsOf.get(league.competitionSeasonId) : undefined,
+					};
+				}),
 				userClubId: g.clubId,
 			});
-			return { ...history, userClubId: g.clubId };
+			return {
+				...history,
+				seasons: history.seasons.map((s) => ({
+					...s,
+					leagueApiId: leagueOf.get(s.seasonNo)?.leagueApiId ?? g.leagueApiId,
+				})),
+				userClubId: g.clubId,
+			};
 		}),
 
 	lineup: publicProcedure

@@ -195,7 +195,7 @@
 		"deleteConfirm": "Usunąć tę grę? Tego nie da się cofnąć.",
 		"deleteYes": "Usuń grę",
 		"deleteNo": "Anuluj",
-		"gameItem": "{club} — {league}, sezon {season}, kolejka {round}",
+		"gameItem": "{coach} · {club} — {league}, sezon {season}, kolejka {round}",
 		"newGame": "Nowa kariera",
 		"coach": "Trener: {name} · {formation}"
 	},
@@ -230,7 +230,16 @@
 		"playMatch": "Rozegraj mecz",
 		"table": "Tabela",
 		"previousRound": "Poprzednia kolejka",
-		"noPreviousRound": "Brak — to pierwsza kolejka"
+		"noPreviousRound": "Brak — to pierwsza kolejka",
+		"leagues": "Ligi świata",
+		"leagueTab": {
+			"39": "Premier League",
+			"40": "Championship",
+			"41": "League One",
+			"42": "League Two",
+			"900001": "Pula A",
+			"900002": "Pula B"
+		}
 	},
 	"match": {
 		"title": "Mecz",
@@ -296,7 +305,8 @@
 		"goalsPerMatch": "Gole na mecz: {value}",
 		"homeWins": "Wygrane gospodarzy: {value}%",
 		"draws": "Remisy: {value}%",
-		"awayWins": "Wygrane gości: {value}%"
+		"awayWins": "Wygrane gości: {value}%",
+		"league": "Liga: {league}"
 	},
 	"history": {
 		"title": "Historia",
@@ -307,6 +317,8 @@
 		"champion": "Mistrz",
 		"yourPosition": "Twoje miejsce",
 		"allTime": "Tabela wszech czasów",
-		"titles": "Tytuły"
+		"titles": "Tytuły",
+		"league": "Liga",
+		"allTimeNote": "Mecze w lidze Twojego klubu z każdego zakończonego sezonu."
 	}
 }

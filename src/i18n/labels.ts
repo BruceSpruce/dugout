@@ -21,3 +21,22 @@ export const POSITION_IDS: readonly Position[] = [
 	"Midfielder",
 	"Attacker",
 ];
+
+/** leagueApiIds of the career world: `career.league.<id>` and `round.leagueTab.<id>` names. */
+export const LEAGUE_KEYS = [
+	"39",
+	"40",
+	"41",
+	"42",
+	"900001",
+	"900002",
+] as const;
+export type LeagueKey = (typeof LEAGUE_KEYS)[number];
+
+/** The message key of a league id; null for a league outside the career world. */
+export function leagueKeyOf(leagueApiId: number | string): LeagueKey | null {
+	const id = String(leagueApiId).trim();
+	return (LEAGUE_KEYS as readonly string[]).includes(id)
+		? (id as LeagueKey)
+		: null;
+}

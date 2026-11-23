@@ -17,6 +17,7 @@ import {
 } from "~/server/game/standings";
 import { ClubBadge } from "./club-badge";
 import { FormStrip } from "./form-strip";
+import { pillClass } from "./pill";
 
 type Tab = "table" | "form" | "overUnder" | "htft" | "scorers";
 const TABS: Tab[] = ["table", "form", "overUnder", "htft", "scorers"];
@@ -36,7 +37,8 @@ const head = "px-1.5 py-1 text-right font-semibold";
 
 type LeagueTableProps = {
 	zones: (ZoneKind | null)[];
-	userClubId: number;
+	/** Highlighted club; null = none (another league than the user's). */
+	userClubId: number | null;
 } & (
 	| { variant?: "full"; standings: Standings }
 	/** Live match: the overall table only, without tabs and form. */
@@ -76,12 +78,7 @@ export function LeagueTable(props: LeagueTableProps) {
 	const zoneOfPosition = (position: number) => zones[position - 1] ?? null;
 	const usedZones = ZONE_KINDS.filter((z) => zones.includes(z));
 
-	const pill = (active: boolean) =>
-		`rounded-full px-3 py-1 text-sm font-semibold ${
-			active
-				? "bg-green-500 text-[#071a0e]"
-				: "bg-white/10 text-green-100 hover:bg-white/20"
-		}`;
+	const pill = pillClass;
 
 	return (
 		<div className="flex flex-col gap-3">

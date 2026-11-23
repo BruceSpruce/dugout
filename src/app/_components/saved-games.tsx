@@ -6,21 +6,31 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { errorText } from "~/i18n/error-text";
+import { leagueKeyOf } from "~/i18n/labels";
 import { api } from "~/trpc/react";
 
 type SavedGame = {
 	gameId: number;
+	coachName: string;
 	clubName: string;
 	leagueName: string;
+	leagueApiId: number | null;
 	seasonNo: number;
 	currentRound: number;
 };
 
-/** Saved games with delete; deleting asks inline first (no browser dialog). */
+/**
+ * Saved careers (coach, club, league, season) with delete; deleting asks inline first (no
+ * browser dialog).
+ */
 export function SavedGames({ games }: { games: SavedGame[] }) {
 	const t = useTranslations();
 	const router = useRouter();
 	const [confirming, setConfirming] = useState<number | null>(null);
+	const leagueName = (g: SavedGame) => {
+		const key = g.leagueApiId === null ? null : leagueKeyOf(g.leagueApiId);
+		return key ? t(`career.league.${key}`) : g.leagueName;
+	};
 	const remove = api.game.delete.useMutation({
 		onSuccess: () => {
 			setConfirming(null);
@@ -39,8 +49,9 @@ export function SavedGames({ games }: { games: SavedGame[] }) {
 							href={`/game/${g.gameId}`}
 						>
 							{t("home.gameItem", {
+								coach: g.coachName,
 								club: g.clubName,
-								league: g.leagueName,
+								league: leagueName(g),
 								season: g.seasonNo,
 								round: g.currentRound,
 							})}

@@ -124,11 +124,12 @@ export function seasonSummary(input: {
 
 /**
  * Completed seasons (the caller passes only season_no < the game's season_no) and the
- * all-time table, ordered by points, goal difference, goals for, name.
+ * all-time table, ordered by points, goal difference, goals for, name. A season's own `clubs`
+ * (the user's league of that season) replace `clubs` for that season.
  */
 export function gameHistory(input: {
 	clubs: Club[];
-	seasons: { seasonNo: number; results: FixtureResult[] }[];
+	seasons: { seasonNo: number; results: FixtureResult[]; clubs?: Club[] }[];
 	userClubId: number;
 }): GameHistory {
 	const { clubs, userClubId } = input;
@@ -138,7 +139,7 @@ export function gameHistory(input: {
 	for (const season of sorted) {
 		const s = seasonSummary({
 			seasonNo: season.seasonNo,
-			clubs,
+			clubs: season.clubs ?? clubs,
 			results: season.results,
 			userClubId,
 		});

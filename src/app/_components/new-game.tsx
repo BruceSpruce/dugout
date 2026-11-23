@@ -5,17 +5,12 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { appErrorOf, type ErrorTranslator, errorText } from "~/i18n/error-text";
+import { leagueKeyOf } from "~/i18n/labels";
 import { api } from "~/trpc/react";
 
-/** leagueApiIds with a `career.league.<id>` name. */
-const LEAGUE_KEYS = ["39", "40", "41", "42", "900001", "900002"] as const;
-type LeagueKey = (typeof LEAGUE_KEYS)[number];
-const isLeagueKey = (id: string): id is LeagueKey =>
-	(LEAGUE_KEYS as readonly string[]).includes(id);
-
 function leagueName(t: ErrorTranslator, leagueApiId: number | string): string {
-	const id = String(leagueApiId).trim();
-	return isLeagueKey(id) ? t(`career.league.${id}`) : id;
+	const key = leagueKeyOf(leagueApiId);
+	return key ? t(`career.league.${key}`) : String(leagueApiId).trim();
 }
 
 /** Error text; `worldNotLoaded` lists the missing leagues by name instead of id. */

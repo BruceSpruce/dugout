@@ -211,3 +211,41 @@ describe("completedSeasons", () => {
 		expect(completedSeasons(rows, 1)).toEqual([]);
 	});
 });
+
+describe("gameHistory with the user's league per season", () => {
+	it("a season's own clubs replace the default clubs in its table and the all-time one", () => {
+		// Season 2 in another league: Delta and two clubs not in season 1.
+		const other = [
+			{ clubId: 1, name: "Delta" },
+			{ clubId: 7, name: "Golf" },
+			{ clubId: 8, name: "Hotel" },
+		];
+		const h = gameHistory({
+			clubs,
+			seasons: [
+				{ seasonNo: 1, results: season1 },
+				{
+					seasonNo: 2,
+					results: [r(1, 7, 1, 0), r(7, 8, 0, 0), r(8, 1, 0, 2)],
+					clubs: other,
+				},
+			],
+			userClubId: 1,
+		});
+		expect(h.seasons.map((s) => [s.seasonNo, s.champion, s.position])).toEqual([
+			[1, "Bravo", 2],
+			[2, "Delta", 1],
+		]);
+		const seasonsOf = Object.fromEntries(
+			h.allTime.map((a) => [a.name, a.seasons]),
+		);
+		expect(seasonsOf).toEqual({
+			Delta: 2,
+			Bravo: 1,
+			Charlie: 1,
+			Alfa: 1,
+			Golf: 1,
+			Hotel: 1,
+		});
+	});
+});

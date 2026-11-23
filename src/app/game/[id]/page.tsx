@@ -3,17 +3,32 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 
+import { leagueKeyOf } from "~/i18n/labels";
 import { api } from "~/trpc/server";
 import { LeagueTable } from "./_components/league-table";
+import { LeagueTabs } from "./_components/league-tabs";
 
 export const dynamic = "force-dynamic";
 
+const MAX_INT = 2147483647;
+
+/** `?liga=` as a competition season id; anything else means the user's league. */
+function leagueParam(value: string | string[] | undefined): number | undefined {
+	const v = Array.isArray(value) ? value[0] : value;
+	if (!v || !/^[1-9]\d*$/.test(v)) return undefined;
+	const n = Number(v);
+	return n <= MAX_INT ? n : undefined;
+}
+
 export default async function GamePage({
 	params,
+	searchParams,
 }: {
 	params: Promise<{ id: string }>;
+	searchParams: Promise<{ liga?: string | string[] }>;
 }) {
 	const { id } = await params;
+	const competitionSeasonId = leagueParam((await searchParams).liga);
 	if (!/^[1-9]\d*$/.test(id)) notFound();
 	const gameId = Number(id);
 	if (!Number.isSafeInteger(gameId)) notFound();
@@ -22,7 +37,18 @@ export default async function GamePage({
 
 	let screen: Awaited<ReturnType<typeof api.game.roundScreen>>;
 	try {
-		screen = await api.game.roundScreen({ gameId });
+		try {
+			screen = await api.game.roundScreen({ gameId, competitionSeasonId });
+		} catch (e) {
+			// A league outside the game's world: the user's league instead.
+			if (
+				competitionSeasonId === undefined ||
+				!(e instanceof TRPCError && e.code === "BAD_REQUEST")
+			) {
+				throw e;
+			}
+			screen = await api.game.roundScreen({ gameId });
+		}
 	} catch (e) {
 		if (e instanceof TRPCError && e.code === "NOT_FOUND") notFound();
 		throw e;
@@ -31,6 +57,17 @@ export default async function GamePage({
 	const live = await api.match.view({ gameId });
 	const t = await getTranslations("round");
 	const tc = await getTranslations("common");
+	const tabs = screen.tabs.map((x) => {
+		const key = leagueKeyOf(x.leagueApiId);
+		return {
+			// The user's league without the parameter (the default tab).
+			href: x.own
+				? `/game/${gameId}`
+				: `/game/${gameId}?liga=${x.competitionSeasonId}`,
+			label: key ? t(`leagueTab.${key}`) : String(x.leagueApiId),
+			active: x.competitionSeasonId === screen.league.competitionSeasonId,
+		};
+	});
 	const format = await getFormatter();
 	// Time zone comes from the request config (Europe/Warsaw).
 	const formatDate = (d: Date) =>
@@ -125,9 +162,11 @@ export default async function GamePage({
 
 			<section className="w-full max-w-3xl">
 				<h2 className="mb-2 text-xl font-bold">{t("table")}</h2>
+				<LeagueTabs label={t("leagues")} tabs={tabs} />
 				<LeagueTable
+					key={screen.league.competitionSeasonId}
 					standings={screen.standings}
-					userClubId={screen.clubId}
+					userClubId={screen.highlightClubId}
 					zones={screen.zones}
 				/>
 			</section>

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
+import { leagueKeyOf } from "~/i18n/labels";
 import { api } from "~/trpc/server";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +35,11 @@ export default async function HistoryPage({
 	const { seasons, allTime, userClubId } = data;
 	const t = await getTranslations("history");
 	const tc = await getTranslations("common");
+	const tl = await getTranslations("career.league");
+	const leagueName = (leagueApiId: number) => {
+		const key = leagueKeyOf(leagueApiId);
+		return key ? tl(key) : String(leagueApiId);
+	};
 
 	return (
 		<main className="flex min-h-screen flex-col items-center gap-8 bg-gradient-to-b from-[#0b3d1f] to-[#071a0e] px-4 py-10 text-white">
@@ -54,6 +60,7 @@ export default async function HistoryPage({
 							<thead className="text-green-200">
 								<tr>
 									<th className="py-1 pr-2">{t("season")}</th>
+									<th className="py-1 pr-2">{t("league")}</th>
 									<th className="py-1 pr-2">{t("champion")}</th>
 									<th className="py-1 pr-2 text-right">{t("yourPosition")}</th>
 									<th className="py-1 pr-2 text-right">{tc("table.won")}</th>
@@ -77,6 +84,7 @@ export default async function HistoryPage({
 												{t("seasonLink", { season: s.seasonNo })}
 											</Link>
 										</td>
+										<td className="py-1 pr-2">{leagueName(s.leagueApiId)}</td>
 										<td className="py-1 pr-2">{s.champion}</td>
 										<td className="py-1 pr-2 text-right">{s.position}</td>
 										<td className="py-1 pr-2 text-right">{s.won}</td>
@@ -95,6 +103,7 @@ export default async function HistoryPage({
 
 					<section className="w-full max-w-3xl">
 						<h2 className="mb-2 text-xl font-bold">{t("allTime")}</h2>
+						<p className="mb-2 text-sm text-green-100">{t("allTimeNote")}</p>
 						<table className="w-full text-left text-sm">
 							<thead className="text-green-200">
 								<tr>
