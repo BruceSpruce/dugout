@@ -14,7 +14,7 @@ import {
 	type Side,
 	scorerWeight,
 } from "./live-match";
-import { type MatchModel, simulateMatchRatings } from "./match";
+import { type MatchModel, type Ratings, simulateMatchRatings } from "./match";
 import type { PlayerState } from "./player-state";
 import { createRng, type Rng } from "./rng";
 import {
@@ -53,6 +53,8 @@ export type BackgroundMatch<F extends SeasonFixture = SeasonFixture> = {
 	fixture: F;
 	homeGoals: number;
 	awayGoals: number;
+	/** Ratings of both elevens at kickoff (before the match; for the coach points). */
+	ratings: { home: Ratings; away: Ratings };
 	/** Goal minutes for the live ticker, sorted; scorer from the side's eleven (null = empty eleven). */
 	goals: { minute: number; side: Side; playerId: number | null }[];
 };
@@ -169,7 +171,13 @@ function playBackground<F extends RoundFixture>(
 		totalRounds,
 	);
 	return {
-		match: { fixture: f, homeGoals, awayGoals, goals: [] },
+		match: {
+			fixture: f,
+			homeGoals,
+			awayGoals,
+			ratings: { home: home.ratings, away: away.ratings },
+			goals: [],
+		},
 		elevens: {
 			home: { picked: home.picked, tactic: tacticOf(f.homeClubId) },
 			away: { picked: away.picked, tactic: tacticOf(f.awayClubId) },

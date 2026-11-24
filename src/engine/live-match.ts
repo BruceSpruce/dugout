@@ -107,6 +107,25 @@ export type LiveSetup = {
 	matchModel?: MatchModel;
 };
 
+/**
+ * Ratings of both elevens at kickoff (minute 0: value = overall, no fatigue), from the setup's
+ * elevens and tactics; no RNG. The Replay constructor uses it too, so they cannot diverge.
+ */
+export function kickoffRatings(setup: LiveSetup): {
+	home: Ratings;
+	away: Ratings;
+} {
+	const of = (team: LiveTeam): Ratings =>
+		teamRatings(
+			FORMATIONS[team.tactic.formation].map((role, i) => ({
+				role,
+				player: team.eleven[i] ?? null,
+			})),
+			team.tactic,
+		);
+	return { home: of(setup.home), away: of(setup.away) };
+}
+
 export type LiveChange =
 	| {
 			minute: number;
@@ -357,8 +376,7 @@ class Replay {
 				if (slot.playerId !== null) this.enter(slot.playerId, 0);
 			}
 		}
-		const r0home = this.ratings(this.home, 0);
-		const r0away = this.ratings(this.away, 0);
+		const { home: r0home, away: r0away } = kickoffRatings(setup);
 		const lambda0 = expectedGoalsRatings(r0home, r0away, this.match);
 		this.home.lambda0 = lambda0.home;
 		this.away.lambda0 = lambda0.away;

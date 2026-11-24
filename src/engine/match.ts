@@ -104,6 +104,30 @@ export function scoreProbabilities(
 	return grid.map((row) => row.map((cell) => cell / total));
 }
 
+/**
+ * P(home win / draw / away win) from the same score grid the match is drawn from, so the expected
+ * result of the coach points agrees with the simulation. Sums to 1.
+ */
+export function outcomeProbabilities(
+	home: Ratings,
+	away: Ratings,
+	model: MatchModel = MATCH_MODEL,
+): { home: number; draw: number; away: number } {
+	const lambda = expectedGoalsRatings(home, away, model);
+	const grid = scoreProbabilities(lambda.home, lambda.away, model.drawRho);
+	let homeWin = 0;
+	let draw = 0;
+	let awayWin = 0;
+	grid.forEach((row, x) => {
+		row.forEach((p, y) => {
+			if (x > y) homeWin += p;
+			else if (x === y) draw += p;
+			else awayWin += p;
+		});
+	});
+	return { home: homeWin, draw, away: awayWin };
+}
+
 /** One rng() call: inverse-CDF draw over the score grid, row by row (home, then away). */
 export function simulateMatchRatings(
 	home: Ratings,

@@ -23,7 +23,7 @@ import {
 	type RoundFixture,
 	simulateBackgroundStep,
 } from "~/engine/live-round";
-import type { MatchModel } from "~/engine/match";
+import type { MatchModel, Ratings } from "~/engine/match";
 import type { PlayerState, RedCard } from "~/engine/player-state";
 import { createRng } from "~/engine/rng";
 import type { FormationId, Role, Style, Tactic } from "~/engine/tactics";
@@ -63,6 +63,8 @@ export type StoredBackgroundMatch = {
 	awayClubId: number;
 	homeGoals: number;
 	awayGoals: number;
+	/** Kickoff ratings of both elevens; missing in rows started before the coach points. */
+	ratings?: { home: Ratings; away: Ratings };
 	/** `playerId` missing in rows written before scorers were stored (= unknown scorer). */
 	goals: { minute: number; side: Side; playerId?: number | null }[];
 };
@@ -111,6 +113,8 @@ export type StoredBackground = {
 	states: { playerId: number; state: PlayerState }[];
 	/** First world step the row plays (the game's step at start). */
 	fromStep: number;
+	/** Match model of every competition at the row's start; missing in rows started before the coach points. */
+	models?: Record<number, MatchModel>;
 };
 
 export type LiveStatus = "live" | "finished";
@@ -262,6 +266,7 @@ export function startRound(
 			fixture: EngineFixture;
 			homeGoals: number;
 			awayGoals: number;
+			ratings: { home: Ratings; away: Ratings };
 			goals: StoredBackgroundMatch["goals"];
 		},
 	): StoredBackgroundMatch => ({
@@ -272,6 +277,7 @@ export function startRound(
 		awayClubId: b.fixture.awayClubId,
 		homeGoals: b.homeGoals,
 		awayGoals: b.awayGoals,
+		ratings: b.ratings,
 		goals: b.goals,
 	});
 	let states = input.states;
@@ -323,7 +329,14 @@ export function startRound(
 			round: lastStep,
 			seed: prepared.seed,
 			setup: { ...prepared.setup, matchModel: ownCompetition.matchModel },
-			background: { matches, states: finalStates, fromStep: input.step },
+			background: {
+				matches,
+				states: finalStates,
+				fromStep: input.step,
+				models: Object.fromEntries(
+					input.competitions.map((c) => [c.competitionSeasonId, c.matchModel]),
+				),
+			},
 			changes: [],
 			minute: 0,
 			status: "live",

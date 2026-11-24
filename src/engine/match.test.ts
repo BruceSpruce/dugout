@@ -4,6 +4,7 @@ import {
 	expectedGoalsRatings,
 	MATCH_MODEL,
 	MAX_GOALS,
+	outcomeProbabilities,
 	scoreProbabilities,
 	simulateMatch,
 } from "./match";
@@ -164,5 +165,41 @@ describe("expectedGoalsRatings", () => {
 		);
 		expect(r.home).toBeGreaterThan(base.home);
 		expect(r.away).toBeCloseTo(base.away, 12);
+	});
+});
+
+describe("outcomeProbabilities", () => {
+	const eq = { attack: 70, defense: 70 };
+
+	it("sums to 1", () => {
+		for (const [h, a] of [
+			[eq, eq],
+			[
+				{ attack: 85, defense: 60 },
+				{ attack: 55, defense: 78 },
+			],
+		] as const) {
+			const p = outcomeProbabilities(h, a);
+			expect(p.home + p.draw + p.away).toBeCloseTo(1, 9);
+		}
+	});
+
+	it("equal sides: home advantage favours the home win", () => {
+		const p = outcomeProbabilities(eq, eq);
+		expect(p.home).toBeGreaterThan(p.away);
+		expect(p.draw).toBeGreaterThan(0.15);
+	});
+
+	it("a stronger home side raises the home win and lowers the away win", () => {
+		const base = outcomeProbabilities(eq, eq);
+		const strong = outcomeProbabilities({ attack: 80, defense: 80 }, eq);
+		expect(strong.home).toBeGreaterThan(base.home);
+		expect(strong.away).toBeLessThan(base.away);
+	});
+
+	it("uses the given model's drawRho", () => {
+		const a = outcomeProbabilities(eq, eq, { ...MATCH_MODEL, drawRho: 0 });
+		const b = outcomeProbabilities(eq, eq, { ...MATCH_MODEL, drawRho: -0.2 });
+		expect(b.draw).not.toBeCloseTo(a.draw, 4);
 	});
 });
