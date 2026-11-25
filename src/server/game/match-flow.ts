@@ -5,9 +5,11 @@
 // The SQL layer is load-match.ts.
 
 import type { PlayerAttributes } from "~/engine/attributes";
+import type { PointsMatch } from "~/engine/coach-points";
 import {
 	FULL_TIME,
 	injuryAutoSubs,
+	kickoffRatings,
 	LIVE_MODEL,
 	type LiveChange,
 	type LiveEventKind,
@@ -702,9 +704,21 @@ export function nextPosition(
 		: { seasonNo: at.seasonNo, round: at.round + 1, seasonEnded: false };
 }
 
+/** A match of a finished round as the coach points read it. */
+export type FinishedMatch = Omit<PointsMatch, "competitionSeasonId"> & {
+	/** Null for the user's match: the row does not store it (it is the home club's competition). */
+	competitionSeasonId: number | null;
+};
+
 export type RoundFinish = {
 	/** Every match of the row's steps, the user's first. */
 	results: { fixtureId: number; homeGoals: number; awayGoals: number }[];
+	/** The same matches with clubs, step and kickoff ratings (the user's from his setup). */
+	matches: FinishedMatch[];
+	/** `background.models` of the row; missing in rows started before the coach points. */
+	models?: StoredBackground["models"];
+	/** Match model of the user's league (`setup.matchModel`); missing in older rows. */
+	ownModel?: MatchModel;
 	/** Goals of every match of the row's steps (as many per match as its result). */
 	goals: RoundGoal[];
 	/** State of every squad player of the clubs that played (live outcome over the background state). */
@@ -756,6 +770,21 @@ export function finishRound(
 				awayGoals: m.awayGoals,
 			})),
 		],
+		matches: [
+			{
+				fixtureId: row.fixtureId,
+				competitionSeasonId: null,
+				step: row.round,
+				homeClubId: row.setup.home.clubId,
+				awayClubId: row.setup.away.clubId,
+				homeGoals: live.score.home,
+				awayGoals: live.score.away,
+				ratings: kickoffRatings(row.setup),
+			},
+			...row.background.matches.map(({ goals: _goals, ...m }) => m),
+		],
+		models: row.background.models,
+		ownModel: row.setup.matchModel,
 		goals: [
 			...numberGoals(
 				row.fixtureId,

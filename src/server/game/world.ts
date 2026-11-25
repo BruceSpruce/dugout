@@ -1,7 +1,10 @@
 // Career world builder (pure): which version of each world league a new career plays, the coaching
-// seats of every club of the world, the random League Two club and the one club of each player. The DB layer is in
-// load-career.ts and the game router.
+// seats of every club of the world, the random League Two club, the one club of each player and the
+// start ranking of the coaches. The DB layer is in load-career.ts, coach-ranking.ts and the game
+// router.
 
+import { leagueTable } from "~/engine/club-strength";
+import { rankCoaches, seedPoints } from "~/engine/coach-points";
 import { DEFAULT_TACTIC } from "~/engine/tactics";
 import { CAREER_TIERS, POOL_GROUPS, POOL_SEASON } from "~/import/world/england";
 import { AppError, type AppErrorData, appError } from "~/server/app-error";
@@ -185,4 +188,100 @@ export function worldSquads(
 		}
 	}
 	return clubOf;
+}
+
+/** A fixture of the world's first season with its real result (null goals = not played). */
+export type SeedFixture = {
+	competitionSeasonId: number;
+	tier: number;
+	homeClubId: number;
+	awayClubId: number;
+	homeGoals: number | null;
+	awayGoals: number | null;
+};
+
+export type SeedSeat = {
+	coachId: number;
+	clubId: number;
+	isHuman: boolean;
+	clubName: string;
+	/** club.source_key; pool clubs are "pool:<group>:<nr>". */
+	sourceKey: string | null;
+};
+
+const POOL_KEY = /^pool:[^:]+:(\d+)$/;
+
+/**
+ * Start points and rank of every seat (seedPoints by the club's position in its competition, 0 for
+ * the human). Position in tiers 1-4: the table of the played fixtures (a club without one is last);
+ * in the pool: the club number of its source key, the strength ramp of the pool (no key = last). A
+ * club outside the fixtures gets 0 points and ranks as a pool club.
+ */
+export function startRanking(
+	seats: SeedSeat[],
+	fixtures: SeedFixture[],
+): { coachId: number; points: number; rank: number }[] {
+	const seatOf = new Map(seats.map((s) => [s.clubId, s]));
+	const competitions = new Map<number, SeedFixture[]>();
+	for (const f of fixtures) {
+		const list = competitions.get(f.competitionSeasonId);
+		if (list) list.push(f);
+		else competitions.set(f.competitionSeasonId, [f]);
+	}
+	const places = new Map<
+		number,
+		{ tier: number; position: number; clubs: number }
+	>();
+	for (const list of competitions.values()) {
+		const tier = list[0]?.tier ?? POOL_TIER;
+		const clubIds = [
+			...new Set(list.flatMap((f) => [f.homeClubId, f.awayClubId])),
+		];
+		const results = list.flatMap((f) =>
+			f.homeGoals !== null && f.awayGoals !== null
+				? [{ ...f, homeGoals: f.homeGoals, awayGoals: f.awayGoals }]
+				: [],
+		);
+		const played = new Set(
+			results.flatMap((r) => [r.homeClubId, r.awayClubId]),
+		);
+		const table = new Map(
+			leagueTable(
+				results,
+				[...played].map((clubId) => ({
+					clubId,
+					name: seatOf.get(clubId)?.clubName ?? `#${clubId}`,
+				})),
+			).map((r) => [r.clubId, r.position]),
+		);
+		for (const clubId of clubIds) {
+			const nr = POOL_KEY.exec(seatOf.get(clubId)?.sourceKey ?? "")?.[1];
+			const position =
+				tier === POOL_TIER
+					? nr === undefined
+						? undefined
+						: Number(nr)
+					: table.get(clubId);
+			places.set(clubId, {
+				tier,
+				position: position ?? clubIds.length,
+				clubs: clubIds.length,
+			});
+		}
+	}
+	const rows = seats.map((s) => {
+		const place = places.get(s.clubId);
+		return {
+			coachId: s.coachId,
+			clubName: s.clubName,
+			tier: place?.tier ?? POOL_TIER,
+			points: s.isHuman || !place ? 0 : seedPoints(place),
+		};
+	});
+	const ranks = rankCoaches(rows);
+	return rows.map((r) => ({
+		coachId: r.coachId,
+		points: r.points,
+		rank: ranks.get(r.coachId) ?? rows.length,
+	}));
 }

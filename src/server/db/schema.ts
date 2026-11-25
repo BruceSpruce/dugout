@@ -226,6 +226,11 @@ export const game = createTable("game", {
 	createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
 		.notNull()
 		.defaultNow(),
+	// Null = career created before the coach points: its start points are given at the next step write.
+	rankingSeededAt: timestamp("ranking_seeded_at", {
+		withTimezone: true,
+		mode: "date",
+	}),
 });
 
 // The career world of a game per season: one row per competition (tiers 1-4 = leagues, tier 5 =
@@ -267,6 +272,14 @@ export const gameCoach = createTable(
 		isHuman: boolean("is_human").notNull().default(false),
 		name: text().notNull(),
 		formation: text().notNull(),
+		// Coach points: always seed_points + the sum of the seat's game_coach_match deltas.
+		points: doublePrecision().notNull().default(0),
+		// Start points by the club's position (0 for the human).
+		seedPoints: doublePrecision("seed_points").notNull().default(0),
+		// Place in the world ranking; null before the first ranking.
+		rank: integer(),
+		// Rank before the last step write (for the change of place).
+		prevRank: integer("prev_rank"),
 		createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
 			.notNull()
 			.defaultNow(),
@@ -277,6 +290,43 @@ export const gameCoach = createTable(
 			.on(t.gameId)
 			.where(sql`${t.isHuman}`),
 		index("game_coach_club_idx").on(t.clubId),
+	],
+);
+
+// Ledger of the coach points: one row per coach and match of the game.
+export const gameCoachMatch = createTable(
+	"game_coach_match",
+	{
+		gameId: integer("game_id")
+			.notNull()
+			.references(() => game.id, { onDelete: "cascade" }),
+		seasonNo: integer("season_no").notNull(),
+		fixtureId: integer("fixture_id")
+			.notNull()
+			.references(() => fixture.id),
+		coachId: integer("coach_id")
+			.notNull()
+			.references(() => gameCoach.id, { onDelete: "cascade" }),
+		// World step the match was played in.
+		step: integer().notNull(),
+		// Expected result of this coach, 0..1.
+		expected: doublePrecision().notNull(),
+		// Result of this coach: 1 / 0.5 / 0.
+		score: real().notNull(),
+		delta: doublePrecision().notNull(),
+	},
+	(t) => [
+		primaryKey({
+			columns: [t.gameId, t.seasonNo, t.fixtureId, t.coachId],
+		}),
+		// Season points and the last match of a coach.
+		index("game_coach_match_game_coach_season_idx").on(
+			t.gameId,
+			t.coachId,
+			t.seasonNo,
+		),
+		index("game_coach_match_coach_idx").on(t.coachId),
+		index("game_coach_match_fixture_idx").on(t.fixtureId),
 	],
 );
 

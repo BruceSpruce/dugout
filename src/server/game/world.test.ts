@@ -7,6 +7,9 @@ import {
 	coachSeats,
 	pickRandomClub,
 	pickWorldVersion,
+	type SeedFixture,
+	type SeedSeat,
+	startRanking,
 	WORLD_LEAGUES,
 	type WorldSquadEntry,
 	worldSquads,
@@ -306,5 +309,79 @@ describe("worldSquads", () => {
 			code: "worldSquadTooSmall",
 			params: { club: "Empty FC", players: 0, min: 11 },
 		});
+	});
+});
+
+describe("startRanking", () => {
+	const seat = (clubId: number, over: Partial<SeedSeat> = {}): SeedSeat => ({
+		coachId: 100 + clubId,
+		clubId,
+		isHuman: false,
+		clubName: `Klub ${clubId}`,
+		sourceKey: null,
+		...over,
+	});
+	const f = (
+		competitionSeasonId: number,
+		tier: number,
+		homeClubId: number,
+		awayClubId: number,
+		homeGoals: number | null = null,
+		awayGoals: number | null = null,
+	): SeedFixture => ({
+		competitionSeasonId,
+		tier,
+		homeClubId,
+		awayClubId,
+		homeGoals,
+		awayGoals,
+	});
+	const by = (rows: ReturnType<typeof startRanking>) =>
+		new Map(rows.map((r) => [r.coachId, r]));
+
+	it("liga: punkty wedlug tabeli zagranych meczow; klub bez meczu ostatni", () => {
+		// Table: club 2, club 3, club 1; club 4 has no played fixture.
+		const out = by(
+			startRanking(
+				[1, 2, 3, 4].map((c) => seat(c)),
+				[f(1, 1, 2, 1, 3, 0), f(1, 1, 3, 1, 1, 0), f(1, 1, 4, 2)],
+			),
+		);
+		expect(out.get(102)).toEqual({ coachId: 102, points: 4000, rank: 1 });
+		expect(out.get(103)).toEqual({ coachId: 103, points: 3000, rank: 2 });
+		expect(out.get(101)).toEqual({ coachId: 101, points: 2000, rank: 3 });
+		expect(out.get(104)).toEqual({ coachId: 104, points: 1000, rank: 4 });
+	});
+
+	it("pula: miejsce = numer klubu z sourceKey; bez klucza ostatni", () => {
+		const out = by(
+			startRanking(
+				[
+					seat(1, { sourceKey: "pool:A:2" }),
+					seat(2, { sourceKey: "pool:A:1" }),
+					seat(3),
+				],
+				// A played fixture does not matter in the pool.
+				[f(5, 5, 1, 2, 4, 0), f(5, 5, 3, 1)],
+			),
+		);
+		expect(out.get(102)?.points).toBeCloseTo(4, 12);
+		expect(out.get(101)?.points).toBeCloseTo((4 * 2) / 3, 12);
+		expect(out.get(103)?.points).toBeCloseTo(4 / 3, 12);
+		expect([102, 101, 103].map((c) => out.get(c)?.rank)).toEqual([1, 2, 3]);
+	});
+
+	it("gracz startuje z 0 i jest za trenerami AI; rangi 1..N", () => {
+		const out = startRanking(
+			[
+				seat(1, { isHuman: true }),
+				seat(2),
+				seat(3, { sourceKey: "pool:A:1" }),
+				seat(4, { sourceKey: "pool:A:2" }),
+			],
+			[f(1, 4, 1, 2, 5, 0), f(5, 5, 3, 4)],
+		);
+		expect(by(out).get(101)).toEqual({ coachId: 101, points: 0, rank: 4 });
+		expect(out.map((r) => r.rank).sort()).toEqual([1, 2, 3, 4]);
 	});
 });

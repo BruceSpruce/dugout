@@ -6,6 +6,7 @@ import { sql } from "drizzle-orm";
 
 import type { Db } from "~/import/api-football/load";
 import { AppError, isAppError } from "~/server/app-error";
+import { applyCoachPoints } from "./coach-ranking";
 import type { DbOrTx } from "./load-career";
 import {
 	claimFinish,
@@ -57,7 +58,8 @@ export type FinishSummary = {
 /**
  * The end of the round inside a transaction, shared by finish, exit and settle: conditional
  * takeover of the live row at minute 90, then the results of every world match of the row's steps,
- * player states and the next step (or step 1 of the next season after the last one).
+ * player states and the next step (or step 1 of the next season after the last one), then the
+ * coach points and the ranking.
  * `noMatchToFinish`, `matchStillRunning` or `roundMoved` (the transaction must roll back).
  */
 export async function finishInTx(
@@ -69,6 +71,7 @@ export async function finishInTx(
 	const finish = finishRound(row);
 	if (!finish.ok) throw AppError.from(finish.error);
 	await writeRoundFinish(tx, gameId, finish);
+	await applyCoachPoints(tx, gameId, finish);
 	return {
 		round: row.round,
 		nextRound: finish.next.round,

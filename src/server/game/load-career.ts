@@ -8,6 +8,7 @@ import { roundAtStep, WORLD_STEPS } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { AppError, type AppErrorData, appError } from "~/server/app-error";
 import { coach, game, gameCoach, gameCompetition } from "~/server/db/schema";
+import { seedCoachPoints } from "./coach-ranking";
 import { loadLeagueAggregates } from "./leagues";
 import { loadSeasonClubs } from "./load-round-screen";
 import {
@@ -300,9 +301,9 @@ export async function loadWorldClubs(
 }
 
 /**
- * Creates a career in one transaction: the game, the world of season 1 (game_competition) and a
+ * Creates a career in one transaction: the game, the world of season 1 (game_competition), a
  * coaching seat for every club of the world, the human's at `clubId` (a club of tiers 1-4) or at a
- * random League Two club. `clubNotInWorld` for a club outside tiers 1-4, `worldSquadTooSmall` when
+ * random League Two club, and the seats' start points and ranking. `clubNotInWorld` for a club outside tiers 1-4, `worldSquadTooSmall` when
  * a club of the world keeps fewer than 11 players after the world's player assignment.
  */
 export async function createCareer(
@@ -359,6 +360,7 @@ export async function createCareer(
 			// Every club of the world keeps >= 11 players after the world's player assignment, or
 			// the career would fail at its first start; worldSquadTooSmall rolls the creation back.
 			await loadWorldClubOf(tx, { gameId: created.id, seasonNo: 1 });
+			await seedCoachPoints(tx, created.id);
 			return created.id;
 		});
 	} catch (e) {

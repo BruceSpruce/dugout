@@ -1,8 +1,9 @@
 // Career smoke test with timing: creates a career through the same server functions as the
 // routers (src/server/game/*, round-tx.ts), plays world steps with the AI lineup (start, clock to
 // 90, finish) and prints per start/finish: ms of the start and of the finish, queries, matches and
-// player states written; then sum, median and max, and a consistency check of the world. Deletes
-// the career at the end unless --keep.
+// player states written; then sum, median and max, a consistency check of the world and of the
+// coach points, and the ranking's top 5 with the human's place. Deletes the career at the end
+// unless --keep.
 //
 // Run:   npm run career:smoke -- [--steps 46] [--club <club id>] [--seed 1] [--keep]
 // Needs: DATABASE_URL in .env and a loaded career world (4 leagues + pool).
@@ -238,6 +239,86 @@ async function main(): Promise<number> {
 			sql`select count(*)::int as n from dugout_game_player_state where game_id = ${id}`,
 		);
 		console.log(`player states of the game: ${states?.n ?? 0}`);
+		// Coach points: the ledger, the sums, zero-sum matches, ranks and the human's start.
+		const [ledger] = await db.execute<{ rows: number; results: number }>(
+			sql`select
+					(select count(*) from dugout_game_coach_match where game_id = ${id})::int as rows,
+					(select count(*) from dugout_game_result where game_id = ${id})::int as results`,
+		);
+		check(
+			ledger !== undefined && ledger.rows === 2 * ledger.results,
+			`coach ledger: ${ledger?.rows ?? 0} rows, expected 2 x ${ledger?.results ?? 0} results`,
+		);
+		const [sums] = await db.execute<{ seats: number; wrong: number }>(
+			sql`select count(*)::int as seats,
+					count(*) filter (where abs(h.points - h.seed_points - coalesce(m.delta, 0)) > 1e-6)::int as wrong
+				from dugout_game_coach h
+				left join (
+					select coach_id, sum(delta) as delta from dugout_game_coach_match
+					where game_id = ${id} group by coach_id
+				) m on m.coach_id = h.id
+				where h.game_id = ${id}`,
+		);
+		check(
+			sums?.wrong === 0,
+			`points = seed_points + sum of deltas: ${sums?.wrong ?? "?"} wrong of ${sums?.seats ?? 0} seats`,
+		);
+		const [unbalanced] = await db.execute<{ n: number }>(
+			sql`select count(*)::int as n from (
+					select season_no, fixture_id from dugout_game_coach_match
+					where game_id = ${id}
+					group by season_no, fixture_id
+					having abs(sum(delta)) > 1e-9 or count(*) <> 2
+				) x`,
+		);
+		check(
+			unbalanced?.n === 0,
+			`matches with two deltas summing to 0: ${unbalanced?.n ?? "?"} wrong`,
+		);
+		const [ranks] = await db.execute<{
+			seats: number;
+			distinct_ranks: number;
+			min_rank: number | null;
+			max_rank: number | null;
+		}>(
+			sql`select count(*)::int as seats, count(distinct rank)::int as distinct_ranks,
+					min(rank) as min_rank, max(rank) as max_rank
+				from dugout_game_coach where game_id = ${id}`,
+		);
+		check(
+			ranks?.seats === worldClubs.size &&
+				ranks.distinct_ranks === ranks.seats &&
+				ranks.min_rank === 1 &&
+				ranks.max_rank === ranks.seats,
+			`ranks 1..${worldClubs.size}: ${ranks?.distinct_ranks ?? 0} distinct of ${ranks?.seats ?? 0} seats, ${ranks?.min_rank ?? "-"}..${ranks?.max_rank ?? "-"}`,
+		);
+		const ranking = await db.execute<{
+			rank: number | null;
+			name: string;
+			club_name: string;
+			is_human: boolean;
+			points: number;
+			seed_points: number;
+		}>(
+			sql`select h.rank, h.name, c.name as club_name, h.is_human, h.points, h.seed_points
+				from dugout_game_coach h
+				join dugout_club c on c.id = h.club_id
+				where h.game_id = ${id}
+				order by h.rank`,
+		);
+		const human = ranking.find((r) => r.is_human);
+		check(
+			human !== undefined && Number(human.seed_points) === 0,
+			`human starts with 0 points: seed_points ${human?.seed_points ?? "?"}`,
+		);
+		const rankLine = (r: (typeof ranking)[number]) =>
+			`${String(r.rank ?? "-").padStart(3)}. ${r.name || "(no name)"} (${r.club_name}): ${Number(r.points).toFixed(1)} pts, start ${Number(r.seed_points).toFixed(1)}`;
+		console.log("ranking top 5:");
+		for (const r of ranking.slice(0, 5)) console.log(rankLine(r));
+		if (human) {
+			console.log(`player (of ${ranking.length}):`);
+			console.log(rankLine(human));
+		}
 		console.log(ok ? "consistency OK" : "consistency FAILED");
 		return ok ? 0 : 3;
 	} finally {

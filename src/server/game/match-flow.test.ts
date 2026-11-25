@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PlayerAttributes, Position } from "~/engine/attributes";
-import { playLive } from "~/engine/live-match";
+import { kickoffRatings, playLive } from "~/engine/live-match";
 import { MATCH_MODEL } from "~/engine/match";
 import { freshState, type PlayerState } from "~/engine/player-state";
 import type { AppErrorData } from "~/server/app-error";
@@ -738,6 +738,60 @@ describe("krok swiata (career-world-l2 p3)", () => {
 		expect(r.states).toHaveLength(30 * 25);
 		expect(r.from).toEqual({ seasonNo: 1, round: 1 });
 		expect(r.next).toEqual({ seasonNo: 1, round: 3, seasonEnded: false });
+	});
+
+	it("finishRound: mecze dla punktow trenerow w kolejnosci wynikow, z krokiem, ocenami i modelami", () => {
+		const { input } = twoLeagues();
+		const row = atMinute(started(input), 90);
+		const stored = JSON.parse(JSON.stringify(row)) as LiveMatchRow;
+		const r = finishRound(stored);
+		if (!r.ok) throw new Error(r.error.code);
+		expect(
+			r.matches.map(({ fixtureId, homeGoals, awayGoals }) => ({
+				fixtureId,
+				homeGoals,
+				awayGoals,
+			})),
+		).toEqual(r.results);
+		expect(r.matches[0]).toEqual({
+			fixtureId: row.fixtureId,
+			competitionSeasonId: null,
+			step: 2,
+			homeClubId: OWN,
+			awayClubId: 2,
+			homeGoals: r.results[0]?.homeGoals,
+			awayGoals: r.results[0]?.awayGoals,
+			ratings: kickoffRatings(row.setup),
+		});
+		const { goals: _goals, ...first } = stored.background.matches[0] ?? {
+			goals: [],
+		};
+		expect(r.matches[1]).toEqual(first);
+		expect(r.matches[1]).toMatchObject({
+			competitionSeasonId: OTHER,
+			step: 1,
+		});
+		expect(r.matches.every((m) => m.ratings !== undefined)).toBe(true);
+		expect(r.models?.[OTHER]?.logBaseGoals).toBe(0.2);
+		expect(r.ownModel).toEqual(MATCH_MODEL);
+	});
+
+	it("finishRound: wiersz sprzed punktow (bez ocen i modeli) -> mecze tla bez ratings", () => {
+		const { input } = twoLeagues();
+		const row = atMinute(started(input), 90);
+		const { models: _models, ...background } = row.background;
+		const old: LiveMatchRow = {
+			...row,
+			background: {
+				...background,
+				matches: background.matches.map(({ ratings: _ratings, ...m }) => m),
+			},
+		};
+		const r = finishRound(old);
+		if (!r.ok) throw new Error(r.error.code);
+		expect(r.models).toBeUndefined();
+		expect(r.matches[0]?.ratings).toEqual(kickoffRatings(row.setup));
+		expect(r.matches.slice(1).some((m) => "ratings" in m)).toBe(false);
 	});
 
 	it("deterministyczny, a dla jednego kroku bez pauzy zgodny z dawnym przebiegiem jednej ligi", () => {
