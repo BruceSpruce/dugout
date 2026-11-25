@@ -10,6 +10,7 @@ import {
 } from "~/server/api/trpc";
 import { appError } from "~/server/app-error";
 import { game, gameLineup } from "~/server/db/schema";
+import { loadRanking } from "~/server/game/coach-ranking";
 import { zonesFor } from "~/server/game/league-zones";
 import {
 	aiProposal,
@@ -37,6 +38,7 @@ import {
 	loadSeasonGoals,
 	loadSeasonResults,
 } from "~/server/game/load-season";
+import { rankingSummary } from "~/server/game/ranking";
 import { buildRoundScreen } from "~/server/game/round-screen";
 import {
 	completedSeasons,
@@ -126,6 +128,7 @@ export const gameRouter = createTRPCRouter({
 	/**
 	 * The round screen; `competitionSeasonId` shows another league of the game's world in the
 	 * table and the last results (`competitionNotInWorld` for a competition outside it).
+	 * `ranking` is the user's part of the coach ranking, null before the game has start points.
 	 */
 	roundScreen: publicProcedure
 		.input(z.object({ gameId, competitionSeasonId: id.optional() }))
@@ -140,7 +143,29 @@ export const gameRouter = createTRPCRouter({
 					? gameNotFound()
 					: appTRPCError("BAD_REQUEST", loaded.error);
 			}
-			return buildRoundScreen(loaded.input);
+			const ranking = await loadRanking(ctx.db, input.gameId);
+			return {
+				...buildRoundScreen(loaded.input),
+				ranking: ranking ? rankingSummary(ranking) : null,
+			};
+		}),
+
+	/**
+	 * The coach ranking of the game's world by place, `tier` = only the coaches of one level (the
+	 * places stay global); empty before the game has start points.
+	 */
+	ranking: publicProcedure
+		.input(
+			z.object({ gameId, tier: z.number().int().min(1).max(5).optional() }),
+		)
+		.query(async ({ ctx, input }) => {
+			const ranking = await loadRanking(ctx.db, input.gameId);
+			if (!ranking) {
+				throw gameNotFound();
+			}
+			return input.tier === undefined
+				? ranking.rows
+				: ranking.rows.filter((r) => r.tier === input.tier);
 		}),
 
 	season: publicProcedure

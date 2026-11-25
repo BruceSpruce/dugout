@@ -9,6 +9,7 @@
 		"loading": "Ładowanie…",
 		"backToRound": "← Kolejka",
 		"history": "Historia",
+		"ranking": "Ranking",
 		"table": {
 			"position": "#",
 			"club": "Drużyna",
@@ -242,6 +243,39 @@
 			"900001": "Pula A",
 			"900002": "Pula B"
 		}
+	},
+	"ranking": {
+		"title": "Ranking trenerów",
+		"preview": "Za ten wynik: {delta} pkt",
+		"strip": {
+			"lastMatch": "Twój ostatni mecz: <value>{delta} pkt</value>",
+			"total": "Łącznie {points}",
+			"place": "Miejsce {rank, number} / {total, number}"
+		},
+		"col": {
+			"rank": "#",
+			"change": "Zmiana",
+			"coach": "Trener",
+			"club": "Klub",
+			"tier": "Poziom",
+			"lastMatch": "Ostatni mecz",
+			"season": "W sezonie",
+			"points": "Punkty"
+		},
+		"up": "▲{places, number}",
+		"down": "▼{places, number}",
+		"noChange": "–",
+		"unnamedCoach": "Trener bez nazwiska",
+		"tabsLabel": "Poziomy rozgrywek",
+		"allTiers": "Wszyscy",
+		"tier": {
+			"1": "Premier League",
+			"2": "Championship",
+			"3": "League One",
+			"4": "League Two",
+			"5": "Pula"
+		},
+		"notYet": "Ranking pojawi się po zakończeniu najbliższej kolejki."
 	},
 	"match": {
 		"title": "Mecz",

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PlayerAttributes, Position } from "~/engine/attributes";
+import { pointsOfWrite } from "~/engine/coach-points";
 import { kickoffRatings, playLive } from "~/engine/live-match";
 import { MATCH_MODEL } from "~/engine/match";
 import { freshState, type PlayerState } from "~/engine/player-state";
@@ -19,9 +20,11 @@ import {
 	matchView,
 	nextPosition,
 	numberGoals,
+	previewFinish,
 	type StartInput,
 	startRound,
 } from "./match-flow";
+import { deltaOfClub, pointsInputOf } from "./ranking";
 
 let nextId = 1;
 const player = (
@@ -774,6 +777,37 @@ describe("krok swiata (career-world-l2 p3)", () => {
 		expect(r.matches.every((m) => m.ratings !== undefined)).toBe(true);
 		expect(r.models?.[OTHER]?.logBaseGoals).toBe(0.2);
 		expect(r.ownModel).toEqual(MATCH_MODEL);
+	});
+
+	it("podglad punktow gracza (sam jego mecz) = jego delta z calego zapisu", () => {
+		const { w, input } = twoLeagues();
+		const row = atMinute(started(input), 90);
+		const stored = JSON.parse(JSON.stringify(row)) as LiveMatchRow;
+		const finish = finishRound(stored);
+		if (!finish.ok) throw new Error(finish.error.code);
+		const seats = [...w.squads.keys()].map((clubId) => ({
+			coach_id: 1000 + clubId,
+			club_id: clubId,
+			points: clubId * 137,
+			competition_season_id: clubId <= 20 ? CS : OTHER,
+			tier: clubId <= 20 ? 1 : 2,
+		}));
+		const whole = pointsInputOf(7, seats, finish);
+		// Background matches of the earlier step moved points before the user's step.
+		const written = pointsOfWrite(whole);
+		expect(written.deltas.some((d) => d.step === 1 && d.delta !== 0)).toBe(
+			true,
+		);
+		const view = matchView(stored, w.clubs, [], 39, CS);
+		const preview = deltaOfClub(
+			pointsInputOf(7, seats, previewFinish(stored, view.score)),
+			OWN,
+		);
+		expect(preview).not.toBeNull();
+		expect(preview).toBe(deltaOfClub(whole, OWN));
+		expect(preview).toBe(
+			written.deltas.find((d) => d.coachId === 1000 + OWN)?.delta,
+		);
 	});
 
 	it("finishRound: wiersz sprzed punktow (bez ocen i modeli) -> mecze tla bez ratings", () => {

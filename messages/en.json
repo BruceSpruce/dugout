@@ -9,6 +9,7 @@
 		"loading": "Loading…",
 		"backToRound": "← Round",
 		"history": "History",
+		"ranking": "Ranking",
 		"table": {
 			"position": "#",
 			"club": "Team",
@@ -242,6 +243,39 @@
 			"900001": "Pool A",
 			"900002": "Pool B"
 		}
+	},
+	"ranking": {
+		"title": "Manager ranking",
+		"preview": "For this result: {delta} pts",
+		"strip": {
+			"lastMatch": "Your last match: <value>{delta} pts</value>",
+			"total": "Total {points}",
+			"place": "Place {rank, number} / {total, number}"
+		},
+		"col": {
+			"rank": "#",
+			"change": "Change",
+			"coach": "Manager",
+			"club": "Club",
+			"tier": "Level",
+			"lastMatch": "Last match",
+			"season": "This season",
+			"points": "Points"
+		},
+		"up": "▲{places, number}",
+		"down": "▼{places, number}",
+		"noChange": "–",
+		"unnamedCoach": "Unnamed manager",
+		"tabsLabel": "Competition levels",
+		"allTiers": "All",
+		"tier": {
+			"1": "Premier League",
+			"2": "Championship",
+			"3": "League One",
+			"4": "League Two",
+			"5": "Pool"
+		},
+		"notYet": "The ranking appears after the next round is finished."
 	},
 	"match": {
 		"title": "Match",

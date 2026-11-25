@@ -1,19 +1,29 @@
-// DB layer of the coach points: the start points of a career and, in the transaction of a step
-// write, the ledger (game_coach_match), the points and the ranking of the seats. Thin SQL; the
-// formula is in ~/engine/coach-points.ts, the start ranking in world.ts.
+// DB layer of the coach points: the start points of a career, in the transaction of a step write
+// the ledger (game_coach_match), the points and the ranking of the seats, and the reads of the
+// ranking views. Thin SQL; the formula is in ~/engine/coach-points.ts, the start ranking in
+// world.ts, the view model in ranking.ts.
 
 import { type SQL, sql } from "drizzle-orm";
 
-import {
-	type PointsMatch,
-	pointsOfWrite,
-	rankCoaches,
-} from "~/engine/coach-points";
-import type { MatchModel } from "~/engine/match";
+import { pointsOfWrite, rankCoaches } from "~/engine/coach-points";
+import { FULL_TIME } from "~/engine/live-match";
 import { gameCoachMatch } from "~/server/db/schema";
 import { loadSeasonMatchModel } from "~/server/engine-input/competition-season";
 import type { DbOrTx } from "./load-career";
-import type { RoundFinish } from "./match-flow";
+import {
+	type LiveRowLite,
+	previewFinish,
+	type RoundFinish,
+} from "./match-flow";
+import {
+	deltaOfClub,
+	type PointsFinish,
+	pointsInputOf,
+	type Ranking,
+	type RankingSeatRow,
+	rankingOf,
+	type SeatRow,
+} from "./ranking";
 import { POOL_TIER, startRanking } from "./world";
 
 type RankedSeat = { coachId: number; points: number; rank: number };
@@ -122,6 +132,90 @@ async function loadSeats(tx: DbOrTx, gameId: number, seasonNo: number) {
 }
 
 /**
+ * pointsInputOf, with the models the row does not carry (older rows) read from their versions.
+ * Shared by the step write and the preview, so both compute from the same inputs.
+ */
+async function loadPointsInput(
+	db: DbOrTx,
+	gameId: number,
+	seats: SeatRow[],
+	finish: PointsFinish,
+) {
+	const input = pointsInputOf(gameId, seats, finish);
+	for (const id of new Set(input.matches.map((m) => m.competitionSeasonId))) {
+		if (!input.models.has(id)) {
+			input.models.set(id, await loadSeasonMatchModel(db, id));
+		}
+	}
+	return input;
+}
+
+/**
+ * The user's points for the live match at minute 90, as the step write will compute them: the same
+ * input and function for his match alone (the clubs of his league play only once in a write, so
+ * their points before it are the stored ones). Null before minute 90, and in a career without
+ * start points yet (the write gives them first).
+ */
+export async function previewCoachPoints(
+	db: DbOrTx,
+	row: LiveRowLite,
+	score: { home: number; away: number },
+): Promise<number | null> {
+	const side = row.setup.userSide;
+	if (row.status !== "live" || row.minute < FULL_TIME || !side) return null;
+	const seats = await loadSeats(db, row.gameId, row.seasonNo);
+	if (!seats[0]?.seeded) return null;
+	const input = await loadPointsInput(
+		db,
+		row.gameId,
+		seats,
+		previewFinish(row, score),
+	);
+	return deltaOfClub(input, row.setup[side].clubId);
+}
+
+/**
+ * The ranking of a game in one query: every seat with its club, tier in the current season, points,
+ * points of that season and last match (both from the ledger). Null when the game has no seats
+ * (no such game).
+ */
+export async function loadRanking(
+	db: DbOrTx,
+	gameId: number,
+): Promise<Ranking | null> {
+	const rows = await db.execute<RankingSeatRow>(
+		sql`with g as (
+				select id, season_no from dugout_game where id = ${gameId}
+			)
+			select h.id as coach_id, h.name, h.is_human, h.club_id, c.name as club_name, c.code,
+				c.logo_url, h.points, h.rank, h.prev_rank, w.tier, s.season_points,
+				l.delta as last_delta, l.expected as last_expected
+			from g
+			join dugout_game_coach h on h.game_id = g.id
+			join dugout_club c on c.id = h.club_id
+			left join (
+				select distinct f.home_club_id as club_id, gc.tier
+				from g
+				join dugout_game_competition gc on gc.game_id = g.id and gc.season_no = g.season_no
+				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+			) w on w.club_id = h.club_id
+			left join (
+				select m.coach_id, sum(m.delta) as season_points
+				from g
+				join dugout_game_coach_match m on m.game_id = g.id and m.season_no = g.season_no
+				group by m.coach_id
+			) s on s.coach_id = h.id
+			left join (
+				select distinct on (coach_id) coach_id, delta, expected
+				from dugout_game_coach_match
+				where game_id = ${gameId}
+				order by coach_id, season_no desc, step desc
+			) l on l.coach_id = h.id`,
+	);
+	return rows.length === 0 ? null : rankingOf([...rows]);
+}
+
+/**
  * The coach points of a step write, inside its transaction (after writeRoundFinish): start points
  * when the game has none, the deltas of every match of the write (pointsOfWrite) appended to the
  * ledger (on conflict do nothing), then prev_rank = rank, points = seed_points + the ledger's sum
@@ -139,47 +233,9 @@ export async function applyCoachPoints(
 		await seedCoachPoints(tx, gameId);
 		seats = await loadSeats(tx, gameId, seasonNo);
 	}
-	const competitionOf = new Map<number, number>();
-	const tiers = new Map<number, number>();
-	for (const s of seats) {
-		if (s.competition_season_id === null || s.tier === null) continue;
-		competitionOf.set(s.club_id, s.competition_season_id);
-		tiers.set(s.competition_season_id, s.tier);
-	}
-
-	const models = new Map<number, MatchModel>(
-		Object.entries(finish.models ?? {}).map(([id, m]) => [Number(id), m]),
+	const { deltas } = pointsOfWrite(
+		await loadPointsInput(tx, gameId, seats, finish),
 	);
-	const matches: PointsMatch[] = [];
-	for (const m of finish.matches) {
-		const competitionSeasonId =
-			m.competitionSeasonId ?? competitionOf.get(m.homeClubId);
-		if (competitionSeasonId === undefined) {
-			throw new Error(
-				`coach-ranking: no competition for fixture ${m.fixtureId} of game ${gameId}`,
-			);
-		}
-		// The user's match: its league plays the model the match was started with.
-		if (m.competitionSeasonId === null && finish.ownModel) {
-			models.set(competitionSeasonId, finish.ownModel);
-		}
-		matches.push({ ...m, competitionSeasonId });
-	}
-	for (const id of new Set(matches.map((m) => m.competitionSeasonId))) {
-		if (!models.has(id)) models.set(id, await loadSeasonMatchModel(tx, id));
-	}
-
-	const { deltas } = pointsOfWrite({
-		matches,
-		seats: new Map(
-			seats.map((s) => [
-				s.club_id,
-				{ coachId: s.coach_id, points: Number(s.points) },
-			]),
-		),
-		models,
-		tiers,
-	});
 	if (deltas.length > 0) {
 		await tx
 			.insert(gameCoachMatch)

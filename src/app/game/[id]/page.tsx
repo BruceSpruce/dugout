@@ -5,8 +5,10 @@ import { getFormatter, getTranslations } from "next-intl/server";
 
 import { leagueKeyOf } from "~/i18n/labels";
 import { api } from "~/trpc/server";
+import { CoachRankingTable } from "./_components/coach-ranking-table";
 import { LeagueTable } from "./_components/league-table";
 import { LeagueTabs } from "./_components/league-tabs";
+import { RankingStrip } from "./_components/ranking-strip";
 
 export const dynamic = "force-dynamic";
 
@@ -53,7 +55,7 @@ export default async function GamePage({
 		if (e instanceof TRPCError && e.code === "NOT_FOUND") notFound();
 		throw e;
 	}
-	const { nextMatch, previousRound } = screen;
+	const { nextMatch, previousRound, ranking } = screen;
 	const live = await api.match.view({ gameId });
 	const t = await getTranslations("round");
 	const tc = await getTranslations("common");
@@ -92,6 +94,12 @@ export default async function GamePage({
 						) : null}
 						<Link
 							className="rounded bg-white/15 px-3 py-1.5 font-semibold hover:bg-white/25"
+							href={`/game/${gameId}/ranking`}
+						>
+							{tc("ranking")}
+						</Link>
+						<Link
+							className="rounded bg-white/15 px-3 py-1.5 font-semibold hover:bg-white/25"
 							href={`/game/${gameId}/sklad`}
 						>
 							{t("lineup")}
@@ -121,6 +129,19 @@ export default async function GamePage({
 						href={`/game/${gameId}/sezon/${screen.lastSeason.seasonNo}`}
 					>
 						{t("summary")}
+					</Link>
+				</section>
+			) : null}
+
+			{ranking ? (
+				<section className="flex w-full max-w-3xl flex-col gap-2">
+					<RankingStrip ranking={ranking} />
+					<CoachRankingTable rows={ranking.around} />
+					<Link
+						className="self-start text-green-200 hover:underline"
+						href={`/game/${gameId}/ranking`}
+					>
+						{tc("ranking")}
 					</Link>
 				</section>
 			) : null}

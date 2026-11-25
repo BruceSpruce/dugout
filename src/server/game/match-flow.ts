@@ -737,6 +737,38 @@ export type RoundFinish = {
 	next: NextPosition;
 };
 
+/** The user's match of a live row with `score`, as the coach points read it. */
+function ownMatch(
+	row: Pick<LiveMatchRow, "fixtureId" | "round" | "setup">,
+	score: { home: number; away: number },
+): FinishedMatch {
+	return {
+		fixtureId: row.fixtureId,
+		competitionSeasonId: null,
+		step: row.round,
+		homeClubId: row.setup.home.clubId,
+		awayClubId: row.setup.away.clubId,
+		homeGoals: score.home,
+		awayGoals: score.away,
+		ratings: kickoffRatings(row.setup),
+	};
+}
+
+/**
+ * The part of a RoundFinish the coach points need, for the user's match alone: what the points
+ * preview of the match screen computes from. finishRound builds the same match and models.
+ */
+export function previewFinish(
+	row: LiveRowLite,
+	score: { home: number; away: number },
+): Pick<RoundFinish, "matches" | "models" | "ownModel"> {
+	return {
+		matches: [ownMatch(row, score)],
+		models: row.background.models,
+		ownModel: row.setup.matchModel,
+	};
+}
+
 /**
  * What the end of the round writes; only at minute 90: every match of the row's steps, the states
  * and the move from the row's first step to the step after the user's match (after step
@@ -771,16 +803,7 @@ export function finishRound(
 			})),
 		],
 		matches: [
-			{
-				fixtureId: row.fixtureId,
-				competitionSeasonId: null,
-				step: row.round,
-				homeClubId: row.setup.home.clubId,
-				awayClubId: row.setup.away.clubId,
-				homeGoals: live.score.home,
-				awayGoals: live.score.away,
-				ratings: kickoffRatings(row.setup),
-			},
+			ownMatch(row, live.score),
 			...row.background.matches.map(({ goals: _goals, ...m }) => m),
 		],
 		models: row.background.models,

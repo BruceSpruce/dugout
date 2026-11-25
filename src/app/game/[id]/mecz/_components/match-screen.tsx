@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { FORMATIONS, type FormationId, type Style } from "~/engine/tactics";
@@ -10,6 +10,7 @@ import { appErrorOf, type ErrorKey, errorText } from "~/i18n/error-text";
 import { isStyle, STYLE_IDS } from "~/i18n/labels";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { LeagueTable } from "../../_components/league-table";
+import { deltaClass, deltaFormat } from "../../_components/points-format";
 
 type MatchView = NonNullable<RouterOutputs["match"]["view"]>;
 type ViewEvent = MatchView["events"][number];
@@ -158,6 +159,8 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 	const t = useTranslations();
 	const tm = useTranslations("match");
 	const tl = useTranslations("labels");
+	const tr = useTranslations("ranking");
+	const format = useFormatter();
 	const utils = api.useUtils();
 	const query = api.match.view.useQuery(
 		{ gameId },
@@ -408,6 +411,18 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 					</div>
 					<div className="text-xl font-bold">{view.away.name}</div>
 				</div>
+				{ended && view.pointsPreview !== null ? (
+					<p
+						className={`mt-2 text-center font-bold tabular-nums ${deltaClass(view.pointsPreview)}`}
+					>
+						{tr("preview", {
+							delta: format.number(
+								view.pointsPreview,
+								deltaFormat(view.pointsPreview),
+							),
+						})}
+					</p>
+				) : null}
 				<div className="mt-4 flex flex-wrap items-center justify-center gap-2">
 					{ended ? (
 						<button

@@ -12,6 +12,7 @@ import {
 	appError,
 	isAppError,
 } from "~/server/app-error";
+import { previewCoachPoints } from "~/server/game/coach-ranking";
 import { FORMATION_IDS, STYLE_IDS } from "~/server/game/lineup";
 import {
 	loadLiveRow,
@@ -58,13 +59,18 @@ async function viewOf(ctx: Ctx, row: LiveRowLite) {
 	if (!context) {
 		throw gameNotFound();
 	}
-	return matchView(
+	const view = matchView(
 		row,
 		context.clubs,
 		context.results,
 		context.leagueApiId,
 		context.competitionSeasonId,
 	);
+	return {
+		...view,
+		/** The user's coach points for this result; only at minute 90, else null. */
+		pointsPreview: await previewCoachPoints(ctx.db, row, view.score),
+	};
 }
 
 /** Runs `f`, mapping an AppError to BAD_REQUEST (gameNotFound to NOT_FOUND). */
