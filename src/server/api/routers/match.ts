@@ -69,8 +69,22 @@ async function viewOf(ctx: Ctx, row: LiveRowLite) {
 	return {
 		...view,
 		/** The user's coach points for this result; only at minute 90, else null. */
-		pointsPreview: await previewCoachPoints(ctx.db, row, view.score),
+		pointsPreview: await previewOrNull(ctx, row, view.score),
 	};
+}
+
+/** The points preview is extra: a failure must not hide the end of the match. */
+async function previewOrNull(
+	ctx: Ctx,
+	row: LiveRowLite,
+	score: { home: number; away: number },
+): Promise<number | null> {
+	try {
+		return await previewCoachPoints(ctx.db, row, score);
+	} catch (e) {
+		console.error("match.view: points preview failed", row.gameId, e);
+		return null;
+	}
 }
 
 /** Runs `f`, mapping an AppError to BAD_REQUEST (gameNotFound to NOT_FOUND). */

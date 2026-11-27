@@ -236,8 +236,9 @@ export async function applyCoachPoints(
 	const { deltas } = pointsOfWrite(
 		await loadPointsInput(tx, gameId, seats, finish),
 	);
+	let inserted = 0;
 	if (deltas.length > 0) {
-		await tx
+		const added = await tx
 			.insert(gameCoachMatch)
 			.values(deltas.map((d) => ({ gameId, seasonNo, ...d })))
 			.onConflictDoNothing({
@@ -247,8 +248,12 @@ export async function applyCoachPoints(
 					gameCoachMatch.fixtureId,
 					gameCoachMatch.coachId,
 				],
-			});
+			})
+			.returning({ coachId: gameCoachMatch.coachId });
+		inserted = added.length;
 	}
+	// A write that added nothing (all conflicts) changes no points: keep the ranks and rank changes.
+	if (inserted === 0) return;
 
 	// Summed from the ledger, not incremented: a repeated write cannot count a match twice.
 	const sums = await tx.execute<{ coach_id: number; points: number }>(

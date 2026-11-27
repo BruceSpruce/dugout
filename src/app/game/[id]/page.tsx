@@ -134,16 +134,9 @@ export default async function GamePage({
 			) : null}
 
 			{ranking ? (
-				<section className="flex w-full max-w-3xl flex-col gap-2">
+				<div className="w-full max-w-3xl">
 					<RankingStrip ranking={ranking} />
-					<CoachRankingTable rows={ranking.around} />
-					<Link
-						className="self-start text-green-200 hover:underline"
-						href={`/game/${gameId}/ranking`}
-					>
-						{tc("ranking")}
-					</Link>
-				</section>
+				</div>
 			) : null}
 
 			<section className="w-full max-w-3xl rounded-lg bg-white/10 p-4">
@@ -180,6 +173,18 @@ export default async function GamePage({
 					</Link>
 				) : null}
 			</section>
+
+			{ranking ? (
+				<section className="flex w-full max-w-3xl flex-col gap-2">
+					<CoachRankingTable rows={ranking.around} />
+					<Link
+						className="self-start text-green-200 hover:underline"
+						href={`/game/${gameId}/ranking`}
+					>
+						{tc("ranking")}
+					</Link>
+				</section>
+			) : null}
 
 			<section className="w-full max-w-3xl">
 				<h2 className="mb-2 text-xl font-bold">{t("table")}</h2>
