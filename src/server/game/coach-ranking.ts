@@ -205,12 +205,14 @@ export async function loadRanking(
 				join dugout_game_coach_match m on m.game_id = g.id and m.season_no = g.season_no
 				group by m.coach_id
 			) s on s.coach_id = h.id
-			left join (
-				select distinct on (coach_id) coach_id, delta, expected
+			-- One index probe per seat: the cost stays flat as the ledger grows with the seasons.
+			left join lateral (
+				select delta, expected
 				from dugout_game_coach_match
-				where game_id = ${gameId}
-				order by coach_id, season_no desc, step desc
-			) l on l.coach_id = h.id`,
+				where game_id = g.id and coach_id = h.id
+				order by season_no desc, step desc
+				limit 1
+			) l on true`,
 	);
 	return rows.length === 0 ? null : rankingOf([...rows]);
 }
