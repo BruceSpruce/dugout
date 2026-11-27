@@ -63,6 +63,8 @@ export function ClubBadge({
 				className="inline-block shrink-0 object-contain"
 				height={size}
 				src={logoUrl}
+				// Preflight sets `img { height: auto }`, which would let a tall crest stretch its row.
+				style={{ width: size, height: size }}
 				width={size}
 			/>
 		);
