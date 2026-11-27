@@ -128,6 +128,27 @@ describe("normalizeFixtures", () => {
 });
 
 describe("normalizePlayers", () => {
+	it("decodes HTML entities in names and keeps unknown ones", () => {
+		const [row] = pageA.response;
+		const page = {
+			response: [
+				{
+					...row,
+					player: {
+						...row?.player,
+						name: "P. O&apos;Connor",
+						firstname: "Jos&#233; &amp; &#x41;",
+						lastname: "D&unknown; &#99999999;",
+					},
+				},
+			],
+		};
+		const [decoded] = normalizePlayers([page], 39).players;
+		expect(decoded?.name).toBe("P. O'Connor");
+		expect(decoded?.firstName).toBe("José & A");
+		expect(decoded?.lastName).toBe("D&unknown; &#99999999;");
+	});
+
 	it("turns null counters into 0 and keeps the player", () => {
 		const [s] = statsOf(7102); // K. Brandt: every counter null
 		expect(s).toMatchObject({

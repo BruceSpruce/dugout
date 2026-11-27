@@ -44,6 +44,29 @@ function str(value: unknown): string | null {
 	return typeof value === "string" && value !== "" ? value : null;
 }
 
+const ENTITIES: Record<string, string> = {
+	amp: "&",
+	apos: "'",
+	gt: ">",
+	lt: "<",
+	quot: '"',
+};
+
+// The API sends some names HTML-escaped ("O&apos;Connor"). Unknown entities stay as received.
+function nameStr(value: unknown): string | null {
+	return (
+		str(value)?.replace(
+			/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi,
+			(entity: string, body: string) => {
+				if (!body.startsWith("#")) return ENTITIES[body] ?? entity;
+				const hex = body[1]?.toLowerCase() === "x";
+				const code = Number.parseInt(body.slice(hex ? 2 : 1), hex ? 16 : 10);
+				return code <= 0x10ffff ? String.fromCodePoint(code) : entity;
+			},
+		) ?? null
+	);
+}
+
 function reqInt(value: unknown, what: string): number {
 	if (typeof value !== "number" || !Number.isInteger(value))
 		throw new Error(`Missing or invalid ${what}: ${JSON.stringify(value)}`);
@@ -95,7 +118,7 @@ export function normalizeTeams(raw: Raw): ClubRow[] {
 		const team = obj(row.team);
 		return {
 			apiId: reqInt(team.id, "team.id"),
-			name: str(team.name) ?? `team-${String(team.id)}`,
+			name: nameStr(team.name) ?? `team-${String(team.id)}`,
 			code: str(team.code),
 			country: str(team.country),
 			logoUrl: str(team.logo),
@@ -168,7 +191,7 @@ export function normalizeCompetitionSeason(raw: Raw): CompetitionSeasonRow {
 	return {
 		leagueApiId: reqInt(league.id, "league.id"),
 		season: reqInt(league.season, "league.season"),
-		name: str(league.name) ?? `league-${String(league.id)}`,
+		name: nameStr(league.name) ?? `league-${String(league.id)}`,
 		country: str(league.country),
 		startsOn: day(new Date(Math.min(...times))),
 		endsOn: day(new Date(Math.max(...times))),
@@ -288,9 +311,9 @@ export function normalizePlayers(
 				acc = {
 					player: {
 						apiId: id,
-						firstName: str(p.firstname),
-						lastName: str(p.lastname),
-						name: str(p.name) ?? `player-${id}`,
+						firstName: nameStr(p.firstname),
+						lastName: nameStr(p.lastname),
+						name: nameStr(p.name) ?? `player-${id}`,
 						birthDate: str(obj(p.birth).date),
 						nationality: str(p.nationality),
 						heightCm: parseMeasure(p.height),
