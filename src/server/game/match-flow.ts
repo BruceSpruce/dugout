@@ -819,8 +819,10 @@ export function matchView(
 			(competitionSeasonId === null ||
 				m.competitionSeasonId === competitionSeasonId),
 	);
+	// Once the user's match is over, the others are shown to their end, extra time included.
+	const clock = live.finished ? EXTRA_TIME_END : live.minute;
 	const others = ownStep.map((m) => {
-		const goals = m.goals.filter((g) => g.minute <= live.minute);
+		const goals = m.goals.filter((g) => g.minute <= clock);
 		return {
 			fixtureId: m.fixtureId,
 			home: club(m.homeClubId),
@@ -829,10 +831,8 @@ export function matchView(
 			awayGoals: goals.filter((g) => g.side === "away").length,
 			goals,
 			// A match with extra time ends at EXTRA_TIME_END: its marks show only from then on.
-			...(m.extraTime && live.minute >= EXTRA_TIME_END
-				? { extraTime: true }
-				: {}),
-			...(m.penalties && live.minute >= EXTRA_TIME_END
+			...(m.extraTime && clock >= EXTRA_TIME_END ? { extraTime: true } : {}),
+			...(m.penalties && clock >= EXTRA_TIME_END
 				? { penalties: m.penalties }
 				: {}),
 		};
@@ -1146,10 +1146,20 @@ export function finishRound(row: LiveMatchRow): FlowResult<RoundFinish> {
 /**
  * A play-off step without a match of the user: every play-off match of the step played in the
  * background, written as one step (no live row). `notPlayoffStage` outside the play-off steps,
- * `stageHasOwnMatch` when the user has a match there (startRound plays it). Throws when the step
- * has no play-off matches.
+ * `stageHasOwnMatch` when the user has a match there (startRound plays it). `roundMoved` when
+ * `expected` (the position the caller saw) is no longer the game's. Throws when the step has no
+ * play-off matches.
  */
-export function playStage(input: StartInput): FlowResult<RoundFinish> {
+export function playStage(
+	input: StartInput,
+	expected?: GamePosition,
+): FlowResult<RoundFinish> {
+	if (
+		expected &&
+		(expected.seasonNo !== input.seasonNo || expected.round !== input.step)
+	) {
+		return fail("roundMoved");
+	}
 	if (input.existing === "live") return fail("matchInProgress");
 	const round = playoffRoundOf(input.step);
 	if (round === null) return fail("notPlayoffStage");

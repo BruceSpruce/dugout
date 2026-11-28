@@ -113,14 +113,19 @@ export const matchRouter = createTRPCRouter({
 		}),
 
 	/**
-	 * Plays the current play-off stage without a match of the user (steps 47..49) and writes it in
-	 * one transaction. BAD_REQUEST outside the play-offs, when the user plays in the stage, or when
-	 * the position moved.
+	 * Plays the play-off stage `seasonNo`/`step` without a match of the user (steps 47..49) and
+	 * writes it in one transaction. BAD_REQUEST outside the play-offs, when the user plays in the
+	 * stage, or `roundMoved` when the game is no longer at that position (another tab).
 	 */
 	playStage: publicProcedure
-		.input(z.object({ gameId }))
+		.input(z.object({ gameId, seasonNo: id, step: id }))
 		.mutation(async ({ ctx, input }) => {
-			return mapped(() => playStageInDb(ctx.db, input.gameId, randomSeed()));
+			return mapped(() =>
+				playStageInDb(ctx.db, input.gameId, randomSeed(), {
+					seasonNo: input.seasonNo,
+					round: input.step,
+				}),
+			);
 		}),
 
 	/** The live match at the stored minute; null when no match is live. Pure read. */

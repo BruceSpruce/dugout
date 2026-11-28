@@ -179,15 +179,15 @@ export const gameRouter = createTRPCRouter({
 		}),
 
 	/**
-	 * Starts the next season of a finished one (step 50): the leagues after promotion and
-	 * relegation with new schedules, all in one transaction. BAD_REQUEST `roundMoved` when the game
-	 * is not at the end of a season (also on a repeated call).
+	 * Starts the season after the finished season `seasonNo` (step 50): the leagues after promotion
+	 * and relegation with new schedules, all in one transaction. BAD_REQUEST `roundMoved` when the
+	 * game is not at the end of that season (also on a repeated call).
 	 */
 	startSeason: publicProcedure
-		.input(z.object({ gameId }))
+		.input(z.object({ gameId, seasonNo: id }))
 		.mutation(async ({ ctx, input }) => {
 			try {
-				return await startSeason(ctx.db, input.gameId);
+				return await startSeason(ctx.db, input.gameId, input.seasonNo);
 			} catch (e) {
 				if (e instanceof AppError) {
 					throw e.code === "gameNotFound"

@@ -18,6 +18,7 @@ import {
 import {
 	exitMatch,
 	finishRound,
+	type GamePosition,
 	type LiveMatchRow,
 	type LiveRowLite,
 	playStage,
@@ -94,16 +95,18 @@ export async function finishInTx(
 /**
  * A play-off stage without the user's match: loads the world input, plays every play-off match of
  * the game's step and writes them in one transaction, without a live row. `gameNotFound`, a
- * playStage code, or `roundMoved` when the position moved since the input was read.
+ * playStage code, or `roundMoved` when the position is not `expected` (the one the caller saw) or
+ * moved since the input was read.
  */
 export async function playStageInDb(
 	db: Db,
 	gameId: number,
 	seed: number,
+	expected?: GamePosition,
 ): Promise<FinishSummary> {
 	const data = await loadStartInput(db, gameId);
 	if (!data) throw new AppError("gameNotFound");
-	const played = playStage({ ...data, seed });
+	const played = playStage({ ...data, seed }, expected);
 	if (!played.ok) throw AppError.from(played.error);
 	return db.transaction((tx) => writeStep(tx, gameId, data.step, played));
 }

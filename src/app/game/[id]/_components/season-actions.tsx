@@ -1,9 +1,9 @@
 "use client";
 
 // The buttons that move the game on without a live match: play a play-off stage the user's club is
-// not in, and start the next season. Neither call says which step it expects, so a button sends
-// once and stays disabled until the page shows the new position (the parent remounts it with a
-// `key` of that position).
+// not in, and start the next season. Each call names the position the page shows, so a stale tab
+// gets `roundMoved` instead of moving the game on. A button sends once and stays disabled until the
+// page shows the new position (the parent remounts it with a `key` of that position).
 
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -63,14 +63,22 @@ function OnceButton({
 	);
 }
 
-export function PlayStageButton({ gameId }: { gameId: number }) {
+export function PlayStageButton({
+	gameId,
+	seasonNo,
+	step,
+}: {
+	gameId: number;
+	seasonNo: number;
+	step: number;
+}) {
 	const t = useTranslations("round.playoffs");
 	const play = api.match.playStage.useMutation();
 	return (
 		<OnceButton
 			fallback="playStageFailed"
 			label={t("playStage")}
-			send={() => play.mutateAsync({ gameId })}
+			send={() => play.mutateAsync({ gameId, seasonNo, step })}
 		/>
 	);
 }
@@ -88,7 +96,7 @@ export function StartSeasonButton({
 		<OnceButton
 			fallback="startSeasonFailed"
 			label={t("startNext", { season: nextSeasonNo })}
-			send={() => start.mutateAsync({ gameId })}
+			send={() => start.mutateAsync({ gameId, seasonNo: nextSeasonNo - 1 })}
 		/>
 	);
 }

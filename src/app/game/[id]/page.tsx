@@ -220,6 +220,8 @@ export default async function GamePage({
 							<PlayStageButton
 								gameId={gameId}
 								key={`${screen.seasonNo}-${screen.step}`}
+								seasonNo={screen.seasonNo}
+								step={screen.step}
 							/>
 						</>
 					) : (

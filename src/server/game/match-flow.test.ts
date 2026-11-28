@@ -1019,6 +1019,45 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 		throw new Error("no seed with extra time");
 	});
 
+	it("inne mecze: po koncu meczu gracza w 90' pelny wynik meczu z dogrywka", () => {
+		for (let seed = 1; seed <= 300; seed++) {
+			const row = started(input(48, { seed }));
+			const done = atMinute(row, 120);
+			if (done.minute !== 90) continue;
+			const other = row.background.matches[0];
+			if (!other) throw new Error("fixture");
+			const patched: LiveMatchRow = {
+				...row,
+				background: {
+					...row.background,
+					matches: [
+						{
+							...other,
+							extraTime: true,
+							penalties: { home: 4, away: 2 },
+							goals: [{ minute: 105, side: "home", playerId: null }],
+						},
+						...row.background.matches.slice(1),
+					],
+				},
+			};
+			const clubs = playoffWorld().clubs;
+			const shownAt = (minute: number) =>
+				matchView(atMinute(patched, minute), clubs, [], 40, PO).others.find(
+					(o) => o.fixtureId === other.fixtureId,
+				);
+			expect(shownAt(89)).toMatchObject({ homeGoals: 0 });
+			expect(shownAt(89)?.extraTime).toBeUndefined();
+			expect(shownAt(90)).toMatchObject({
+				homeGoals: 1,
+				extraTime: true,
+				penalties: { home: 4, away: 2 },
+			});
+			return;
+		}
+		throw new Error("no seed ending at 90");
+	});
+
 	it("rewanz: pierwszy mecz z wyniku, koniec 90 albo 120, finishRound dopiero na koncu", () => {
 		const ends = new Set<number>();
 		for (let seed = 1; seed <= 200 && ends.size < 2; seed++) {
@@ -1169,6 +1208,19 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 		expect(playStage(data)).toEqual(r);
 		const final = playStage(input(49, { clubId: 9 }));
 		expect(final.ok && final.models?.[PO]?.homeAdvantage).toBe(0);
+	});
+
+	it("playStage: inna pozycja niz widziana przez gracza -> roundMoved", () => {
+		const data = input(48, { clubId: 9 });
+		expect(playStage(data, { seasonNo: 1, round: 48 }).ok).toBe(true);
+		for (const expected of [
+			{ seasonNo: 1, round: 47 },
+			{ seasonNo: 2, round: 48 },
+		]) {
+			expect(errorOf(playStage(data, expected))).toEqual({
+				code: "roundMoved",
+			});
+		}
 	});
 
 	it("playStage: poza barazami i z meczem gracza -> blad", () => {

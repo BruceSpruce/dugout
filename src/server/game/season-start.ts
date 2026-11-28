@@ -62,18 +62,25 @@ export type SeasonStart = {
 
 /**
  * startSeason inside a transaction. `gameNotFound`; `roundMoved` when the game is not at the end
- * of a season (also on a repeated call after a successful one).
+ * of a season (also on a repeated call after a successful one), or the finished season is not
+ * `expectedSeasonNo` (the one the caller saw).
  */
 export async function startSeasonInTx(
 	tx: DbOrTx,
 	gameId: number,
+	expectedSeasonNo?: number,
 ): Promise<SeasonStart> {
 	// The row lock makes a concurrent call wait and then see the new position.
 	const [at] = await tx.execute<{ season_no: number; current_round: number }>(
 		sql`select season_no, current_round from dugout_game where id = ${gameId} for update`,
 	);
 	if (!at) throw new AppError("gameNotFound");
-	if (at.current_round !== SEASON_END_STEP) throw new AppError("roundMoved");
+	if (
+		at.current_round !== SEASON_END_STEP ||
+		(expectedSeasonNo !== undefined && at.season_no !== expectedSeasonNo)
+	) {
+		throw new AppError("roundMoved");
+	}
 	const finished = at.season_no;
 	const next = finished + 1;
 
@@ -115,5 +122,9 @@ export async function startSeasonInTx(
 	};
 }
 
-export const startSeason = (db: Db, gameId: number): Promise<SeasonStart> =>
-	db.transaction((tx) => startSeasonInTx(tx, gameId));
+export const startSeason = (
+	db: Db,
+	gameId: number,
+	expectedSeasonNo?: number,
+): Promise<SeasonStart> =>
+	db.transaction((tx) => startSeasonInTx(tx, gameId, expectedSeasonNo));
