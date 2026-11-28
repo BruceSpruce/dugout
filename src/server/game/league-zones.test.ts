@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { zoneOf, zonesFor } from "./league-zones";
+import {
+	CAREER_LEAGUE_SIZES,
+	CAREER_RULES,
+	type CareerLeagueId,
+} from "~/engine/season-transition";
+import { CAREER_TIERS, POOL_GROUPS } from "~/import/world/england";
+
+import { type ZoneKind, zoneOf, zonesFor } from "./league-zones";
 
 describe("zoneOf", () => {
 	it("follows the 2024/25 zone boundaries of the 8 leagues", () => {
@@ -41,5 +48,31 @@ describe("zoneOf", () => {
 		expect(zoneOf(999, 1)).toBeNull();
 		expect(zoneOf(39, 10)).toBeNull();
 		expect(zoneOf(39, 21)).toBeNull();
+	});
+});
+
+describe("zones of the career world", () => {
+	const ids = Object.keys(CAREER_RULES).map(Number) as CareerLeagueId[];
+
+	it("has rules for exactly the leagues of the world", () => {
+		const world = [...CAREER_TIERS, ...POOL_GROUPS].map((l) => l.leagueApiId);
+		expect(ids).toEqual(world);
+		expect(Object.keys(CAREER_LEAGUE_SIZES).map(Number)).toEqual(world);
+	});
+
+	it.each(ids)("league %i: zones equal CAREER_RULES", (id) => {
+		const size = CAREER_LEAGUE_SIZES[id];
+		const { promoted, playoff, relegated } = CAREER_RULES[id];
+		const zones = zonesFor(id, size);
+		const places = (kind: ZoneKind) =>
+			zones.flatMap((z, i) => (z === kind ? [i + 1] : []));
+		const range = (from: number, to: number) =>
+			Array.from({ length: to - from + 1 }, (_, i) => from + i);
+
+		expect(places("promotion")).toEqual(range(1, promoted));
+		expect(places("promotionPlayoff")).toEqual(
+			playoff ? range(...playoff) : [],
+		);
+		expect(places("relegation")).toEqual(range(size - relegated + 1, size));
 	});
 });

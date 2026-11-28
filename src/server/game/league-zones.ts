@@ -1,4 +1,8 @@
-import { POOL_GROUPS } from "~/import/world/england";
+import {
+	CAREER_LEAGUE_SIZES,
+	CAREER_RULES,
+	type CareerLeagueId,
+} from "~/engine/season-transition";
 
 // Table zones per league (2024/25 rules, league position only: no places for domestic cups).
 
@@ -24,39 +28,27 @@ export const ZONE_KINDS: ZoneKind[] = [
 
 type Range = [from: number, to: number, kind: ZoneKind];
 
+/** Promotion and relegation zones of a career world league, from the rules the game plays. */
+function careerZones(leagueApiId: CareerLeagueId): Range[] {
+	const { promoted, playoff, relegated } = CAREER_RULES[leagueApiId];
+	const size = CAREER_LEAGUE_SIZES[leagueApiId];
+	const ranges: Range[] = [];
+	if (promoted > 0) ranges.push([1, promoted, "promotion"]);
+	if (playoff) ranges.push([...playoff, "promotionPlayoff"]);
+	if (relegated > 0) ranges.push([size - relegated + 1, size, "relegation"]);
+	return ranges;
+}
+
 const ZONES: Record<number, Range[]> = {
-	// Premier League
-	39: [
-		[1, 5, "ucl"],
-		[6, 6, "uel"],
-		[7, 7, "uecl"],
-		[18, 20, "relegation"],
-	],
-	// Championship
-	40: [
-		[1, 2, "promotion"],
-		[3, 6, "promotionPlayoff"],
-		[22, 24, "relegation"],
-	],
-	// League One
-	41: [
-		[1, 2, "promotion"],
-		[3, 6, "promotionPlayoff"],
-		[21, 24, "relegation"],
-	],
-	// League Two
-	42: [
-		[1, 3, "promotion"],
-		[4, 7, "promotionPlayoff"],
-		[23, 24, "relegation"],
-	],
-	// Non-league pool groups
+	// Championship, League One, League Two and the non-league pool groups
 	...Object.fromEntries(
-		POOL_GROUPS.map((g): [number, Range[]] => [
-			g.leagueApiId,
-			[[1, 1, "promotion"]],
+		Object.keys(CAREER_RULES).map((key): [string, Range[]] => [
+			key,
+			careerZones(Number(key) as CareerLeagueId),
 		]),
 	),
+	// Premier League: European places on top of the career rules
+	39: [[1, 5, "ucl"], [6, 6, "uel"], [7, 7, "uecl"], ...careerZones(39)],
 	// La Liga
 	140: [
 		[1, 5, "ucl"],

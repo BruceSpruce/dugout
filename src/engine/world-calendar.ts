@@ -6,6 +6,12 @@
 /** Steps of a world season. */
 export const WORLD_STEPS = 46;
 
+/** Steps of the promotion playoffs, after the last league step. */
+export const PLAYOFF_STEPS = { semi1: 47, semi2: 48, final: 49 } as const;
+
+/** Position of a finished season: nothing is played, the next season waits to be started. */
+export const SEASON_END_STEP = 50;
+
 const checkRounds = (totalRounds: number) => {
 	if (
 		!Number.isInteger(totalRounds) ||

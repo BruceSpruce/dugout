@@ -1,4 +1,5 @@
-// Double round-robin schedule (circle method). Pure module: no imports outside src/engine/.
+// Double round-robin schedule (circle method) and the fixtures of a career season.
+// Pure module: no imports outside src/engine/.
 
 import { createRng } from "./rng";
 
@@ -94,4 +95,45 @@ export function doubleRoundRobin(
 	}
 	if (!best) throw new Error(`No schedule with streaks <= 2 for ${n} clubs`);
 	return best.sort((x, y) => x.round - y.round);
+}
+
+/** A match of a career season. */
+export type SeasonScheduleMatch = {
+	/** 1-based round. */
+	round: number;
+	/** Club ids. */
+	home: number;
+	away: number;
+	kickoffAt: Date;
+};
+
+// Season 1 opens on 10 August 2024, 15:00 UTC, like the non-league pool
+// (src/import/synthetic/pool.ts).
+const FIRST_SEASON_YEAR = 2024;
+const AUGUST = 7; // Date.UTC months are 0-based.
+const OPENING_DAY = 10;
+const KICKOFF_HOUR_UTC = 15;
+const WEEK_MS = 7 * 86_400_000;
+
+/**
+ * Fixtures of one league in season `seasonNo` (1-based) of a career: a double round-robin from
+ * `seed`, round 1 on 10 August of the season's year, later rounds weekly.
+ */
+export function seasonFixtures(
+	clubIds: number[],
+	seed: number,
+	seasonNo: number,
+): SeasonScheduleMatch[] {
+	const opening = Date.UTC(
+		FIRST_SEASON_YEAR + seasonNo - 1,
+		AUGUST,
+		OPENING_DAY,
+		KICKOFF_HOUR_UTC,
+	);
+	return doubleRoundRobin(clubIds, seed).map((m) => ({
+		round: m.round,
+		home: m.homeClubId,
+		away: m.awayClubId,
+		kickoffAt: new Date(opening + (m.round - 1) * WEEK_MS),
+	}));
 }
