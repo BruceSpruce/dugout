@@ -1,8 +1,7 @@
 // Attribute / club-strength report: strength ranking next to the final table, or one club's squad.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
-import type { PlayerInput } from "./attributes";
-import { computeAttributes, type PlayerAttributes } from "./attributes";
+import type { PlayerAttributes, PlayerInput } from "./attributes";
 import {
 	bestEleven,
 	clubStrength,
@@ -10,10 +9,13 @@ import {
 	type FixtureResult,
 	leagueTable,
 } from "./club-strength";
+import { computeTierAttributes, type Tier } from "./tier-strength";
 
 export type AttributesReportInput = {
 	/** Label printed in the header, e.g. "39/2024". */
 	season: string;
+	/** Career tier of the league (strength offset); missing = 1. */
+	tier?: Tier;
 	players: PlayerInput[];
 	clubs: { clubId: number; name: string; apiId: number | null }[];
 	results: FixtureResult[];
@@ -51,7 +53,7 @@ export function buildAttributesReport(
 ): AttributesReport {
 	const rhoMin = opts.rhoMin ?? 0.7;
 	const top6Min = opts.top6Min ?? 4;
-	const attrs = computeAttributes(input.players);
+	const attrs = computeTierAttributes(input.players, input.tier ?? 1);
 	const byClub = new Map<number, PlayerAttributes[]>();
 	for (const a of attrs) {
 		const list = byClub.get(a.clubId);

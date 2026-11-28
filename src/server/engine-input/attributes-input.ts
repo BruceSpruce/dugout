@@ -6,7 +6,9 @@ import { sql } from "drizzle-orm";
 
 import type { Counters, PlayerInput, Position } from "~/engine/attributes";
 import type { FixtureResult } from "~/engine/club-strength";
+import type { Tier } from "~/engine/tier-strength";
 import type { Db } from "~/import/api-football/load";
+import { careerTierOf } from "~/import/world/england";
 
 const MINUTES_PER_MATCH = 90;
 const FALLBACK_POSITION: Position = "Midfielder";
@@ -126,6 +128,8 @@ export function aggregatePlayerRows(
 }
 
 export type AttributesInput = {
+	/** Career tier of the competition's league (strength offset of its squads). */
+	tier: Tier;
 	players: PlayerInput[];
 	clubs: { clubId: number; name: string; apiId: number | null }[];
 	results: FixtureResult[];
@@ -146,11 +150,13 @@ export async function loadAttributesInput(
 	db: Db,
 	competitionSeasonId: number,
 ): Promise<AttributesInput | null> {
-	const seasonRows = await db.execute<{ id: number }>(
-		sql`select id from dugout_competition_season where id = ${competitionSeasonId}`,
+	const seasonRows = await db.execute<{ id: number; league_api_id: number }>(
+		sql`select id, league_api_id from dugout_competition_season
+			where id = ${competitionSeasonId}`,
 	);
-	const id = seasonRows[0]?.id;
-	if (id === undefined) return null;
+	const season = seasonRows[0];
+	if (!season) return null;
+	const { id } = season;
 
 	const counterCols = sql.raw(
 		COUNTER_KEYS.map((k) => `${snake(k)} as "${k}"`).join(", "),
@@ -224,6 +230,7 @@ export async function loadAttributesInput(
 	}));
 
 	return {
+		tier: careerTierOf(season.league_api_id),
 		players: aggregatePlayerRows(stats, squad, played),
 		clubs: clubRows.map((c) => ({
 			clubId: c.club_id,

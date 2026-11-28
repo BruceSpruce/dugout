@@ -1,6 +1,7 @@
 // Single source of truth of the career world (England): four tiers backed by API-Football leagues
 // and two non-league pool groups with generated clubs. Pure config: no DB, no framework.
 
+import type { Tier } from "../../engine/tier-strength";
 import { OPEN_SEASON, type OpenLeague } from "../openfootball/leagues";
 
 /**
@@ -68,3 +69,14 @@ export const POOL_GROUPS: PoolGroup[] = [
 
 /** Total clubs in the pool. */
 export const POOL_SIZE = POOL_GROUPS.length * POOL_GROUP_SIZE;
+
+/**
+ * Tier of a league's squads (strength offset, engine/tier-strength.ts): 1-4 for the career leagues,
+ * 5 for a pool group. A league outside the career world counts as tier 1 (no offset).
+ */
+export function careerTierOf(leagueApiId: number): Tier {
+	const found = [...CAREER_TIERS, ...POOL_GROUPS].find(
+		(l) => l.leagueApiId === leagueApiId,
+	);
+	return found?.tier ?? 1;
+}

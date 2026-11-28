@@ -8,6 +8,12 @@
 //         players is skipped and keeps its parameters.
 // --mark-ready (with --source api): sets ready_at of the api version on PASS with every club >= 11
 //         players (new games then use real squads), clears it otherwise and prints why.
+// Promotion mode (read-only):
+//        npm run calibration:report -- --promotion [--season 2024] [--source generated|api] [--seasons 200] [--seed 1]
+//        per tier boundary of the career world the share of promoted clubs relegated again (the real
+//        relegated clubs of the upper league replaced by the real promoted ones; pool winners are
+//        simulated), then leagues 39-42 without and with the tier strength offset. --source picks the
+//        version of leagues 39-42; the pool groups use their only version.
 // Exit:  0 pass, 3 a gate failed (league stats, lineup test, --mark-ready refused, or --fit skipped for short squads), 1 error (usage, unknown club, season not loaded, --fit without results).
 
 import { drizzle } from "drizzle-orm/postgres-js";
@@ -16,8 +22,12 @@ import postgres from "postgres";
 import { fitMatchModel } from "../src/engine/calibration-fit";
 import {
 	buildCalibrationReport,
+	buildPromotionReport,
 	calibrationFitInput,
+	type PromotionLeague,
 } from "../src/engine/calibration-report";
+import type { CareerLeagueId } from "../src/engine/season-transition";
+import { POOL_SEASON } from "../src/import/world/england";
 import * as schema from "../src/server/db/schema";
 import {
 	findCompetitionSeason,
@@ -25,18 +35,75 @@ import {
 	loadSeasonMatchModel,
 	loadShortSquads,
 	readyDecision,
+	type SquadSource,
 	saveSeasonMatchModel,
 	setSeasonReady,
 } from "../src/server/engine-input/competition-season";
 import { loadSeasonInput } from "../src/server/engine-input/season-input";
 import { MIN_SQUAD_SIZE } from "../src/server/game/leagues";
+import {
+	POOL_TIER,
+	WORLD_LEAGUES,
+	worldSquads,
+} from "../src/server/game/world";
 
 const USAGE =
-	"Usage: npm run calibration:report -- --league 39 --season 2024 [--source generated|api [--fit] [--mark-ready]] [--seasons 100] [--seed 1] [--club <name|apiId>]";
+	"Usage: npm run calibration:report -- --league 39 --season 2024 [--source generated|api [--fit] [--mark-ready]] [--seasons 100] [--seed 1] [--club <name|apiId>]\n       npm run calibration:report -- --promotion [--season 2024] [--source generated|api] [--seasons 200] [--seed 1]";
 
 function arg(name: string, fallback?: string): string | undefined {
 	const i = process.argv.indexOf(`--${name}`);
 	return i > -1 ? process.argv[i + 1] : fallback;
+}
+
+/** --promotion: the whole career world of one season, one club per player as in the game. */
+async function runPromotion(
+	url: string,
+	opts: {
+		season: number;
+		source: SquadSource | undefined;
+		seasons: number;
+		seed: number;
+	},
+): Promise<number> {
+	const conn = postgres(url);
+	try {
+		const db = drizzle(conn, { schema });
+		const leagues: PromotionLeague[] = [];
+		for (const { tier, leagueApiId } of WORLD_LEAGUES) {
+			const id = await findCompetitionSeason(
+				db,
+				leagueApiId,
+				opts.season,
+				tier === POOL_TIER ? undefined : opts.source,
+			);
+			const input = id === undefined ? null : await loadSeasonInput(db, id);
+			if (!input) {
+				console.error(`Season ${leagueApiId}/${opts.season} not loaded`);
+				return 1;
+			}
+			leagues.push({ ...input, leagueApiId: leagueApiId as CareerLeagueId });
+		}
+		const clubOf = worldSquads(
+			leagues.flatMap((l) =>
+				l.players.map((p) => ({
+					playerId: p.playerId,
+					clubId: p.clubId,
+					tier: l.tier,
+					minutes: p.minutes,
+					rating: p.ratingMinutes,
+				})),
+			),
+			leagues.flatMap((l) => l.clubs),
+		);
+		const report = buildPromotionReport(
+			{ season: String(opts.season), leagues, clubOf },
+			{ seasons: opts.seasons, seed: opts.seed },
+		);
+		for (const line of report.lines) console.log(line);
+		return report.exitCode;
+	} finally {
+		await conn.end();
+	}
 }
 
 async function main(): Promise<number> {
@@ -57,6 +124,25 @@ async function main(): Promise<number> {
 	const club = arg("club");
 	const markReady = process.argv.includes("--mark-ready");
 	const fit = process.argv.includes("--fit");
+	if (process.argv.includes("--promotion")) {
+		if (fit || markReady || club !== undefined || arg("league") !== undefined) {
+			console.error(
+				"--promotion measures the whole career world and writes nothing — drop --league, --club, --fit and --mark-ready",
+			);
+			return 1;
+		}
+		const year = Number(arg("season", String(POOL_SEASON)));
+		if (
+			!Number.isInteger(year) ||
+			!Number.isInteger(seasons) ||
+			seasons < 1 ||
+			!Number.isInteger(seed)
+		) {
+			console.error(USAGE);
+			return 1;
+		}
+		return runPromotion(url, { season: year, source, seasons, seed });
+	}
 	if (fit && source === undefined) {
 		console.error("--fit needs --source generated|api");
 		return 1;

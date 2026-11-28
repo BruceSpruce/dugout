@@ -1,0 +1,95 @@
+{
+	"season": "fixture",
+	"leagues": [
+		{
+			"leagueApiId": 39,
+			"tier": 1,
+			"results": true,
+			"clubs": [
+				{ "clubId": 101, "name": "1-01", "quality": 7.4 },
+				{ "clubId": 102, "name": "1-02", "quality": 7.3 },
+				{ "clubId": 103, "name": "1-03", "quality": 7.2 },
+				{ "clubId": 104, "name": "1-04", "quality": 7.1 },
+				{ "clubId": 105, "name": "1-05", "quality": 7.0 },
+				{ "clubId": 106, "name": "1-06", "quality": 6.9 },
+				{ "clubId": 107, "name": "1-07", "quality": 6.8 },
+				{ "clubId": 108, "name": "1-08", "quality": 6.7 }
+			]
+		},
+		{
+			"leagueApiId": 40,
+			"tier": 2,
+			"results": true,
+			"clubs": [
+				{ "clubId": 201, "name": "2-01", "quality": 7.3 },
+				{ "clubId": 202, "name": "2-02", "quality": 7.2 },
+				{ "clubId": 203, "name": "2-03", "quality": 7.1 },
+				{ "clubId": 204, "name": "2-04", "quality": 7.0 },
+				{ "clubId": 205, "name": "2-05", "quality": 6.9 },
+				{ "clubId": 206, "name": "2-06", "quality": 6.8 },
+				{ "clubId": 207, "name": "2-07", "quality": 6.7 },
+				{ "clubId": 208, "name": "2-08", "quality": 6.6 }
+			]
+		},
+		{
+			"leagueApiId": 41,
+			"tier": 3,
+			"results": true,
+			"clubs": [
+				{ "clubId": 301, "name": "3-01", "quality": 7.2 },
+				{ "clubId": 302, "name": "3-02", "quality": 7.1 },
+				{ "clubId": 303, "name": "3-03", "quality": 7.0 },
+				{ "clubId": 304, "name": "3-04", "quality": 6.9 },
+				{ "clubId": 305, "name": "3-05", "quality": 6.8 },
+				{ "clubId": 306, "name": "3-06", "quality": 6.7 },
+				{ "clubId": 307, "name": "3-07", "quality": 6.6 },
+				{ "clubId": 308, "name": "3-08", "quality": 6.5 }
+			]
+		},
+		{
+			"leagueApiId": 42,
+			"tier": 4,
+			"results": true,
+			"clubs": [
+				{ "clubId": 401, "name": "4-01", "quality": 7.1 },
+				{ "clubId": 402, "name": "4-02", "quality": 7.0 },
+				{ "clubId": 403, "name": "4-03", "quality": 6.9 },
+				{ "clubId": 404, "name": "4-04", "quality": 6.8 },
+				{ "clubId": 405, "name": "4-05", "quality": 6.7 },
+				{ "clubId": 406, "name": "4-06", "quality": 6.6 },
+				{ "clubId": 407, "name": "4-07", "quality": 6.5 },
+				{ "clubId": 408, "name": "4-08", "quality": 6.4 }
+			]
+		},
+		{
+			"leagueApiId": 900001,
+			"tier": 5,
+			"results": false,
+			"clubs": [
+				{ "clubId": 501, "name": "5-01", "quality": 7.0 },
+				{ "clubId": 502, "name": "5-02", "quality": 6.9 },
+				{ "clubId": 503, "name": "5-03", "quality": 6.8 },
+				{ "clubId": 504, "name": "5-04", "quality": 6.7 },
+				{ "clubId": 505, "name": "5-05", "quality": 6.6 },
+				{ "clubId": 506, "name": "5-06", "quality": 6.5 },
+				{ "clubId": 507, "name": "5-07", "quality": 6.4 },
+				{ "clubId": 508, "name": "5-08", "quality": 6.3 }
+			]
+		},
+		{
+			"leagueApiId": 900002,
+			"tier": 5,
+			"results": false,
+			"clubs": [
+				{ "clubId": 601, "name": "6-01", "quality": 7.0 },
+				{ "clubId": 602, "name": "6-02", "quality": 6.9 },
+				{ "clubId": 603, "name": "6-03", "quality": 6.8 },
+				{ "clubId": 604, "name": "6-04", "quality": 6.7 },
+				{ "clubId": 605, "name": "6-05", "quality": 6.6 },
+				{ "clubId": 606, "name": "6-06", "quality": 6.5 },
+				{ "clubId": 607, "name": "6-07", "quality": 6.4 },
+				{ "clubId": 608, "name": "6-08", "quality": 6.3 }
+			]
+		}
+	]
+}

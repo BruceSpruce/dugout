@@ -2,7 +2,8 @@
 
 import { and, eq, sql } from "drizzle-orm";
 
-import { computeAttributes, type PlayerAttributes } from "~/engine/attributes";
+import type { PlayerAttributes } from "~/engine/attributes";
+import { computeTierAttributes } from "~/engine/tier-strength";
 import type { Db } from "~/import/api-football/load";
 import { AppError } from "~/server/app-error";
 import {
@@ -156,7 +157,7 @@ export async function loadStartInput(
 			missing.push(c.leagueApiId);
 			continue;
 		}
-		for (const p of computeAttributes(attrs.players)) {
+		for (const p of computeTierAttributes(attrs.players, attrs.tier)) {
 			if (clubOf.get(p.playerId) !== p.clubId) continue;
 			const list = squads.get(p.clubId);
 			if (list) list.push(p);

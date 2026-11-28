@@ -5,6 +5,7 @@ import { sql } from "drizzle-orm";
 
 import type { CalibrationReportInput } from "~/engine/calibration-report";
 import type { MatchModel } from "~/engine/match";
+import type { Tier } from "~/engine/tier-strength";
 import type { Db } from "~/import/api-football/load";
 import { loadAttributesInput } from "./attributes-input";
 import { loadCoachTactics } from "./coaches";
@@ -12,6 +13,7 @@ import { loadSeasonMatchModel } from "./competition-season";
 
 export type CalibrationInput = Omit<CalibrationReportInput, "season"> & {
 	model: MatchModel;
+	tier: Tier;
 };
 
 /** Null when there is no competition_season row with this id. */

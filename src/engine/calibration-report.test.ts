@@ -1,15 +1,20 @@
 import { describe, expect, it } from "vitest";
+import promotionFixture from "./__fixtures__/promotion-world.json";
 import type { Counters, PlayerInput, Position } from "./attributes";
 import {
 	buildCalibrationReport,
+	buildPromotionReport,
 	type CalibrationReportInput,
 	GOALS_RANGE,
 	leagueRange,
 	POINTS_STD_RANGE,
+	type PromotionLeague,
+	type PromotionReportInput,
 	pointsStdRange,
 } from "./calibration-report";
 import type { MatchModel } from "./match";
 import { STATE_MODEL, type StateModel } from "./player-state";
+import { doubleRoundRobin } from "./schedule";
 
 const counters = (goals: number): Counters => ({
 	goals,
@@ -399,5 +404,178 @@ describe("pointsStdRange", () => {
 
 	it("falls back to the PRD range without real results", () => {
 		expect(pointsStdRange(null)).toEqual(POINTS_STD_RANGE);
+	});
+});
+
+const WORLD_SQUAD: Position[] = [
+	"Goalkeeper",
+	"Goalkeeper",
+	...Array<Position>(6).fill("Defender"),
+	...Array<Position>(6).fill("Midfielder"),
+	...Array<Position>(4).fill("Attacker"),
+];
+
+/** The JSON world: clubs in final-table order; in a real table the higher placed club always wins. */
+function promotionWorld(): PromotionReportInput {
+	let playerId = 1;
+	return {
+		season: promotionFixture.season,
+		leagues: promotionFixture.leagues.map((l) => {
+			const clubs = l.clubs.map((c) => ({
+				clubId: c.clubId,
+				name: c.name,
+				apiId: null,
+			}));
+			const players: PlayerInput[] = l.clubs.flatMap((c) =>
+				WORLD_SQUAD.map((position, k) => {
+					const id = playerId++;
+					return {
+						playerId: id,
+						name: `Player ${id}`,
+						clubId: c.clubId,
+						position,
+						minutes: 2600 - k * 90,
+						ratingMinutes: c.quality - (k % 3) * 0.05,
+						clubPlayedMinutes: 38 * 90,
+						counters: counters(Math.round(c.quality * 10) - 55 - (k % 4)),
+					};
+				}),
+			);
+			const order = clubs.map((c) => c.clubId);
+			const fixtures = doubleRoundRobin(order, l.leagueApiId);
+			const place = (clubId: number) => order.indexOf(clubId);
+			return {
+				leagueApiId: l.leagueApiId as PromotionLeague["leagueApiId"],
+				tier: l.tier as PromotionLeague["tier"],
+				players,
+				clubs,
+				fixtures,
+				results: l.results
+					? fixtures.map((x) => {
+							const homeWins = place(x.homeClubId) < place(x.awayClubId);
+							return {
+								homeClubId: x.homeClubId,
+								awayClubId: x.awayClubId,
+								homeGoals: homeWins ? 2 : 0,
+								awayGoals: homeWins ? 0 : 2,
+							};
+						})
+					: [],
+			};
+		}),
+	};
+}
+
+describe("buildPromotionReport", () => {
+	const flat = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+	const steep = { 1: 0, 2: 60, 3: 60, 4: 60, 5: 60 };
+	const run = (opts: Parameters<typeof buildPromotionReport>[1] = {}) =>
+		buildPromotionReport(promotionWorld(), {
+			seasons: 20,
+			now: fixedNow,
+			...opts,
+		});
+
+	it("swaps the real relegated clubs for the real promoted ones", () => {
+		const [pl, championship, leagueOne, leagueTwo] = run().boundaries;
+		expect(pl).toMatchObject({
+			upper: 39,
+			lower: [40],
+			relegated: [106, 107, 108],
+			// Two direct places and the best placed playoff club.
+			promoted: [201, 202, 203],
+		});
+		expect(championship).toMatchObject({
+			relegated: [206, 207, 208],
+			promoted: [301, 302, 303],
+		});
+		expect(leagueOne).toMatchObject({
+			relegated: [305, 306, 307, 308],
+			promoted: [401, 402, 403, 404],
+		});
+		// The pool has no real table: its group winners are simulated every season.
+		expect(leagueTwo).toMatchObject({
+			upper: 42,
+			lower: [900001, 900002],
+			relegated: [407, 408],
+			promoted: null,
+		});
+	});
+
+	it("prints one row per boundary and per league with results", () => {
+		const r = run();
+		expect(r.lines.length).toBeLessThanOrEqual(14);
+		expect(r.lines[0]).toContain("sezonów 20, seed 1");
+		expect(r.lines.filter((l) => /^\d↔\d /.test(l))).toHaveLength(4);
+		const leagues = r.lines.filter((l) => /^(39|40|41|42) /.test(l));
+		expect(leagues).toHaveLength(4);
+		expect(r.lines.some((l) => l.startsWith("900001"))).toBe(false);
+		for (const b of r.boundaries) {
+			expect(b.ci[0]).toBeLessThanOrEqual(b.rate);
+			expect(b.ci[1]).toBeGreaterThanOrEqual(b.rate);
+		}
+	});
+
+	it("relegates promoted clubs more often when the offset hits only their side", () => {
+		const without = run({ offsets: flat }).boundaries;
+		// Boundary i: every tier below it loses 60 points, the tiers above lose nothing.
+		for (const [i, offsets] of [
+			{ 1: 0, 2: 60, 3: 60, 4: 60, 5: 60 },
+			{ 1: 0, 2: 0, 3: 60, 4: 60, 5: 60 },
+			{ 1: 0, 2: 0, 3: 0, 4: 60, 5: 60 },
+			{ 1: 0, 2: 0, 3: 0, 4: 0, 5: 60 },
+		].entries()) {
+			const rate = run({ offsets }).boundaries[i]?.rate ?? 0;
+			expect(rate).toBeGreaterThan(without[i]?.rate ?? 100);
+			expect(rate).toBeGreaterThan(90);
+		}
+	}, 30_000);
+
+	it("fails with exit 3 and the boundary when the target is missed", () => {
+		const r = run({ offsets: steep });
+		expect(r.exitCode).toBe(3);
+		expect(r.lines.at(-1)).toMatch(/^→ FAIL \(1↔2/);
+	});
+
+	it("shows a league without and with the offset, unchanged for tier 1", () => {
+		const row = (prefix: string, lines: string[]) =>
+			lines.find((l) => l.startsWith(prefix)) ?? "";
+		const [goals] = row("39 ", run({ offsets: steep }).lines)
+			.trim()
+			.split(/\s+/)
+			.slice(1);
+		const [before, after] = (goals ?? "").split("→");
+		expect(before).toBeDefined();
+		expect(after).toBe(before);
+	});
+
+	it("keeps only the player's one club of the world", () => {
+		const world = promotionWorld();
+		// Everyone stays at his club except the promoted clubs of the Championship, left empty.
+		const clubOf = new Map(
+			world.leagues
+				.flatMap((l) => l.players)
+				.filter((p) => p.clubId < 201 || p.clubId > 203)
+				.map((p) => [p.playerId, p.clubId]),
+		);
+		const r = buildPromotionReport(
+			{ ...world, clubOf },
+			{ seasons: 20, now: fixedNow, offsets: flat },
+		);
+		expect(r.boundaries[0]?.rate).toBe(100);
+	});
+
+	it("is deterministic for the same seed", () => {
+		expect(run({ seed: 5 }).lines).toEqual(run({ seed: 5 }).lines);
+	});
+
+	it("throws without a league of the world", () => {
+		const world = promotionWorld();
+		expect(() =>
+			buildPromotionReport(
+				{ ...world, leagues: world.leagues.slice(0, 5) },
+				{ seasons: 1 },
+			),
+		).toThrow(/900002/);
 	});
 });

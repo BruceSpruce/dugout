@@ -2,15 +2,17 @@
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
 import type { PlayerAttributes, PlayerInput } from "./attributes";
-import { computeAttributes } from "./attributes";
 import {
 	clubStrength,
+	compareStrengthToTable,
 	type FixtureResult,
 	leagueTable,
 	spearman,
 } from "./club-strength";
+import { deriveSeed } from "./live-match";
 import type { MatchModel } from "./match";
 import type { StateModel } from "./player-state";
+import { createRng } from "./rng";
 import {
 	type LeagueStats,
 	leagueStats,
@@ -18,10 +20,17 @@ import {
 	reserveEleven,
 	type SeasonFixture,
 	type SeasonInput,
+	simulateSeason,
 	simulateSeasons,
 	weakenedEleven,
 } from "./season";
+import { CAREER_RULES, type CareerLeagueId } from "./season-transition";
 import { DEFAULT_TACTIC, type Tactic } from "./tactics";
+import {
+	computeTierAttributes,
+	TIER_STRENGTH_OFFSET,
+	type Tier,
+} from "./tier-strength";
 
 /** PRD ranges (inclusive); fallback for a league without real results. */
 export const GOALS_RANGE: readonly [number, number] = [2.5, 2.9];
@@ -52,6 +61,8 @@ export function leagueRange(
 export type CalibrationReportInput = {
 	/** Label printed in the header, e.g. "39/2024". */
 	season: string;
+	/** Career tier of the league (strength offset); missing = 1. */
+	tier?: Tier;
 	players: PlayerInput[];
 	clubs: { clubId: number; name: string; apiId: number | null }[];
 	results: FixtureResult[];
@@ -101,11 +112,16 @@ function findClub(input: CalibrationReportInput, query: string) {
 }
 
 function squadsOf(
-	input: Pick<CalibrationReportInput, "players" | "clubs">,
+	input: Pick<CalibrationReportInput, "players" | "clubs" | "tier">,
+	offsets: Record<Tier, number> = TIER_STRENGTH_OFFSET,
 ): Map<number, PlayerAttributes[]> {
 	const squads = new Map<number, PlayerAttributes[]>();
 	for (const c of input.clubs) squads.set(c.clubId, []);
-	for (const a of computeAttributes(input.players)) {
+	for (const a of computeTierAttributes(
+		input.players,
+		input.tier ?? 1,
+		offsets,
+	)) {
 		const list = squads.get(a.clubId);
 		if (list) list.push(a);
 		else squads.set(a.clubId, [a]);
@@ -132,6 +148,28 @@ export function calibrationFitInput(input: CalibrationReportInput): {
 	return {
 		season,
 		target: { goalsPerMatch: real.goalsPerMatch, pointsStd: real.pointsStd },
+	};
+}
+
+/** Gate ranges of the league statistics: around the real league, PRD ranges without results. */
+function gateRanges(real: LeagueStats, hasResults: boolean) {
+	return {
+		goals: leagueRange(
+			hasResults ? real.goalsPerMatch : null,
+			GOALS_TOLERANCE,
+			GOALS_RANGE,
+		),
+		homeWin: leagueRange(
+			hasResults ? real.homeWinPct : null,
+			HOME_WIN_TOLERANCE_PP,
+			HOME_WIN_PCT_RANGE,
+		),
+		draw: leagueRange(
+			hasResults ? real.drawPct : null,
+			DRAW_TOLERANCE_PP,
+			DRAW_PCT_RANGE,
+		),
+		pointsStd: pointsStdRange(hasResults ? real.pointsStd : null),
 	};
 }
 
@@ -180,25 +218,12 @@ export function buildCalibrationReport(
 		real.redsPerMatch = reds / input.results.length;
 	}
 	const realTable = leagueTable(input.results, input.clubs);
-	const stdRange = pointsStdRange(
-		input.results.length > 0 ? real.pointsStd : null,
-	);
-	const hasResults = input.results.length > 0;
-	const goalsRange = leagueRange(
-		hasResults ? real.goalsPerMatch : null,
-		GOALS_TOLERANCE,
-		GOALS_RANGE,
-	);
-	const homeWinRange = leagueRange(
-		hasResults ? real.homeWinPct : null,
-		HOME_WIN_TOLERANCE_PP,
-		HOME_WIN_PCT_RANGE,
-	);
-	const drawRange = leagueRange(
-		hasResults ? real.drawPct : null,
-		DRAW_TOLERANCE_PP,
-		DRAW_PCT_RANGE,
-	);
+	const {
+		goals: goalsRange,
+		homeWin: homeWinRange,
+		draw: drawRange,
+		pointsStd: stdRange,
+	} = gateRanges(real, input.results.length > 0);
 	const seasonInput: SeasonInput = {
 		fixtures: input.fixtures,
 		squads,
@@ -362,4 +387,288 @@ export function buildCalibrationReport(
 
 	lines.push(failed.length === 0 ? "→ PASS" : `→ FAIL (${failed.join(", ")})`);
 	return { lines, exitCode: failed.length === 0 ? 0 : 3 };
+}
+
+/** Target share of promoted clubs going straight back down, per cent (inclusive). */
+export const PROMOTED_RELEGATION_RANGE: readonly [number, number] = [25, 35];
+
+/** One league of the career world; `results` empty = no real table (the pool groups). */
+export type PromotionLeague = Omit<
+	CalibrationReportInput,
+	"season" | "tier"
+> & {
+	leagueApiId: CareerLeagueId;
+	tier: Tier;
+};
+
+export type PromotionReportInput = {
+	/** Label printed in the header, e.g. "2024". */
+	season: string;
+	leagues: PromotionLeague[];
+	/** One club per player of the world, as in the game (worldSquads); missing = every squad row. */
+	clubOf?: Map<number, number>;
+};
+
+export type PromotionReportOptions = {
+	seasons?: number;
+	seed?: number;
+	now?: () => number;
+	offsets?: Record<Tier, number>;
+};
+
+export type PromotionBoundary = {
+	upper: CareerLeagueId;
+	lower: CareerLeagueId[];
+	/** Clubs of the upper league's real table replaced by the promoted ones. */
+	relegated: number[];
+	/** Promoted clubs from the real tables; null when drawn per season (a league without results). */
+	promoted: number[] | null;
+	/** Mean share of the promoted clubs relegated again, per cent. */
+	rate: number;
+	/** 95% confidence interval of `rate` (simulation noise). */
+	ci: [number, number];
+};
+
+export type PromotionReport = CalibrationReport & {
+	boundaries: PromotionBoundary[];
+};
+
+/** Upper league and the leagues promoting into it. */
+const PROMOTION_BOUNDARIES: [CareerLeagueId, CareerLeagueId[]][] = [
+	[39, [40]],
+	[40, [41]],
+	[41, [42]],
+	[42, [900001, 900002]],
+];
+
+/**
+ * Clubs a league sends up from a final table (champion first): the direct places and, with a
+ * playoff, its best placed club.
+ */
+function promotedFrom(leagueApiId: CareerLeagueId, table: number[]): number[] {
+	const { promoted, playoff } = CAREER_RULES[leagueApiId];
+	const up = table.slice(0, promoted);
+	const best = playoff ? table[playoff[0] - 1] : undefined;
+	return best === undefined ? up : [...up, best];
+}
+
+const tableIds = (
+	results: FixtureResult[],
+	clubs: PromotionLeague["clubs"],
+): number[] => leagueTable(results, clubs).map((r) => r.clubId);
+
+/**
+ * `seasons` seasons of the upper league with its real relegated clubs replaced by the clubs
+ * promoted from below (the i-th takes the fixtures of the i-th). A lower league with results sends
+ * up the clubs of its real table; one without results is simulated anew for every season.
+ */
+function simulateBoundary(
+	upper: PromotionLeague,
+	lower: PromotionLeague[],
+	squads: Map<CareerLeagueId, Map<number, PlayerAttributes[]>>,
+	seasons: number,
+	seed: number,
+): PromotionBoundary {
+	const down = CAREER_RULES[upper.leagueApiId].relegated;
+	if (upper.results.length === 0) {
+		throw new Error(`promotion: league ${upper.leagueApiId} has no results`);
+	}
+	const relegated = tableIds(upper.results, upper.clubs).slice(-down);
+	const squadsOfLeague = (l: PromotionLeague) =>
+		squads.get(l.leagueApiId) ?? new Map<number, PlayerAttributes[]>();
+	const merged = new Map(squadsOfLeague(upper));
+	const tactics = new Map(upper.tactics);
+	const clubs = new Map(upper.clubs.map((c) => [c.clubId, c]));
+	for (const l of lower) {
+		for (const [clubId, squad] of squadsOfLeague(l)) merged.set(clubId, squad);
+		for (const [clubId, tactic] of l.tactics ?? []) tactics.set(clubId, tactic);
+		for (const c of l.clubs) clubs.set(c.clubId, c);
+	}
+	const sources = lower.map((l) => ({
+		league: l,
+		fixed:
+			l.results.length > 0
+				? promotedFrom(l.leagueApiId, tableIds(l.results, l.clubs))
+				: null,
+		rng: createRng(deriveSeed(seed, l.leagueApiId)),
+		opts: {
+			...(l.model ? { model: l.model } : {}),
+			...(l.tactics ? { tactics: l.tactics } : {}),
+		},
+	}));
+	const rng = createRng(seed);
+	const shares: number[] = [];
+	for (let i = 0; i < seasons; i++) {
+		const promoted = sources.flatMap(
+			(s) =>
+				s.fixed ??
+				promotedFrom(
+					s.league.leagueApiId,
+					tableIds(
+						simulateSeason(
+							s.league.fixtures,
+							squadsOfLeague(s.league),
+							s.rng,
+							s.opts,
+						),
+						s.league.clubs,
+					),
+				),
+		);
+		if (promoted.length !== down) {
+			throw new Error(
+				`promotion: ${promoted.length} clubs promoted into league ${upper.leagueApiId}, ${down} relegated`,
+			);
+		}
+		const swap = new Map(relegated.map((id, k) => [id, promoted[k] as number]));
+		const place = (clubId: number) => swap.get(clubId) ?? clubId;
+		const results = simulateSeason(
+			upper.fixtures.map((x) => ({
+				round: x.round,
+				homeClubId: place(x.homeClubId),
+				awayClubId: place(x.awayClubId),
+			})),
+			merged,
+			rng,
+			{ ...(upper.model ? { model: upper.model } : {}), tactics },
+		);
+		const bottom = new Set(
+			tableIds(
+				results,
+				upper.clubs.map((c) => clubs.get(place(c.clubId)) ?? c),
+			).slice(-down),
+		);
+		shares.push((promoted.filter((id) => bottom.has(id)).length / down) * 100);
+	}
+	const rate = shares.reduce((s, x) => s + x, 0) / seasons;
+	const variance =
+		seasons > 1
+			? shares.reduce((s, x) => s + (x - rate) ** 2, 0) / (seasons - 1)
+			: 0;
+	const half = 1.96 * Math.sqrt(variance / seasons);
+	return {
+		upper: upper.leagueApiId,
+		lower: lower.map((l) => l.leagueApiId),
+		relegated,
+		promoted: sources.every((s) => s.fixed)
+			? sources.flatMap((s) => s.fixed ?? [])
+			: null,
+		rate,
+		ci: [Math.max(0, rate - half), Math.min(100, rate + half)],
+	};
+}
+
+/** Statistics, strength-vs-table rho and failed gates of a league's own season. */
+function leagueMeasure(
+	league: PromotionLeague,
+	offsets: Record<Tier, number>,
+	seasons: number,
+	seed: number,
+) {
+	const squads = squadsOf(league, offsets);
+	const { stats } = simulateSeasons(
+		{ fixtures: league.fixtures, squads, clubs: league.clubs },
+		seasons,
+		seed,
+		{
+			...(league.model ? { model: league.model } : {}),
+			...(league.tactics ? { tactics: league.tactics } : {}),
+		},
+	);
+	const real = leagueStats(league.results, league.clubs);
+	const ranges = gateRanges(real, true);
+	const { rho } = compareStrengthToTable(
+		league.clubs.map((c) => ({
+			clubId: c.clubId,
+			strength: clubStrength(squads.get(c.clubId) ?? []),
+		})),
+		leagueTable(league.results, league.clubs),
+	);
+	const failed = [
+		inRange(stats.goalsPerMatch, ranges.goals) ? "" : "goalsPerMatch",
+		inRange(stats.homeWinPct, ranges.homeWin) ? "" : "homeWinPct",
+		inRange(stats.drawPct, ranges.draw) ? "" : "drawPct",
+		inRange(stats.pointsStd, ranges.pointsStd) ? "" : "pointsStd",
+	].filter(Boolean);
+	return { stats, rho, failed };
+}
+
+/**
+ * The strength offset on one screen: per boundary the share of promoted clubs relegated again
+ * (target PROMOTED_RELEGATION_RANGE) and per league with results its own season without and with
+ * the offset. Exit 3 when a boundary misses the target or a league fails a gate with the offset.
+ */
+export function buildPromotionReport(
+	input: PromotionReportInput,
+	opts: PromotionReportOptions = {},
+): PromotionReport {
+	const seasons = opts.seasons ?? 100;
+	const seed = opts.seed ?? 1;
+	const now = opts.now ?? (() => performance.now());
+	const offsets = opts.offsets ?? TIER_STRENGTH_OFFSET;
+	const t0 = now();
+
+	const leagueOf = (id: CareerLeagueId): PromotionLeague => {
+		const found = input.leagues.find((l) => l.leagueApiId === id);
+		if (!found) throw new Error(`promotion: league ${id} is missing`);
+		return found;
+	};
+	// The game's squads: attributes from the whole source competition, then one club per player.
+	const squads = new Map(
+		input.leagues.map((l) => [
+			l.leagueApiId,
+			new Map(
+				[...squadsOf(l, offsets)].map(([clubId, squad]) => [
+					clubId,
+					input.clubOf
+						? squad.filter((p) => input.clubOf?.get(p.playerId) === clubId)
+						: squad,
+				]),
+			),
+		]),
+	);
+
+	const failed: string[] = [];
+	const boundaries: PromotionBoundary[] = [];
+	const boundaryLines: string[] = [];
+	for (const [upperId, lowerIds] of PROMOTION_BOUNDARIES) {
+		const upper = leagueOf(upperId);
+		const lower = lowerIds.map(leagueOf);
+		const b = simulateBoundary(upper, lower, squads, seasons, seed);
+		boundaries.push(b);
+		const lowerTier = lower[0]?.tier ?? upper.tier;
+		const name = `${upper.tier}↔${lowerTier}`;
+		const ok = inRange(b.rate, PROMOTED_RELEGATION_RANGE);
+		if (!ok) failed.push(name);
+		boundaryLines.push(
+			`${name.padEnd(8)} ${`${upperId}←${lowerIds.join("+")}`.padEnd(17)} ${`${offsets[upper.tier]}→${offsets[lowerTier]}`.padStart(7)} ${String(offsets[lowerTier] - offsets[upper.tier]).padStart(4)} ${f(b.rate, 1).padStart(8)} ${`${f(b.ci[0], 1)}–${f(b.ci[1], 1)}`.padStart(11)} ${verdict(ok)}`,
+		);
+	}
+
+	const none: Record<Tier, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+	const leagueLines: string[] = [];
+	for (const l of input.leagues) {
+		if (l.results.length === 0) continue;
+		const before = leagueMeasure(l, none, seasons, seed);
+		const after = leagueMeasure(l, offsets, seasons, seed);
+		for (const gate of after.failed) failed.push(`${l.leagueApiId} ${gate}`);
+		const pair = (a: number, b: number, d: number) =>
+			`${f(a, d)}→${f(b, d)}`.padStart(11);
+		const result = (m: { failed: string[] }) =>
+			m.failed.length === 0 ? "PASS" : `FAIL(${m.failed.join(",")})`;
+		leagueLines.push(
+			`${String(l.leagueApiId).padEnd(6)} ${pair(before.stats.goalsPerMatch, after.stats.goalsPerMatch, 2)} ${pair(before.stats.homeWinPct, after.stats.homeWinPct, 1)} ${pair(before.stats.drawPct, after.stats.drawPct, 1)} ${pair(before.stats.pointsStd, after.stats.pointsStd, 1)} ${pair(before.rho, after.rho, 2)} ${result(before)} → ${result(after)}`,
+		);
+	}
+
+	const lines = [
+		`beniaminkowie ${input.season}: sezonów ${seasons}, seed ${seed}, ${Math.round(now() - t0)} ms, cel spadków ${PROMOTED_RELEGATION_RANGE[0]}–${PROMOTED_RELEGATION_RANGE[1]}%`,
+		`${"granica".padEnd(8)} ${"ligi".padEnd(17)} ${"offset".padStart(7)} ${"Δ".padStart(4)} ${"spadki %".padStart(8)} ${"95% CI".padStart(11)} wynik`,
+		...boundaryLines,
+		"liga bez beniaminków, bez offsetu → z offsetem (rho: siła vs realna tabela)",
+		`${"liga".padEnd(6)} ${"gole/mecz".padStart(11)} ${"gosp. %".padStart(11)} ${"remisy %".padStart(11)} ${"std pkt".padStart(11)} ${"rho".padStart(11)} bramki`,
+		...leagueLines,
+		failed.length === 0 ? "→ PASS" : `→ FAIL (${failed.join(", ")})`,
+	];
+	return { lines, exitCode: failed.length === 0 ? 0 : 3, boundaries };
 }

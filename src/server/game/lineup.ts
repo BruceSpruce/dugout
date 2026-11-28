@@ -4,7 +4,7 @@
 
 import { sql } from "drizzle-orm";
 
-import { computeAttributes, type PlayerAttributes } from "~/engine/attributes";
+import type { PlayerAttributes } from "~/engine/attributes";
 import {
 	beforeRound,
 	effectiveOverall,
@@ -17,6 +17,7 @@ import {
 	type FormationId,
 	type Style,
 } from "~/engine/tactics";
+import { computeTierAttributes } from "~/engine/tier-strength";
 import type { Db } from "~/import/api-football/load";
 import { type AppErrorData, appError } from "~/server/app-error";
 import { loadAttributesInput } from "~/server/engine-input/attributes-input";
@@ -278,7 +279,7 @@ export async function loadClubSquad(
 	if (!input) return null;
 	// Each player belongs to one club of the world (the same rule as the round start).
 	const clubOf = await loadWorldClubOf(db, career);
-	const squad = computeAttributes(input.players).filter(
+	const squad = computeTierAttributes(input.players, input.tier).filter(
 		(p) => p.clubId === clubId && clubOf.get(p.playerId) === clubId,
 	);
 	return {

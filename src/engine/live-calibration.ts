@@ -3,7 +3,6 @@
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
 import type { PlayerAttributes, PlayerInput } from "./attributes";
-import { computeAttributes } from "./attributes";
 import {
 	DRAW_PCT_RANGE,
 	GOALS_RANGE,
@@ -25,10 +24,13 @@ import {
 	type Tactic,
 	teamRatings,
 } from "./tactics";
+import { computeTierAttributes, type Tier } from "./tier-strength";
 
 export type LiveCalibrationInput = {
 	/** Label printed in the header, e.g. "39/2024". */
 	season: string;
+	/** Career tier of the league (strength offset); missing = 1. */
+	tier?: Tier;
 	players: PlayerInput[];
 	clubs: { clubId: number; name: string }[];
 	fixtures: SeasonFixture[];
@@ -160,7 +162,7 @@ export function buildLiveCalibrationReport(
 	const model = opts.model ?? LIVE_MODEL;
 	const squads = new Map<number, PlayerAttributes[]>();
 	for (const c of input.clubs) squads.set(c.clubId, []);
-	for (const a of computeAttributes(input.players)) {
+	for (const a of computeTierAttributes(input.players, input.tier ?? 1)) {
 		const list = squads.get(a.clubId);
 		if (list) list.push(a);
 		else squads.set(a.clubId, [a]);
