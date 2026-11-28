@@ -394,6 +394,21 @@ describe("wspolne reguly zdarzen (mecz na zywo)", () => {
 		expect(applyLiveOutcome(s, { ...none, minutes: 0 }, 1).fitness).toBe(80);
 	});
 
+	it("applyLiveOutcome: po dogrywce koszt kondycji do 120 minut", () => {
+		const none = { yellow: false, red: "none" as const, injured: 0 };
+		const s = { ...freshState(), fitness: 80 };
+		const fitnessAfter = (minutes: number, matchEnd?: 90 | 120) =>
+			applyLiveOutcome(s, { ...none, minutes, matchEnd }, 1).fitness;
+		expect(fitnessAfter(120, 120)).toBeCloseTo(
+			80 - (STATE_MODEL.fitnessCost * 4) / 3,
+			10,
+		);
+		expect(fitnessAfter(130, 120)).toBe(fitnessAfter(120, 120));
+		// Without extra time the minutes are cut to 90.
+		expect(fitnessAfter(120)).toBe(fitnessAfter(90));
+		expect(fitnessAfter(120, 90)).toBe(fitnessAfter(90));
+	});
+
 	it("applyLiveOutcome: kary jak w matchEvents", () => {
 		const base = { injured: 0, minutes: 90 };
 		const fifth = applyLiveOutcome(

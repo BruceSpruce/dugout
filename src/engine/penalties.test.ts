@@ -1,0 +1,120 @@
+import { describe, expect, it } from "vitest";
+import {
+	PENALTY_MODEL,
+	penaltyProbability,
+	penaltyShootout,
+	type Shootout,
+	type Taker,
+} from "./penalties";
+import { createRng, type Rng } from "./rng";
+
+/** Eleven takers, ids from `from`: attackers, midfielders, defenders and a goalkeeper. */
+const eleven = (from: number): Taker[] =>
+	[20, 72, 45, 66, 22, 55, 18, 50, 25, 60, 5].map((attack, i) => ({
+		playerId: from + i,
+		attack,
+	}));
+const HOME = eleven(100);
+const AWAY = eleven(200);
+const KEEPER = { goalkeeping: 60 };
+
+/** Goal ("x") or miss ("o") per kick, in kicking order: rng below / above every probability. */
+const scripted = (kicks: string): Rng => {
+	let i = 0;
+	return () => {
+		const k = kicks[i++];
+		if (k === undefined) throw new Error("too many kicks");
+		return k === "x" ? 0 : 0.999;
+	};
+};
+const play = (kicks: string): Shootout =>
+	penaltyShootout(scripted(kicks), HOME, AWAY, KEEPER, KEEPER);
+
+describe("penaltyShootout", () => {
+	it("20000 serii: trafienia 72-78%, gospodarz wygrywa 45-55%, zawsze rozstrzygniecie", () => {
+		const rng = createRng(1);
+		const N = 20_000;
+		let kicks = 0;
+		let goals = 0;
+		let homeWins = 0;
+		let suddenDeath = 0;
+		for (let i = 0; i < N; i++) {
+			const s = penaltyShootout(rng, HOME, AWAY, KEEPER, KEEPER);
+			expect(s.home).not.toBe(s.away);
+			expect(s.home + s.away).toBe(s.kicks.filter((k) => k.scored).length);
+			kicks += s.kicks.length;
+			goals += s.home + s.away;
+			if (s.home > s.away) homeWins++;
+			if (s.kicks.length > 10) suddenDeath++;
+		}
+		expect(goals / kicks).toBeGreaterThan(0.72);
+		expect(goals / kicks).toBeLessThan(0.78);
+		expect(homeWins / N).toBeGreaterThan(0.45);
+		expect(homeWins / N).toBeLessThan(0.55);
+		expect(suddenDeath).toBeGreaterThan(0);
+	});
+
+	it("strzelaja na zmiane od gospodarza, najlepsi atakujacy najpierw", () => {
+		const s = play("xxxxxxxxxxxo");
+		expect(s.kicks.map((k) => k.side).join(",")).toBe(
+			Array.from({ length: 12 }, (_, i) => (i % 2 ? "away" : "home")).join(","),
+		);
+		const ids = (side: "home" | "away") =>
+			s.kicks.filter((k) => k.side === side).map((k) => k.playerId);
+		expect(ids("home")).toEqual([101, 103, 109, 105, 107, 102]);
+		expect(ids("away")).toEqual([201, 203, 209, 205, 207, 202]);
+	});
+
+	it("seria konczy sie, gdy przeciwnik nie moze juz dogonic", () => {
+		// 3:0 after three kicks each: the away side has two left.
+		const early = play("xoxoxo");
+		expect(early).toMatchObject({ home: 3, away: 0 });
+		expect(early.kicks).toHaveLength(6);
+		// The same for the away side, decided after its third goal.
+		const away = play("oxoxox");
+		expect(away).toMatchObject({ home: 0, away: 3 });
+		// Decided by the ninth kick: the tenth is not taken.
+		const ninth = play("xxxxxxxox");
+		expect(ninth.kicks).toHaveLength(9);
+		expect(ninth).toMatchObject({ home: 5, away: 3 });
+	});
+
+	it("nagla smierc: po 5:5 az do pary z roznym wynikiem", () => {
+		const s = play(`${"x".repeat(10)}ooxxxo`);
+		expect(s.kicks).toHaveLength(16);
+		expect(s).toMatchObject({ home: 7, away: 6 });
+		// A home miss does not end it before the away reply.
+		expect(play(`${"x".repeat(10)}ox`)).toMatchObject({ home: 5, away: 6 });
+	});
+
+	it("po ostatnim strzelcu znowu pierwszy", () => {
+		const one: Taker[] = [{ playerId: 1, attack: 50 }];
+		const s = penaltyShootout(scripted("xoxoxo"), one, AWAY, KEEPER, KEEPER);
+		expect(
+			s.kicks.filter((k) => k.side === "home").map((k) => k.playerId),
+		).toEqual([1, 1, 1]);
+	});
+
+	it("lepszy strzelec i slabszy bramkarz zwiekszaja szanse; pusta bramka liczy sie jak 0", () => {
+		const taker = { playerId: 1, attack: 50 };
+		expect(penaltyProbability(taker, { goalkeeping: 50 })).toBeCloseTo(
+			PENALTY_MODEL.base,
+			12,
+		);
+		expect(
+			penaltyProbability({ ...taker, attack: 80 }, { goalkeeping: 50 }),
+		).toBeGreaterThan(PENALTY_MODEL.base);
+		expect(penaltyProbability(taker, { goalkeeping: 80 })).toBeLessThan(
+			PENALTY_MODEL.base,
+		);
+		expect(penaltyProbability(taker, null)).toBe(
+			penaltyProbability(taker, { goalkeeping: 0 }),
+		);
+	});
+
+	it("strona bez strzelca to blad", () => {
+		expect(() =>
+			penaltyShootout(createRng(1), [], AWAY, KEEPER, KEEPER),
+		).toThrow(/no taker/);
+	});
+});

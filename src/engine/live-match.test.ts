@@ -11,7 +11,10 @@ import { liveStats } from "./live-calibration";
 import {
 	aiLiveTeam,
 	deriveSeed,
+	EXTRA_TIME_END,
+	endMinuteOf,
 	injuryAutoSubs,
+	type Knockout,
 	LIVE_MODEL,
 	type LiveChange,
 	type LiveEvent,
@@ -951,6 +954,364 @@ describe("pin meczow 90 minut (season-transition p1)", () => {
 				);
 				expect(match, label).toEqual(pinned);
 			}
+		}
+	});
+});
+
+describe("mecz pucharowy (season-transition p1)", () => {
+	const finalOf = (
+		userSide: LiveSetup["userSide"] = "home",
+		knockout: Knockout = {},
+	): LiveSetup => ({ ...setupOf(H, A, userSide), knockout });
+	const AI = finalOf(null);
+	const level = (r: LiveResult) => r.score.home === r.score.away;
+	const at90 = (setup: LiveSetup, seed: number, model = LIVE_MODEL) =>
+		playLive({ ...setup, knockout: undefined }, seed, [], 90, model);
+	const full = (
+		setup: LiveSetup,
+		seed: number,
+		changes: LiveChange[] = [],
+		model = LIVE_MODEL,
+	) => playLive(setup, seed, changes, EXTRA_TIME_END, model);
+	const kinds = (r: LiveResult) => r.events.map((e) => e.kind);
+	/** Seed of a final that is level after 90' (and, optionally, more). */
+	const drawSeed = (
+		setup: LiveSetup = AI,
+		pred: (r: LiveResult) => boolean = () => true,
+		model = LIVE_MODEL,
+	) =>
+		firstSeed((s) => {
+			const r = full(setup, s, [], model);
+			return r.outcome?.extraTime === true && pred(r);
+		});
+
+	it("endMinuteOf: remis (w dwumeczu: w sumie) to 120, inaczej 90", () => {
+		const draw = { home: 1, away: 1 };
+		const win = { home: 1, away: 0 };
+		expect(endMinuteOf({}, draw)).toBe(90);
+		expect(endMinuteOf({ knockout: {} }, draw)).toBe(120);
+		expect(endMinuteOf({ knockout: {} }, win)).toBe(90);
+		const second = { knockout: { firstLeg: { home: 0, away: 1 } } };
+		expect(endMinuteOf(second, win)).toBe(120);
+		expect(endMinuteOf(second, draw)).toBe(90);
+	});
+
+	it("minuty 1-90 jak w meczu ligowym (te same gole, kartki i kontuzje)", () => {
+		const regular = (r: LiveResult) =>
+			r.events.filter(
+				(e) =>
+					e.minute < 90 ||
+					(e.minute === 90 &&
+						!["sub", "full-time", "extraTimeStart"].includes(e.kind)),
+			);
+		for (let seed = 1; seed <= 100; seed++) {
+			expect(regular(full(AI, seed))).toEqual(regular(at90(AI, seed)));
+		}
+	});
+
+	it("final: remis po 90' to dogrywka do 120", () => {
+		const seed = drawSeed();
+		expect(level(at90(AI, seed))).toBe(true);
+		const mid = playLive(AI, seed, [], 90);
+		expect(mid.finished).toBe(false);
+		expect(mid.outcome).toBeUndefined();
+		expect(mid.events.at(-1)).toMatchObject({
+			minute: 90,
+			kind: "extraTimeStart",
+		});
+		const r = full(AI, seed);
+		expect(r.minute).toBe(120);
+		expect(r.finished).toBe(true);
+		expect(playLive(AI, seed, [], 150)).toEqual(r);
+		expect(kinds(r)).not.toContain("full-time");
+		expect(r.events.find((e) => e.kind === "extraTimeHalf")?.minute).toBe(105);
+		expect(r.events.find((e) => e.kind === "extraTimeEnd")?.minute).toBe(120);
+		const minutes = r.outcome?.players.map((p) => p.minutes) ?? [];
+		expect(Math.max(...minutes)).toBe(120);
+		const whole = r.outcome?.players.find((p) => p.minutes === 120);
+		expect(whole?.state.fitness).toBeCloseTo(
+			100 - (STATE_MODEL.fitnessCost * 120) / 90,
+			10,
+		);
+		// In-match fatigue goes on past 90'.
+		const slot = r.onPitch.home.find((s) => s.playerId === whole?.playerId);
+		const before = mid.onPitch.home.find((s) => s.playerId === whole?.playerId);
+		if (slot && before) expect(slot.value).toBeLessThan(before.value);
+	});
+
+	it("rozstrzygniety po 90' konczy sie w 90 jak mecz ligowy", () => {
+		const seed = firstSeed((s) => !level(at90(AI, s)));
+		const r = full(AI, seed);
+		expect(r.minute).toBe(90);
+		expect(r).toEqual(playLive(AI, seed, [], 90));
+		expect(r.events).toEqual(at90(AI, seed).events);
+		expect(r.events.at(-1)?.kind).toBe("full-time");
+		expect(r.outcome?.extraTime).toBe(false);
+		expect(r.outcome?.penalties).toBeUndefined();
+	});
+
+	it("rewanz: wynik wyrownujacy sume daje dogrywke, rozstrzygnieta suma konczy w 90", () => {
+		const win = firstSeed((s) => {
+			const { score } = at90(AI, s);
+			return score.home - score.away === 1;
+		});
+		const levelling = finalOf(null, { firstLeg: { home: 0, away: 1 } });
+		expect(playLive(levelling, win, [], 90).finished).toBe(false);
+		expect(full(levelling, win).minute).toBe(120);
+		const draw = drawSeed();
+		const decided = finalOf(null, { firstLeg: { home: 2, away: 0 } });
+		const r = full(decided, draw);
+		expect(r.minute).toBe(90);
+		expect(r.finished).toBe(true);
+		expect(r.outcome?.extraTime).toBe(false);
+	});
+
+	it("remis po 120' to seria karnych z rozstrzygnieciem, forma jak po remisie", () => {
+		const seed = drawSeed(AI, level);
+		const r = full(AI, seed);
+		const kicks = r.events.filter((e) => e.kind === "penalty");
+		const end = r.events.at(-1);
+		const shootout = r.outcome?.penalties;
+		if (!shootout || !end) throw new Error("no shootout");
+		expect(kicks.length).toBeGreaterThanOrEqual(6);
+		expect(shootout.home).not.toBe(shootout.away);
+		expect(end).toMatchObject({
+			minute: 120,
+			kind: "shootoutEnd",
+			side: shootout.home > shootout.away ? "home" : "away",
+			penalties: shootout,
+		});
+		expect(kicks.at(-1)?.penalties).toEqual(shootout);
+		expect(kicks.filter((k) => k.scored)).toHaveLength(
+			shootout.home + shootout.away,
+		);
+		// Takers are players on the pitch after 120'.
+		for (const k of kicks) {
+			const on = r.onPitch[k.side ?? "home"].map((s) => s.playerId);
+			expect(on).toContain(k.playerId);
+		}
+		// The goals are those of the 120 minutes, without the shootout.
+		expect(r.score.home).toBe(r.score.away);
+		expect(r.outcome?.players.every((p) => p.state.form === 0)).toBe(true);
+		expect(playLive(AI, seed, [], 119).events).toEqual(
+			r.events.filter((e) => e.minute < 120),
+		);
+	});
+
+	it("karne po rewanzu z wygrana w tym meczu: forma tez jak po remisie", () => {
+		const second = finalOf(null, { firstLeg: { home: 0, away: 1 } });
+		const seed = drawSeed(
+			second,
+			(r) => r.outcome?.penalties !== undefined && !level(r),
+		);
+		const r = full(second, seed);
+		expect(r.score.home - r.score.away).toBe(1);
+		expect(r.outcome?.players.every((p) => p.state.form === 0)).toBe(true);
+	});
+
+	it("rozstrzygniecie w dogrywce: bez karnych, forma wg wyniku", () => {
+		const seed = drawSeed(AI, (r) => !level(r));
+		const r = full(AI, seed);
+		expect(r.events.at(-1)?.kind).toBe("extraTimeEnd");
+		expect(r.outcome?.penalties).toBeUndefined();
+		const winner = r.score.home > r.score.away ? H.clubId : A.clubId;
+		for (const p of r.outcome?.players ?? []) {
+			expect(Math.sign(p.state.form)).toBe(p.clubId === winner ? 1 : -1);
+		}
+	});
+
+	it("odczyt do minuty m jest prefiksem pelnego meczu, takze ze zmianami i po 90'", () => {
+		const setup = finalOf("home");
+		const changes: LiveChange[] = [
+			{
+				minute: 30,
+				by: "player",
+				kind: "tactic",
+				formation: "4-3-3",
+				style: "attacking",
+			},
+			sub(60, starter(H, 9), benchAt(H, 0)),
+			sub(100, starter(H, 8), benchAt(H, 1)),
+		];
+		let extraTime = 0;
+		for (let seed = 1; seed <= 60; seed++) {
+			const all = injuryAutoSubs(setup, seed, changes, 120);
+			const r = full(setup, seed, all);
+			if (r.minute === 120) extraTime++;
+			for (const m of [45, 89, 90, 91, 99, 100, 105, 119, 120]) {
+				const part = playLive(setup, seed, all, m);
+				expect(part.events).toEqual(r.events.filter((e) => e.minute <= m));
+				expect(part.finished).toBe(m >= r.minute);
+			}
+		}
+		expect(extraTime).toBeGreaterThan(5);
+	});
+
+	it("dogrywka: ok. 1/3 goli meczu, kartki i kontuzje, najwyzej jedna pierwsza zolta", () => {
+		let matches = 0;
+		let goals = 0;
+		const seen = new Set<string>();
+		for (let seed = 1; seed <= 3000; seed++) {
+			const r = full(AI, seed);
+			const booked = r.events.filter((e) => e.kind === "yellow");
+			expect(new Set(booked.map((e) => e.playerId)).size).toBe(booked.length);
+			if (r.minute !== 120) continue;
+			matches++;
+			for (const e of r.events) {
+				if (e.minute <= 90) continue;
+				seen.add(e.kind);
+				if (e.kind === "goal") goals++;
+			}
+		}
+		expect(goals / matches).toBeGreaterThan(0.65);
+		expect(goals / matches).toBeLessThan(1.1);
+		for (const kind of ["yellow", "second-yellow", "injury", "sub"]) {
+			expect(seen).toContain(kind);
+		}
+	}, 30_000);
+
+	it("neutralne boisko: jak model bez przewagi gospodarza", () => {
+		const neutral = finalOf(null, { neutral: true });
+		const flat: LiveSetup = {
+			...AI,
+			matchModel: { ...MATCH_MODEL, homeAdvantage: 0 },
+		};
+		for (let seed = 1; seed <= 30; seed++) {
+			expect(full(neutral, seed)).toEqual(full(flat, seed));
+		}
+	});
+
+	const subsAt = (minutes: number[]) =>
+		minutes.map((m, k) => sub(m, starter(H, 1 + k), benchAt(H, k)));
+
+	it("szosta zmiana tylko w dogrywce (91-119)", () => {
+		const setup = finalOf("home");
+		const five = subsAt([10, 11, 12, 13, 14]);
+		const seed = firstSeed(
+			(s) => full(setup, s, five, QUIET).minute === EXTRA_TIME_END,
+		);
+		const sixth = (m: number) => sub(m, starter(H, 7), benchAt(H, 5));
+		for (const m of [20, 89, 90]) {
+			expect(validateChange(setup, seed, five, sixth(m), QUIET)).toEqual({
+				ok: false,
+				error: { code: "subsLimit", params: { max: 5 } },
+			});
+		}
+		for (const m of [91, 105, 119]) {
+			expect(validateChange(setup, seed, five, sixth(m), QUIET)).toEqual({
+				ok: true,
+			});
+		}
+		expect(validateChange(setup, seed, five, sixth(120), QUIET)).toEqual({
+			ok: false,
+			error: { code: "matchOver" },
+		});
+		expect(playLive(setup, seed, five, 90, QUIET).subsLeft.home).toBe(0);
+		expect(playLive(setup, seed, five, 91, QUIET).subsLeft.home).toBe(1);
+		const six = [...five, sixth(95)];
+		const r = full(setup, seed, six, QUIET);
+		expect(
+			r.events.filter((e) => e.kind === "sub" && e.side === "home"),
+		).toHaveLength(6);
+		expect(r.outcome?.players.find((p) => p.minutes === 25)?.playerId).toBe(
+			benchAt(H, 5),
+		);
+		expect(
+			validateChange(
+				setup,
+				seed,
+				six,
+				sub(96, starter(H, 8), benchAt(H, 6)),
+				QUIET,
+			),
+		).toEqual({
+			ok: false,
+			error: { code: "subsLimit", params: { max: 6 } },
+		});
+	});
+
+	it("mecz pucharowy rozstrzygniety w 90': zmiana od 90' to koniec meczu", () => {
+		const setup = finalOf("home");
+		const seed = firstSeed((s) => full(setup, s, [], QUIET).minute === 90);
+		for (const m of [90, 100, 119, 120]) {
+			expect(
+				validateChange(
+					setup,
+					seed,
+					[],
+					sub(m, starter(H, 9), benchAt(H, 0)),
+					QUIET,
+				),
+			).toEqual({ ok: false, error: { code: "matchOver" } });
+		}
+	});
+
+	it("w dogrywce zmiana w 90' i pozniej; przejecie przez AI", () => {
+		const setup = finalOf("home");
+		const seed = firstSeed((s) => full(setup, s, [], QUIET).minute === 120);
+		for (const change of [
+			sub(90, starter(H, 9), benchAt(H, 0)),
+			sub(110, starter(H, 9), benchAt(H, 0)),
+			{ minute: 100, by: "ai", kind: "takeover" } as const,
+		]) {
+			expect(validateChange(setup, seed, [], change, QUIET)).toEqual({
+				ok: true,
+			});
+		}
+	});
+
+	const injuries: LiveModel = {
+		...QUIET,
+		state: { ...QUIET.state, injuryRate: 0.5 },
+	};
+
+	it("kontuzja w dogrywce po 5 zmianach: automatyczna szosta zmiana", () => {
+		const setup = finalOf("home");
+		const five = subsAt([1, 2, 3, 4, 5]);
+		const injuryIn = (r: LiveResult) =>
+			r.events.find(
+				(e) =>
+					e.kind === "injury" &&
+					e.side === "home" &&
+					e.minute > 90 &&
+					e.minute < 119,
+			);
+		const seed = firstSeed((s) => {
+			const r = full(setup, s, five, injuries);
+			return r.minute === 120 && injuryIn(r) !== undefined;
+		});
+		const injury = injuryIn(full(setup, seed, five, injuries));
+		const changes = injuryAutoSubs(setup, seed, five, 120, injuries);
+		expect(changes.slice(five.length)).toEqual([
+			expect.objectContaining({
+				minute: injury?.minute,
+				by: "ai",
+				kind: "sub",
+				out: injury?.playerId,
+			}),
+		]);
+	});
+
+	it("kontuzja w 90': zmiana automatyczna tylko, gdy mecz idzie dalej", () => {
+		const setup = finalOf("home");
+		const injured90 = (s: number) =>
+			full(setup, s, [], injuries).events.some(
+				(e) => e.kind === "injury" && e.side === "home" && e.minute === 90,
+			);
+		for (const end of [90, 120]) {
+			// Without earlier home injuries the user still has subs at 90'.
+			const seed = firstSeed((s) => {
+				if (!injured90(s)) return false;
+				const changes = injuryAutoSubs(setup, s, [], 120, injuries);
+				const r = full(setup, s, changes, injuries);
+				const before = r.events.filter(
+					(e) => e.kind === "injury" && e.side === "home" && e.minute < 90,
+				);
+				return r.minute === end && before.length < 5;
+			});
+			const changes = injuryAutoSubs(setup, seed, [], 120, injuries);
+			expect(changes.some((c) => c.minute === 90)).toBe(end === 120);
+			expect(changes.every((c) => c.minute < end)).toBe(true);
 		}
 	});
 });

@@ -53,7 +53,8 @@ export function pointsInputOf(
 		if (m.competitionSeasonId === null && finish.ownModel) {
 			models.set(competitionSeasonId, finish.ownModel);
 		}
-		matches.push({ ...m, competitionSeasonId });
+		// No play-off competitions yet: every match of a write is a league match.
+		matches.push({ ...m, competitionSeasonId, playoff: false });
 	}
 	return {
 		matches,

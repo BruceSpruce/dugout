@@ -214,12 +214,19 @@ export function applyCards(
 }
 
 /**
- * State after a live match for a player who was on the pitch for `minutes`: fitness drops by
- * fitnessCost x minutes / 90, cards and injury as in `matchEvents`. Form is updated separately (updateForm).
+ * State after a live match for a player who was on the pitch for `minutes` (at most `matchEnd`:
+ * 90, or 120 after extra time; missing = 90): fitness drops by fitnessCost x minutes / 90, cards
+ * and injury as in `matchEvents`. Form is updated separately (updateForm).
  */
 export function applyLiveOutcome(
 	state: PlayerState,
-	outcome: { yellow: boolean; red: RedCard; injured: number; minutes: number },
+	outcome: {
+		yellow: boolean;
+		red: RedCard;
+		injured: number;
+		minutes: number;
+		matchEnd?: 90 | 120;
+	},
 	round: number,
 	model: StateModel = STATE_MODEL,
 	totalRounds = 38,
@@ -231,7 +238,10 @@ export function applyLiveOutcome(
 		round,
 		totalRounds,
 	);
-	const minutes = Math.min(90, Math.max(0, outcome.minutes));
+	const minutes = Math.min(
+		outcome.matchEnd ?? 90,
+		Math.max(0, outcome.minutes),
+	);
 	return {
 		...after.state,
 		fitness: Math.max(0, state.fitness - (model.fitnessCost * minutes) / 90),

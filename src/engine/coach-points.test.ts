@@ -4,9 +4,11 @@ import {
 	expectedScore,
 	matchPoints,
 	matchWeight,
+	PLAYOFF_WEIGHT_FACTOR,
 	type PointsMatch,
 	pointsOfWrite,
 	rankCoaches,
+	SHOOTOUT_RESULT,
 	seedPoints,
 } from "./coach-points";
 import { MATCH_MODEL } from "./match";
@@ -171,6 +173,7 @@ describe("pointsOfWrite", () => {
 		awayClubId,
 		homeGoals,
 		awayGoals,
+		playoff: false,
 	});
 
 	it("the second step starts from the points after the first", () => {
@@ -217,5 +220,83 @@ describe("pointsOfWrite", () => {
 				tiers: new Map(),
 			}),
 		).toThrow();
+	});
+});
+
+describe("play-offs (season-transition p1)", () => {
+	const match = (over: Partial<PointsMatch> = {}): PointsMatch => ({
+		fixtureId: 1,
+		competitionSeasonId: 7,
+		step: 47,
+		homeClubId: 10,
+		awayClubId: 20,
+		homeGoals: 1,
+		awayGoals: 0,
+		playoff: false,
+		...over,
+	});
+	const write = (m: PointsMatch) =>
+		pointsOfWrite({
+			matches: [m],
+			seats: new Map([
+				[10, { coachId: 1, points: 500 }],
+				[20, { coachId: 2, points: 200 }],
+			]),
+			models: new Map([[7, MATCH_MODEL]]),
+			tiers: new Map([[7, 2]]),
+		}).deltas;
+
+	it("constants", () => {
+		expect(PLAYOFF_WEIGHT_FACTOR).toBe(1.25);
+		expect(SHOOTOUT_RESULT).toEqual({ winner: 0.75, loser: 0.25 });
+	});
+
+	it("a league match is unchanged: base x tier weight x (result - expected)", () => {
+		const [home, away] = write(match());
+		expect(home?.score).toBe(1);
+		expect(away?.score).toBe(0);
+		expect(home?.delta).toBeCloseTo(
+			COACH_POINTS.base * matchWeight(2) * (1 - (home?.expected ?? 0)),
+			10,
+		);
+	});
+
+	it("a play-off match weighs 1.25 x the league match, the expected result is the same", () => {
+		for (const [homeGoals, awayGoals] of [
+			[2, 0],
+			[1, 1],
+			[0, 3],
+		] as const) {
+			const league = write(match({ homeGoals, awayGoals }));
+			const playoff = write(match({ homeGoals, awayGoals, playoff: true }));
+			for (const [i, d] of playoff.entries()) {
+				expect(d.expected).toBe(league[i]?.expected);
+				expect(d.score).toBe(league[i]?.score);
+				expect(d.delta).toBeCloseTo(1.25 * (league[i]?.delta ?? 0), 10);
+			}
+		}
+	});
+
+	it("penalties: 0.75 for the shootout winner, 0.25 for the loser, whatever the goals", () => {
+		for (const [homeGoals, awayGoals, penalties, score] of [
+			[1, 1, { home: 5, away: 4 }, 0.75],
+			[1, 1, { home: 2, away: 4 }, 0.25],
+			// A second leg: level on aggregate, not in this match.
+			[0, 1, { home: 4, away: 3 }, 0.75],
+		] as const) {
+			const [home, away] = write(
+				match({ homeGoals, awayGoals, penalties, playoff: true }),
+			);
+			expect(home?.score).toBe(score);
+			expect(away?.score).toBe(1 - score);
+			expect(home?.delta).toBeCloseTo(
+				COACH_POINTS.base *
+					matchWeight(2) *
+					1.25 *
+					(score - (home?.expected ?? 0)),
+				10,
+			);
+			expect((home?.delta ?? 0) + (away?.delta ?? 0)).toBeCloseTo(0, 10);
+		}
 	});
 });

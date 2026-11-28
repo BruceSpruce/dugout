@@ -1,5 +1,6 @@
-// Coach points (PRD S-02): per match delta = B x weight x (result - expected), start points of the
-// AI coaches by their club's table position, ranking of the coach seats.
+// Coach points (PRD S-02): per match delta = B x weight x (result - expected), play-off matches
+// weighted up, start points of the AI coaches by their club's table position, ranking of the coach
+// seats.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
 import {
@@ -27,6 +28,11 @@ export const COACH_POINTS = {
 	rankShare: 0.2,
 	seedScale: 4000,
 };
+
+/** Weight of a play-off match relative to a league match of the same tier. */
+export const PLAYOFF_WEIGHT_FACTOR = 1.25;
+/** Results of a match decided on penalties (instead of 1 / 0). */
+export const SHOOTOUT_RESULT = { winner: 0.75, loser: 0.25 };
 
 /** Weight of a match: country weight x weight of the tier. */
 export function matchWeight(tier: number): number {
@@ -69,23 +75,41 @@ export function expectedScore(input: {
 	);
 }
 
-/** Result of the home side: 1 win, 0.5 draw, 0 loss. */
-function resultOf(homeGoals: number, awayGoals: number): number {
+type MatchScore = {
+	homeGoals: number;
+	awayGoals: number;
+	/** Shootout score; missing = not decided on penalties. */
+	penalties?: { home: number; away: number };
+};
+
+/**
+ * Result of the home side: after a shootout SHOOTOUT_RESULT whatever the goals, else from the
+ * goals (after 90 or 120 minutes) 1 win, 0.5 draw, 0 loss.
+ */
+function resultOf({ homeGoals, awayGoals, penalties }: MatchScore): number {
+	if (penalties) {
+		return penalties.home > penalties.away
+			? SHOOTOUT_RESULT.winner
+			: SHOOTOUT_RESULT.loser;
+	}
 	if (homeGoals > awayGoals) return 1;
 	return homeGoals === awayGoals ? 0.5 : 0;
 }
 
 /** Points of both coaches for one match; `expected` is the home coach's (the away one gets 1 - expected). Sum = 0. */
-export function matchPoints(input: {
-	expected: number;
-	homeGoals: number;
-	awayGoals: number;
-	tier: number;
-}): { home: number; away: number } {
+export function matchPoints(
+	input: MatchScore & {
+		expected: number;
+		tier: number;
+		/** Weight x PLAYOFF_WEIGHT_FACTOR. */
+		playoff?: boolean;
+	},
+): { home: number; away: number } {
 	const home =
 		COACH_POINTS.base *
 		matchWeight(input.tier) *
-		(resultOf(input.homeGoals, input.awayGoals) - input.expected);
+		(input.playoff ? PLAYOFF_WEIGHT_FACTOR : 1) *
+		(resultOf(input) - input.expected);
 	return { home, away: -home };
 }
 
@@ -127,8 +151,13 @@ export type PointsMatch = {
 	step: number;
 	homeClubId: number;
 	awayClubId: number;
+	/** Goals after 90 or 120 minutes. */
 	homeGoals: number;
 	awayGoals: number;
+	/** A play-off match (weighted PLAYOFF_WEIGHT_FACTOR). */
+	playoff: boolean;
+	/** Shootout score; missing = not decided on penalties. */
+	penalties?: { home: number; away: number };
 	/** Kickoff ratings; missing = the squad part of the expected result is 0.5. */
 	ratings?: { home: Ratings; away: Ratings };
 };
@@ -139,7 +168,7 @@ export type PointsDelta = {
 	step: number;
 	/** Expected result of this coach (the away coach: 1 - home's). */
 	expected: number;
-	/** Result of this coach: 1 / 0.5 / 0. */
+	/** Result of this coach: 1 / 0.5 / 0; after a shootout 0.75 / 0.25. */
 	score: number;
 	delta: number;
 };
@@ -192,9 +221,11 @@ export function pointsOfWrite(input: {
 				expected,
 				homeGoals: m.homeGoals,
 				awayGoals: m.awayGoals,
+				penalties: m.penalties,
+				playoff: m.playoff,
 				tier,
 			});
-			const score = resultOf(m.homeGoals, m.awayGoals);
+			const score = resultOf(m);
 			deltas.push(
 				{
 					fixtureId: m.fixtureId,

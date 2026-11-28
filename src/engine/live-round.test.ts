@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlayerAttributes, Position } from "./attributes";
-import { LIVE_MODEL, playLive } from "./live-match";
+import { type Knockout, LIVE_MODEL, playLive } from "./live-match";
 import { prepareRound, simulateBackgroundStep } from "./live-round";
 import { MATCH_MODEL } from "./match";
 import { freshState, type PlayerState, STATE_MODEL } from "./player-state";
@@ -475,5 +475,147 @@ describe("swiat: model, kolejka i totalRounds per mecz (career-world-l2 p3)", ()
 			}
 		}
 		expect(found).toBeGreaterThan(0);
+	});
+});
+
+describe("mecz pucharowy w tle (season-transition p1)", () => {
+	type Fixture = ReturnType<typeof world>["fixtures"][number] & {
+		knockout?: Knockout;
+		fixtureId?: number;
+	};
+	const withKnockout = (fixtures: Fixture[], knockout: Knockout = {}) =>
+		fixtures.map((f) => ({ ...f, fixtureId: f.id, knockout }));
+	// One world per comparison: player ids differ between world() calls.
+	const pair = (knockout: Knockout, seed: number) => {
+		const { squads, fixtures } = world();
+		const run = (fx: Fixture[]) =>
+			simulateBackgroundStep(squads, new Map(), fx, createRng(seed));
+		return {
+			squads,
+			league: run(fixtures),
+			cup: run(withKnockout(fixtures, knockout)),
+		};
+	};
+
+	it("90 minut jak w lidze; remis to dogrywka (i ewentualnie karne) z wlasnego strumienia", () => {
+		let extra = 0;
+		let shootouts = 0;
+		for (let seed = 1; seed <= 300; seed++) {
+			const { squads, league, cup } = pair({}, seed);
+			for (const [i, m] of cup.matches.entries()) {
+				const base = league.matches[i];
+				if (!base) throw new Error();
+				expect(base.extraTime).toBe(false);
+				expect(m.goals.filter((g) => g.minute <= 90)).toEqual(base.goals);
+				expect(m.extraTime).toBe(base.homeGoals === base.awayGoals);
+				const late = m.goals.filter((g) => g.minute > 90);
+				expect(late.every((g) => g.minute <= 120)).toBe(true);
+				expect(m.goals.filter((g) => g.side === "home")).toHaveLength(
+					m.homeGoals,
+				);
+				expect(m.goals.filter((g) => g.side === "away")).toHaveLength(
+					m.awayGoals,
+				);
+				expect(m.penalties !== undefined).toBe(
+					m.extraTime && m.homeGoals === m.awayGoals,
+				);
+				if (m.penalties) {
+					shootouts++;
+					expect(m.penalties.home).not.toBe(m.penalties.away);
+				}
+				// Only the form depends on the final result.
+				const result =
+					m.penalties || m.homeGoals === m.awayGoals
+						? 0
+						: Math.sign(m.homeGoals - m.awayGoals);
+				for (const [clubId, sign] of [
+					[m.fixture.homeClubId, result],
+					[m.fixture.awayClubId, 0 - result],
+				] as const) {
+					for (const id of ids(squads.get(clubId))) {
+						const a = league.states.get(id);
+						const b = cup.states.get(id);
+						expect({ ...b, form: 0 }).toEqual({ ...a, form: 0 });
+					}
+					const starter = squads.get(clubId)?.[0]?.playerId ?? 0;
+					const form = cup.states.get(starter)?.form ?? 0;
+					// Fresh states: the club's first player starts.
+					expect(Math.sign(form)).toBe(sign);
+				}
+				if (m.extraTime) extra++;
+			}
+		}
+		expect(extra).toBeGreaterThan(0);
+		expect(shootouts).toBeGreaterThan(0);
+	});
+
+	it("deterministycznie dla tego samego rng i fixtureId", () => {
+		const { squads, fixtures } = world();
+		for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+			const run = () =>
+				simulateBackgroundStep(
+					squads,
+					new Map(),
+					withKnockout(fixtures),
+					createRng(seed),
+				);
+			expect(run().matches).toEqual(run().matches);
+		}
+	});
+
+	it("rewanz: o dogrywce decyduje suma z pierwszym meczem", () => {
+		const firstLeg = { home: 0, away: 1 };
+		let extra = 0;
+		for (let seed = 1; seed <= 100; seed++) {
+			const { league, cup } = pair({ firstLeg }, seed);
+			for (const [i, m] of cup.matches.entries()) {
+				const base = league.matches[i];
+				if (!base) throw new Error();
+				expect(m.extraTime).toBe(base.homeGoals - base.awayGoals === 1);
+				if (m.extraTime) extra++;
+			}
+		}
+		expect(extra).toBeGreaterThan(0);
+	});
+
+	it("karne po rewanzu z wygrana w tym meczu: forma w tle jak po remisie", () => {
+		let found = 0;
+		for (let seed = 1; seed <= 600; seed++) {
+			const { squads, cup } = pair({ firstLeg: { home: 0, away: 1 } }, seed);
+			for (const m of cup.matches) {
+				if (!m.penalties || m.homeGoals === m.awayGoals) continue;
+				found++;
+				for (const clubId of [m.fixture.homeClubId, m.fixture.awayClubId]) {
+					const starter = squads.get(clubId)?.[0]?.playerId ?? 0;
+					expect(cup.states.get(starter)?.form).toBe(0);
+				}
+			}
+		}
+		expect(found).toBeGreaterThan(0);
+	});
+
+	it("neutralne boisko w tle jak model bez przewagi gospodarza", () => {
+		const { squads, fixtures } = world();
+		const flat = { ...MATCH_MODEL, homeAdvantage: 0 };
+		for (let seed = 1; seed <= 40; seed++) {
+			const run = (fx: (Fixture & { model?: typeof flat })[]) =>
+				simulateBackgroundStep(squads, new Map(), fx, createRng(seed)).matches;
+			const score = (m: ReturnType<typeof run>) =>
+				m.map((x) => [x.homeGoals, x.awayGoals, x.penalties, x.goals]);
+			expect(score(run(withKnockout(fixtures, { neutral: true })))).toEqual(
+				score(run(withKnockout(fixtures).map((f) => ({ ...f, model: flat })))),
+			);
+		}
+	});
+
+	it("prepareRound: mecz gracza dostaje knockout w setupie, tlo bez zmiany rng", () => {
+		const { squads, fixtures } = world();
+		const run = (fx: Fixture[]) =>
+			prepareRound(squads, new Map(), fx, 3, null, createRng(77));
+		const league = run(fixtures);
+		const cup = run(withKnockout(fixtures));
+		expect(cup.setup.knockout).toEqual({});
+		expect(league.setup).not.toHaveProperty("knockout");
+		expect(cup.seed).toBe(league.seed);
 	});
 });

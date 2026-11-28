@@ -311,7 +311,12 @@
 			"sub": "Zmiana ({team}): {playerIn} za {playerOut}{by, select, ai { (automatyczna)} other {}}",
 			"tactic": "Zmiana taktyki ({team}): {formation}, {style}",
 			"halfTime": "Koniec pierwszej połowy",
-			"fullTime": "Koniec meczu"
+			"fullTime": "Koniec meczu",
+			"extraTimeStart": "Dogrywka",
+			"extraTimeHalf": "Koniec pierwszej połowy dogrywki",
+			"extraTimeEnd": "Koniec dogrywki",
+			"penalty": "Rzut karny w serii: {player} ({team})",
+			"shootoutEnd": "Serię rzutów karnych wygrywa {team}"
 		},
 		"subOut": "Schodzi",
 		"subIn": "Wchodzi",

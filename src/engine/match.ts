@@ -29,6 +29,22 @@ export const MATCH_MODEL: MatchModel = {
 
 export type Ratings = { attack: number; defense: number };
 
+/** Length of extra time (30 minutes) as a share of the 90-minute match. */
+export const EXTRA_TIME_SHARE = 1 / 3;
+
+/** The model of extra time: expected goals of the match x EXTRA_TIME_SHARE. */
+export function extraTimeModel(model: MatchModel): MatchModel {
+	return {
+		...model,
+		logBaseGoals: model.logBaseGoals + Math.log(EXTRA_TIME_SHARE),
+	};
+}
+
+/** The model on a neutral pitch: no home advantage. */
+export function neutralModel(model: MatchModel): MatchModel {
+	return { ...model, homeAdvantage: 0 };
+}
+
 /** Goals from one side's attack against the other's defense; attack = defense = strength is the strength-gap model. */
 export function expectedGoalsRatings(
 	home: Ratings,

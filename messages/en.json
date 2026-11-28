@@ -311,7 +311,12 @@
 			"sub": "Substitution ({team}): {playerIn} on for {playerOut}{by, select, ai { (automatic)} other {}}",
 			"tactic": "Tactics change ({team}): {formation}, {style}",
 			"halfTime": "Half time",
-			"fullTime": "Full time"
+			"fullTime": "Full time",
+			"extraTimeStart": "Extra time",
+			"extraTimeHalf": "Half time of extra time",
+			"extraTimeEnd": "End of extra time",
+			"penalty": "Shootout penalty: {player} ({team})",
+			"shootoutEnd": "{team} win the penalty shootout"
 		},
 		"subOut": "Off",
 		"subIn": "On",

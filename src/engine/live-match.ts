@@ -1,15 +1,20 @@
 // Live match minute by minute: a deterministic replay of (setup, seed, changes) up to a minute,
 // with an AI coach, in-match fatigue, player events and goals thinned against the kickoff score.
+// A knockout match that is level after 90' goes on to extra time and, if still level, penalties.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
 import type { PlayerAttributes } from "./attributes";
 import {
+	EXTRA_TIME_SHARE,
 	expectedGoalsRatings,
+	extraTimeModel,
 	MATCH_MODEL,
 	type MatchModel,
+	neutralModel,
 	type Ratings,
 	simulateMatchRatings,
 } from "./match";
+import { penaltyShootout, type Shootout } from "./penalties";
 import {
 	applyLiveOutcome,
 	drawInjuryDuration,
@@ -48,7 +53,7 @@ export type LiveModel = {
 	aiFatigueSubs: number;
 	/** A fatigue substitution needs the bench player to be better by more than this many points. */
 	aiSubMargin: number;
-	/** Substitutions per side per match. */
+	/** Substitutions per side per match; one more in extra time. */
 	maxSubs: number;
 	/** Bench size of an AI lineup. */
 	benchSize: number;
@@ -89,6 +94,17 @@ export type LiveTeam = {
 	bench: PlayerAttributes[];
 };
 
+/**
+ * A match that has to produce a winner (final) or the second leg of a two-legged tie: level after
+ * 90' (on aggregate) means extra time, level after 120' means penalties.
+ */
+export type Knockout = {
+	/** Goals of THIS match's home and away club in the first leg; missing = a single match. */
+	firstLeg?: { home: number; away: number };
+	/** Neutral pitch: no home advantage. */
+	neutral?: boolean;
+};
+
 export type LiveSetup = {
 	round: number;
 	/** The side the user coaches; null = AI coaches both sides (calibration, tests). */
@@ -105,7 +121,28 @@ export type LiveSetup = {
 	 * `model.match` (rows stored before it played MATCH_MODEL).
 	 */
 	matchModel?: MatchModel;
+	/** Missing = a league match: 90 minutes, any result. */
+	knockout?: Knockout;
 };
+
+/** True when `score` (with the first leg, if any) leaves the tie level. */
+export function isLevel(
+	knockout: Knockout,
+	score: { home: number; away: number },
+): boolean {
+	const first = knockout.firstLeg ?? { home: 0, away: 0 };
+	return score.home + first.home === score.away + first.away;
+}
+
+/** Last minute of the match given the score after 90': 120 for a knockout match still level. */
+export function endMinuteOf(
+	setup: Pick<LiveSetup, "knockout">,
+	score90: { home: number; away: number },
+): typeof FULL_TIME | typeof EXTRA_TIME_END {
+	return setup.knockout && isLevel(setup.knockout, score90)
+		? EXTRA_TIME_END
+		: FULL_TIME;
+}
 
 /**
  * Ratings of both elevens at kickoff (minute 0: value = overall, no fatigue), from the setup's
@@ -174,14 +211,25 @@ export type LiveEventKind =
 	| "sub"
 	| "tactic"
 	| "half-time"
-	| "full-time";
+	/** End of a match decided in 90 minutes. */
+	| "full-time"
+	/** Minute 90 of a match going to extra time (instead of full-time). */
+	| "extraTimeStart"
+	| "extraTimeHalf"
+	| "extraTimeEnd"
+	/** One kick of the shootout (minute 120). */
+	| "penalty"
+	| "shootoutEnd";
 
 export type LiveEvent = {
 	minute: number;
-	/** null for half-time / full-time. */
+	/** null for the period markers (half-time, full-time, extraTime...); shootoutEnd: the winner. */
 	side: Side | null;
 	kind: LiveEventKind;
-	/** Scorer, carded or injured player, player going off (sub); null for half-time / full-time / tactic. */
+	/**
+	 * Scorer, carded or injured player, player going off (sub), penalty taker; null for the period
+	 * markers, tactic and shootoutEnd.
+	 */
 	playerId: number | null;
 	/** Player coming on (sub). */
 	inPlayerId?: number;
@@ -189,6 +237,10 @@ export type LiveEvent = {
 	by?: "player" | "ai";
 	formation?: FormationId;
 	style?: Style;
+	/** penalty: goal or miss. */
+	scored?: boolean;
+	/** penalty: shootout score after this kick; shootoutEnd: the final one. */
+	penalties?: { home: number; away: number };
 };
 
 export type LiveSlot = {
@@ -214,6 +266,10 @@ export type LiveOutcome = {
 	players: LivePlayerOutcome[];
 	/** Player ids who were on the pitch, home first. */
 	played: number[];
+	/** The match went to extra time (120 minutes). */
+	extraTime: boolean;
+	/** Shootout score; missing = no shootout. */
+	penalties?: { home: number; away: number };
 };
 
 export type LiveSideView = {
@@ -240,7 +296,9 @@ export type LiveResult = {
 };
 
 export const FULL_TIME = 90;
+export const EXTRA_TIME_END = 120;
 const HALF_TIME = 45;
+const EXTRA_TIME_HALF = 105;
 
 // --- rng sub-streams ---------------------------------------------------------------------
 
@@ -248,6 +306,12 @@ const STREAM_SCORE = 1;
 const STREAM_GOALS = 2;
 const STREAM_EXTRA = 3;
 const STREAM_PLAYER = 4;
+// Extra time and penalties draw only from their own streams: minutes 1..90 do not change.
+const STREAM_SCORE_ET = 5;
+const STREAM_GOALS_ET = 6;
+const STREAM_EXTRA_ET = 7;
+const STREAM_PLAYER_ET = 8;
+const STREAM_PENS = 9;
 
 function mix(h: number, x: number): number {
 	let v = Math.imul(h ^ (x >>> 0), 0x9e3779b1);
@@ -271,9 +335,9 @@ const streamOf = (seed: number, ...keys: number[]): Rng =>
 
 const sideKey = (side: Side) => (side === "home" ? 0 : 1);
 
-/** Minute uniform in (from, 90]. */
-const minuteAfter = (from: number, u: number) =>
-	from + 1 + Math.floor(u * (FULL_TIME - from));
+/** Minute uniform in (from, end]. */
+const minuteAfter = (from: number, u: number, end: number = FULL_TIME) =>
+	from + 1 + Math.floor(u * (end - from));
 
 // --- AI lineup ------------------------------------------------------------------------------
 
@@ -353,15 +417,22 @@ class Replay {
 	readonly home: SideState;
 	readonly away: SideState;
 	readonly goals: { home: GoalCandidate[]; away: GoalCandidate[] };
-	/** setup.matchModel ?? model.match. */
+	/** setup.matchModel ?? model.match; without home advantage on a neutral pitch. */
 	readonly match: MatchModel;
+	/** Minute being replayed (0 = kickoff). */
+	minute = 0;
+	/** Last minute of the match; known from minute 90 on (FULL_TIME before it). */
+	end: typeof FULL_TIME | typeof EXTRA_TIME_END = FULL_TIME;
+	/** Result of the penalties, set at the end of minute 120 of a tie still level. */
+	shootout?: Shootout;
 
 	constructor(
 		readonly setup: LiveSetup,
 		readonly seed: number,
 		readonly model: LiveModel,
 	) {
-		this.match = setup.matchModel ?? model.match;
+		const match = setup.matchModel ?? model.match;
+		this.match = setup.knockout?.neutral ? neutralModel(match) : match;
 		for (const team of [setup.home, setup.away]) {
 			for (const p of [...team.eleven, ...team.bench]) {
 				if (!p) continue;
@@ -390,6 +461,21 @@ class Replay {
 			home: this.candidates("home", kickoff.homeGoals, lambda0.home),
 			away: this.candidates("away", kickoff.awayGoals, lambda0.away),
 		};
+		if (setup.knockout) {
+			// Extra time, drawn like the 90 minutes with λ x 30/90; used only if the match gets there.
+			const extra = simulateMatchRatings(
+				r0home,
+				r0away,
+				streamOf(seed, STREAM_SCORE_ET),
+				extraTimeModel(this.match),
+			);
+			this.goals.home.push(
+				...this.extraTimeCandidates("home", extra.homeGoals, lambda0.home),
+			);
+			this.goals.away.push(
+				...this.extraTimeCandidates("away", extra.awayGoals, lambda0.away),
+			);
+		}
 	}
 
 	private sideState(side: Side, team: LiveTeam): SideState {
@@ -415,22 +501,58 @@ class Replay {
 
 	/** Kickoff goals (minute, keep uniform, scorer uniform) plus extra candidates, from the side's streams. */
 	private candidates(side: Side, n: number, lambda0: number): GoalCandidate[] {
+		return this.drawCandidates(
+			n,
+			Math.max(0, this.model.extraCap - 1) * lambda0,
+			streamOf(this.seed, STREAM_GOALS, sideKey(side)),
+			streamOf(this.seed, STREAM_EXTRA, sideKey(side)),
+			0,
+			FULL_TIME,
+		);
+	}
+
+	/** The same for the goals of extra time, in (90, 120]; `lambda0` is the 90-minute one. */
+	private extraTimeCandidates(
+		side: Side,
+		n: number,
+		lambda0: number,
+	): GoalCandidate[] {
+		return this.drawCandidates(
+			n,
+			Math.max(0, this.model.extraCap - 1) * lambda0 * EXTRA_TIME_SHARE,
+			streamOf(this.seed, STREAM_GOALS_ET, sideKey(side)),
+			streamOf(this.seed, STREAM_EXTRA_ET, sideKey(side)),
+			FULL_TIME,
+			EXTRA_TIME_END,
+		);
+	}
+
+	/** `n` goals from `g` and Poisson(`extraRate`) extra candidates from `e`, in (from, to]. */
+	private drawCandidates(
+		n: number,
+		extraRate: number,
+		g: Rng,
+		e: Rng,
+		from: number,
+		to: number,
+	): GoalCandidate[] {
 		const out: GoalCandidate[] = [];
-		const g = streamOf(this.seed, STREAM_GOALS, sideKey(side));
 		for (let i = 0; i < n; i++) {
-			const minute = minuteAfter(0, g());
+			const minute = minuteAfter(from, g(), to);
 			out.push({ minute, u: g(), w: g(), extra: false });
 		}
-		const e = streamOf(this.seed, STREAM_EXTRA, sideKey(side));
-		const extras = poisson(e, Math.max(0, this.model.extraCap - 1) * lambda0);
+		const extras = poisson(e, extraRate);
 		for (let i = 0; i < extras; i++) {
-			const minute = minuteAfter(0, e());
+			const minute = minuteAfter(from, e(), to);
 			out.push({ minute, u: e(), w: e(), extra: true });
 		}
 		return out.sort((a, b) => a.minute - b.minute);
 	}
 
-	/** Player comes on at `minute` (0 = kickoff): draws his events for (minute, 90] from his own stream. */
+	/**
+	 * Player comes on at `minute` (0 = kickoff): draws his events for (minute, 90] from his own
+	 * stream, and in a knockout match those of extra time from another one.
+	 */
 	private enter(playerId: number, minute: number) {
 		const player = this.players.get(playerId);
 		if (!player) return;
@@ -455,6 +577,7 @@ class Replay {
 		}
 		if (t.secondYellow === undefined && uRed < p.red * share) t.red = mRed;
 		if (uInjury < p.injury * share) t.injury = mInjury;
+		if (this.setup.knockout) this.drawExtraTimeEvents(playerId, p, t);
 		for (const m of [t.yellow, t.secondYellow, t.red, t.injury]) {
 			if (m !== undefined) this.eventMinutes.add(m);
 		}
@@ -465,6 +588,54 @@ class Replay {
 			red: "none",
 			injured: 0,
 		});
+	}
+
+	/**
+	 * Events of the player's part of extra time, added to the empty fields of his timeline. A player
+	 * already booked in the 90 minutes can only get a second yellow, not a new first one.
+	 */
+	private drawExtraTimeEvents(
+		playerId: number,
+		p: ReturnType<typeof eventProbabilities>,
+		t: Timeline,
+	) {
+		const from = Math.max(t.entry, FULL_TIME);
+		const share = (EXTRA_TIME_END - from) / FULL_TIME;
+		if (share <= 0) return;
+		const rng = streamOf(this.seed, STREAM_PLAYER_ET, playerId);
+		const uYellow = rng();
+		const uSecond = rng();
+		const uRed = rng();
+		const uInjury = rng();
+		const mYellow = minuteAfter(from, rng(), EXTRA_TIME_END);
+		const uSecondMinute = rng();
+		const mRed = minuteAfter(from, rng(), EXTRA_TIME_END);
+		const mInjury = minuteAfter(from, rng(), EXTRA_TIME_END);
+		const injuryLength = drawInjuryDuration(rng, this.model.state);
+		if (t.yellow !== undefined) {
+			if (
+				t.secondYellow === undefined &&
+				uSecond < p.secondYellowShare * share
+			) {
+				t.secondYellow = mYellow;
+			}
+		} else if (uYellow < p.yellow * share) {
+			t.yellow = mYellow;
+			if (uSecond < p.secondYellowShare && mYellow < EXTRA_TIME_END) {
+				t.secondYellow = minuteAfter(mYellow, uSecondMinute, EXTRA_TIME_END);
+			}
+		}
+		if (
+			t.secondYellow === undefined &&
+			t.red === undefined &&
+			uRed < p.red * share
+		) {
+			t.red = mRed;
+		}
+		if (t.injury === undefined && uInjury < p.injury * share) {
+			t.injury = mInjury;
+			t.injuryLength = injuryLength;
+		}
 	}
 
 	private fitnessOf(playerId: number): number {
@@ -629,8 +800,18 @@ class Replay {
 		}
 	}
 
+	/** maxSubs, plus one in minutes 91-119 of a match that went to extra time. */
+	private subsLimit(): number {
+		const inExtraTime =
+			this.end === EXTRA_TIME_END &&
+			this.minute > FULL_TIME &&
+			this.minute < EXTRA_TIME_END;
+		return this.model.maxSubs + (inExtraTime ? 1 : 0);
+	}
+
+	/** Substitutions the side can still make at the replayed minute. */
 	subsLeft(s: SideState): number {
-		return Math.max(0, this.model.maxSubs - s.subsUsed);
+		return Math.max(0, this.subsLimit() - s.subsUsed);
 	}
 
 	/** Bench player with the best value in the slot (ties by bench order). */
@@ -694,7 +875,7 @@ class Replay {
 		if (
 			!s.ai ||
 			minute < this.model.aiSubFrom ||
-			minute >= FULL_TIME ||
+			minute >= this.end ||
 			s.aiFatigueSubs >= this.model.aiFatigueSubs ||
 			this.subsLeft(s) === 0 ||
 			minute - s.lastAiSub < this.model.aiSubGap
@@ -726,7 +907,7 @@ class Replay {
 	check(change: LiveChange, minute: number): LiveChangeError | null {
 		const side = this.setup.userSide;
 		if (side === null) return { code: "notCoaching" };
-		if (minute >= FULL_TIME) return { code: "matchOver" };
+		if (minute >= this.end) return { code: "matchOver" };
 		const s = this.sideOf(side);
 		if (s.ai) return { code: "aiInCharge" };
 		if (change.kind === "takeover") return null;
@@ -743,7 +924,7 @@ class Replay {
 			return { code: "subInNotOnBench" };
 		}
 		if (this.subsLeft(s) === 0) {
-			return { code: "subsLimit", params: { max: this.model.maxSubs } };
+			return { code: "subsLimit", params: { max: this.subsLimit() } };
 		}
 		return null;
 	}
@@ -824,21 +1005,78 @@ class Replay {
 		return best && { index: best.index, id: best.id };
 	}
 
-	/** Replays minutes 1..upto; changes are applied at the end of their minute (0 = before kickoff). */
+	/** The shootout of a tie still level after 120', one event per kick. */
+	private penalties() {
+		const takers = (s: SideState) =>
+			s.slots.flatMap((slot) => {
+				const p =
+					slot.playerId === null ? undefined : this.players.get(slot.playerId);
+				return p ? [p] : [];
+			});
+		const keeper = (s: SideState) => {
+			const id = s.slots.find((slot) => slot.role === "GK")?.playerId;
+			return (
+				(id === null || id === undefined ? null : this.players.get(id)) ?? null
+			);
+		};
+		const shootout = penaltyShootout(
+			streamOf(this.seed, STREAM_PENS),
+			takers(this.home),
+			takers(this.away),
+			keeper(this.home),
+			keeper(this.away),
+		);
+		const running = { home: 0, away: 0 };
+		for (const kick of shootout.kicks) {
+			if (kick.scored) running[kick.side]++;
+			this.push({
+				minute: EXTRA_TIME_END,
+				side: kick.side,
+				kind: "penalty",
+				playerId: kick.playerId,
+				scored: kick.scored,
+				penalties: { ...running },
+			});
+		}
+		this.shootout = shootout;
+		this.push({
+			minute: EXTRA_TIME_END,
+			side: shootout.home > shootout.away ? "home" : "away",
+			kind: "shootoutEnd",
+			playerId: null,
+			penalties: { ...running },
+		});
+	}
+
+	private marker(kind: LiveEventKind) {
+		this.push({ minute: this.minute, side: null, kind, playerId: null });
+	}
+
+	/**
+	 * Replays minutes 1..upto (never past the end of the match); changes are applied at the end of
+	 * their minute (0 = before kickoff). The end is fixed by the score of minute 90, which later
+	 * changes cannot alter, so partial and full replays agree on it.
+	 */
 	run(changes: LiveChange[], upto: number) {
 		const byMinute = (m: number) => changes.filter((c) => c.minute === m);
 		for (const c of byMinute(0)) this.apply(c, 0);
-		for (let m = 1; m <= upto; m++) {
+		for (let m = 1; m <= Math.min(upto, this.end); m++) {
+			this.minute = m;
 			this.goalsAt(m);
+			if (m === FULL_TIME) this.end = endMinuteOf(this.setup, this.score);
 			this.playerEventsAt(m);
 			for (const c of byMinute(m)) this.apply(c, m);
 			this.aiFatigueSubAt(this.home, m);
 			this.aiFatigueSubAt(this.away, m);
-			if (m === HALF_TIME) {
-				this.push({ minute: m, side: null, kind: "half-time", playerId: null });
-			}
+			if (m === HALF_TIME) this.marker("half-time");
 			if (m === FULL_TIME) {
-				this.push({ minute: m, side: null, kind: "full-time", playerId: null });
+				this.marker(this.end === FULL_TIME ? "full-time" : "extraTimeStart");
+			}
+			if (m === EXTRA_TIME_HALF) this.marker("extraTimeHalf");
+			if (m === EXTRA_TIME_END) {
+				this.marker("extraTimeEnd");
+				const { knockout } = this.setup;
+				if (knockout && isLevel(knockout, this.score)) this.penalties();
 			}
 		}
 	}
@@ -851,7 +1089,7 @@ class Replay {
 				value:
 					slot.playerId === null
 						? 0
-						: this.value(slot.playerId, Math.min(minute, FULL_TIME)),
+						: this.value(slot.playerId, Math.min(minute, this.end)),
 			})),
 			tactic: s.tactic,
 			bench: [...s.bench],
@@ -863,6 +1101,8 @@ class Replay {
 
 	outcome(): LiveOutcome {
 		const result = (side: Side) => {
+			// A match decided on penalties counts as a draw for the form.
+			if (this.shootout) return "draw";
 			const own = this.score[side];
 			const other = this.score[side === "home" ? "away" : "home"];
 			return own > other ? "win" : own === other ? "draw" : "loss";
@@ -875,12 +1115,18 @@ class Replay {
 				if (!p) continue;
 				const log = this.logs.get(p.playerId);
 				if (!log) continue;
-				const minutes = (log.exit ?? FULL_TIME) - log.entry;
+				const minutes = (log.exit ?? this.end) - log.entry;
 				if (minutes <= 0) continue;
 				const before = this.setup.states[p.playerId] ?? freshState();
 				const after = applyLiveOutcome(
 					before,
-					{ yellow: log.yellow, red: log.red, injured: log.injured, minutes },
+					{
+						yellow: log.yellow,
+						red: log.red,
+						injured: log.injured,
+						minutes,
+						matchEnd: this.end,
+					},
 					this.setup.round,
 					this.model.state,
 					this.setup.totalRounds ?? 38,
@@ -897,7 +1143,16 @@ class Replay {
 				played.push(p.playerId);
 			}
 		}
-		return { players, played };
+		return {
+			players,
+			played,
+			extraTime: this.end === EXTRA_TIME_END,
+			...(this.shootout
+				? {
+						penalties: { home: this.shootout.home, away: this.shootout.away },
+					}
+				: {}),
+		};
 	}
 }
 
@@ -915,7 +1170,8 @@ function replay(
 	model: LiveModel,
 ): Replay {
 	const r = new Replay(setup, seed, model);
-	const minute = Math.max(0, Math.min(FULL_TIME, Math.floor(upto)));
+	const last = setup.knockout ? EXTRA_TIME_END : FULL_TIME;
+	const minute = Math.max(0, Math.min(last, Math.floor(upto)));
 	r.run(
 		sortedChanges(changes).filter((c) => c.minute <= minute),
 		minute,
@@ -924,9 +1180,10 @@ function replay(
 }
 
 /**
- * The live match at the end of minute `uptoMinute` (0 = before kickoff, 90 = full time). Pure:
- * the same setup, seed and changes always give the same timeline, and a change at minute m
- * never alters events up to m (separate rng sub-streams per side and player).
+ * The live match at the end of minute `uptoMinute` (0 = before kickoff, endMinuteOf = full time:
+ * 90, or 120 for a knockout match level after 90'; later minutes are cut to it). Pure: the same
+ * setup, seed and changes always give the same timeline, and a change at minute m never alters
+ * events up to m (separate rng sub-streams per side and player).
  */
 export function playLive(
 	setup: LiveSetup,
@@ -936,11 +1193,11 @@ export function playLive(
 	model: LiveModel = LIVE_MODEL,
 ): LiveResult {
 	const r = replay(setup, seed, changes, uptoMinute, model);
-	const minute = Math.max(0, Math.min(FULL_TIME, Math.floor(uptoMinute)));
-	const lambda = r.lambdas(Math.min(FULL_TIME, minute + 1));
+	const { minute } = r;
+	const lambda = r.lambdas(Math.min(r.end, minute + 1));
 	const home = r.sideView(r.home, minute, lambda.home);
 	const away = r.sideView(r.away, minute, lambda.away);
-	const finished = minute >= FULL_TIME;
+	const finished = minute >= r.end;
 	return {
 		minute,
 		events: r.events,
@@ -955,7 +1212,8 @@ export function playLive(
 
 /**
  * Validates a change of the user's side at the current server minute (= change.minute, 0..89,
- * not before the last change). Errors are codes with params; the UI translates them.
+ * or ..119 in a match that went to extra time; not before the last change). Errors are codes with
+ * params; the UI translates them.
  */
 export function validateChange(
 	setup: LiveSetup,
@@ -964,10 +1222,11 @@ export function validateChange(
 	change: LiveChange,
 	model: LiveModel = LIVE_MODEL,
 ): { ok: true } | { ok: false; error: LiveChangeError } {
+	// A knockout match may end at 90 too: check() rejects that after the replay.
 	if (
 		!Number.isInteger(change.minute) ||
 		change.minute < 0 ||
-		change.minute >= FULL_TIME
+		change.minute >= (setup.knockout ? EXTRA_TIME_END : FULL_TIME)
 	) {
 		return { ok: false, error: { code: "matchOver" } };
 	}
@@ -995,10 +1254,11 @@ export function injuryAutoSubs(
 	const side = setup.userSide;
 	if (side === null) return changes;
 	let current = sortedChanges(changes);
-	const to = Math.min(FULL_TIME, toMinute);
 	const skipped = new Set<number>();
 	for (let guard = 0; guard < 2 * model.maxSubs + 2; guard++) {
-		const r = replay(setup, seed, current, to, model);
+		const r = replay(setup, seed, current, toMinute, model);
+		// The end of the match depends on the changes before minute 90, so on the subs added here.
+		const to = Math.min(r.end, toMinute);
 		const injuries = r.events.filter(
 			(e) =>
 				e.kind === "injury" &&
@@ -1052,18 +1312,23 @@ export function scorerWeight(attack: number, role: Role): number {
 	return (attack + 1) * TACTICS_MODEL.roleWeights[role].attack;
 }
 
-/** Score of a finished background-style match spread over minutes 1..90 (sorted), from `rng`. */
+/**
+ * Score of a finished background-style match spread over minutes (from, end] (sorted; default
+ * 1..90), from `rng`.
+ */
 export function goalMinutes(
 	homeGoals: number,
 	awayGoals: number,
 	rng: Rng,
+	from = 0,
+	end: number = FULL_TIME,
 ): { minute: number; side: Side }[] {
 	const out: { minute: number; side: Side }[] = [];
 	for (let i = 0; i < homeGoals; i++) {
-		out.push({ minute: minuteAfter(0, rng()), side: "home" });
+		out.push({ minute: minuteAfter(from, rng(), end), side: "home" });
 	}
 	for (let i = 0; i < awayGoals; i++) {
-		out.push({ minute: minuteAfter(0, rng()), side: "away" });
+		out.push({ minute: minuteAfter(from, rng(), end), side: "away" });
 	}
 	return out.sort((a, b) => a.minute - b.minute);
 }

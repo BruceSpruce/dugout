@@ -102,6 +102,16 @@ function eventText(
 			return t("event.halfTime");
 		case "full-time":
 			return t("event.fullTime");
+		case "extraTimeStart":
+			return t("event.extraTimeStart");
+		case "extraTimeHalf":
+			return t("event.extraTimeHalf");
+		case "extraTimeEnd":
+			return t("event.extraTimeEnd");
+		case "penalty":
+			return t("event.penalty", { player, team: sideName });
+		case "shootoutEnd":
+			return t("event.shootoutEnd", { team: sideName });
 	}
 }
 

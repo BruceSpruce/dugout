@@ -705,7 +705,10 @@ export function nextPosition(
 }
 
 /** A match of a finished round as the coach points read it. */
-export type FinishedMatch = Omit<PointsMatch, "competitionSeasonId"> & {
+export type FinishedMatch = Omit<
+	PointsMatch,
+	"competitionSeasonId" | "playoff"
+> & {
 	/** Null for the user's match: the row does not store it (it is the home club's competition). */
 	competitionSeasonId: number | null;
 };

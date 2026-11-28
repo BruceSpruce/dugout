@@ -1,12 +1,17 @@
 // One round of the game with the user's match played live: setup of the live match (AI rival),
-// background matches played as in the batch season, and the state after the round.
+// background matches played as in the batch season (knockout ones with extra time and penalties),
+// and the state after the round.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
 import type { PlayerAttributes } from "./attributes";
 import {
 	aiLiveTeam,
 	deriveSeed,
+	EXTRA_TIME_END,
+	FULL_TIME,
 	goalMinutes,
+	isLevel,
+	type Knockout,
 	LIVE_MODEL,
 	type LiveModel,
 	type LiveSetup,
@@ -14,8 +19,15 @@ import {
 	type Side,
 	scorerWeight,
 } from "./live-match";
-import { type MatchModel, type Ratings, simulateMatchRatings } from "./match";
-import type { PlayerState } from "./player-state";
+import {
+	extraTimeModel,
+	type MatchModel,
+	neutralModel,
+	type Ratings,
+	simulateMatchRatings,
+} from "./match";
+import { penaltyShootout } from "./penalties";
+import { type PlayerState, updateForm } from "./player-state";
 import { createRng, type Rng } from "./rng";
 import {
 	afterClubMatch,
@@ -42,17 +54,24 @@ export type RoundOptions = {
 /**
  * A fixture of the round. In a world step the fixtures of several leagues play together: each one
  * carries its league's match model and rounds (missing = the call's `model.match` and
- * `options.totalRounds`); `round` is the fixture's own league round.
+ * `options.totalRounds`); `round` is the fixture's own league round. A knockout fixture carries
+ * `knockout` (and `fixtureId`, which keys the draws of its extra time and penalties).
  */
 export type RoundFixture = SeasonFixture & {
 	model?: MatchModel;
 	totalRounds?: number;
+	fixtureId?: number;
+	knockout?: Knockout;
 };
 
 export type BackgroundMatch<F extends SeasonFixture = SeasonFixture> = {
 	fixture: F;
+	/** Goals after 90 or 120 minutes (without the shootout). */
 	homeGoals: number;
 	awayGoals: number;
+	extraTime: boolean;
+	/** Shootout score; missing = no shootout. */
+	penalties?: { home: number; away: number };
 	/** Ratings of both elevens at kickoff (before the match; for the coach points). */
 	ratings: { home: Ratings; away: Ratings };
 	/** Goal minutes for the live ticker, sorted; scorer from the side's eleven (null = empty eleven). */
@@ -61,6 +80,8 @@ export type BackgroundMatch<F extends SeasonFixture = SeasonFixture> = {
 
 /** Key of the scorer sub-stream of the live seed (kept apart from the live match streams). */
 const SCORERS_KEY = 0x5c0e;
+/** Key of the extra time and penalties sub-stream of a background knockout match. */
+const KO_KEY = 0x40c0;
 
 /** Scorer from the eleven in slot order, weighted like the live match (scorerWeight). */
 function pickScorer(
@@ -110,6 +131,17 @@ type Elevens = {
 	away: { picked: (PlayerAttributes | null)[]; tactic: Tactic };
 };
 
+/** What the extra time of a background knockout match needs, taken at its 90 minutes. */
+type KnockoutPlay = {
+	knockout: Knockout;
+	/** Key of the match in the KO sub-stream. */
+	key: number;
+	/** Match model of the 90 minutes (neutral pitch applied). */
+	model: MatchModel;
+	/** Form of both lineups before the match, home first. */
+	formBefore: { home: [number, number][]; away: [number, number][] };
+};
+
 /**
  * One background match exactly like a batch round (prepareClubRound -> simulateMatchRatings ->
  * afterClubMatch home then away) on the fixture's own round, match model and rounds; `next` is
@@ -124,7 +156,11 @@ function playBackground<F extends RoundFixture>(
 	model: LiveModel,
 	tacticOf: (clubId: number) => Tactic,
 	defaultTotalRounds: number,
-): { match: BackgroundMatch<F>; elevens: Elevens } {
+): {
+	match: BackgroundMatch<F>;
+	elevens: Elevens;
+	knockout: KnockoutPlay | null;
+} {
 	const totalRounds = f.totalRounds ?? defaultTotalRounds;
 	const sides = [f.homeClubId, f.awayClubId].map((clubId) => {
 		const squad = squads.get(clubId) ?? [];
@@ -142,12 +178,31 @@ function playBackground<F extends RoundFixture>(
 		ReturnType<typeof prepareClubRound>,
 		ReturnType<typeof prepareClubRound>,
 	];
+	const base = f.model ?? model.match;
+	const matchModel = f.knockout?.neutral ? neutralModel(base) : base;
 	const { homeGoals, awayGoals } = simulateMatchRatings(
 		home.ratings,
 		away.ratings,
 		rng,
-		f.model ?? model.match,
+		matchModel,
 	);
+	const formOf = (lineup: PlayerAttributes[]) =>
+		lineup.map((p): [number, number] => [
+			p.playerId,
+			next.get(p.playerId)?.form ?? 0,
+		]);
+	const knockout: KnockoutPlay | null = f.knockout
+		? {
+				knockout: f.knockout,
+				// A club plays once per step, so its id also identifies the match.
+				key: f.fixtureId ?? f.homeClubId,
+				model: matchModel,
+				formBefore: {
+					home: formOf(home.lineup),
+					away: formOf(away.lineup),
+				},
+			}
+		: null;
 	afterClubMatch(
 		home.lineup,
 		originals,
@@ -175,6 +230,7 @@ function playBackground<F extends RoundFixture>(
 			fixture: f,
 			homeGoals,
 			awayGoals,
+			extraTime: false,
 			ratings: { home: home.ratings, away: away.ratings },
 			goals: [],
 		},
@@ -182,7 +238,82 @@ function playBackground<F extends RoundFixture>(
 			home: { picked: home.picked, tactic: tacticOf(f.homeClubId) },
 			away: { picked: away.picked, tactic: tacticOf(f.awayClubId) },
 		},
+		knockout,
 	};
+}
+
+/** Shootout takers and keeper of an eleven in slot order. */
+function shootoutSide(side: Elevens["home"]) {
+	const keeper = FORMATIONS[side.tactic.formation].indexOf("GK");
+	return {
+		takers: side.picked.filter((p) => p !== null),
+		keeper: side.picked[keeper] ?? null,
+	};
+}
+
+/**
+ * Extra time and penalties of a background knockout match level after 90 minutes (on aggregate),
+ * all drawn from the match's own sub-stream of `seed`: goals of the model x 30/90 on the kickoff
+ * ratings with minutes in (90, 120] and scorers, then the shootout if still level. Updates `match`
+ * and sets the form of both lineups from the final result (a shootout counts as a draw).
+ */
+function playExtraTime<F extends SeasonFixture>(
+	match: BackgroundMatch<F>,
+	elevens: Elevens,
+	play: KnockoutPlay,
+	seed: number,
+	states: Map<number, PlayerState>,
+	model: LiveModel,
+): void {
+	const score = () => ({ home: match.homeGoals, away: match.awayGoals });
+	if (!isLevel(play.knockout, score())) return;
+	const rng = createRng(deriveSeed(seed, KO_KEY, play.key));
+	const extra = simulateMatchRatings(
+		match.ratings.home,
+		match.ratings.away,
+		rng,
+		extraTimeModel(play.model),
+	);
+	match.extraTime = true;
+	match.homeGoals += extra.homeGoals;
+	match.awayGoals += extra.awayGoals;
+	const goals = goalMinutes(
+		extra.homeGoals,
+		extra.awayGoals,
+		rng,
+		FULL_TIME,
+		EXTRA_TIME_END,
+	);
+	for (const g of goals) {
+		const eleven = elevens[g.side];
+		match.goals.push({
+			...g,
+			playerId: pickScorer(eleven.picked, eleven.tactic, rng()),
+		});
+	}
+	if (isLevel(play.knockout, score())) {
+		const home = shootoutSide(elevens.home);
+		const away = shootoutSide(elevens.away);
+		const shootout = penaltyShootout(
+			rng,
+			home.takers,
+			away.takers,
+			home.keeper,
+			away.keeper,
+		);
+		match.penalties = { home: shootout.home, away: shootout.away };
+	}
+	for (const side of ["home", "away"] as const) {
+		const own = side === "home" ? match.homeGoals : match.awayGoals;
+		const other = side === "home" ? match.awayGoals : match.homeGoals;
+		const result =
+			match.penalties || own === other ? "draw" : own > other ? "win" : "loss";
+		for (const [playerId, form] of play.formBefore[side]) {
+			const state = states.get(playerId);
+			if (!state) continue;
+			states.set(playerId, updateForm({ ...state, form }, result, model.state));
+		}
+	}
 }
 
 /**
@@ -250,6 +381,7 @@ export function prepareRound<F extends RoundFixture>(
 	const originals = new Map<number, PlayerAttributes>();
 	const background: BackgroundMatch<F>[] = [];
 	const elevens: Elevens[] = [];
+	const knockouts: (KnockoutPlay | null)[] = [];
 	let setup: LiveSetup | null = null;
 
 	for (const f of fixtures) {
@@ -293,6 +425,7 @@ export function prepareRound<F extends RoundFixture>(
 				...(ownTotalRounds !== undefined
 					? { totalRounds: ownTotalRounds }
 					: {}),
+				...(own.knockout ? { knockout: own.knockout } : {}),
 			};
 			continue;
 		}
@@ -308,10 +441,12 @@ export function prepareRound<F extends RoundFixture>(
 		);
 		background.push(played.match);
 		elevens.push(played.elevens);
+		knockouts.push(played.knockout);
 	}
 	// Scorers come from their own sub-stream after `seed`: `rng` is consumed exactly as before
 	// scorers were stored, so results, states and the live seed do not change.
 	const seed = drawGoals(background, elevens, rng);
+	playKnockouts(background, elevens, knockouts, seed, next, model);
 	if (!setup) throw new Error("prepareRound: own fixture not prepared");
 	return { round, fixture: own, setup, seed, background, states: next };
 }
@@ -337,6 +472,7 @@ export function simulateBackgroundStep<F extends RoundFixture>(
 	const originals = new Map<number, PlayerAttributes>();
 	const matches: BackgroundMatch<F>[] = [];
 	const elevens: Elevens[] = [];
+	const knockouts: (KnockoutPlay | null)[] = [];
 	for (const f of fixtures) {
 		const played = playBackground(
 			f,
@@ -350,9 +486,29 @@ export function simulateBackgroundStep<F extends RoundFixture>(
 		);
 		matches.push(played.match);
 		elevens.push(played.elevens);
+		knockouts.push(played.knockout);
 	}
-	drawGoals(matches, elevens, rng);
+	const seed = drawGoals(matches, elevens, rng);
+	playKnockouts(matches, elevens, knockouts, seed, next, model);
 	return { states: next, matches };
+}
+
+/** playExtraTime for the knockout matches of a step, after the draws from the step's `rng`. */
+function playKnockouts<F extends SeasonFixture>(
+	matches: BackgroundMatch<F>[],
+	elevens: Elevens[],
+	knockouts: (KnockoutPlay | null)[],
+	seed: number,
+	states: Map<number, PlayerState>,
+	model: LiveModel,
+): void {
+	matches.forEach((match, i) => {
+		const sides = elevens[i];
+		const play = knockouts[i];
+		if (sides && play) {
+			playExtraTime(match, sides, play, seed, states, model);
+		}
+	});
 }
 
 function userTeam(
