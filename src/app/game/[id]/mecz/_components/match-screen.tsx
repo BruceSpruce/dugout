@@ -5,18 +5,19 @@ import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { EXTRA_TIME_END, FULL_TIME } from "~/engine/live-match";
 import { FORMATIONS, type FormationId, type Style } from "~/engine/tactics";
 import { appErrorOf, type ErrorKey, errorText } from "~/i18n/error-text";
 import { isStyle, STYLE_IDS } from "~/i18n/labels";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { LeagueTable } from "../../_components/league-table";
 import { deltaClass, deltaFormat } from "../../_components/points-format";
+import { revealedEvents, shootoutReveal } from "./shootout";
 
 type MatchView = NonNullable<RouterOutputs["match"]["view"]>;
 type ViewEvent = MatchView["events"][number];
 type ViewSide = MatchView["home"];
 
-const FULL_TIME = 90;
 const FORMATION_IDS = Object.keys(FORMATIONS) as FormationId[];
 const SPEEDS = [1, 2, 4] as const;
 
@@ -39,7 +40,7 @@ const btn =
 const btnActive =
 	"rounded bg-green-500 px-3 py-1.5 text-sm font-bold text-[#071a0e]";
 
-function EventIcon({ kind }: { kind: ViewEvent["kind"] }) {
+function EventIcon({ kind, scored }: Pick<ViewEvent, "kind" | "scored">) {
 	const t = useTranslations("match");
 	switch (kind) {
 		case "goal":
@@ -61,6 +62,12 @@ function EventIcon({ kind }: { kind: ViewEvent["kind"] }) {
 			return <span className="font-bold text-green-300">⇄</span>;
 		case "tactic":
 			return <span className="font-bold text-green-300">T</span>;
+		case "penalty":
+			return scored ? (
+				<span className="font-bold text-green-400">●</span>
+			) : (
+				<span className="font-bold text-red-400">✕</span>
+			);
 		default:
 			return <span className="text-green-200">|</span>;
 	}
@@ -109,19 +116,27 @@ function eventText(
 		case "extraTimeEnd":
 			return t("event.extraTimeEnd");
 		case "penalty":
-			return t("event.penalty", { player, team: sideName });
+			return t("event.penalty", {
+				player,
+				team: sideName,
+				scored: e.scored ? "yes" : "no",
+				home: e.penalties?.home ?? 0,
+				away: e.penalties?.away ?? 0,
+			});
 		case "shootoutEnd":
 			return t("event.shootoutEnd", { team: sideName });
 	}
 }
 
-function Pitch({ side, title }: { side: ViewSide; title: string }) {
+/** `title` = "home"/"away" label; null on a neutral pitch. */
+function Pitch({ side, title }: { side: ViewSide; title: string | null }) {
 	const t = useTranslations("match");
 	const tl = useTranslations("labels");
 	return (
 		<div className="rounded-lg bg-white/10 p-3">
 			<h3 className="mb-1 font-bold">
-				{title}: {side.name}{" "}
+				{title ? `${title}: ` : null}
+				{side.name}{" "}
 				<span className="font-normal text-green-200">
 					({side.tactic.formation}, {styleLabel(tl, side.tactic.style)})
 				</span>
@@ -211,8 +226,13 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 	/** Exit confirmed: no further ticks may start. */
 	const exiting = useRef(false);
 	/** "Do końca" pressed while a tick was in flight: run it when the tick returns. */
-	const pendingTarget = useRef<number | null>(null);
+	const pendingToEnd = useRef(false);
 	const seenInjuries = useRef<Set<string> | null>(null);
+	/** Shootout kicks shown so far; starts over when the screen is opened again. */
+	const [revealed, setRevealed] = useState(0);
+	const shootout = shootoutReveal(view?.penalties?.kicks ?? [], revealed);
+	/** The match is over and shown to its last kick. */
+	const ended = Boolean(view?.finished) && shootout.done;
 
 	const publish = useCallback(
 		(v: MatchView) => {
@@ -237,7 +257,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 		);
 		for (const k of keys) seenInjuries.current.add(k);
 		const first = fresh[0];
-		if (first && view.minute < FULL_TIME) {
+		if (first && !view.finished) {
 			setPlaying(false);
 			setNotice({ player: first.playerName ?? null, minute: first.minute });
 			setTab("lineups");
@@ -252,11 +272,12 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 		if (tacticStyle) setStyle(tacticStyle);
 	}, [tacticFormation, tacticStyle]);
 
+	/** One tick to `toMinute`, or with `toEnd` to the end of the match, shootout included. */
 	const run = useCallback(
-		async (toMinute: number) => {
+		async (toMinute: number, toEnd = false) => {
 			if (exiting.current) return;
 			if (inflight.current) {
-				if (toMinute >= FULL_TIME) pendingTarget.current = toMinute;
+				if (toEnd) pendingToEnd.current = true;
 				return;
 			}
 			inflight.current = true;
@@ -264,15 +285,15 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 			try {
 				const next = await advance.mutateAsync({ gameId, toMinute });
 				publish(next);
-				if (next.minute >= FULL_TIME) setPlaying(false);
+				if (toEnd) setRevealed(next.penalties?.kicks.length ?? 0);
 			} catch (e) {
 				setPlaying(false);
 				setError({ cause: e, fallback: "advanceFailed" });
 			} finally {
 				inflight.current = false;
-				const pending = pendingTarget.current;
-				pendingTarget.current = null;
-				if (pending !== null) void runRef.current(pending);
+				const pending = pendingToEnd.current;
+				pendingToEnd.current = false;
+				if (pending) void runRef.current(EXTRA_TIME_END, true);
 			}
 		},
 		[advance, gameId, publish],
@@ -280,18 +301,29 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 	const runRef = useRef(run);
 	runRef.current = run;
 
+	// The playback: a minute per tick while the match runs, then (clock stopped) a shootout kick.
 	useEffect(() => {
 		if (!playing) return;
 		const t = setInterval(() => {
 			const v = viewRef.current;
-			if (exiting.current || !v || v.minute >= FULL_TIME) return;
-			void runRef.current(v.minute + 1);
+			if (exiting.current || !v) return;
+			if (!v.finished) {
+				void runRef.current(v.minute + 1);
+				return;
+			}
+			const kicks = v.penalties?.kicks.length ?? 0;
+			setRevealed((n) => Math.min(n + 1, kicks));
 		}, 1000 / speed);
 		return () => clearInterval(t);
 	}, [playing, speed]);
 
+	useEffect(() => {
+		if (ended) setPlaying(false);
+	}, [ended]);
+
 	const onStart = async () => {
 		setError(null);
+		setRevealed(0);
 		try {
 			publish(await start.mutateAsync({ gameId }));
 		} catch (e) {
@@ -316,7 +348,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 		setExitStarted(true);
 		exiting.current = true;
 		setPlaying(false);
-		pendingTarget.current = null;
+		pendingToEnd.current = false;
 		try {
 			while (inflight.current) {
 				await new Promise((r) => setTimeout(r, 50));
@@ -395,7 +427,6 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 	}
 
 	const user = view.userSide ? view[view.userSide] : null;
-	const ended = view.minute >= FULL_TIME;
 	// An open exit confirmation freezes the match controls (Do końca, subs, tactic).
 	const busy =
 		advance.isPending ||
@@ -405,6 +436,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 		confirmExit;
 	const nameOf = (side: "home" | "away" | null) =>
 		side ? view[side].name : "";
+	const events = revealedEvents(view.events, shootout.shown);
 
 	return (
 		<div className="flex w-full max-w-4xl flex-col gap-4">
@@ -418,6 +450,22 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 						<div className="text-green-200 tabular-nums">
 							{ended ? tm("ended") : `${view.minute}'`}
 						</div>
+						{view.minute > FULL_TIME ? (
+							<div className="text-sm text-yellow-300">{tm("extraTime")}</div>
+						) : null}
+						{shootout.total > 0 ? (
+							<div className="font-bold text-yellow-300 tabular-nums">
+								{tm("penalties", shootout.score)}
+							</div>
+						) : null}
+						{view.aggregate ? (
+							<div className="text-sm text-green-100 tabular-nums">
+								{tm("aggregate", view.aggregate)}
+							</div>
+						) : null}
+						{view.neutral ? (
+							<div className="text-sm text-green-200">{tm("neutral")}</div>
+						) : null}
 					</div>
 					<div className="text-xl font-bold">{view.away.name}</div>
 				</div>
@@ -476,7 +524,9 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 								onClick={() => {
 									setPlaying(false);
 									setNotice(null);
-									void run(FULL_TIME);
+									// In the shootout there is no minute left: only the kicks.
+									if (view.finished) setRevealed(shootout.total);
+									else void run(EXTRA_TIME_END, true);
 								}}
 								type="button"
 							>
@@ -551,11 +601,11 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 
 			{tab === "feed" ? (
 				<section className="rounded-lg bg-white/10 p-4">
-					{view.events.length === 0 ? (
+					{events.length === 0 ? (
 						<p className="text-green-200">{tm("noEvents")}</p>
 					) : (
 						<ul className="flex flex-col">
-							{view.events.map((e, i) => (
+							{events.map((e, i) => (
 								<li
 									className="flex items-center gap-3 border-t border-white/10 py-1.5 first:border-t-0"
 									// biome-ignore lint/suspicious/noArrayIndexKey: events have no unique id
@@ -565,7 +615,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 										{e.minute}'
 									</span>
 									<span className="flex w-8 justify-center">
-										<EventIcon kind={e.kind} />
+										<EventIcon kind={e.kind} scored={e.scored} />
 									</span>
 									<span>{eventText(tm, tl, e, nameOf(e.side))}</span>
 								</li>
@@ -577,7 +627,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 
 			{tab === "lineups" ? (
 				<section className="flex flex-col gap-4">
-					{user && !ended ? (
+					{user && !view.finished ? (
 						<div className="flex flex-col gap-3 rounded-lg bg-white/10 p-4">
 							<div className="flex flex-wrap items-end gap-3">
 								<label className="flex flex-col gap-1 text-sm text-green-200">
@@ -694,8 +744,8 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 						</div>
 					) : null}
 					<div className="grid gap-4 sm:grid-cols-2">
-						<Pitch side={view.home} title={tm("home")} />
-						<Pitch side={view.away} title={tm("away")} />
+						<Pitch side={view.home} title={view.neutral ? null : tm("home")} />
+						<Pitch side={view.away} title={view.neutral ? null : tm("away")} />
 					</div>
 				</section>
 			) : null}

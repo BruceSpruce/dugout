@@ -6,6 +6,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { leagueKeyOf } from "~/i18n/labels";
 import { api } from "~/trpc/server";
 import { LeagueTable } from "../../_components/league-table";
+import { SeasonOverview } from "../../_components/season-overview";
 
 export const dynamic = "force-dynamic";
 
@@ -111,6 +112,13 @@ export default async function SeasonSummaryPage({
 					<li>{t("awayWins", { value: num(stats.awayWinPct, 1) })}</li>
 				</ul>
 			</section>
+
+			<SeasonOverview
+				overview={data.overview}
+				playoffs={data.playoffs}
+				seasonNo={data.seasonNo}
+				userClubId={userClubId}
+			/>
 		</main>
 	);
 }

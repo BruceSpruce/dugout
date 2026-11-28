@@ -6,7 +6,10 @@ import {
 	completedBefore,
 	completedSeasons,
 	gameHistory,
+	historyMove,
+	type SeasonTransition,
 	seasonMove,
+	seasonOverview,
 	seasonSummary,
 	seasonTransition,
 } from "./season-summary";
@@ -297,6 +300,98 @@ describe("seasonMove", () => {
 
 	it("a season without play-offs has no moves", () => {
 		expect(move(1, 1, 2)).toBeNull();
+	});
+});
+
+describe("historyMove", () => {
+	const finals: PlayoffFinal[] = [
+		{
+			seasonNo: 1,
+			fixtureId: 1,
+			leagueApiId: 40,
+			round: 3,
+			homeClubId: 3,
+			awayClubId: 5,
+			result: { homeGoals: 2, awayGoals: 0, extraTime: false },
+		},
+	];
+	const move = (clubId: number, position: number, seasonNo = 1) =>
+		historyMove({ seasonNo, leagueApiId: 40, position, clubId, finals });
+
+	it("labels every move, staying included", () => {
+		expect(move(1, 1)).toBe("promoted");
+		expect(move(3, 5)).toBe("playoff");
+		expect(move(5, 3)).toBe("stayed");
+		expect(move(9, 24)).toBe("relegated");
+	});
+
+	it("unknown for a season played without play-offs", () => {
+		expect(move(1, 1, 2)).toBeNull();
+		expect(move(9, 12, 2)).toBeNull();
+	});
+});
+
+describe("seasonOverview", () => {
+	const row = (clubId: number, name: string) => ({
+		clubId,
+		name,
+		position: 1,
+		played: 0,
+		points: 0,
+		goalDiff: 0,
+		goalsFor: 0,
+	});
+	const transition: SeasonTransition = {
+		tables: [
+			{ leagueApiId: 40, tier: 2, table: [row(1, "Alfa")] },
+			{ leagueApiId: 42, tier: 4, table: [row(7, "Golf")] },
+		],
+		moves: [
+			{ clubId: 1, name: "Alfa", from: 40, to: 39, kind: "promoted" },
+			{ clubId: 3, name: "Charlie", from: 40, to: 39, kind: "playoff" },
+			{ clubId: 4, name: "Delta", from: 40, to: 41, kind: "relegated" },
+			{ clubId: 8, name: "Hotel", from: 42, to: 900002, kind: "relegated" },
+			{ clubId: 9, name: "India", from: 42, to: 900001, kind: "relegated" },
+		],
+		playoffs: [],
+	};
+
+	it("champion and moves of every league", () => {
+		const o = seasonOverview(transition, 3, 40);
+		expect(o.hasMoves).toBe(true);
+		expect(o.leagues[0]).toEqual({
+			leagueApiId: 40,
+			tier: 2,
+			champion: "Alfa",
+			promoted: [{ clubId: 1, name: "Alfa" }],
+			playoff: { clubId: 3, name: "Charlie" },
+			relegated: [{ clubId: 4, name: "Delta", to: 41 }],
+		});
+		expect(o.leagues[1]?.playoff).toBeNull();
+		expect(o.leagues[1]?.relegated.map((c) => c.to)).toEqual([900002, 900001]);
+	});
+
+	it("the user's next league: where he moved, or the same one", () => {
+		expect(seasonOverview(transition, 3, 40).next).toEqual({
+			leagueApiId: 39,
+			move: "playoff",
+		});
+		expect(seasonOverview(transition, 8, 42).next).toEqual({
+			leagueApiId: 900002,
+			move: "relegated",
+		});
+		expect(seasonOverview(transition, 5, 40).next).toEqual({
+			leagueApiId: 40,
+			move: "stayed",
+		});
+	});
+
+	it("a season without moves: champions only", () => {
+		const o = seasonOverview({ ...transition, moves: [] }, 5, 40);
+		expect(o.hasMoves).toBe(false);
+		expect(o.next).toBeNull();
+		expect(o.leagues.map((l) => l.champion)).toEqual(["Alfa", "Golf"]);
+		expect(o.leagues[0]?.promoted).toEqual([]);
 	});
 });
 

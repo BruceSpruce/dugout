@@ -3,12 +3,19 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 
+import { SEASON_END_STEP } from "~/engine/world-calendar";
 import { leagueKeyOf } from "~/i18n/labels";
 import { api } from "~/trpc/server";
 import { CoachRankingTable } from "./_components/coach-ranking-table";
 import { LeagueTable } from "./_components/league-table";
 import { LeagueTabs } from "./_components/league-tabs";
+import { PlayoffLadders } from "./_components/playoff-ladders";
 import { RankingStrip } from "./_components/ranking-strip";
+import {
+	PlayStageButton,
+	StartSeasonButton,
+} from "./_components/season-actions";
+import { SeasonOverview } from "./_components/season-overview";
 
 export const dynamic = "force-dynamic";
 
@@ -55,7 +62,12 @@ export default async function GamePage({
 		if (e instanceof TRPCError && e.code === "NOT_FOUND") notFound();
 		throw e;
 	}
-	const { nextMatch, previousRound, ranking } = screen;
+	const { nextMatch, previousRound, playoffs, ranking } = screen;
+	// The finished season waiting for the next one (step 50); null while it is played.
+	const finished =
+		screen.step >= SEASON_END_STEP
+			? await api.game.season({ gameId, seasonNo: screen.seasonNo })
+			: null;
 	const live = await api.match.view({ gameId });
 	const t = await getTranslations("round");
 	const tc = await getTranslations("common");
@@ -74,6 +86,50 @@ export default async function GamePage({
 	// Time zone comes from the request config (Europe/Warsaw).
 	const formatDate = (d: Date) =>
 		format.dateTime(d, { dateStyle: "medium", timeStyle: "short" });
+	const subtitle = () => {
+		if (finished) return t("seasonEnd", { season: screen.seasonNo });
+		if (playoffs) {
+			return t("playoffs.header", {
+				season: screen.seasonNo,
+				stage: t(`playoffs.stage.${playoffs.stage}`),
+			});
+		}
+		return t("seasonRound", {
+			season: screen.seasonNo,
+			round: screen.round,
+			total: screen.totalRounds,
+		});
+	};
+	const nextMatchText = (m: NonNullable<typeof nextMatch>) => {
+		const date = formatDate(m.kickoffAt);
+		if (playoffs) {
+			return t("playoffs.fixture", {
+				opponent: m.opponent,
+				venue: m.neutral ? "neutral" : m.home ? "home" : "away",
+				date,
+				stage: t(`playoffs.stage.${playoffs.stage}`),
+			});
+		}
+		return t("fixture", {
+			opponent: m.opponent,
+			venue: m.home ? "home" : "away",
+			date,
+			round: m.round,
+		});
+	};
+
+	/** The notice that the AI played out the user's last match. */
+	const aiNotice = screen.aiFinished ? (
+		<p className="mb-3 rounded bg-yellow-400/15 px-3 py-2 text-yellow-300">
+			{t("aiFinished", {
+				home: screen.aiFinished.home,
+				homeGoals: screen.aiFinished.score.home,
+				awayGoals: screen.aiFinished.score.away,
+				away: screen.aiFinished.away,
+				minute: screen.aiFinished.fromMinute,
+			})}
+		</p>
+	) : null;
 
 	return (
 		<main className="flex min-h-screen flex-col items-center gap-8 bg-gradient-to-b from-[#0b3d1f] to-[#071a0e] px-4 py-10 text-white">
@@ -84,7 +140,7 @@ export default async function GamePage({
 				<div className="mt-2 flex items-center justify-between gap-4">
 					<h1 className="text-3xl font-extrabold">{screen.clubName}</h1>
 					<div className="flex gap-2">
-						{screen.seasonNo > 1 ? (
+						{screen.seasonNo > 1 || finished ? (
 							<Link
 								className="rounded bg-white/15 px-3 py-1.5 font-semibold hover:bg-white/25"
 								href={`/game/${gameId}/historia`}
@@ -106,32 +162,8 @@ export default async function GamePage({
 						</Link>
 					</div>
 				</div>
-				<p className="text-green-100">
-					{t("seasonRound", {
-						season: screen.seasonNo,
-						round: screen.round,
-						total: screen.totalRounds,
-					})}
-				</p>
+				<p className="text-green-100">{subtitle()}</p>
 			</div>
-
-			{screen.lastSeason ? (
-				<section className="w-full max-w-3xl rounded-lg bg-yellow-400/15 p-4 text-yellow-200">
-					<p className="font-semibold">
-						{t("seasonOver", {
-							season: screen.lastSeason.seasonNo,
-							champion: screen.lastSeason.champion,
-							position: screen.lastSeason.position,
-						})}
-					</p>
-					<Link
-						className="mt-2 inline-block rounded bg-yellow-400 px-3 py-1.5 font-bold text-[#071a0e] hover:bg-yellow-300"
-						href={`/game/${gameId}/sezon/${screen.lastSeason.seasonNo}`}
-					>
-						{t("summary")}
-					</Link>
-				</section>
-			) : null}
 
 			{ranking ? (
 				<div className="w-full max-w-3xl">
@@ -139,40 +171,64 @@ export default async function GamePage({
 				</div>
 			) : null}
 
-			<section className="w-full max-w-3xl rounded-lg bg-white/10 p-4">
-				{screen.aiFinished ? (
-					<p className="mb-3 rounded bg-yellow-400/15 px-3 py-2 text-yellow-300">
-						{t("aiFinished", {
-							home: screen.aiFinished.home,
-							homeGoals: screen.aiFinished.score.home,
-							awayGoals: screen.aiFinished.score.away,
-							away: screen.aiFinished.away,
-							minute: screen.aiFinished.fromMinute,
-						})}
-					</p>
-				) : null}
-				<h2 className="mb-2 text-xl font-bold">{t("nextMatch")}</h2>
-				{nextMatch ? (
-					<p>
-						{t("fixture", {
-							opponent: nextMatch.opponent,
-							venue: nextMatch.home ? "home" : "away",
-							date: formatDate(nextMatch.kickoffAt),
-							round: nextMatch.round,
-						})}
-					</p>
-				) : (
-					<p>{t("seasonFinished")}</p>
-				)}
-				{nextMatch ? (
-					<Link
-						className="mt-3 inline-block rounded bg-green-500 px-4 py-2 font-bold text-[#071a0e] hover:bg-green-400"
-						href={`/game/${gameId}/mecz`}
-					>
-						{live ? t("backToMatch") : t("playMatch")}
-					</Link>
-				) : null}
-			</section>
+			{finished ? (
+				<>
+					{aiNotice ? <div className="w-full max-w-3xl">{aiNotice}</div> : null}
+					<div className="flex w-full max-w-3xl flex-wrap items-start gap-3">
+						<StartSeasonButton
+							gameId={gameId}
+							key={screen.seasonNo}
+							nextSeasonNo={screen.seasonNo + 1}
+						/>
+						<Link
+							className="rounded bg-white/15 px-4 py-2 font-semibold hover:bg-white/25"
+							href={`/game/${gameId}/sezon/${screen.seasonNo}`}
+						>
+							{t("summary")}
+						</Link>
+					</div>
+					<SeasonOverview
+						overview={finished.overview}
+						playoffs={finished.playoffs}
+						seasonNo={finished.seasonNo}
+						userClubId={screen.clubId}
+					/>
+				</>
+			) : (
+				<section className="w-full max-w-3xl rounded-lg bg-white/10 p-4">
+					{aiNotice}
+					<h2 className="mb-2 text-xl font-bold">{t("nextMatch")}</h2>
+					{nextMatch ? (
+						<>
+							<p>{nextMatchText(nextMatch)}</p>
+							<Link
+								className="mt-3 inline-block rounded bg-green-500 px-4 py-2 font-bold text-[#071a0e] hover:bg-green-400"
+								href={`/game/${gameId}/mecz`}
+							>
+								{live
+									? t("backToMatch")
+									: playoffs
+										? t("playoffs.toMatch")
+										: t("playMatch")}
+							</Link>
+						</>
+					) : playoffs ? (
+						<>
+							<p className="mb-3">{t("playoffs.noOwnMatch")}</p>
+							<PlayStageButton
+								gameId={gameId}
+								key={`${screen.seasonNo}-${screen.step}`}
+							/>
+						</>
+					) : (
+						<p>{t("seasonFinished")}</p>
+					)}
+				</section>
+			)}
+
+			{playoffs ? (
+				<PlayoffLadders ladders={playoffs.ladders} userClubId={screen.clubId} />
+			) : null}
 
 			{ranking ? (
 				<section className="flex w-full max-w-3xl flex-col gap-2">
@@ -187,7 +243,9 @@ export default async function GamePage({
 			) : null}
 
 			<section className="w-full max-w-3xl">
-				<h2 className="mb-2 text-xl font-bold">{t("table")}</h2>
+				<h2 className="mb-2 text-xl font-bold">
+					{playoffs || finished ? t("playoffs.finalTable") : t("table")}
+				</h2>
 				<LeagueTabs label={t("leagues")} tabs={tabs} />
 				<LeagueTable
 					key={screen.league.competitionSeasonId}

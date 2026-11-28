@@ -647,6 +647,17 @@ export type MatchViewEvent = {
 	by?: "player" | "ai";
 	formation?: FormationId;
 	style?: Style;
+	/** penalty: goal or miss. */
+	scored?: boolean;
+	/** penalty: shootout score after this kick; shootoutEnd: the final one. */
+	penalties?: { home: number; away: number };
+};
+
+export type MatchViewKick = {
+	side: Side;
+	playerId: number | null;
+	playerName: string | null;
+	scored: boolean;
 };
 
 export type MatchViewPlayer = {
@@ -687,7 +698,22 @@ export type MatchView = {
 	status: LiveStatus;
 	finished: boolean;
 	userSide: Side | null;
+	/** Goals up to the current minute, without the shootout. */
 	score: { home: number; away: number };
+	/**
+	 * Last minute of the match as far as the replayed minutes tell: 90 before minute 90, then 90 or
+	 * 120 (extra time), so a running match does not give away that it goes to extra time.
+	 */
+	endMinute: number;
+	/** Play-off final: neutral pitch. */
+	neutral: boolean;
+	/** Second leg of a tie: `score` plus the first leg, for this match's home and away club. */
+	aggregate?: { home: number; away: number };
+	/**
+	 * The shootout, only once the clock is at its minute (120): its score and the kicks in order.
+	 * The screen reveals them one by one.
+	 */
+	penalties?: { home: number; away: number; kicks: MatchViewKick[] };
 	home: MatchViewSide;
 	away: MatchViewSide;
 	/** Newest first. */
@@ -837,6 +863,9 @@ export function matchView(
 		goals: [],
 	}).table.all;
 
+	const firstLeg = row.setup.knockout?.firstLeg;
+	const shootout = live.outcome?.penalties;
+
 	return {
 		gameId: row.gameId,
 		round: row.round,
@@ -846,6 +875,38 @@ export function matchView(
 		finished: live.finished,
 		userSide: row.setup.userSide,
 		score: live.score,
+		endMinute:
+			live.minute < FULL_TIME || (live.finished && live.minute === FULL_TIME)
+				? FULL_TIME
+				: EXTRA_TIME_END,
+		neutral: row.setup.knockout?.neutral ?? false,
+		...(firstLeg
+			? {
+					aggregate: {
+						home: live.score.home + firstLeg.home,
+						away: live.score.away + firstLeg.away,
+					},
+				}
+			: {}),
+		...(shootout
+			? {
+					penalties: {
+						...shootout,
+						kicks: live.events.flatMap((e) =>
+							e.kind === "penalty" && e.side
+								? [
+										{
+											side: e.side,
+											playerId: e.playerId,
+											playerName: nameOf(e.playerId),
+											scored: e.scored ?? false,
+										},
+									]
+								: [],
+						),
+					},
+				}
+			: {}),
 		home: side("home"),
 		away: side("away"),
 		events: live.events
@@ -864,6 +925,8 @@ export function matchView(
 				...(e.by ? { by: e.by } : {}),
 				...(e.formation ? { formation: e.formation } : {}),
 				...(e.style ? { style: e.style } : {}),
+				...(e.scored !== undefined ? { scored: e.scored } : {}),
+				...(e.penalties ? { penalties: e.penalties } : {}),
 			}))
 			.reverse(),
 		others,

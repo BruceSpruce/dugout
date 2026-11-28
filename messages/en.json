@@ -103,7 +103,7 @@
 		"clubNotInWorld": "This club does not play in the career world leagues (tiers 1–4).",
 		"competitionNotInWorld": "This competition is not part of this career's world.",
 		"worldSquadTooSmall": "Club {club} has only {players} players after assigning players to the world's clubs (needs {min}) — fix that league's import.",
-		"noMatchToFinish": "There is no match to finish (no match is live or it has not reached minute 90).",
+		"noMatchToFinish": "There is no match to finish (no match is live or it has not ended yet).",
 		"matchInProgress": "A match is already in progress.",
 		"matchNotLive": "No match is in progress.",
 		"matchStillRunning": "The match is still in progress.",
@@ -130,7 +130,9 @@
 		"subOutNotOnPitch": "The player coming off is not on the pitch.",
 		"subInNotOnBench": "The substitute is not on the bench or has already left the pitch.",
 		"subsLimit": "The limit of {max} substitutions has been used.",
-		"changeNotCurrentMinute": "A change must happen in the current minute."
+		"changeNotCurrentMinute": "A change must happen in the current minute.",
+		"playStageFailed": "Could not play the play-off stage.",
+		"startSeasonFailed": "Could not start the new season."
 	},
 	"lineup": {
 		"absence": {
@@ -230,7 +232,6 @@
 		"backToGames": "← Games",
 		"lineup": "Squad",
 		"seasonRound": "Season {season} · Round {round} / {total}",
-		"seasonOver": "Season {season} is over: champions {champion}, your position {position}",
 		"summary": "Summary",
 		"aiFinished": "The AI played out the match: {home} {homeGoals}–{awayGoals} {away} (from {minute}')",
 		"nextMatch": "Next match",
@@ -249,6 +250,30 @@
 			"42": "League Two",
 			"900001": "Pool A",
 			"900002": "Pool B"
+		},
+		"seasonEnd": "Season {season} · Season over",
+		"playoffs": {
+			"header": "Season {season} · Play-offs: {stage}",
+			"title": "Promotion play-offs",
+			"stage": {
+				"semi1": "semi-final, first leg",
+				"semi2": "semi-final, second leg",
+				"final": "final"
+			},
+			"semis": "Semi-finals",
+			"final": "Final",
+			"fixture": "{opponent} ({venue, select, home {home} away {away} other {neutral venue}}) — {date}, {stage}",
+			"toMatch": "Go to the match",
+			"noOwnMatch": "Your club does not play in this stage.",
+			"playStage": "Play the stage",
+			"finalTable": "Final table",
+			"aet": "a.e.t.",
+			"pens": "pens {home}:{away}",
+			"aggregate": "Aggregate: {home} {homeGoals}:{awayGoals} {away}",
+			"toFinal": "Through to the final: {club}",
+			"promoted": "Promoted: {club}",
+			"neutral": "neutral venue",
+			"finalPending": "The second legs decide who meets in the final."
 		}
 	},
 	"ranking": {
@@ -322,7 +347,7 @@
 			"extraTimeStart": "Extra time",
 			"extraTimeHalf": "Half time of extra time",
 			"extraTimeEnd": "End of extra time",
-			"penalty": "Shootout penalty: {player} ({team})",
+			"penalty": "Penalty: {player} ({team}) — {scored, select, yes {scored} other {missed}}, shootout {home}:{away}",
 			"shootoutEnd": "{team} win the penalty shootout"
 		},
 		"subOut": "Off",
@@ -337,7 +362,11 @@
 		"home": "Home",
 		"away": "Away",
 		"emptySlot": "empty slot",
-		"bench": "Bench"
+		"bench": "Bench",
+		"extraTime": "Extra time",
+		"penalties": "Penalties {home}:{away}",
+		"aggregate": "Aggregate {home}:{away}",
+		"neutral": "Neutral venue"
 	},
 	"season": {
 		"title": "Season {season} — summary",
@@ -354,7 +383,17 @@
 		"homeWins": "Home wins: {value}%",
 		"draws": "Draws: {value}%",
 		"awayWins": "Away wins: {value}%",
-		"league": "League: {league}"
+		"league": "League: {league}",
+		"moves": {
+			"title": "Champions, promotion and relegation",
+			"champion": "Champions",
+			"promoted": "Promoted",
+			"playoff": "Play-off winners",
+			"relegated": "Relegated",
+			"next": "Your club in season {season}: {league} ({move})",
+			"champions": "League champions"
+		},
+		"startNext": "Start season {season}"
 	},
 	"history": {
 		"title": "History",
@@ -367,6 +406,14 @@
 		"allTime": "All-time table",
 		"titles": "Titles",
 		"league": "League",
-		"allTimeNote": "Matches in your club's league in every completed season."
+		"allTimeNote": "Matches in your club's league in every completed season.",
+		"moveColumn": "Move",
+		"move": {
+			"promoted": "promoted",
+			"playoff": "promoted via play-offs",
+			"relegated": "relegated",
+			"stayed": "stayed",
+			"unknown": "–"
+		}
 	}
 }

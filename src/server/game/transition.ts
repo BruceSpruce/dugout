@@ -185,6 +185,21 @@ export type PlayoffTie = {
 	winnerClubId: number | null;
 };
 
+/**
+ * Goals of a two-legged tie over its played legs, from the view of the first leg's home and away
+ * club (`legs` = first leg, then the second one with the clubs swapped); null before the first leg.
+ */
+export function aggregateOf(
+	legs: PlayoffMatch[],
+): { home: number; away: number } | null {
+	const [first, second] = legs;
+	if (!first?.result) return null;
+	return {
+		home: first.result.homeGoals + (second?.result?.awayGoals ?? 0),
+		away: first.result.awayGoals + (second?.result?.homeGoals ?? 0),
+	};
+}
+
 /** The two-legged ties of one league's play-off, in the order their first legs were created. */
 function tiesOf(matches: PlayoffMatch[]): PlayoffTie[] {
 	return matches

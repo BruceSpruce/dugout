@@ -1,16 +1,21 @@
 // Round screen model: pure function, no DB. Uses only the game's own results.
 
-import type { FixtureResult } from "~/engine/club-strength";
 import type { LiveChange } from "~/engine/live-match";
-import { roundAtStep, WORLD_STEPS } from "~/engine/world-calendar";
+import {
+	PLAYOFF_ROUNDS,
+	playoffRoundOf,
+	roundAtStep,
+	WORLD_STEPS,
+} from "~/engine/world-calendar";
 import { type ZoneKind, zonesFor } from "./league-zones";
 import { aiTakeover, type LiveStatus } from "./match-flow";
-import { seasonSummary } from "./season-summary";
+import { type SummaryPlayoff, summaryPlayoffs } from "./season-summary";
 import {
 	buildStandings,
 	type Standings,
 	type StandingsGoal,
 } from "./standings";
+import type { PlayoffMatch } from "./transition";
 
 /** A world competition of the season (a league tab). */
 export type RoundScreenTab = {
@@ -41,7 +46,7 @@ export type RoundScreenInput = {
 	view: LeagueViewInput | null;
 	/** Current season of the game; `results` are of this season only. */
 	seasonNo: number;
-	/** World step of the game (dugout_game.current_round, 1..WORLD_STEPS). */
+	/** World step of the game (dugout_game.current_round, 1..SEASON_END_STEP). */
 	currentStep: number;
 	/** Round of the user's league at that step: its first round not played yet (roundAtStep). */
 	currentRound: number;
@@ -64,14 +69,15 @@ export type RoundScreenInput = {
 	results: { fixtureId: number; homeGoals: number; awayGoals: number }[];
 	/** Goals of the current season (game_goal); old rounds may have none. */
 	goals: StandingsGoal[];
+	/** Play-off matches of the current season in every league (none before step 47). */
+	playoffs: (PlayoffMatch & { kickoffAt: Date })[];
+	/** The clubs of those matches. */
+	playoffClubs: { clubId: number; name: string }[];
 	/**
-	 * Season seasonNo - 1 in the user's league of that season (its clubs and results); loaded only
-	 * for step 1 of a season > 1 before any current-season result exists (null otherwise).
+	 * Last play-off round with matches in season seasonNo - 1; 0 = it ended with the league.
+	 * Loaded only for step 1 of a season > 1.
 	 */
-	previousSeason: {
-		clubs: RoundScreenInput["clubs"];
-		results: FixtureResult[];
-	} | null;
+	previousPlayoffRound: number;
 	/** The game's game_live_match row (only what the screen needs); null when none. */
 	liveMatch: {
 		status: LiveStatus;
@@ -80,7 +86,12 @@ export type RoundScreenInput = {
 		fixtureId: number;
 		changes: LiveChange[];
 		/** Game result of the row's fixture in the row's season; null when not written. */
-		result: { homeGoals: number; awayGoals: number } | null;
+		result: {
+			home: string;
+			away: string;
+			homeGoals: number;
+			awayGoals: number;
+		} | null;
 	} | null;
 };
 
@@ -94,15 +105,26 @@ export type RoundScreen = {
 	highlightClubId: number | null;
 	clubName: string;
 	seasonNo: number;
+	/** World step of the game: 1..46 league, 47..49 play-offs, 50 season finished. */
+	step: number;
 	round: number;
 	totalRounds: number;
+	/**
+	 * The user's next match: of his league up to step 46, of the current play-off stage in steps
+	 * 47..49 (null = he does not play in it); null at the season end.
+	 */
 	nextMatch: {
 		fixtureId: number;
 		opponent: string;
 		home: boolean;
+		/** Neutral pitch (play-off final): `home` is only the order of the clubs. */
+		neutral: boolean;
 		kickoffAt: Date;
+		/** League round; in the play-offs the play-off round. */
 		round: number;
 	} | null;
+	/** The play-off stage of steps 47..49 with every league's ladder; null otherwise. */
+	playoffs: { stage: PlayoffStage; ladders: SummaryPlayoff[] } | null;
 	/** Every tab and filter of the shown league's table (flashscore layout). */
 	standings: Standings;
 	/** Zone per table position of the shown league (index 0 = position 1). */
@@ -124,40 +146,20 @@ export type RoundScreen = {
 		score: { home: number; away: number };
 		fromMinute: number;
 	} | null;
-	/** Step 1 of a season > 1, before its matches: the season just completed. */
-	lastSeason: { seasonNo: number; champion: string; position: number } | null;
 };
+
+/** The play-off rounds in order: both semi-final legs and the final (`round.playoffs.stage.*`). */
+const PLAYOFF_STAGES = ["semi1", "semi2", "final"] as const;
+export type PlayoffStage = (typeof PLAYOFF_STAGES)[number];
 
 export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 	const { clubId, currentRound, totalRounds, clubs, fixtures, results } = input;
 	const names = new Map(clubs.map((c) => [c.clubId, c.name]));
 	const nameOf = (id: number) => names.get(id) ?? `#${id}`;
 
-	const lastSeasonNo = input.seasonNo - 1;
-	const last =
-		input.previousSeason &&
-		lastSeasonNo >= 1 &&
-		input.currentStep === 1 &&
-		results.length === 0
-			? seasonSummary({
-					seasonNo: lastSeasonNo,
-					clubs: input.previousSeason.clubs,
-					results: input.previousSeason.results,
-					userClubId: clubId,
-				})
-			: null;
-
-	const next = fixtures
-		.filter(
-			(f) =>
-				f.round >= currentRound &&
-				f.round <= totalRounds &&
-				(f.homeClubId === clubId || f.awayClubId === clubId),
-		)
-		.sort(
-			(a, b) =>
-				a.round - b.round || a.kickoffAt.getTime() - b.kickoffAt.getTime(),
-		)[0];
+	const playoffRound = playoffRoundOf(input.currentStep);
+	const stage =
+		playoffRound === null ? undefined : PLAYOFF_STAGES[playoffRound - 1];
 
 	const view = input.view;
 	const shown = view
@@ -174,7 +176,7 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 				currentRound,
 			);
 	return {
-		aiFinished: aiFinishedOf(input, nameOf),
+		aiFinished: aiFinishedOf(input),
 		clubId,
 		tabs: input.competitions.map((c) => ({
 			...c,
@@ -194,27 +196,77 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 		highlightClubId: view ? null : clubId,
 		clubName: nameOf(clubId),
 		seasonNo: input.seasonNo,
+		step: input.currentStep,
 		round: currentRound,
 		totalRounds,
-		nextMatch: next
+		nextMatch:
+			playoffRound === null
+				? nextLeagueMatch(input, nameOf)
+				: nextPlayoffMatch(input, playoffRound),
+		playoffs: stage
 			? {
-					fixtureId: next.fixtureId,
-					opponent: nameOf(
-						next.homeClubId === clubId ? next.awayClubId : next.homeClubId,
-					),
-					home: next.homeClubId === clubId,
-					kickoffAt: next.kickoffAt,
-					round: next.round,
+					stage,
+					ladders: summaryPlayoffs(input.playoffs, input.playoffClubs),
 				}
 			: null,
 		...shown,
-		lastSeason: last
-			? {
-					seasonNo: last.seasonNo,
-					champion: last.champion,
-					position: last.user.position,
-				}
-			: null,
+	};
+}
+
+/** The user's first league match from the current round on; null after the last one. */
+function nextLeagueMatch(
+	input: RoundScreenInput,
+	nameOf: (clubId: number) => string,
+): RoundScreen["nextMatch"] {
+	const { clubId, currentRound, totalRounds } = input;
+	if (input.currentStep > WORLD_STEPS) return null;
+	const next = input.fixtures
+		.filter(
+			(f) =>
+				f.round >= currentRound &&
+				f.round <= totalRounds &&
+				(f.homeClubId === clubId || f.awayClubId === clubId),
+		)
+		.sort(
+			(a, b) =>
+				a.round - b.round || a.kickoffAt.getTime() - b.kickoffAt.getTime(),
+		)[0];
+	if (!next) return null;
+	const home = next.homeClubId === clubId;
+	return {
+		fixtureId: next.fixtureId,
+		opponent: nameOf(home ? next.awayClubId : next.homeClubId),
+		home,
+		neutral: false,
+		kickoffAt: next.kickoffAt,
+		round: next.round,
+	};
+}
+
+/** The user's unplayed match of play-off round `round`; null when he has none there. */
+function nextPlayoffMatch(
+	input: RoundScreenInput,
+	round: number,
+): RoundScreen["nextMatch"] {
+	const { clubId } = input;
+	const next = input.playoffs.find(
+		(m) =>
+			m.round === round &&
+			!m.result &&
+			(m.homeClubId === clubId || m.awayClubId === clubId),
+	);
+	if (!next) return null;
+	const home = next.homeClubId === clubId;
+	const opponentId = home ? next.awayClubId : next.homeClubId;
+	return {
+		fixtureId: next.fixtureId,
+		opponent:
+			input.playoffClubs.find((c) => c.clubId === opponentId)?.name ??
+			`#${opponentId}`,
+		home,
+		neutral: round === PLAYOFF_ROUNDS,
+		kickoffAt: next.kickoffAt,
+		round,
 	};
 }
 
@@ -285,17 +337,17 @@ function unplayed(
 		);
 }
 
-function aiFinishedOf(
-	input: RoundScreenInput,
-	nameOf: (clubId: number) => string,
-): RoundScreen["aiFinished"] {
+function aiFinishedOf(input: RoundScreenInput): RoundScreen["aiFinished"] {
 	const live = input.liveMatch;
 	// The live row's step is the step before the game's: step 1 of a later season follows the
-	// last world step of the one before.
+	// last step of the one before (its final, or the last league step without play-offs).
 	const previous =
 		input.currentStep > 1
 			? { seasonNo: input.seasonNo, round: input.currentStep - 1 }
-			: { seasonNo: input.seasonNo - 1, round: WORLD_STEPS };
+			: {
+					seasonNo: input.seasonNo - 1,
+					round: WORLD_STEPS + input.previousPlayoffRound,
+				};
 	if (
 		live?.status !== "finished" ||
 		previous.seasonNo < 1 ||
@@ -306,13 +358,12 @@ function aiFinishedOf(
 	}
 	const fromMinute = aiTakeover(live.changes);
 	if (fromMinute === null) return null;
-	const f = input.fixtures.find((x) => x.fixtureId === live.fixtureId);
-	// From the row's own season: `results` hold only the current season.
+	// From the row's own season and stage: `fixtures` hold only the current league.
 	const r = live.result;
-	if (!f || !r) return null;
+	if (!r) return null;
 	return {
-		home: nameOf(f.homeClubId),
-		away: nameOf(f.awayClubId),
+		home: r.home,
+		away: r.away,
 		score: { home: r.homeGoals, away: r.awayGoals },
 		fromMinute,
 	};

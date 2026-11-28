@@ -103,7 +103,7 @@
 		"clubNotInWorld": "Tego klubu nie ma w ligach świata kariery (poziomy 1–4).",
 		"competitionNotInWorld": "Tych rozgrywek nie ma w świecie tej kariery.",
 		"worldSquadTooSmall": "Klub {club} ma po przydziale zawodników do klubów świata tylko {players} piłkarzy (potrzeba {min}) — popraw import tej ligi.",
-		"noMatchToFinish": "Nie ma meczu do zakończenia (mecz nie trwa albo nie doszedł do 90. minuty).",
+		"noMatchToFinish": "Nie ma meczu do zakończenia (mecz nie trwa albo jeszcze się nie skończył).",
 		"matchInProgress": "Mecz już trwa.",
 		"matchNotLive": "Mecz nie trwa.",
 		"matchStillRunning": "Mecz jeszcze trwa.",
@@ -130,7 +130,9 @@
 		"subOutNotOnPitch": "Zawodnik schodzący nie jest na boisku.",
 		"subInNotOnBench": "Zmiennik nie jest na ławce albo już zszedł z boiska.",
 		"subsLimit": "Wykorzystano limit {max} zmian.",
-		"changeNotCurrentMinute": "Zmiana musi nastąpić w bieżącej minucie."
+		"changeNotCurrentMinute": "Zmiana musi nastąpić w bieżącej minucie.",
+		"playStageFailed": "Nie udało się rozegrać etapu baraży.",
+		"startSeasonFailed": "Nie udało się rozpocząć nowego sezonu."
 	},
 	"lineup": {
 		"absence": {
@@ -230,7 +232,6 @@
 		"backToGames": "← Gry",
 		"lineup": "Skład",
 		"seasonRound": "Sezon {season} · Kolejka {round} / {total}",
-		"seasonOver": "Sezon {season} zakończony: mistrz {champion}, Twoje miejsce {position}",
 		"summary": "Podsumowanie",
 		"aiFinished": "Mecz dograło AI: {home} {homeGoals}–{awayGoals} {away} (od {minute}')",
 		"nextMatch": "Najbliższy mecz",
@@ -249,6 +250,30 @@
 			"42": "League Two",
 			"900001": "Pula A",
 			"900002": "Pula B"
+		},
+		"seasonEnd": "Sezon {season} · Koniec sezonu",
+		"playoffs": {
+			"header": "Sezon {season} · Baraże: {stage}",
+			"title": "Baraże o awans",
+			"stage": {
+				"semi1": "półfinał, 1. mecz",
+				"semi2": "półfinał, rewanż",
+				"final": "finał"
+			},
+			"semis": "Półfinały",
+			"final": "Finał",
+			"fixture": "{opponent} ({venue, select, home {u siebie} away {na wyjeździe} other {boisko neutralne}}) — {date}, {stage}",
+			"toMatch": "Do meczu",
+			"noOwnMatch": "Twój klub nie gra w tym etapie.",
+			"playStage": "Rozegraj etap",
+			"finalTable": "Tabela końcowa",
+			"aet": "po dogr.",
+			"pens": "karne {home}:{away}",
+			"aggregate": "Dwumecz: {home} {homeGoals}:{awayGoals} {away}",
+			"toFinal": "W finale: {club}",
+			"promoted": "Awans: {club}",
+			"neutral": "boisko neutralne",
+			"finalPending": "Parę finału wyłonią rewanże."
 		}
 	},
 	"ranking": {
@@ -322,7 +347,7 @@
 			"extraTimeStart": "Dogrywka",
 			"extraTimeHalf": "Koniec pierwszej połowy dogrywki",
 			"extraTimeEnd": "Koniec dogrywki",
-			"penalty": "Rzut karny w serii: {player} ({team})",
+			"penalty": "Rzut karny: {player} ({team}) — {scored, select, yes {gol} other {pudło}}, w serii {home}:{away}",
 			"shootoutEnd": "Serię rzutów karnych wygrywa {team}"
 		},
 		"subOut": "Schodzi",
@@ -337,7 +362,11 @@
 		"home": "Gospodarze",
 		"away": "Goście",
 		"emptySlot": "wolne miejsce",
-		"bench": "Ławka"
+		"bench": "Ławka",
+		"extraTime": "Dogrywka",
+		"penalties": "Karne {home}:{away}",
+		"aggregate": "Dwumecz {home}:{away}",
+		"neutral": "Boisko neutralne"
 	},
 	"season": {
 		"title": "Sezon {season} — podsumowanie",
@@ -354,7 +383,17 @@
 		"homeWins": "Wygrane gospodarzy: {value}%",
 		"draws": "Remisy: {value}%",
 		"awayWins": "Wygrane gości: {value}%",
-		"league": "Liga: {league}"
+		"league": "Liga: {league}",
+		"moves": {
+			"title": "Mistrzowie, awanse i spadki",
+			"champion": "Mistrz",
+			"promoted": "Awans",
+			"playoff": "Awans z baraży",
+			"relegated": "Spadek",
+			"next": "Twój klub w sezonie {season}: {league} ({move})",
+			"champions": "Mistrzowie"
+		},
+		"startNext": "Zacznij sezon {season}"
 	},
 	"history": {
 		"title": "Historia",
@@ -367,6 +406,14 @@
 		"allTime": "Tabela wszech czasów",
 		"titles": "Tytuły",
 		"league": "Liga",
-		"allTimeNote": "Mecze w lidze Twojego klubu z każdego zakończonego sezonu."
+		"allTimeNote": "Mecze w lidze Twojego klubu z każdego zakończonego sezonu.",
+		"moveColumn": "Ruch",
+		"move": {
+			"promoted": "awans",
+			"playoff": "awans z baraży",
+			"relegated": "spadek",
+			"stayed": "utrzymanie",
+			"unknown": "–"
+		}
 	}
 }

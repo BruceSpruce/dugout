@@ -45,7 +45,9 @@ const base: RoundScreenInput = {
 	fixtures,
 	results: [],
 	goals: [],
-	previousSeason: null,
+	playoffs: [],
+	playoffClubs: [],
+	previousPlayoffRound: 0,
 	liveMatch: null,
 };
 
@@ -158,7 +160,7 @@ describe("aiFinished", () => {
 				{ minute: 20, by: "player", kind: "sub", out: 11, in: 12 },
 				{ minute: 37, by: "ai", kind: "takeover" },
 			],
-			result: { homeGoals: 2, awayGoals: 1 },
+			result: { home: "Delta", away: "Alfa", homeGoals: 2, awayGoals: 1 },
 		},
 	};
 
@@ -199,7 +201,7 @@ describe("aiFinished", () => {
 			round: 46,
 			fixtureId: 5,
 			changes: [{ minute: 60, by: "ai", kind: "takeover" }],
-			result: { homeGoals: 1, awayGoals: 3 },
+			result: { home: "Delta", away: "Bravo", homeGoals: 1, awayGoals: 3 },
 		},
 	};
 
@@ -214,6 +216,38 @@ describe("aiFinished", () => {
 		expect(s.previousRound).toBeNull();
 	});
 
+	it("step 1 after play-offs: only a row of the final (step 49) is reported", () => {
+		const live = seasonTurn.liveMatch;
+		if (!live) throw new Error("fixture");
+		const withPlayoffs = { ...seasonTurn, previousPlayoffRound: 3 };
+		// The last league step is not the end of that season any more.
+		expect(buildRoundScreen(withPlayoffs).aiFinished).toBeNull();
+		expect(
+			buildRoundScreen({ ...withPlayoffs, liveMatch: { ...live, round: 49 } })
+				.aiFinished,
+		).toMatchObject({ home: "Delta", away: "Bravo", fromMinute: 60 });
+	});
+
+	it("play-off steps and the season end: the row of the step before, clubs from the row", () => {
+		const live = afterRound1.liveMatch;
+		if (!live) throw new Error("fixture");
+		for (const step of [47, 48, 49, 50]) {
+			const s = buildRoundScreen({
+				...base,
+				currentStep: step,
+				currentRound: 4,
+				liveMatch: {
+					...live,
+					round: step - 1,
+					// A play-off match: not among the league fixtures.
+					fixtureId: 900,
+					result: { home: "Echo", away: "Delta", homeGoals: 0, awayGoals: 2 },
+				},
+			});
+			expect(s.aiFinished).toMatchObject({ home: "Echo", away: "Delta" });
+		}
+	});
+
 	it("null in round 2 of season 2, for the same round of the same season and in season 1", () => {
 		const live = seasonTurn.liveMatch;
 		if (!live) throw new Error("fixture");
@@ -224,52 +258,6 @@ describe("aiFinished", () => {
 			{ ...seasonTurn, liveMatch: { ...live, result: null } },
 		];
 		for (const v of variants) expect(buildRoundScreen(v).aiFinished).toBeNull();
-	});
-});
-
-describe("buildRoundScreen lastSeason", () => {
-	// Season 1 by fixture: Bravo 5, Delta 4, Charlie 4, Alfa 3 (as in season-summary.test.ts).
-	const season1 = [
-		{ fixtureId: 1, homeGoals: 2, awayGoals: 0 },
-		{ fixtureId: 2, homeGoals: 1, awayGoals: 1 },
-		{ fixtureId: 3, homeGoals: 0, awayGoals: 1 },
-		{ fixtureId: 4, homeGoals: 3, awayGoals: 0 },
-		{ fixtureId: 5, homeGoals: 2, awayGoals: 2 },
-		{ fixtureId: 6, homeGoals: 1, awayGoals: 0 },
-	];
-	const turn: RoundScreenInput = {
-		...base,
-		seasonNo: 2,
-		currentRound: 1,
-		currentStep: 1,
-		previousSeason: {
-			clubs,
-			results: season1.map(({ fixtureId, ...r }) => {
-				const f = fixtures.find((x) => x.fixtureId === fixtureId);
-				if (!f) throw new Error(`no fixture ${fixtureId}`);
-				return { ...r, homeClubId: f.homeClubId, awayClubId: f.awayClubId };
-			}),
-		},
-	};
-
-	it("round 1 of season 2 before its matches: champion and the user's position", () => {
-		const s = buildRoundScreen(turn);
-		expect(s.seasonNo).toBe(2);
-		expect(s.lastSeason).toEqual({
-			seasonNo: 1,
-			champion: "Bravo",
-			position: 2,
-		});
-	});
-
-	it("null once a current-season result exists, in later rounds and in season 1", () => {
-		const variants: RoundScreenInput[] = [
-			{ ...turn, results: [{ fixtureId: 1, homeGoals: 0, awayGoals: 0 }] },
-			{ ...turn, currentRound: 2, currentStep: 2 },
-			{ ...turn, seasonNo: 1 },
-		];
-		for (const v of variants) expect(buildRoundScreen(v).lastSeason).toBeNull();
-		expect(buildRoundScreen(base).seasonNo).toBe(1);
 	});
 });
 
@@ -408,5 +396,135 @@ describe("buildRoundScreen: zakladki lig swiata (career-world-l2 p4)", () => {
 		expect(s.previousRound).toBeNull();
 		expect(s.standings.table.all.every((r) => r.played === 0)).toBe(true);
 		expect(s.standings.table.all).toHaveLength(4);
+	});
+});
+
+describe("buildRoundScreen: play-off steps (season-transition p6)", () => {
+	const playoffClubs = [1, 2, 3, 4, 21, 22, 23, 24].map((clubId) => ({
+		clubId,
+		name: `Club ${clubId}`,
+	}));
+	const match = (
+		fixtureId: number,
+		leagueApiId: number,
+		round: number,
+		homeClubId: number,
+		awayClubId: number,
+		score?: [number, number],
+		penalties?: { home: number; away: number },
+	): RoundScreenInput["playoffs"][number] => ({
+		fixtureId,
+		leagueApiId,
+		round,
+		homeClubId,
+		awayClubId,
+		kickoffAt: new Date(Date.UTC(2025, 4, round)),
+		result: score
+			? {
+					homeGoals: score[0],
+					awayGoals: score[1],
+					extraTime: penalties !== undefined,
+					...(penalties ? { penalties } : {}),
+				}
+			: null,
+	});
+	// The user's club 1 (Championship) won its tie on penalties, club 3 the other one on goals.
+	const semis = [
+		match(1000, 40, 1, 2, 1, [1, 0]),
+		match(1001, 40, 1, 4, 3, [0, 2]),
+		match(1002, 40, 2, 1, 2, [2, 1], { home: 5, away: 4 }),
+		match(1003, 40, 2, 3, 4, [1, 1]),
+		match(1100, 41, 1, 22, 21, [0, 0]),
+		match(1101, 41, 1, 24, 23, [0, 0]),
+	];
+	const at = (
+		step: number,
+		playoffs: RoundScreenInput["playoffs"],
+		clubId = 1,
+	) =>
+		buildRoundScreen({
+			...base,
+			clubId,
+			currentStep: step,
+			currentRound: 4,
+			playoffs,
+			playoffClubs,
+		});
+	const unplayed = (m: RoundScreenInput["playoffs"][number]) => ({
+		...m,
+		result: null,
+	});
+
+	it("step 47: the user's first leg is the next match", () => {
+		const s = at(47, semis.filter((m) => m.round === 1).map(unplayed));
+		expect(s.step).toBe(47);
+		expect(s.playoffs?.stage).toBe("semi1");
+		expect(s.nextMatch).toEqual({
+			fixtureId: 1000,
+			opponent: "Club 2",
+			home: false,
+			neutral: false,
+			kickoffAt: new Date(Date.UTC(2025, 4, 1)),
+			round: 1,
+		});
+	});
+
+	it("step 48: the second leg, not the played first one", () => {
+		const s = at(
+			48,
+			semis.map((m) => (m.round === 2 ? unplayed(m) : m)),
+		);
+		expect(s.playoffs?.stage).toBe("semi2");
+		expect(s.nextMatch).toMatchObject({
+			fixtureId: 1002,
+			home: true,
+			round: 2,
+		});
+	});
+
+	it("a match of the current stage that has a result is not the next one", () => {
+		expect(at(47, semis).nextMatch).toBeNull();
+	});
+
+	it("step 49: the final on a neutral pitch; a knocked-out club has no match", () => {
+		const matches = [...semis, match(1200, 40, 3, 1, 3)];
+		const s = at(49, matches);
+		expect(s.playoffs?.stage).toBe("final");
+		expect(s.nextMatch).toMatchObject({
+			fixtureId: 1200,
+			opponent: "Club 3",
+			neutral: true,
+		});
+		expect(at(49, matches, 2).nextMatch).toBeNull();
+		expect(at(49, matches, 9).nextMatch).toBeNull();
+	});
+
+	it("ladders per league: legs, aggregate, winners and the pending final", () => {
+		const [championship, leagueOne] = at(48, semis).playoffs?.ladders ?? [];
+		expect(championship?.leagueApiId).toBe(40);
+		expect(leagueOne?.leagueApiId).toBe(41);
+		const [own, other] = championship?.semis ?? [];
+		expect(own?.legs.map((m) => m.fixtureId)).toEqual([1000, 1002]);
+		// From the first leg's home (club 2) and away (club 1): 1+1 and 0+2.
+		expect(own?.aggregate).toEqual({ home: 2, away: 2 });
+		expect(own?.winnerClubId).toBe(1);
+		expect(own?.legs[1]?.result?.penalties).toEqual({ home: 5, away: 4 });
+		expect(other?.aggregate).toEqual({ home: 1, away: 3 });
+		expect(other?.winnerClubId).toBe(3);
+		expect(championship?.final).toBeNull();
+		// Only first legs: the aggregate of one match, no winner yet.
+		expect(leagueOne?.semis[0]?.aggregate).toEqual({ home: 0, away: 0 });
+		expect(leagueOne?.semis[0]?.winnerClubId).toBeNull();
+		expect(
+			at(47, semis.map(unplayed)).playoffs?.ladders[0]?.semis[0]?.aggregate,
+		).toBeNull();
+	});
+
+	it("league steps and the season end: no play-off stage; at 50 no next match", () => {
+		expect(buildRoundScreen(base).playoffs).toBeNull();
+		const s = at(50, semis);
+		expect(s.step).toBe(50);
+		expect(s.playoffs).toBeNull();
+		expect(s.nextMatch).toBeNull();
 	});
 });

@@ -49,7 +49,8 @@ import {
 	completedBefore,
 	completedSeasons,
 	gameHistory,
-	seasonMove,
+	historyMove,
+	seasonOverview,
 	seasonSummary,
 	seasonTransition,
 } from "~/server/game/season-summary";
@@ -199,7 +200,8 @@ export const gameRouter = createTRPCRouter({
 
 	/**
 	 * Summary of a completed season (the current one from step 50): the user's league, and for the
-	 * whole world the final tables, the promotions and relegations (`moves`) and the play-offs.
+	 * whole world the final tables, the promotions and relegations (`moves`) and the play-offs, with
+	 * `overview` = champions, moves per league and the user's league of the next season.
 	 */
 	season: publicProcedure
 		.input(z.object({ gameId, seasonNo: id }))
@@ -249,6 +251,7 @@ export const gameRouter = createTRPCRouter({
 			return {
 				...summary,
 				...transition,
+				overview: seasonOverview(transition, g.clubId, g.leagueApiId),
 				leagueApiId: g.leagueApiId,
 				standings,
 				zones: zonesFor(g.leagueApiId, g.clubs.length),
@@ -300,8 +303,8 @@ export const gameRouter = createTRPCRouter({
 					return {
 						...s,
 						leagueApiId,
-						/** The club's move after the season; null = it stayed in the league. */
-						move: seasonMove({
+						/** The club's move after the season; null = a season without play-offs. */
+						move: historyMove({
 							seasonNo: s.seasonNo,
 							leagueApiId,
 							position: s.position,

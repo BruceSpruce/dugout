@@ -61,6 +61,7 @@ export default async function HistoryPage({
 								<tr>
 									<th className="py-1 pr-2">{t("season")}</th>
 									<th className="py-1 pr-2">{t("league")}</th>
+									<th className="py-1 pr-2">{t("moveColumn")}</th>
 									<th className="py-1 pr-2">{t("champion")}</th>
 									<th className="py-1 pr-2 text-right">{t("yourPosition")}</th>
 									<th className="py-1 pr-2 text-right">{tc("table.won")}</th>
@@ -85,6 +86,9 @@ export default async function HistoryPage({
 											</Link>
 										</td>
 										<td className="py-1 pr-2">{leagueName(s.leagueApiId)}</td>
+										<td className="py-1 pr-2">
+											{t(`move.${s.move ?? "unknown"}`)}
+										</td>
 										<td className="py-1 pr-2">{s.champion}</td>
 										<td className="py-1 pr-2 text-right">{s.position}</td>
 										<td className="py-1 pr-2 text-right">{s.won}</td>

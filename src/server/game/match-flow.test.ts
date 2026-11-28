@@ -1055,6 +1055,64 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 		}
 	});
 
+	it("matchView of a second leg: aggregate of the shown minute, end known from 90", () => {
+		const ends = new Set<number>();
+		for (let seed = 1; seed <= 200 && ends.size < 2; seed++) {
+			const row = started(input(48, { seed }));
+			const clubs = playoffWorld().clubs;
+			const early = matchView(atMinute(row, 89), clubs, []);
+			// Before minute 90 nothing tells whether extra time follows.
+			expect(early.endMinute).toBe(90);
+			expect(early.finished).toBe(false);
+			expect(early.penalties).toBeUndefined();
+			expect(early.neutral).toBe(false);
+			expect(early.aggregate).toEqual({
+				home: early.score.home,
+				away: early.score.away + 2,
+			});
+			const at90 = matchView(atMinute(row, 90), clubs, []);
+			expect(at90.endMinute).toBe(endOfMatch(atMinute(row, 90)));
+			expect(at90.finished).toBe(at90.endMinute === 90);
+			expect(at90.events.every((e) => e.minute <= 90)).toBe(true);
+			ends.add(at90.endMinute);
+		}
+		expect([...ends].sort((a, b) => a - b)).toEqual([90, 120]);
+	});
+
+	it("matchView of a final: shootout kicks only at 120', neutral pitch, no aggregate", () => {
+		let pens = false;
+		for (let seed = 1; seed <= 300 && !pens; seed++) {
+			const row = started(input(49, { seed }));
+			const clubs = playoffWorld().clubs;
+			const done = atMinute(row, 120);
+			const view = matchView(done, clubs, []);
+			if (!view.penalties) continue;
+			pens = true;
+			const before = matchView(atMinute(row, 119), clubs, []);
+			expect(before.endMinute).toBe(120);
+			expect(before.penalties).toBeUndefined();
+			expect(before.events.some((e) => e.kind === "penalty")).toBe(false);
+			expect(view.neutral).toBe(true);
+			expect(view.aggregate).toBeUndefined();
+			expect(view.endMinute).toBe(120);
+			expect(view.finished).toBe(true);
+			const { home, away, kicks } = view.penalties;
+			const scored = (side: "home" | "away") =>
+				kicks.filter((k) => k.side === side && k.scored).length;
+			expect([scored("home"), scored("away")]).toEqual([home, away]);
+			expect(kicks.every((k) => k.playerName !== null)).toBe(true);
+			// The feed carries the same kicks (newest first) with their outcome.
+			const feed = view.events.filter((e) => e.kind === "penalty").reverse();
+			expect(feed.map((e) => [e.side, e.scored])).toEqual(
+				kicks.map((k) => [k.side, k.scored]),
+			);
+			expect(feed.at(-1)?.penalties).toEqual({ home, away });
+			// Opened again later: the same shootout.
+			expect(matchView(done, clubs, []).penalties).toEqual(view.penalties);
+		}
+		expect(pens).toBe(true);
+	});
+
 	it("krok 50 i gracz bez meczu w etapie: startRound noOwnFixture", () => {
 		expect(errorOf(startRound(input(50)))).toEqual({ code: "noOwnFixture" });
 		expect(errorOf(startRound(input(47, { clubId: 9 })))).toEqual({

@@ -43,6 +43,25 @@ export type SeasonOutcome = {
 	clubs: ClubRef[];
 };
 
+/** The result columns of a play-off match as PlayoffMatch carries them; null = not played. */
+function playoffResultOf(r: {
+	home_goals: number | null;
+	away_goals: number | null;
+	extra_time: boolean | null;
+	home_pens: number | null;
+	away_pens: number | null;
+}): PlayoffMatch["result"] {
+	if (r.home_goals === null || r.away_goals === null) return null;
+	return {
+		homeGoals: r.home_goals,
+		awayGoals: r.away_goals,
+		extraTime: r.extra_time ?? false,
+		...(r.home_pens !== null && r.away_pens !== null
+			? { penalties: { home: r.home_pens, away: r.away_pens } }
+			: {}),
+	};
+}
+
 /** Every match of season `seasonNo` of a game with its result, in one query. */
 export async function loadSeasonOutcome(
 	db: DbOrTx,
@@ -106,16 +125,7 @@ export async function loadSeasonOutcome(
 				? null
 				: { homeGoals: r.home_goals, awayGoals: r.away_goals };
 		if (r.stage === "playoff") {
-			outcome.playoffs.push({
-				...match,
-				result: score && {
-					...score,
-					extraTime: r.extra_time ?? false,
-					...(r.home_pens !== null && r.away_pens !== null
-						? { penalties: { home: r.home_pens, away: r.away_pens } }
-						: {}),
-				},
-			});
+			outcome.playoffs.push({ ...match, result: playoffResultOf(r) });
 		} else {
 			outcome.fixtures.push({
 				...match,
@@ -177,6 +187,75 @@ export async function loadPlayoffFinals(
 				: {}),
 		},
 	}));
+}
+
+/** The play-off matches of one season of a game with the clubs in them. */
+export async function loadPlayoffMatches(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+): Promise<{ matches: SeasonOutcome["playoffs"]; clubs: ClubRef[] }> {
+	const rows = await db.execute<{
+		league_api_id: number;
+		fixture_id: number;
+		round: number;
+		kickoff_at: Date | string;
+		home_club_id: number;
+		away_club_id: number;
+		home_name: string;
+		away_name: string;
+		home_goals: number | null;
+		away_goals: number | null;
+		extra_time: boolean | null;
+		home_pens: number | null;
+		away_pens: number | null;
+	}>(
+		sql`select cs.league_api_id, f.id as fixture_id, f.round, f.kickoff_at, f.home_club_id,
+				f.away_club_id, h.name as home_name, a.name as away_name,
+				r.home_goals, r.away_goals, r.extra_time, r.home_pens, r.away_pens
+			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
+			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+			join dugout_club h on h.id = f.home_club_id
+			join dugout_club a on a.id = f.away_club_id
+			left join dugout_game_result r
+				on r.game_id = gc.game_id and r.season_no = gc.season_no and r.fixture_id = f.id
+			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'playoff'
+			order by f.id`,
+	);
+	const clubs = new Map<number, string>();
+	const matches = rows.map((r) => {
+		clubs.set(r.home_club_id, r.home_name);
+		clubs.set(r.away_club_id, r.away_name);
+		return {
+			fixtureId: r.fixture_id,
+			leagueApiId: r.league_api_id,
+			round: r.round,
+			kickoffAt: new Date(r.kickoff_at),
+			homeClubId: r.home_club_id,
+			awayClubId: r.away_club_id,
+			result: playoffResultOf(r),
+		};
+	});
+	return {
+		matches,
+		clubs: [...clubs].map(([clubId, name]) => ({ clubId, name })),
+	};
+}
+
+/** The last play-off round of a season of a game that has matches; 0 = no play-offs. */
+export async function loadLastPlayoffRound(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+): Promise<number> {
+	const rows = await db.execute<{ last_round: number | null }>(
+		sql`select max(f.round) as last_round
+			from dugout_game_competition gc
+			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'playoff'`,
+	);
+	return rows[0]?.last_round ?? 0;
 }
 
 /** What a competition of a game copies from the league's competition of season 1. */

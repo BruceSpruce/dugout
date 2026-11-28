@@ -1,16 +1,13 @@
 // DB layer for the round screen and the club list: thin SQL, the logic lives in round-screen.ts.
 
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { roundAtStep, WORLD_STEPS } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { type AppErrorData, appError } from "~/server/app-error";
-import { gameLiveMatch, gameResult } from "~/server/db/schema";
+import { gameLiveMatch } from "~/server/db/schema";
 import { loadCareer } from "./load-career";
-import {
-	loadHumanLeagues,
-	loadSeasonGoals,
-	loadSeasonResults,
-} from "./load-season";
+import { loadSeasonGoals } from "./load-season";
+import { loadLastPlayoffRound, loadPlayoffMatches } from "./load-transition";
 import type { LiveStatus } from "./match-flow";
 import type { RoundScreenInput } from "./round-screen";
 
@@ -97,6 +94,36 @@ async function loadLeagueResults(
 	}));
 }
 
+/** A game result of one fixture of one season with the clubs' names; null when not written. */
+async function loadNamedResult(
+	db: Db,
+	gameId: number,
+	seasonNo: number,
+	fixtureId: number,
+) {
+	const [r] = await db.execute<{
+		home_name: string;
+		away_name: string;
+		home_goals: number;
+		away_goals: number;
+	}>(
+		sql`select h.name as home_name, a.name as away_name, r.home_goals, r.away_goals
+			from dugout_game_result r
+			join dugout_fixture f on f.id = r.fixture_id
+			join dugout_club h on h.id = f.home_club_id
+			join dugout_club a on a.id = f.away_club_id
+			where r.game_id = ${gameId} and r.season_no = ${seasonNo} and r.fixture_id = ${fixtureId}`,
+	);
+	return r
+		? {
+				home: r.home_name,
+				away: r.away_name,
+				homeGoals: r.home_goals,
+				awayGoals: r.away_goals,
+			}
+		: null;
+}
+
 /**
  * The round screen input of a game; `competitionSeasonId` picks a league tab other than the
  * user's (one of the game's world competitions of the current season, else `competitionNotInWorld`).
@@ -138,23 +165,16 @@ export async function loadRoundScreenInput(
 		seasonNo,
 		human.competitionSeasonId,
 	);
-	// The season just completed, only in world step 1 of the new one (round-screen tile), read
-	// through the user's league of that season (he may have been promoted or relegated since).
-	const [previousLeague] =
-		seasonNo > 1 && career.step === 1 && resultRows.length === 0
-			? await loadHumanLeagues(db, gameId, seasonNo - 1)
-			: [];
-	const previousSeason = previousLeague
-		? {
-				clubs: await loadSeasonClubs(db, previousLeague.competitionSeasonId),
-				results: await loadSeasonResults(
-					db,
-					gameId,
-					seasonNo - 1,
-					previousLeague.competitionSeasonId,
-				),
-			}
-		: null;
+	// The play-offs of the season exist from the end of its last league step.
+	const playoffs =
+		career.playoffs.length > 0
+			? await loadPlayoffMatches(db, gameId, seasonNo)
+			: { matches: [], clubs: [] };
+	// Only world step 1 of a later season needs to know where the one before ended.
+	const previousPlayoffRound =
+		seasonNo > 1 && career.step === 1
+			? await loadLastPlayoffRound(db, gameId, seasonNo - 1)
+			: 0;
 	const view = viewed
 		? {
 				competitionSeasonId: viewed.competitionSeasonId,
@@ -185,22 +205,10 @@ export async function loadRoundScreenInput(
 		})
 		.from(gameLiveMatch)
 		.where(eq(gameLiveMatch.gameId, gameId));
-	// The live row's result from its own season (it may be the last round of the previous one).
-	const [liveResult] = live
-		? await db
-				.select({
-					homeGoals: gameResult.homeGoals,
-					awayGoals: gameResult.awayGoals,
-				})
-				.from(gameResult)
-				.where(
-					and(
-						eq(gameResult.gameId, gameId),
-						eq(gameResult.seasonNo, live.seasonNo),
-						eq(gameResult.fixtureId, live.fixtureId),
-					),
-				)
-		: [];
+	// The live row's result from its own season (it may be the last step of the previous one).
+	const liveResult = live
+		? await loadNamedResult(db, gameId, live.seasonNo, live.fixtureId)
+		: null;
 
 	return {
 		ok: true,
@@ -225,7 +233,9 @@ export async function loadRoundScreenInput(
 			fixtures,
 			results: resultRows,
 			goals,
-			previousSeason,
+			playoffs: playoffs.matches,
+			playoffClubs: playoffs.clubs,
+			previousPlayoffRound,
 			liveMatch: live
 				? {
 						status: live.status as LiveStatus,
@@ -233,7 +243,7 @@ export async function loadRoundScreenInput(
 						round: live.round,
 						fixtureId: live.fixtureId,
 						changes: live.changes,
-						result: liveResult ?? null,
+						result: liveResult,
 					}
 				: null,
 		},
