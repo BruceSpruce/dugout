@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { PlayerAttributes, Position } from "./attributes";
 import {
@@ -12,7 +14,9 @@ import {
 	injuryAutoSubs,
 	LIVE_MODEL,
 	type LiveChange,
+	type LiveEvent,
 	type LiveModel,
+	type LiveResult,
 	type LiveSetup,
 	type LiveTeam,
 	playLive,
@@ -24,7 +28,7 @@ import {
 	type MatchModel,
 	scoreProbabilities,
 } from "./match";
-import { STATE_MODEL } from "./player-state";
+import { freshState, STATE_MODEL } from "./player-state";
 import type { SeasonFixture } from "./season";
 import { DEFAULT_TACTIC, FORMATIONS, teamRatings } from "./tactics";
 
@@ -784,5 +788,169 @@ describe("przejecie meczu przez AI (exit-and-resume, faza 1)", () => {
 			QUIET,
 		);
 		expect(homeSubs(ignored).some((e) => e.by === "player")).toBe(false);
+	});
+});
+
+describe("pin meczow 90 minut (season-transition p1)", () => {
+	// Results of the engine from before extra time and penalties. Regenerate only after an intended
+	// change of the 90-minute match: UPDATE_LIVE_PIN=1 npx vitest run src/engine/live-match.test.ts
+	const PIN_URL = new URL(
+		"./__fixtures__/live-match-pin.json",
+		import.meta.url,
+	);
+	const SEEDS = 200;
+
+	type PinMatch = {
+		seed: number;
+		score: string;
+		/** Every event in order, ";"-separated (see encodeEvent). */
+		events: string;
+		/** Hash of today's LiveOutcome fields. */
+		outcome: string;
+	};
+
+	// Own player ids: the pin must not depend on how many players other tests create first.
+	const pinTeam = (clubId: number, base: number, benchGap: number): LiveTeam =>
+		aiLiveTeam(
+			clubId,
+			squadOf(clubId, base, benchGap).map((p, i) => ({
+				...p,
+				playerId: clubId * 100 + i,
+			})),
+			DEFAULT_TACTIC,
+		);
+
+	/** All fields of an event; a field unknown today is appended, so it breaks the pin. */
+	const encodeEvent = (event: LiveEvent): string => {
+		const {
+			minute,
+			side,
+			kind,
+			playerId,
+			inPlayerId,
+			by,
+			formation,
+			style,
+			...rest
+		} = event;
+		const known = [
+			minute,
+			side,
+			kind,
+			playerId,
+			inPlayerId,
+			by,
+			formation,
+			style,
+		]
+			.map((v) => (v === undefined ? "" : String(v)))
+			.join(",");
+		return Object.keys(rest).length === 0
+			? known
+			: `${known},${JSON.stringify(rest)}`;
+	};
+
+	/** Explicit projection: fields added to LiveOutcome later do not change the hash. */
+	const outcomeHash = (outcome: LiveResult["outcome"]): string => {
+		if (!outcome) throw new Error("no outcome");
+		const projection = {
+			players: outcome.players.map((p) => [
+				p.playerId,
+				p.clubId,
+				p.minutes,
+				p.yellow,
+				p.red,
+				p.injured,
+				p.state.fitness,
+				p.state.form,
+				p.state.yellowCount,
+				p.state.suspendedFor,
+				p.state.injuredFor,
+			]),
+			played: outcome.played,
+		};
+		return createHash("sha256")
+			.update(JSON.stringify(projection))
+			.digest("hex")
+			.slice(0, 16);
+	};
+
+	const pinMatch = (seed: number, r: LiveResult): PinMatch => ({
+		seed,
+		score: `${r.score.home}-${r.score.away}`,
+		events: r.events.map(encodeEvent).join(";"),
+		outcome: outcomeHash(r.outcome),
+	});
+
+	const scenarios = (): Record<string, (seed: number) => LiveResult> => {
+		// AI on both sides, deep benches: fatigue and injury substitutions.
+		const ai = setupOf(pinTeam(10, 66, 2), pinTeam(11, 67, 2), null);
+		// Managed home side with tired players: manual changes, automatic injury subs, takeover.
+		const home = pinTeam(10, 66, 7);
+		const managed: LiveSetup = {
+			...setupOf(home, pinTeam(11, 67, 7), "home"),
+			states: Object.fromEntries(
+				home.eleven.flatMap((p, i) =>
+					p && i % 2 === 0
+						? [[p.playerId, { ...freshState(), fitness: 60 + i }]]
+						: [],
+				),
+			),
+		};
+		const manual: LiveChange[] = [
+			{
+				minute: 30,
+				by: "player",
+				kind: "tactic",
+				formation: "4-3-3",
+				style: "attacking",
+			},
+			sub(55, starter(home, 9), benchAt(home, 0)),
+			sub(70, starter(home, 5), benchAt(home, 1)),
+		];
+		return {
+			ai: (seed) => playLive(ai, seed, [], 90),
+			managed: (seed) => {
+				const takeover: LiveChange[] =
+					seed % 2 === 0 ? [{ minute: 75, by: "ai", kind: "takeover" }] : [];
+				const changes = injuryAutoSubs(
+					managed,
+					seed,
+					[...manual, ...takeover],
+					90,
+				);
+				return playLive(managed, seed, changes, 90);
+			},
+		};
+	};
+
+	it("200 seedow: zdarzenia, wynik i stan po meczu jak w pinie", () => {
+		const actual = Object.fromEntries(
+			Object.entries(scenarios()).map(([name, play]) => [
+				name,
+				Array.from({ length: SEEDS }, (_, i) => pinMatch(i + 1, play(i + 1))),
+			]),
+		);
+		if (process.env.UPDATE_LIVE_PIN === "1") {
+			mkdirSync(new URL(".", PIN_URL), { recursive: true });
+			writeFileSync(PIN_URL, `${JSON.stringify(actual, null, "\t")}\n`);
+			throw new Error("pin regenerated: run again without UPDATE_LIVE_PIN");
+		}
+		const pin: Record<string, PinMatch[]> = JSON.parse(
+			readFileSync(PIN_URL, "utf8"),
+		);
+		expect(Object.keys(actual)).toEqual(Object.keys(pin));
+		for (const [name, matches] of Object.entries(actual)) {
+			expect(pin[name]).toHaveLength(SEEDS);
+			for (const [i, match] of matches.entries()) {
+				const pinned = pin[name]?.[i];
+				const label = `scenario ${name}, seed ${match.seed}`;
+				// Split so that a failure shows the first differing event.
+				expect(match.events.split(";"), label).toEqual(
+					pinned?.events.split(";"),
+				);
+				expect(match, label).toEqual(pinned);
+			}
+		}
 	});
 });
