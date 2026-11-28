@@ -4,16 +4,19 @@
 
 import { type PointsMatch, pointsOfWrite } from "~/engine/coach-points";
 import type { MatchModel } from "~/engine/match";
+import { WORLD_STEPS } from "~/engine/world-calendar";
 import type { RoundFinish } from "./match-flow";
 import { POOL_TIER } from "./world";
 
-/** A coaching seat as the points read it: its club's competition and tier in the season. */
+/** A coaching seat as the points read it: its club's league competition and tier in the season. */
 export type SeatRow = {
 	coach_id: number;
 	club_id: number;
 	points: number;
 	competition_season_id: number | null;
 	tier: number | null;
+	/** Play-off competition of the club's league in the season; missing or null = none. */
+	playoff_competition_season_id?: number | null;
 };
 
 /** The part of a RoundFinish the points are computed from. */
@@ -21,20 +24,29 @@ export type PointsFinish = Pick<RoundFinish, "matches" | "models" | "ownModel">;
 
 /**
  * The input of pointsOfWrite for the matches of `finish`: the user's match (no competition in the
- * row) gets its home club's one and the model it was started with. `models` holds only what the row
- * knows; the caller adds the missing ones. Throws for a match without a competition.
+ * row) gets its home club's one (after the league steps: the play-off competition) and the model
+ * it was started with. A match of a play-off competition counts with the tier of its league and
+ * `playoff: true`. `models` holds only what the row knows; the caller adds the missing ones. Throws
+ * for a match without a competition.
  */
 export function pointsInputOf(
 	gameId: number,
 	seats: SeatRow[],
 	finish: PointsFinish,
 ): Parameters<typeof pointsOfWrite>[0] {
-	const competitionOf = new Map<number, number>();
+	const leagueOf = new Map<number, number>();
+	const playoffOf = new Map<number, number>();
 	const tiers = new Map<number, number>();
+	const playoffs = new Set<number>();
 	for (const s of seats) {
 		if (s.competition_season_id === null || s.tier === null) continue;
-		competitionOf.set(s.club_id, s.competition_season_id);
+		leagueOf.set(s.club_id, s.competition_season_id);
 		tiers.set(s.competition_season_id, s.tier);
+		const playoff = s.playoff_competition_season_id;
+		if (playoff === null || playoff === undefined) continue;
+		playoffOf.set(s.club_id, playoff);
+		tiers.set(playoff, s.tier);
+		playoffs.add(playoff);
 	}
 
 	const models = new Map<number, MatchModel>(
@@ -43,7 +55,8 @@ export function pointsInputOf(
 	const matches: PointsMatch[] = [];
 	for (const m of finish.matches) {
 		const competitionSeasonId =
-			m.competitionSeasonId ?? competitionOf.get(m.homeClubId);
+			m.competitionSeasonId ??
+			(m.step > WORLD_STEPS ? playoffOf : leagueOf).get(m.homeClubId);
 		if (competitionSeasonId === undefined) {
 			throw new Error(
 				`coach-ranking: no competition for fixture ${m.fixtureId} of game ${gameId}`,
@@ -53,8 +66,11 @@ export function pointsInputOf(
 		if (m.competitionSeasonId === null && finish.ownModel) {
 			models.set(competitionSeasonId, finish.ownModel);
 		}
-		// No play-off competitions yet: every match of a write is a league match.
-		matches.push({ ...m, competitionSeasonId, playoff: false });
+		matches.push({
+			...m,
+			competitionSeasonId,
+			playoff: playoffs.has(competitionSeasonId),
+		});
 	}
 	return {
 		matches,

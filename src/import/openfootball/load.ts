@@ -2,7 +2,7 @@
 // A league already loaded from API-Football (fixtures with api_id) is only matched: openfootball
 // club keys are stored in club.source_key. Otherwise rows are created, keyed by source_key.
 
-import { and, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 
 import {
 	type Db,
@@ -123,6 +123,7 @@ export async function loadOpenSeason(
 			)
 			.where(
 				and(
+					isNull(competitionSeason.gameId),
 					eq(competitionSeason.season, season),
 					ne(competitionSeason.leagueApiId, leagueApiId),
 					inArray(

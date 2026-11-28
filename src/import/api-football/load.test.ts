@@ -127,8 +127,9 @@ describe("upsert keep", () => {
 			squadSource: "api",
 		});
 		const text = captured[0] ?? "";
+		// The partial unique index of imported rows: competitions of games are never updated.
 		expect(text).toContain(
-			'on conflict ("league_api_id","season","squad_source")',
+			'on conflict ("league_api_id","season","squad_source") where "dugout_competition_season"."game_id" is null do update',
 		);
 		expect(setClause(text)).toContain('"name" = excluded."name"');
 		expect(setClause(text)).not.toContain("ready_at");

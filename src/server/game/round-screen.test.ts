@@ -45,7 +45,7 @@ const base: RoundScreenInput = {
 	fixtures,
 	results: [],
 	goals: [],
-	previousSeasonResults: [],
+	previousSeason: null,
 	liveMatch: null,
 };
 
@@ -242,7 +242,14 @@ describe("buildRoundScreen lastSeason", () => {
 		seasonNo: 2,
 		currentRound: 1,
 		currentStep: 1,
-		previousSeasonResults: season1,
+		previousSeason: {
+			clubs,
+			results: season1.map(({ fixtureId, ...r }) => {
+				const f = fixtures.find((x) => x.fixtureId === fixtureId);
+				if (!f) throw new Error(`no fixture ${fixtureId}`);
+				return { ...r, homeClubId: f.homeClubId, awayClubId: f.awayClubId };
+			}),
+		},
 	};
 
 	it("round 1 of season 2 before its matches: champion and the user's position", () => {

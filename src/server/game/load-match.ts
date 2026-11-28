@@ -20,6 +20,7 @@ import { loadPlayerStates } from "./lineup";
 import {
 	type DbOrTx,
 	loadCareer,
+	loadSquadSources,
 	loadTotalRounds,
 	loadWorldClubOf,
 } from "./load-career";
@@ -133,11 +134,11 @@ export async function lockLiveRowAged(
 
 /**
  * Everything startRound needs except the seed, for the whole world of the game's season: per
- * competition its fixtures, rounds, match model and squads with attributes (computed per
- * competition season from its full stats pool), each player in one club (loadWorldClubOf); the
- * coaching seats' tactics and the game's player states. Null when the game is missing; throws
- * AppError `worldNotLoaded` (params.leagues: comma-separated league api ids) when a world
- * competition has no attributes input or fixtures.
+ * league its fixtures, rounds and match model; the squads with attributes from the squad sources
+ * of season 1 (computed per competition season from its full stats pool), each player in one club
+ * (loadWorldClubOf); the coaching seats' tactics and the game's player states. Null when the game
+ * is missing; throws AppError `worldNotLoaded` (params.leagues: comma-separated league api ids)
+ * when a league of the season has no fixtures.
  */
 export async function loadStartInput(
 	db: Db,
@@ -146,22 +147,31 @@ export async function loadStartInput(
 	const career = await loadCareer(db, gameId);
 	if (!career) return null;
 	const { human } = career;
-	const clubOf = await loadWorldClubOf(db, career);
+	const sources = await loadSquadSources(db, gameId);
+	const clubOf = await loadWorldClubOf(db, sources);
 	const squads = new Map<number, PlayerAttributes[]>();
-	const competitions: FlowCompetition[] = [];
-	const missing: number[] = [];
-	for (const c of career.competitions) {
-		const attrs = await loadAttributesInput(db, c.competitionSeasonId);
-		const totalRounds = await loadTotalRounds(db, c.competitionSeasonId);
-		if (!attrs || totalRounds === null) {
-			missing.push(c.leagueApiId);
-			continue;
+	for (const s of sources) {
+		const attrs = await loadAttributesInput(db, s.competitionSeasonId);
+		if (!attrs) {
+			// game_competition references the row, so it cannot be missing.
+			throw new Error(
+				`load-match: no competition season ${s.competitionSeasonId}`,
+			);
 		}
-		for (const p of computeTierAttributes(attrs.players, attrs.tier)) {
+		for (const p of computeTierAttributes(attrs.players, s.tier)) {
 			if (clubOf.get(p.playerId) !== p.clubId) continue;
 			const list = squads.get(p.clubId);
 			if (list) list.push(p);
 			else squads.set(p.clubId, [p]);
+		}
+	}
+	const competitions: FlowCompetition[] = [];
+	const missing: number[] = [];
+	for (const c of career.competitions) {
+		const totalRounds = await loadTotalRounds(db, c.competitionSeasonId);
+		if (totalRounds === null) {
+			missing.push(c.leagueApiId);
+			continue;
 		}
 		competitions.push({
 			competitionSeasonId: c.competitionSeasonId,
@@ -413,12 +423,13 @@ export async function writeRoundFinish(
 			sql`update dugout_game_player_state set fitness = 100, yellow_count = 0
 				where game_id = ${gameId}`,
 		);
-		// The same world plays the next season (no promotion or relegation yet).
+		// The same leagues play the next season (no promotion or relegation yet).
 		await db.execute(
 			sql`insert into dugout_game_competition (game_id, season_no, tier, competition_season_id)
 				select game_id, ${finish.next.seasonNo}, tier, competition_season_id
 				from dugout_game_competition
 				where game_id = ${gameId} and season_no = ${finish.from.seasonNo}
+					and stage = 'league'
 				on conflict do nothing`,
 		);
 	}

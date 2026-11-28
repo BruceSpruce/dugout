@@ -198,7 +198,12 @@
 		"deleteConfirm": "Delete this game? This cannot be undone.",
 		"deleteYes": "Delete game",
 		"deleteNo": "Cancel",
-		"gameItem": "{coach} · {club} — {league}, season {season}, round {round}",
+		"gameItem": "{coach} · {club} — {league}, season {season}, {stage}",
+		"stage": {
+			"round": "round {round}",
+			"playoffs": "play-offs",
+			"seasonEnd": "season over"
+		},
 		"newGame": "New career",
 		"coach": "Coach: {name} · {formation}"
 	},

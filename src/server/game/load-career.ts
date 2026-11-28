@@ -4,7 +4,6 @@
 
 import { inArray, sql } from "drizzle-orm";
 
-import { roundAtStep, WORLD_STEPS } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { AppError, type AppErrorData, appError } from "~/server/app-error";
 import { coach, game, gameCoach, gameCompetition } from "~/server/db/schema";
@@ -13,10 +12,14 @@ import { loadLeagueAggregates } from "./leagues";
 import { loadSeasonClubs } from "./load-round-screen";
 import {
 	buildWorld,
+	type CareerStage,
+	careerStageOf,
 	coachSeats,
 	POOL_TIER,
 	pickRandomClub,
+	type SquadSourceCompetition,
 	START_TIER,
+	squadSourcesOf,
 	type WorldCompetition,
 	worldSquads,
 } from "./world";
@@ -44,13 +47,13 @@ export type Career = {
 		leagueApiId: number;
 		tier: number;
 	};
-	/** The world of the current season, by tier then competition season id. */
+	/** The leagues of the current season (no play-offs), by tier then competition season id. */
 	competitions: CareerCompetition[];
 };
 
 /**
  * The career of a game: position, the human seat and its league in the current season (the world
- * competition whose fixtures include the human's club). Null when the game, its human seat or
+ * league whose fixtures include the human's club). Null when the game, its human seat or
  * the human's league in the current season is missing.
  */
 export async function loadCareer(
@@ -78,6 +81,7 @@ export async function loadCareer(
 			from dugout_game g
 			left join dugout_game_coach h on h.game_id = g.id and h.is_human
 			join dugout_game_competition gc on gc.game_id = g.id and gc.season_no = g.season_no
+				and gc.stage = 'league'
 			join dugout_competition_season cs on cs.id = gc.competition_season_id
 			where g.id = ${gameId}
 			order by gc.tier, gc.competition_season_id`,
@@ -125,51 +129,82 @@ export async function loadTotalRounds(
 	return rows[0]?.total_rounds ?? null;
 }
 
+/** The competitions the squads of a game come from (squadSourcesOf over its season 1). */
+export async function loadSquadSources(
+	db: DbOrTx,
+	gameId: number,
+): Promise<SquadSourceCompetition[]> {
+	const rows = await db.execute<{
+		season_no: number;
+		stage: string;
+		owner_game_id: number | null;
+		competition_season_id: number;
+		league_api_id: number;
+	}>(
+		sql`select gc.season_no, gc.stage, cs.game_id as owner_game_id, gc.competition_season_id,
+				cs.league_api_id
+			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
+			where gc.game_id = ${gameId} and gc.season_no = 1`,
+	);
+	return squadSourcesOf(
+		rows.map((r) => ({
+			seasonNo: r.season_no,
+			stage: r.stage,
+			ownerGameId: r.owner_game_id,
+			competitionSeasonId: r.competition_season_id,
+			leagueApiId: r.league_api_id,
+		})),
+	);
+}
+
 /**
- * One club per player of the career's world (worldSquads over every squad row of the world's
- * competitions: minutes and minute-weighted rating of that competition season, its tier). Throws
- * with the club's name when a world club keeps fewer than 11 players.
+ * One club per player of the career's world (worldSquads over every squad row of the squad source
+ * competitions: minutes and minute-weighted rating of that competition season, its tier); the same
+ * in every season of the game. Throws with the club's name when a world club keeps fewer than 11
+ * players.
  */
 export async function loadWorldClubOf(
 	db: DbOrTx,
-	career: Pick<Career, "gameId" | "seasonNo">,
+	sources: SquadSourceCompetition[],
 ): Promise<Map<number, number>> {
+	if (sources.length === 0) return new Map();
+	const tierOf = new Map(sources.map((s) => [s.competitionSeasonId, s.tier]));
+	const ids = sql.join(
+		sources.map((s) => sql`${s.competitionSeasonId}`),
+		sql`, `,
+	);
 	const rows = await db.execute<{
+		competition_season_id: number;
 		player_id: number;
 		club_id: number;
-		tier: number;
 		minutes: number;
 		rating: number | null;
 	}>(
-		sql`select m.player_id, m.club_id, gc.tier,
+		sql`select m.competition_season_id, m.player_id, m.club_id,
 				coalesce(sum(s.minutes), 0)::int as minutes,
 				(sum(s.rating * s.minutes) filter (where s.rating is not null and s.minutes > 0)
 					/ nullif(sum(s.minutes) filter (where s.rating is not null and s.minutes > 0), 0))::float8
 					as rating
-			from dugout_game_competition gc
-			join dugout_squad_member m on m.competition_season_id = gc.competition_season_id
+			from dugout_squad_member m
 			left join dugout_player_season_stats s
 				on s.competition_season_id = m.competition_season_id and s.player_id = m.player_id
-			where gc.game_id = ${career.gameId} and gc.season_no = ${career.seasonNo}
-			group by m.competition_season_id, m.player_id, m.club_id, gc.tier`,
+			where m.competition_season_id in (${ids})
+			group by m.competition_season_id, m.player_id, m.club_id`,
 	);
 	const clubs = await db.execute<{ club_id: number; name: string }>(
 		sql`select c.id as club_id, c.name from dugout_club c
 			where c.id in (
-				select f.home_club_id from dugout_fixture f
-				join dugout_game_competition gc on gc.competition_season_id = f.competition_season_id
-				where gc.game_id = ${career.gameId} and gc.season_no = ${career.seasonNo}
+				select home_club_id from dugout_fixture where competition_season_id in (${ids})
 				union
-				select f.away_club_id from dugout_fixture f
-				join dugout_game_competition gc on gc.competition_season_id = f.competition_season_id
-				where gc.game_id = ${career.gameId} and gc.season_no = ${career.seasonNo}
+				select away_club_id from dugout_fixture where competition_season_id in (${ids})
 			)`,
 	);
 	return worldSquads(
 		rows.map((r) => ({
 			playerId: r.player_id,
 			clubId: r.club_id,
-			tier: r.tier,
+			tier: tierOf.get(r.competition_season_id) ?? POOL_TIER,
 			minutes: Number(r.minutes),
 			rating: r.rating === null ? null : Number(r.rating),
 		})),
@@ -185,8 +220,8 @@ export type CareerListItem = {
 	leagueName: string;
 	leagueApiId: number | null;
 	seasonNo: number;
-	/** Round of the human's league at the game's world step. */
-	currentRound: number;
+	/** The human's league round at the game's world step, the play-offs or the season end. */
+	stage: CareerStage;
 	createdAt: Date;
 };
 
@@ -214,13 +249,13 @@ export async function loadCareerList(db: DbOrTx): Promise<CareerListItem[]> {
 						where f.competition_season_id = gc.competition_season_id) as total_rounds
 				from dugout_game_competition gc
 				join dugout_competition_season cs on cs.id = gc.competition_season_id
-				where gc.game_id = g.id and gc.season_no = g.season_no
+				where gc.game_id = g.id and gc.season_no = g.season_no and gc.stage = 'league'
 					and exists (
 						select 1 from dugout_fixture f
 						where f.competition_season_id = gc.competition_season_id
 							and (f.home_club_id = h.club_id or f.away_club_id = h.club_id)
 					)
-				order by gc.tier limit 1
+				order by gc.tier, gc.competition_season_id limit 1
 			) l on true
 			order by g.created_at desc, g.id desc`,
 	);
@@ -231,10 +266,7 @@ export async function loadCareerList(db: DbOrTx): Promise<CareerListItem[]> {
 		leagueName: r.league_name ?? "",
 		leagueApiId: r.league_api_id,
 		seasonNo: r.season_no,
-		currentRound:
-			r.total_rounds && r.total_rounds <= WORLD_STEPS
-				? roundAtStep(r.current_round, r.total_rounds)
-				: r.current_round,
+		stage: careerStageOf(r.current_round, r.total_rounds),
 		createdAt: new Date(r.created_at),
 	}));
 }
@@ -359,7 +391,7 @@ export async function createCareer(
 				.values(seats.map((s) => ({ gameId: created.id, ...s })));
 			// Every club of the world keeps >= 11 players after the world's player assignment, or
 			// the career would fail at its first start; worldSquadTooSmall rolls the creation back.
-			await loadWorldClubOf(tx, { gameId: created.id, seasonNo: 1 });
+			await loadWorldClubOf(tx, await loadSquadSources(tx, created.id));
 			await seedCoachPoints(tx, created.id);
 			return created.id;
 		});

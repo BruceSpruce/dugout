@@ -7,6 +7,7 @@ import { useState } from "react";
 
 import { errorText } from "~/i18n/error-text";
 import { leagueKeyOf } from "~/i18n/labels";
+import type { CareerStage } from "~/server/game/world";
 import { api } from "~/trpc/react";
 
 type SavedGame = {
@@ -16,7 +17,7 @@ type SavedGame = {
 	leagueName: string;
 	leagueApiId: number | null;
 	seasonNo: number;
-	currentRound: number;
+	stage: CareerStage;
 };
 
 /**
@@ -31,6 +32,10 @@ export function SavedGames({ games }: { games: SavedGame[] }) {
 		const key = g.leagueApiId === null ? null : leagueKeyOf(g.leagueApiId);
 		return key ? t(`career.league.${key}`) : g.leagueName;
 	};
+	const stageName = ({ stage }: SavedGame) =>
+		stage.kind === "round"
+			? t("home.stage.round", { round: stage.round })
+			: t(`home.stage.${stage.kind}`);
 	const remove = api.game.delete.useMutation({
 		onSuccess: () => {
 			setConfirming(null);
@@ -53,7 +58,7 @@ export function SavedGames({ games }: { games: SavedGame[] }) {
 								club: g.clubName,
 								league: leagueName(g),
 								season: g.seasonNo,
-								round: g.currentRound,
+								stage: stageName(g),
 							})}
 						</Link>
 						{confirming === g.gameId ? (

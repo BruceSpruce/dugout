@@ -5,7 +5,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { getTableColumns, inArray, sql } from "drizzle-orm";
+import { getTableColumns, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 
@@ -154,7 +154,11 @@ export async function upsert<T extends PgTable>(
 	table: T,
 	values: T["$inferInsert"][],
 	target: Array<keyof T["_"]["columns"] & string>,
-	options: { keep?: Array<keyof T["_"]["columns"] & string> } = {},
+	options: {
+		keep?: Array<keyof T["_"]["columns"] & string>;
+		/** Predicate of a partial unique index the conflict target relies on (no parameters). */
+		targetWhere?: SQL;
+	} = {},
 ): Promise<{ rows: Array<Record<string, unknown>>; counts: TableCounts }> {
 	const cols = getTableColumns(table) as Record<
 		string,
@@ -171,6 +175,11 @@ export async function upsert<T extends PgTable>(
 		if (options.keep?.includes(key)) continue;
 		set[key] = sql.raw(`excluded."${c.name}"`);
 	}
+	const conflict = {
+		target: targetCols,
+		targetWhere: options.targetWhere,
+		set,
+	};
 	const counts: TableCounts = { inserted: 0, updated: 0 };
 	const rows: Array<Record<string, unknown>> = [];
 	for (let i = 0; i < values.length; i += CHUNK) {
@@ -179,7 +188,7 @@ export async function upsert<T extends PgTable>(
 			.insert(table)
 			.values(chunk)
 			// biome-ignore lint/suspicious/noExplicitAny: generic helper over arbitrary tables
-			.onConflictDoUpdate({ target: targetCols as any, set } as any)
+			.onConflictDoUpdate(conflict as any)
 			.returning({
 				id: (cols as Record<string, never>).id,
 				inserted: sql<boolean>`(xmax = 0)`,
@@ -196,8 +205,8 @@ export async function upsert<T extends PgTable>(
 }
 
 /**
- * Upserts one squad version of a season; `ready_at` and the fitted match model are set by
- * calibration only, never reset here.
+ * Upserts one imported (global) squad version of a season; `ready_at` and the fitted match model
+ * are set by calibration only, never reset here. Competitions of games are never touched.
  */
 export function upsertCompetitionSeason(
 	tx: Tx,
@@ -208,7 +217,10 @@ export function upsertCompetitionSeason(
 		competitionSeason,
 		[row],
 		["leagueApiId", "season", "squadSource"],
-		{ keep: ["readyAt", "strengthBeta", "logBaseGoals"] },
+		{
+			keep: ["readyAt", "strengthBeta", "logBaseGoals"],
+			targetWhere: isNull(competitionSeason.gameId),
+		},
 	);
 }
 
@@ -249,7 +261,7 @@ export function apiLoadBlockedMessage(
 
 type Reader = Pick<Db, "execute">;
 
-// Fixtures of every version of (league, season) and how many have a club without api_id.
+// Fixtures of every imported version of (league, season) and how many have a club without api_id.
 async function sourceCounts(db: Reader, league: number, season: number) {
 	const [c] = await db.execute<{ fixtures: number; unlinked: number }>(
 		sql`select count(*)::int as fixtures,
@@ -258,7 +270,8 @@ async function sourceCounts(db: Reader, league: number, season: number) {
 			join dugout_competition_season cs on cs.id = f.competition_season_id
 			join dugout_club hc on hc.id = f.home_club_id
 			join dugout_club ac on ac.id = f.away_club_id
-			where cs.league_api_id = ${league} and cs.season = ${season}`,
+			where cs.league_api_id = ${league} and cs.season = ${season}
+				and cs.game_id is null`,
 	);
 	return c ?? { fixtures: 0, unlinked: 0 };
 }

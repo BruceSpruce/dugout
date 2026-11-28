@@ -169,13 +169,14 @@ async function main(): Promise<number> {
 		// Results of season 1 per competition vs. its fixtures in the steps played.
 		const counts = await db.execute<{
 			competition_season_id: number;
+			stage: "league" | "playoff";
 			league_api_id: number;
 			name: string;
 			total_rounds: number;
 			fixtures: number;
 			results: number;
 		}>(
-			sql`select gc.competition_season_id, cs.league_api_id, cs.name,
+			sql`select gc.competition_season_id, gc.stage, cs.league_api_id, cs.name,
 					(select max(round) from dugout_fixture f where f.competition_season_id = gc.competition_season_id)::int as total_rounds,
 					(select count(*) from dugout_fixture f where f.competition_season_id = gc.competition_season_id)::int as fixtures,
 					(select count(*) from dugout_game_result r join dugout_fixture f on f.id = r.fixture_id
@@ -192,12 +193,17 @@ async function main(): Promise<number> {
 				sql`select round, count(*)::int as n from dugout_fixture
 					where competition_season_id = ${c.competition_season_id} group by round`,
 			);
+			// Play-off round r is played in step WORLD_STEPS + r, not on the league calendar.
 			const expected = rounds
-				.filter((r) => stepOfRound(r.round, c.total_rounds) <= lastStep)
+				.filter((r) =>
+					c.stage === "playoff"
+						? r.round <= lastStep - WORLD_STEPS
+						: stepOfRound(r.round, c.total_rounds) <= lastStep,
+				)
 				.reduce((a, r) => a + r.n, 0);
 			check(
 				c.results === expected,
-				`${c.name} (${c.league_api_id}): ${c.results} results, expected ${expected} after step ${lastStep} (${c.fixtures} fixtures, ${c.total_rounds} rounds)`,
+				`${c.name} (${c.league_api_id}${c.stage === "playoff" ? ", play-offs" : ""}): ${c.results} results, expected ${expected} after step ${lastStep} (${c.fixtures} fixtures, ${c.total_rounds} rounds)`,
 			);
 		}
 		check(
@@ -207,12 +213,16 @@ async function main(): Promise<number> {
 			`position: season ${after.seasonNo}, step ${after.step}${seasonEnded ? " (after step 46: season 2, step 1)" : ""}`,
 		);
 		if (seasonEnded) {
-			const [copied] = await db.execute<{ n: number }>(
-				sql`select count(*)::int as n from dugout_game_competition where game_id = ${id} and season_no = 2`,
+			const copied = await db.execute<{ stage: string; n: number }>(
+				sql`select stage, count(*)::int as n from dugout_game_competition
+					where game_id = ${id} and season_no = 2 group by stage`,
 			);
+			const ofStage = (stage: string) =>
+				copied.find((r) => r.stage === stage)?.n ?? 0;
+			const leagues = counts.filter((c) => c.stage === "league").length;
 			check(
-				copied?.n === counts.length,
-				`world of season 2: ${copied?.n ?? 0} competitions`,
+				ofStage("league") === leagues && ofStage("playoff") === 0,
+				`world of season 2: ${ofStage("league")} leagues (expected ${leagues}), ${ofStage("playoff")} play-offs (expected 0)`,
 			);
 		}
 		// One club per player and >= 11 players per world club (the squads a start plays with).

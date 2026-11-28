@@ -1,5 +1,6 @@
 // Round screen model: pure function, no DB. Uses only the game's own results.
 
+import type { FixtureResult } from "~/engine/club-strength";
 import type { LiveChange } from "~/engine/live-match";
 import { roundAtStep, WORLD_STEPS } from "~/engine/world-calendar";
 import { type ZoneKind, zonesFor } from "./league-zones";
@@ -64,14 +65,13 @@ export type RoundScreenInput = {
 	/** Goals of the current season (game_goal); old rounds may have none. */
 	goals: StandingsGoal[];
 	/**
-	 * Results of season seasonNo - 1; loaded only for step 1 of a season > 1 before any
-	 * current-season result exists (empty otherwise).
+	 * Season seasonNo - 1 in the user's league of that season (its clubs and results); loaded only
+	 * for step 1 of a season > 1 before any current-season result exists (null otherwise).
 	 */
-	previousSeasonResults: {
-		fixtureId: number;
-		homeGoals: number;
-		awayGoals: number;
-	}[];
+	previousSeason: {
+		clubs: RoundScreenInput["clubs"];
+		results: FixtureResult[];
+	} | null;
 	/** The game's game_live_match row (only what the screen needs); null when none. */
 	liveMatch: {
 		status: LiveStatus;
@@ -132,32 +132,17 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 	const { clubId, currentRound, totalRounds, clubs, fixtures, results } = input;
 	const names = new Map(clubs.map((c) => [c.clubId, c.name]));
 	const nameOf = (id: number) => names.get(id) ?? `#${id}`;
-	const fixtureById = new Map(fixtures.map((f) => [f.fixtureId, f]));
-
-	const withFixtures = (rs: RoundScreenInput["results"]) =>
-		rs.flatMap((r) => {
-			const f = fixtureById.get(r.fixtureId);
-			return f
-				? [
-						{
-							fixtureId: f.fixtureId,
-							round: f.round,
-							homeClubId: f.homeClubId,
-							awayClubId: f.awayClubId,
-							homeGoals: r.homeGoals,
-							awayGoals: r.awayGoals,
-						},
-					]
-				: [];
-		});
 
 	const lastSeasonNo = input.seasonNo - 1;
 	const last =
-		lastSeasonNo >= 1 && input.currentStep === 1 && results.length === 0
+		input.previousSeason &&
+		lastSeasonNo >= 1 &&
+		input.currentStep === 1 &&
+		results.length === 0
 			? seasonSummary({
 					seasonNo: lastSeasonNo,
-					clubs,
-					results: withFixtures(input.previousSeasonResults),
+					clubs: input.previousSeason.clubs,
+					results: input.previousSeason.results,
 					userClubId: clubId,
 				})
 			: null;

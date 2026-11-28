@@ -15,6 +15,7 @@ import {
 	pgTableCreator,
 	primaryKey,
 	real,
+	smallint,
 	text,
 	timestamp,
 	unique,
@@ -46,13 +47,20 @@ export const competitionSeason = createTable(
 		// Match model fitted to the real season by calibration; null = MATCH_MODEL value.
 		strengthBeta: doublePrecision("strength_beta"),
 		logBaseGoals: doublePrecision("log_base_goals"),
+		// Null = an imported (global) competition. Set = a competition of one game, deleted with
+		// it: squad_source "game" (a league of season N+1) or "game_playoff" (the play-offs of
+		// season N). Import, calibration and reports read global rows only.
+		gameId: integer("game_id").references(() => game.id, {
+			onDelete: "cascade",
+		}),
 	},
 	(t) => [
-		unique("competition_season_league_season_source_uq").on(
-			t.leagueApiId,
-			t.season,
-			t.squadSource,
-		),
+		uniqueIndex("competition_season_league_season_source_uq")
+			.on(t.leagueApiId, t.season, t.squadSource)
+			.where(sql`${t.gameId} is null`),
+		uniqueIndex("competition_season_game_league_season_source_uq")
+			.on(t.gameId, t.leagueApiId, t.season, t.squadSource)
+			.where(sql`${t.gameId} is not null`),
 	],
 );
 
@@ -188,7 +196,7 @@ export const fixture = createTable(
 		sourceKey: text("source_key").unique(),
 		competitionSeasonId: integer("competition_season_id")
 			.notNull()
-			.references(() => competitionSeason.id),
+			.references(() => competitionSeason.id, { onDelete: "cascade" }),
 		round: integer().notNull(),
 		kickoffAt: timestamp("kickoff_at", {
 			withTimezone: true,
@@ -219,7 +227,9 @@ export const fixture = createTable(
 
 export const game = createTable("game", {
 	id: integer().primaryKey().generatedByDefaultAsIdentity(),
-	// Step of the world calendar, 1..46 (src/engine/world-calendar.ts); every league maps its rounds onto it.
+	// Position in the season (src/engine/world-calendar.ts): 1..46 league steps of the world
+	// calendar (every league maps its rounds onto them), 47..49 promotion play-offs, 50 season
+	// finished.
 	currentRound: integer("current_round").notNull().default(1),
 	// Season of the game, from 1; every season replays the same fixtures.
 	seasonNo: integer("season_no").notNull().default(1),
@@ -234,7 +244,8 @@ export const game = createTable("game", {
 });
 
 // The career world of a game per season: one row per competition (tiers 1-4 = leagues, tier 5 =
-// the two non-league pool groups).
+// the two non-league pool groups; a play-off competition carries the tier of its league). Squads
+// of every season come from the league rows of season 1.
 export const gameCompetition = createTable(
 	"game_competition",
 	{
@@ -247,6 +258,7 @@ export const gameCompetition = createTable(
 		competitionSeasonId: integer("competition_season_id")
 			.notNull()
 			.references(() => competitionSeason.id),
+		stage: text().$type<"league" | "playoff">().notNull().default("league"),
 	},
 	(t) => [
 		primaryKey({
@@ -254,6 +266,10 @@ export const gameCompetition = createTable(
 		}),
 		index("game_competition_competition_season_idx").on(t.competitionSeasonId),
 		check("game_competition_tier_ck", sql`${t.tier} between 1 and 5`),
+		check(
+			"game_competition_stage_ck",
+			sql`${t.stage} in ('league', 'playoff')`,
+		),
 	],
 );
 
@@ -341,10 +357,19 @@ export const gameResult = createTable(
 		fixtureId: integer("fixture_id")
 			.notNull()
 			.references(() => fixture.id),
+		// After 90 minutes, or 120 with extra time; the shootout is not counted.
 		homeGoals: integer("home_goals").notNull(),
 		awayGoals: integer("away_goals").notNull(),
+		extraTime: boolean("extra_time").notNull().default(false),
+		// Shootout score: both set and different, or both null (no shootout).
+		homePens: smallint("home_pens"),
+		awayPens: smallint("away_pens"),
 	},
 	(t) => [
+		check(
+			"game_result_pens_ck",
+			sql`(${t.homePens} is null and ${t.awayPens} is null) or (${t.homePens} is not null and ${t.awayPens} is not null and ${t.homePens} <> ${t.awayPens})`,
+		),
 		unique("game_result_game_season_fixture_uq").on(
 			t.gameId,
 			t.seasonNo,

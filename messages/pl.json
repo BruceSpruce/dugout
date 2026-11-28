@@ -198,7 +198,12 @@
 		"deleteConfirm": "Usunąć tę grę? Tego nie da się cofnąć.",
 		"deleteYes": "Usuń grę",
 		"deleteNo": "Anuluj",
-		"gameItem": "{coach} · {club} — {league}, sezon {season}, kolejka {round}",
+		"gameItem": "{coach} · {club} — {league}, sezon {season}, {stage}",
+		"stage": {
+			"round": "kolejka {round}",
+			"playoffs": "baraże",
+			"seasonEnd": "koniec sezonu"
+		},
 		"newGame": "Nowa kariera",
 		"coach": "Trener: {name} · {formation}"
 	},

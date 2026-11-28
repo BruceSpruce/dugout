@@ -1,12 +1,16 @@
 // DB layer for the round screen and the club list: thin SQL, the logic lives in round-screen.ts.
 
 import { and, eq, sql } from "drizzle-orm";
-import { roundAtStep } from "~/engine/world-calendar";
+import { roundAtStep, WORLD_STEPS } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { type AppErrorData, appError } from "~/server/app-error";
 import { gameLiveMatch, gameResult } from "~/server/db/schema";
 import { loadCareer } from "./load-career";
-import { loadSeasonGoals } from "./load-season";
+import {
+	loadHumanLeagues,
+	loadSeasonGoals,
+	loadSeasonResults,
+} from "./load-season";
 import type { LiveStatus } from "./match-flow";
 import type { RoundScreenInput } from "./round-screen";
 
@@ -122,20 +126,35 @@ export async function loadRoundScreenInput(
 		db,
 		human.competitionSeasonId,
 	);
-	const resultsOf = (season: number) =>
-		loadLeagueResults(db, gameId, season, human.competitionSeasonId);
-	const resultRows = await resultsOf(seasonNo);
+	const resultRows = await loadLeagueResults(
+		db,
+		gameId,
+		seasonNo,
+		human.competitionSeasonId,
+	);
 	const goals = await loadSeasonGoals(
 		db,
 		gameId,
 		seasonNo,
 		human.competitionSeasonId,
 	);
-	// The season just completed, only in world step 1 of the new one (round-screen tile).
-	const previousRows =
+	// The season just completed, only in world step 1 of the new one (round-screen tile), read
+	// through the user's league of that season (he may have been promoted or relegated since).
+	const [previousLeague] =
 		seasonNo > 1 && career.step === 1 && resultRows.length === 0
-			? await resultsOf(seasonNo - 1)
+			? await loadHumanLeagues(db, gameId, seasonNo - 1)
 			: [];
+	const previousSeason = previousLeague
+		? {
+				clubs: await loadSeasonClubs(db, previousLeague.competitionSeasonId),
+				results: await loadSeasonResults(
+					db,
+					gameId,
+					seasonNo - 1,
+					previousLeague.competitionSeasonId,
+				),
+			}
+		: null;
 	const view = viewed
 		? {
 				competitionSeasonId: viewed.competitionSeasonId,
@@ -193,15 +212,20 @@ export async function loadRoundScreenInput(
 			seasonNo,
 			currentStep: career.step,
 			// The human league's current round at the world step (its next match may be steps away).
+			// Only the league steps map onto rounds; after them every round is over.
 			currentRound:
-				totalRounds > 0 ? roundAtStep(career.step, totalRounds) : career.step,
+				career.step > WORLD_STEPS
+					? totalRounds + 1
+					: totalRounds > 0
+						? roundAtStep(career.step, totalRounds)
+						: career.step,
 			totalRounds,
 			leagueApiId: human.leagueApiId,
 			clubs,
 			fixtures,
 			results: resultRows,
 			goals,
-			previousSeasonResults: previousRows,
+			previousSeason,
 			liveMatch: live
 				? {
 						status: live.status as LiveStatus,

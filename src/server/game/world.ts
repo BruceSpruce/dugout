@@ -6,7 +6,18 @@
 import { leagueTable } from "~/engine/club-strength";
 import { rankCoaches, seedPoints } from "~/engine/coach-points";
 import { DEFAULT_TACTIC } from "~/engine/tactics";
-import { CAREER_TIERS, POOL_GROUPS, POOL_SEASON } from "~/import/world/england";
+import type { Tier } from "~/engine/tier-strength";
+import {
+	roundAtStep,
+	SEASON_END_STEP,
+	WORLD_STEPS,
+} from "~/engine/world-calendar";
+import {
+	CAREER_TIERS,
+	careerTierOf,
+	POOL_GROUPS,
+	POOL_SEASON,
+} from "~/import/world/england";
 import { AppError, type AppErrorData, appError } from "~/server/app-error";
 import { isPlayable, type LeagueAggregate, MIN_SQUAD_SIZE } from "./leagues";
 
@@ -126,6 +137,72 @@ export function pickRandomClub(clubIds: number[], rng: () => number): number {
 	if (clubIds.length === 0) throw new Error("pickRandomClub: no clubs");
 	const i = Math.min(clubIds.length - 1, Math.floor(rng() * clubIds.length));
 	return clubIds[i] as number;
+}
+
+/** A competition of a game's world joined with its competition_season. */
+export type GameCompetitionRow = {
+	seasonNo: number;
+	/** game_competition.stage: "league" or "playoff". */
+	stage: string;
+	/** competition_season.game_id: null = an imported (global) competition. */
+	ownerGameId: number | null;
+	competitionSeasonId: number;
+	leagueApiId: number;
+};
+
+/** A competition the squads of a career come from, with the tier of its strength offset. */
+export type SquadSourceCompetition = {
+	competitionSeasonId: number;
+	tier: Tier;
+};
+
+/**
+ * Where every season of a career takes its squads, stats and attributes from (no transfers): the
+ * imported league competitions of the game's season 1 (play-offs and competitions of a game have
+ * no squads). `tier` is the career tier of that competition's league, whatever league the clubs
+ * play in later. By tier, then competition season id.
+ */
+export function squadSourcesOf(
+	worldRows: GameCompetitionRow[],
+): SquadSourceCompetition[] {
+	return worldRows
+		.filter(
+			(r) => r.seasonNo === 1 && r.stage === "league" && r.ownerGameId === null,
+		)
+		.map((r) => ({
+			competitionSeasonId: r.competitionSeasonId,
+			tier: careerTierOf(r.leagueApiId),
+		}))
+		.sort(
+			(a, b) =>
+				a.tier - b.tier || a.competitionSeasonId - b.competitionSeasonId,
+		);
+}
+
+/** Where a game position stands, as the saved-games list describes it. */
+export type CareerStage =
+	| { kind: "round"; round: number }
+	| { kind: "playoffs" }
+	| { kind: "seasonEnd" };
+
+/**
+ * The stage of a game at world position `step`: the round of the user's league (`totalRounds`;
+ * null = unknown, the step itself), the play-offs after the last league step, or the finished
+ * season.
+ */
+export function careerStageOf(
+	step: number,
+	totalRounds: number | null,
+): CareerStage {
+	if (step >= SEASON_END_STEP) return { kind: "seasonEnd" };
+	if (step > WORLD_STEPS) return { kind: "playoffs" };
+	return {
+		kind: "round",
+		round:
+			totalRounds && totalRounds <= WORLD_STEPS
+				? roundAtStep(step, totalRounds)
+				: step,
+	};
 }
 
 /** A squad row of the world: a player in the squad of a club of a world competition. */

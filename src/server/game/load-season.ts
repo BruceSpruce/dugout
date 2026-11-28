@@ -31,8 +31,9 @@ export type HumanLeague = {
 };
 
 /**
- * The human's league per season of the game (game_competition of that season whose fixtures
- * include the human's club), by season; one season only when `seasonNo` is given.
+ * The human's league per season of the game (a league row of game_competition of that season
+ * whose fixtures include the human's club; play-offs are not leagues), by season; one season only
+ * when `seasonNo` is given.
  */
 export async function loadHumanLeagues(
 	db: Db,
@@ -48,7 +49,7 @@ export async function loadHumanLeagues(
 			from dugout_game_competition gc
 			join dugout_competition_season cs on cs.id = gc.competition_season_id
 			join dugout_game_coach h on h.game_id = gc.game_id and h.is_human
-			where gc.game_id = ${gameId}
+			where gc.game_id = ${gameId} and gc.stage = 'league'
 				and (${seasonNo ?? null}::int is null or gc.season_no = ${seasonNo ?? null}::int)
 				and exists (
 					select 1 from dugout_fixture f

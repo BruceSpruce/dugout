@@ -70,7 +70,7 @@ export async function seedCoachPoints(
 				f.home_goals, f.away_goals
 			from dugout_game_competition gc
 			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
-			where gc.game_id = ${gameId} and gc.season_no = 1`,
+			where gc.game_id = ${gameId} and gc.season_no = 1 and gc.stage = 'league'`,
 	);
 	const ranked = startRanking(
 		seats.map((s) => ({
@@ -103,8 +103,9 @@ export async function seedCoachPoints(
 }
 
 /**
- * Every seat of a game with its points, its club's competition and tier in `seasonNo`, and whether
- * the game has its start points.
+ * Every seat of a game with its points, its club's league competition and tier in `seasonNo`, the
+ * play-off competition of that league (null before it exists), and whether the game has its start
+ * points.
  */
 async function loadSeats(tx: DbOrTx, gameId: number, seasonNo: number) {
 	return tx.execute<{
@@ -114,10 +115,13 @@ async function loadSeats(tx: DbOrTx, gameId: number, seasonNo: number) {
 		club_name: string;
 		competition_season_id: number | null;
 		tier: number | null;
+		playoff_competition_season_id: number | null;
 		seeded: boolean;
 	}>(
 		sql`select h.id as coach_id, h.club_id, h.points, c.name as club_name,
-				w.competition_season_id, w.tier, g.ranking_seeded_at is not null as seeded
+				w.competition_season_id, w.tier,
+				p.competition_season_id as playoff_competition_season_id,
+				g.ranking_seeded_at is not null as seeded
 			from dugout_game g
 			join dugout_game_coach h on h.game_id = g.id
 			join dugout_club c on c.id = h.club_id
@@ -126,7 +130,11 @@ async function loadSeats(tx: DbOrTx, gameId: number, seasonNo: number) {
 				from dugout_game_competition gc
 				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 				where gc.game_id = ${gameId} and gc.season_no = ${seasonNo}
+					and gc.stage = 'league'
 			) w on w.club_id = h.club_id
+			left join dugout_game_competition p
+				on p.game_id = g.id and p.season_no = ${seasonNo} and p.stage = 'playoff'
+					and p.tier = w.tier
 			where g.id = ${gameId}`,
 	);
 }
@@ -197,6 +205,7 @@ export async function loadRanking(
 				select distinct f.home_club_id as club_id, gc.tier
 				from g
 				join dugout_game_competition gc on gc.game_id = g.id and gc.season_no = g.season_no
+					and gc.stage = 'league'
 				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 			) w on w.club_id = h.club_id
 			left join (

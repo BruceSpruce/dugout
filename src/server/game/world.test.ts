@@ -4,11 +4,14 @@ import { AppError } from "~/server/app-error";
 import type { LeagueAggregate } from "./leagues";
 import {
 	buildWorld,
+	careerStageOf,
 	coachSeats,
+	type GameCompetitionRow,
 	pickRandomClub,
 	pickWorldVersion,
 	type SeedFixture,
 	type SeedSeat,
+	squadSourcesOf,
 	startRanking,
 	WORLD_LEAGUES,
 	type WorldSquadEntry,
@@ -226,6 +229,69 @@ describe("pickRandomClub", () => {
 
 	it("throws on an empty list", () => {
 		expect(() => pickRandomClub([], () => 0)).toThrow();
+	});
+});
+
+describe("squadSourcesOf", () => {
+	const row = (over: Partial<GameCompetitionRow>): GameCompetitionRow => ({
+		seasonNo: 1,
+		stage: "league",
+		ownerGameId: null,
+		competitionSeasonId: 1,
+		leagueApiId: 39,
+		...over,
+	});
+
+	it("takes the imported leagues of season 1 with the tier of their league", () => {
+		expect(
+			squadSourcesOf([
+				row({ competitionSeasonId: 6, leagueApiId: 900002 }),
+				row({ competitionSeasonId: 5, leagueApiId: 900001 }),
+				row({ competitionSeasonId: 2, leagueApiId: 40 }),
+				row({ competitionSeasonId: 1 }),
+			]),
+		).toEqual([
+			{ competitionSeasonId: 1, tier: 1 },
+			{ competitionSeasonId: 2, tier: 2 },
+			{ competitionSeasonId: 5, tier: 5 },
+			{ competitionSeasonId: 6, tier: 5 },
+		]);
+	});
+
+	it("leaves out play-offs, later seasons and competitions of a game", () => {
+		expect(
+			squadSourcesOf([
+				row({ competitionSeasonId: 2, leagueApiId: 40 }),
+				row({
+					competitionSeasonId: 100,
+					leagueApiId: 40,
+					stage: "playoff",
+					ownerGameId: 7,
+				}),
+				row({
+					competitionSeasonId: 101,
+					leagueApiId: 40,
+					seasonNo: 2,
+					ownerGameId: 7,
+				}),
+				row({ competitionSeasonId: 3, leagueApiId: 41, seasonNo: 2 }),
+				row({ competitionSeasonId: 102, leagueApiId: 42, ownerGameId: 7 }),
+				row({ competitionSeasonId: 4, leagueApiId: 42, stage: "playoff" }),
+			]),
+		).toEqual([{ competitionSeasonId: 2, tier: 2 }]);
+	});
+});
+
+describe("careerStageOf", () => {
+	it("maps a league step onto the league's round, then play-offs and season end", () => {
+		// A 38-round league pauses in step 1, so step 3 is its round 2.
+		expect(careerStageOf(3, 38)).toEqual({ kind: "round", round: 2 });
+		expect(careerStageOf(46, 46)).toEqual({ kind: "round", round: 46 });
+		expect(careerStageOf(5, null)).toEqual({ kind: "round", round: 5 });
+		for (const step of [47, 48, 49]) {
+			expect(careerStageOf(step, 46)).toEqual({ kind: "playoffs" });
+		}
+		expect(careerStageOf(50, 46)).toEqual({ kind: "seasonEnd" });
 	});
 });
 

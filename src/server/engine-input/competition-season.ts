@@ -76,6 +76,7 @@ export function readyDecision(input: {
 
 type Reader = Pick<Db, "execute">;
 
+/** Imported (global) versions of a league season; competitions of games are not versions. */
 export async function loadSeasonVersions(
 	db: Reader,
 	league: number,
@@ -87,7 +88,8 @@ export async function loadSeasonVersions(
 		ready: boolean;
 	}>(
 		sql`select id, squad_source, ready_at is not null as ready from dugout_competition_season
-			where league_api_id = ${league} and season = ${season} order by id`,
+			where league_api_id = ${league} and season = ${season} and game_id is null
+			order by id`,
 	);
 	return rows.map((r) => ({
 		id: r.id,

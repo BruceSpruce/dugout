@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 
+import { PLAYOFF_WEIGHT_FACTOR, pointsOfWrite } from "~/engine/coach-points";
 import {
+	type PointsFinish,
+	pointsInputOf,
 	type RankingSeatRow,
 	rankingOf,
 	rankingSummary,
 	rowsAround,
+	type SeatRow,
 } from "./ranking";
 
 const places = Array.from({ length: 140 }, (_, i) => ({ rank: i + 1 }));
@@ -43,6 +47,69 @@ const seat = (
 	last_delta: null,
 	last_expected: null,
 	...over,
+});
+
+describe("pointsInputOf", () => {
+	const LEAGUE = 40;
+	const PLAYOFF = 900;
+	// Two Championship clubs whose league has a play-off competition, two PL clubs without one.
+	const seats: SeatRow[] = [1, 2, 3, 4].map((clubId) => ({
+		coach_id: 100 + clubId,
+		club_id: clubId,
+		points: 0,
+		competition_season_id: clubId <= 2 ? LEAGUE : 39,
+		tier: clubId <= 2 ? 2 : 1,
+		playoff_competition_season_id: clubId <= 2 ? PLAYOFF : null,
+	}));
+	const match = (
+		over: Partial<PointsFinish["matches"][number]>,
+	): PointsFinish["matches"][number] => ({
+		fixtureId: 1,
+		competitionSeasonId: PLAYOFF,
+		step: 47,
+		homeClubId: 1,
+		awayClubId: 2,
+		homeGoals: 1,
+		awayGoals: 0,
+		...over,
+	});
+	const inputOf = (...matches: PointsFinish["matches"]) =>
+		pointsInputOf(7, seats, { matches });
+
+	it("a play-off match counts with its league's tier and the play-off weight", () => {
+		const input = inputOf(match({}));
+		expect(input.matches[0]).toMatchObject({
+			competitionSeasonId: PLAYOFF,
+			playoff: true,
+		});
+		expect(input.tiers.get(PLAYOFF)).toBe(2);
+		const league = inputOf(match({ competitionSeasonId: LEAGUE, step: 46 }));
+		expect(league.matches[0]?.playoff).toBe(false);
+		expect(pointsOfWrite(input).deltas[0]?.delta).toBeCloseTo(
+			PLAYOFF_WEIGHT_FACTOR * (pointsOfWrite(league).deltas[0]?.delta ?? 0),
+		);
+	});
+
+	it("the user's match (no competition): the play-off after step 46, else the league", () => {
+		const own = (step: number) =>
+			inputOf(match({ competitionSeasonId: null, step })).matches[0];
+		expect(own(49)).toMatchObject({
+			competitionSeasonId: PLAYOFF,
+			playoff: true,
+		});
+		expect(own(46)).toMatchObject({
+			competitionSeasonId: LEAGUE,
+			playoff: false,
+		});
+	});
+
+	it("throws for a play-off step of a club whose league has no play-off", () => {
+		expect(() =>
+			inputOf(
+				match({ competitionSeasonId: null, homeClubId: 3, awayClubId: 4 }),
+			),
+		).toThrow("no competition");
+	});
 });
 
 describe("rankingOf / rankingSummary", () => {

@@ -86,7 +86,10 @@ export function leagueRows(aggregates: LeagueAggregate[]): LeagueRow[] {
 	return rows.map((r) => r.row);
 }
 
-/** Competition seasons with at least one fixture, with club and squad counts (one query). */
+/**
+ * Imported (global) competition seasons with at least one fixture, with club and squad counts (one
+ * query). Competitions and fixtures of games are left out.
+ */
 export async function loadLeagueAggregates(db: Db): Promise<LeagueAggregate[]> {
 	const rows = await db.execute<{
 		id: number;
@@ -99,10 +102,15 @@ export async function loadLeagueAggregates(db: Db): Promise<LeagueAggregate[]> {
 		squad_source: string;
 		ready: boolean;
 	}>(
-		sql`with season_clubs as (
-				select competition_season_id as cs, home_club_id as club_id from dugout_fixture
+		sql`with global_seasons as (
+				select * from dugout_competition_season where game_id is null
+			),
+			season_clubs as (
+				select f.competition_season_id as cs, f.home_club_id as club_id
+				from dugout_fixture f join global_seasons g on g.id = f.competition_season_id
 				union
-				select competition_season_id, away_club_id from dugout_fixture
+				select f.competition_season_id, f.away_club_id
+				from dugout_fixture f join global_seasons g on g.id = f.competition_season_id
 			),
 			squads as (
 				select competition_season_id as cs, club_id, count(*) as n
@@ -112,10 +120,10 @@ export async function loadLeagueAggregates(db: Db): Promise<LeagueAggregate[]> {
 				s.ready_at is not null as ready,
 				count(sc.club_id)::int as club_count,
 				count(sq.club_id) filter (where sq.n >= ${MIN_SQUAD_SIZE})::int as clubs_with_squad
-			from dugout_competition_season s
+			from global_seasons s
 			join season_clubs sc on sc.cs = s.id
 			left join squads sq on sq.cs = s.id and sq.club_id = sc.club_id
-			group by s.id`,
+			group by s.id, s.league_api_id, s.name, s.country, s.season, s.squad_source, s.ready_at`,
 	);
 	return rows.map((r) => ({
 		competitionSeasonId: r.id,
