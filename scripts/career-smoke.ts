@@ -1,13 +1,18 @@
 // Career smoke test with timing: creates a career through the same server functions as the
-// routers (src/server/game/*, round-tx.ts), plays world steps with the AI lineup (start, clock to
-// 90, finish) and prints per start/finish: ms of the start and of the finish, queries, matches and
-// player states written; then sum, median and max, a consistency check of the world and of the
-// coach points, and the ranking's top 5 with the human's place. Deletes the career at the end
-// unless --keep.
+// routers (src/server/game/*, round-tx.ts), plays the world steps of season 1 (league steps and
+// play-off stages; the user's match with the AI lineup: start, clock to the end, finish; a stage
+// without his match: playStage; his first play-off match is left at 37' instead), and after the
+// final starts season 2 and plays some of its steps. Prints per step ms and queries, matches and
+// player states written; then sum, median and max, consistency checks of the world, of the season
+// transition and of the coach points, and the ranking's top 5 with the human's place. Deletes the
+// career at the end unless --keep.
 //
-// Run:   npm run career:smoke -- [--steps 46] [--club <club id>] [--seed 1] [--keep]
+// Run:   npm run career:smoke -- [--steps 46] [--season2-steps 3] [--club <club id>] [--seed 1] [--keep]
 // Needs: DATABASE_URL in .env and a loaded career world (4 leagues + pool).
-// --steps: world steps to play (a start of the human's league after a pause covers several).
+// --steps: world steps of season 1 to play, up to 49 (47..49 = play-offs; a start of the human's
+//          league after a pause covers several). 49 reaches the end of the season, then season 2
+//          starts.
+// --season2-steps: world steps of season 2 to play after its start.
 // --club:  the human's club (a club of tiers 1-4); default a random League Two club.
 // Exit:  0 consistency OK, 3 a consistency check failed, 1 error.
 
@@ -15,24 +20,70 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
-import { stepOfRound, WORLD_STEPS } from "../src/engine/world-calendar";
+import {
+	COACH_POINTS,
+	PLAYOFF_WEIGHT_FACTOR,
+} from "../src/engine/coach-points";
+import { EXTRA_TIME_END } from "../src/engine/live-match";
+import {
+	CAREER_LEAGUE_SIZES,
+	CAREER_RULES,
+	type CareerLeagueId,
+} from "../src/engine/season-transition";
+import {
+	PLAYOFF_ROUNDS,
+	PLAYOFF_STEPS,
+	SEASON_END_STEP,
+	stepOfRound,
+	WORLD_STEPS,
+} from "../src/engine/world-calendar";
+import { isAppError } from "../src/server/app-error";
 import * as schema from "../src/server/db/schema";
 import { MIN_SQUAD_SIZE } from "../src/server/game/leagues";
-import { createCareer, loadCareer } from "../src/server/game/load-career";
+import {
+	createCareer,
+	type DbOrTx,
+	loadCareer,
+} from "../src/server/game/load-career";
 import {
 	loadStartInput,
 	lockLiveRow,
 	updateLiveProgress,
 } from "../src/server/game/load-match";
+import { loadSeasonOutcome } from "../src/server/game/load-transition";
 import { advanceMatch } from "../src/server/game/match-flow";
 import {
 	dropStaleRowOnRoundMoved,
+	exitInTx,
+	type FinishSummary,
 	finishInTx,
+	playStageInDb,
 	startInDb,
 } from "../src/server/game/round-tx";
+import { startSeason } from "../src/server/game/season-start";
+import { seasonTransition } from "../src/server/game/season-summary";
+import { transitionSeed } from "../src/server/game/transition";
 
 const USAGE =
-	"Usage: npm run career:smoke -- [--steps 46] [--club <club id>] [--seed 1] [--keep]";
+	"Usage: npm run career:smoke -- [--steps 46] [--season2-steps 3] [--club <club id>] [--seed 1] [--keep]";
+
+/** Minute the first play-off match of the user is left at. */
+const EXIT_MINUTE = 37;
+/** Where a promoted and a relegated club of a league go (League Two relegates into the pool). */
+const ABOVE: Record<number, number[]> = {
+	40: [39],
+	41: [40],
+	42: [41],
+	900001: [42],
+	900002: [42],
+};
+const BELOW: Record<number, number[]> = {
+	39: [40],
+	40: [41],
+	41: [42],
+	42: [900001, 900002],
+};
+const LEAGUE_IDS = Object.keys(CAREER_RULES).map(Number) as CareerLeagueId[];
 
 function arg(name: string, fallback?: string): string | undefined {
 	const i = process.argv.indexOf(`--${name}`);
@@ -61,6 +112,358 @@ const median = (xs: number[]): number => {
 			: ((s[m - 1] ?? 0) + (s[m] ?? 0)) / 2;
 };
 
+type Check = (pass: boolean, line: string) => void;
+
+type Timed<T> = { value: T; ms: number; q: number };
+
+/** Results of one season per competition vs. its fixtures in the steps up to `lastStep`. */
+async function checkResults(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	seasonNo: number,
+	lastStep: number,
+) {
+	const counts = await db.execute<{
+		competition_season_id: number;
+		stage: "league" | "playoff";
+		league_api_id: number;
+		name: string;
+		total_rounds: number;
+		fixtures: number;
+		results: number;
+	}>(
+		sql`select gc.competition_season_id, gc.stage, cs.league_api_id, cs.name,
+				(select max(round) from dugout_fixture f where f.competition_season_id = gc.competition_season_id)::int as total_rounds,
+				(select count(*) from dugout_fixture f where f.competition_season_id = gc.competition_season_id)::int as fixtures,
+				(select count(*) from dugout_game_result r join dugout_fixture f on f.id = r.fixture_id
+					where r.game_id = ${gameId} and r.season_no = ${seasonNo}
+						and f.competition_season_id = gc.competition_season_id)::int as results
+			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
+			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo}
+			order by gc.stage, gc.tier, gc.competition_season_id`,
+	);
+	for (const c of counts) {
+		const rounds = await db.execute<{ round: number; n: number }>(
+			sql`select round, count(*)::int as n from dugout_fixture
+				where competition_season_id = ${c.competition_season_id} group by round`,
+		);
+		// Play-off round r is played in step WORLD_STEPS + r, not on the league calendar.
+		const expected = rounds
+			.filter((r) =>
+				c.stage === "playoff"
+					? r.round <= lastStep - WORLD_STEPS
+					: stepOfRound(r.round, c.total_rounds) <= lastStep,
+			)
+			.reduce((a, r) => a + r.n, 0);
+		check(
+			c.results === expected,
+			`season ${seasonNo} ${c.name} (${c.league_api_id}${c.stage === "playoff" ? ", play-offs" : ""}): ${c.results} results, expected ${expected} after step ${lastStep} (${c.fixtures} fixtures, ${c.total_rounds} rounds)`,
+		);
+	}
+}
+
+/** League (league api id) of every club per the league fixtures of one season of the game. */
+async function loadMembership(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+): Promise<{ clubId: number; leagueApiId: number }[]> {
+	const rows = await db.execute<{ club_id: number; league_api_id: number }>(
+		sql`select distinct x.club_id, cs.league_api_id
+			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
+			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+			cross join lateral (values (f.home_club_id), (f.away_club_id)) as x(club_id)
+			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'league'`,
+	);
+	return rows.map((r) => ({
+		clubId: r.club_id,
+		leagueApiId: r.league_api_id,
+	}));
+}
+
+/** Final table (club ids, champion first) per league of one season, aggregated in SQL. */
+async function loadTables(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+): Promise<Map<number, number[]>> {
+	const rows = await db.execute<{
+		league_api_id: number;
+		club_id: number;
+		name: string;
+		points: number;
+		diff: number;
+		scored: number;
+	}>(
+		sql`select cs.league_api_id, c.id as club_id, c.name,
+				sum(case when x.gf > x.ga then 3 when x.gf = x.ga then 1 else 0 end)::int as points,
+				sum(x.gf - x.ga)::int as diff, sum(x.gf)::int as scored
+			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
+			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+			join dugout_game_result r
+				on r.game_id = gc.game_id and r.season_no = gc.season_no and r.fixture_id = f.id
+			cross join lateral (values
+				(f.home_club_id, r.home_goals, r.away_goals),
+				(f.away_club_id, r.away_goals, r.home_goals)) as x(club_id, gf, ga)
+			join dugout_club c on c.id = x.club_id
+			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'league'
+			group by cs.league_api_id, c.id, c.name`,
+	);
+	const sorted = [...rows].sort(
+		(a, b) =>
+			b.points - a.points ||
+			b.diff - a.diff ||
+			b.scored - a.scored ||
+			a.name.localeCompare(b.name),
+	);
+	const tables = new Map<number, number[]>();
+	for (const r of sorted) {
+		const table = tables.get(r.league_api_id) ?? [];
+		table.push(r.club_id);
+		tables.set(r.league_api_id, table);
+	}
+	return tables;
+}
+
+type PlayoffRow = {
+	league_api_id: number;
+	round: number;
+	home: number;
+	away: number;
+	hg: number;
+	ag: number;
+	extra_time: boolean;
+	hp: number | null;
+	ap: number | null;
+};
+
+/** Winner of a match from its goals, else its shootout. */
+const matchWinner = (m: PlayoffRow): number | null =>
+	m.hg !== m.ag
+		? m.hg > m.ag
+			? m.home
+			: m.away
+		: m.hp === null || m.ap === null
+			? null
+			: m.hp > m.ap
+				? m.home
+				: m.away;
+
+/**
+ * The play-offs of a finished season against its tables: pairs and hosts of the semi-finals, extra
+ * time and shootouts only where the tie was level, the finalists. Prints every match and returns
+ * the winner per league.
+ */
+async function checkPlayoffs(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	seasonNo: number,
+	tables: Map<number, number[]>,
+): Promise<Map<number, number>> {
+	const rows = await db.execute<PlayoffRow>(
+		sql`select cs.league_api_id, f.round, f.home_club_id as home, f.away_club_id as away,
+				r.home_goals as hg, r.away_goals as ag, r.extra_time, r.home_pens as hp,
+				r.away_pens as ap
+			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
+			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+			join dugout_game_result r
+				on r.game_id = gc.game_id and r.season_no = gc.season_no and r.fixture_id = f.id
+			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'playoff'
+			order by cs.league_api_id, f.round, f.id`,
+	);
+	const winners = new Map<number, number>();
+	for (const leagueApiId of LEAGUE_IDS) {
+		const range = CAREER_RULES[leagueApiId].playoff;
+		if (!range) continue;
+		const [from, to] = range;
+		const table = tables.get(leagueApiId) ?? [];
+		const own = rows.filter((r) => r.league_api_id === leagueApiId);
+		for (const m of own) {
+			console.log(
+				`play-off ${leagueApiId} round ${m.round}: place ${table.indexOf(m.home) + 1} - place ${table.indexOf(m.away) + 1} ${m.hg}:${m.ag}${m.extra_time ? " aet" : ""}${m.hp === null ? "" : `, pens ${m.hp}:${m.ap}`}`,
+			);
+		}
+		const legs = (round: number) => own.filter((r) => r.round === round);
+		// Lower placed at home first: best against worst place, then the two in between.
+		const pairs = [
+			[to, from],
+			[to - 1, from + 1],
+		].map(
+			([home, away]) => `${table[(home ?? 0) - 1]}-${table[(away ?? 0) - 1]}`,
+		);
+		check(
+			own.length === 5 &&
+				legs(1)
+					.map((m) => `${m.home}-${m.away}`)
+					.join() === pairs.join(),
+			`play-off ${leagueApiId}: ${own.length}/5 matches, semi-final pairs of places ${to}-${from} and ${to - 1}-${from + 1}`,
+		);
+		const finalists: number[] = [];
+		let decidedRight = legs(1).every((m) => !m.extra_time && m.hp === null);
+		for (const first of legs(1)) {
+			const second = legs(2).find(
+				(m) => m.home === first.away && m.away === first.home,
+			);
+			if (!second) {
+				decidedRight = false;
+				continue;
+			}
+			const home = second.hg + first.ag;
+			const away = second.ag + first.hg;
+			if (home !== away) {
+				finalists.push(home > away ? second.home : second.away);
+				decidedRight &&= second.hp === null;
+			} else {
+				decidedRight &&= second.extra_time && second.hp !== null;
+				const pens = matchWinner({ ...second, hg: 0, ag: 0 });
+				if (pens !== null) finalists.push(pens);
+			}
+		}
+		const final = legs(PLAYOFF_ROUNDS)[0];
+		const winner = final ? matchWinner(final) : null;
+		if (final) {
+			decidedRight &&=
+				final.hg === final.ag
+					? final.extra_time && final.hp !== null
+					: final.hp === null;
+		}
+		check(
+			decidedRight && winner !== null,
+			`play-off ${leagueApiId}: extra time and shootouts only for level ties, a winner of the final`,
+		);
+		check(
+			final !== undefined &&
+				finalists.length === 2 &&
+				finalists.includes(final.home) &&
+				finalists.includes(final.away),
+			`play-off ${leagueApiId}: the final between the semi-final winners`,
+		);
+		if (winner !== null) winners.set(leagueApiId, winner);
+	}
+	return winners;
+}
+
+/** Season 2 against the final tables and play-off winners of season 1. */
+async function checkTransition(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	tables: Map<number, number[]>,
+	winners: Map<number, number>,
+) {
+	const before = await loadMembership(db, gameId, 1);
+	const after = await loadMembership(db, gameId, 2);
+	const leagueAfter = new Map(after.map((m) => [m.clubId, m.leagueApiId]));
+	const sizes = LEAGUE_IDS.map(
+		(id) => after.filter((m) => m.leagueApiId === id).length,
+	);
+	check(
+		sizes.every((n, i) => n === CAREER_LEAGUE_SIZES[LEAGUE_IDS[i] ?? 39]),
+		`league sizes of season 2 (${LEAGUE_IDS.join("/")}): ${sizes.join("/")}`,
+	);
+	check(
+		leagueAfter.size === after.length &&
+			after.length === before.length &&
+			before.every((m) => leagueAfter.has(m.clubId)),
+		`every club in exactly one league: ${leagueAfter.size} clubs in ${after.length} places (season 1: ${before.length})`,
+	);
+	const wrong: string[] = [];
+	const moved = { up: 0, down: 0 };
+	const toPool: number[] = [];
+	for (const leagueApiId of LEAGUE_IDS) {
+		const table = tables.get(leagueApiId) ?? [];
+		const { promoted, relegated } = CAREER_RULES[leagueApiId];
+		table.forEach((clubId, i) => {
+			const up = i < promoted || winners.get(leagueApiId) === clubId;
+			const down = i >= table.length - relegated;
+			const allowed = up
+				? (ABOVE[leagueApiId] ?? [])
+				: down
+					? (BELOW[leagueApiId] ?? [])
+					: [leagueApiId];
+			const actual = leagueAfter.get(clubId) ?? 0;
+			if (up) moved.up++;
+			if (down) moved.down++;
+			if (down && leagueApiId === 42) toPool.push(actual);
+			if (!allowed.includes(actual)) {
+				wrong.push(
+					`club ${clubId} of ${leagueApiId} (place ${i + 1}) -> ${actual}`,
+				);
+			}
+		});
+	}
+	check(
+		wrong.length === 0,
+		`moves match the tables and play-off winners: ${moved.up} up, ${moved.down} down${wrong.length > 0 ? `; wrong: ${wrong.join(", ")}` : ""}`,
+	);
+	check(
+		toPool.sort().join() === "900001,900002",
+		`one relegated League Two club per pool group: ${toPool.join(", ")}`,
+	);
+	const summary = seasonTransition(
+		await loadSeasonOutcome(db, gameId, 1),
+		transitionSeed(gameId, 1),
+	);
+	const differing = summary.moves.filter(
+		(m) => leagueAfter.get(m.clubId) !== m.to,
+	).length;
+	check(
+		summary.moves.length === moved.up + moved.down && differing === 0,
+		`season summary recomputes the same moves: ${summary.moves.length}, ${differing} different`,
+	);
+	const schedules = await db.execute<{
+		league_api_id: number;
+		fixtures: number;
+		pairs: number;
+		year: number;
+	}>(
+		sql`select cs.league_api_id, count(*)::int as fixtures,
+				count(distinct (f.home_club_id, f.away_club_id))::int as pairs,
+				min(extract(year from f.kickoff_at))::int as year
+			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
+			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+			where gc.game_id = ${gameId} and gc.season_no = 2 and gc.stage = 'league'
+			group by cs.league_api_id`,
+	);
+	const total = schedules.reduce((n, r) => n + r.fixtures, 0);
+	check(
+		schedules.length === LEAGUE_IDS.length &&
+			schedules.every((r) => {
+				const n = CAREER_LEAGUE_SIZES[r.league_api_id as CareerLeagueId];
+				return r.fixtures === n * (n - 1) && r.pairs === r.fixtures;
+			}),
+		`schedules of season 2: ${total} fixtures, every pair twice, openings in ${[...new Set(schedules.map((r) => r.year))].join(", ")}`,
+	);
+}
+
+/** Counts that a repeated startSeason must not change. */
+async function worldCounts(db: DbOrTx, gameId: number): Promise<string> {
+	const [r] = await db.execute<{
+		competitions: number;
+		fixtures: number;
+		rows: number;
+		season_no: number;
+		current_round: number;
+	}>(
+		sql`select
+				(select count(*) from dugout_competition_season where game_id = ${gameId})::int as competitions,
+				(select count(*) from dugout_fixture f
+					join dugout_competition_season cs on cs.id = f.competition_season_id
+					where cs.game_id = ${gameId})::int as fixtures,
+				(select count(*) from dugout_game_competition where game_id = ${gameId})::int as rows,
+				g.season_no, g.current_round
+			from dugout_game g where g.id = ${gameId}`,
+	);
+	return `season ${r?.season_no}, step ${r?.current_round}, ${r?.competitions} competitions of the game, ${r?.fixtures} fixtures, ${r?.rows} world rows`;
+}
+
 async function main(): Promise<number> {
 	const url = process.env.DATABASE_URL;
 	if (!url) {
@@ -68,6 +471,7 @@ async function main(): Promise<number> {
 		return 1;
 	}
 	const steps = Number(arg("steps", String(WORLD_STEPS)));
+	const season2Steps = Number(arg("season2-steps", "3"));
 	const clubArg = arg("club");
 	const clubId = clubArg === undefined ? undefined : Number(clubArg);
 	const seed = Number(arg("seed", "1"));
@@ -75,7 +479,10 @@ async function main(): Promise<number> {
 	if (
 		!Number.isInteger(steps) ||
 		steps < 1 ||
-		steps > WORLD_STEPS ||
+		steps > PLAYOFF_STEPS.final ||
+		!Number.isInteger(season2Steps) ||
+		season2Steps < 0 ||
+		season2Steps > WORLD_STEPS ||
 		(clubId !== undefined && !Number.isInteger(clubId)) ||
 		!Number.isInteger(seed)
 	) {
@@ -90,6 +497,7 @@ async function main(): Promise<number> {
 		logger: { logQuery: () => void queries++ },
 	});
 	const rng = rngOf(seed);
+	const stepSeed = () => Math.floor(rng() * 2 ** 31);
 	let gameId: number | null = null;
 	try {
 		const created = await createCareer(db, {
@@ -110,121 +518,230 @@ async function main(): Promise<number> {
 		console.log(
 			`game ${id}: club ${created.clubId}, league ${first.human.leagueApiId} (tier ${first.human.tier}), ${first.competitions.length} competitions`,
 		);
-		console.log(
-			"steps  start_ms  start_q  finish_ms  finish_q  matches  states",
-		);
 
-		const startMs: number[] = [];
-		const finishMs: number[] = [];
-		let played = 0;
-		let seasonEnded = false;
-		while (played < steps && !seasonEnded) {
-			let q0 = queries;
-			let t0 = performance.now();
-			const row = await startInDb(db, id, Math.floor(rng() * 2 ** 31));
-			const tStart = performance.now() - t0;
-			const qStart = queries - q0;
-			await db.transaction(async (tx) => {
-				const locked = await lockLiveRow(tx, id);
-				if (!locked) throw new Error("no live row after start");
-				const next = advanceMatch(locked, 90);
-				if (!next.ok) throw new Error(next.error.code);
-				await updateLiveProgress(tx, id, {
-					minute: next.minute,
-					changes: next.changes,
-				});
-			});
-			q0 = queries;
-			t0 = performance.now();
-			const summary = await dropStaleRowOnRoundMoved(db, id, () =>
-				db.transaction((tx) => finishInTx(tx, id)),
-			);
-			const tFinish = performance.now() - t0;
-			const qFinish = queries - q0;
-			const from = row.background.fromStep;
-			played += row.round - from + 1;
-			seasonEnded = summary.seasonEnded;
-			startMs.push(tStart);
-			finishMs.push(tFinish);
-			const label =
-				from === row.round ? `${row.round}` : `${from}-${row.round}`;
-			console.log(
-				`${label.padStart(5)}  ${tStart.toFixed(0).padStart(8)}  ${String(qStart).padStart(7)}  ${tFinish.toFixed(0).padStart(9)}  ${String(qFinish).padStart(8)}  ${String(summary.results).padStart(7)}  ${String(summary.states).padStart(6)}`,
-			);
-		}
-		const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
-		const total = startMs.map((s, i) => s + (finishMs[i] ?? 0));
-		console.log(
-			`starts ${startMs.length}, world steps ${played}: start sum ${sum(startMs).toFixed(0)} ms, median ${median(startMs).toFixed(0)}, max ${Math.max(...startMs).toFixed(0)}; finish sum ${sum(finishMs).toFixed(0)} ms, median ${median(finishMs).toFixed(0)}, max ${Math.max(...finishMs).toFixed(0)}; step (start+finish) median ${median(total).toFixed(0)}, max ${Math.max(...total).toFixed(0)}`,
-		);
-
-		// --- consistency ------------------------------------------------------------------------
 		let ok = true;
-		const check = (pass: boolean, line: string) => {
+		const check: Check = (pass, line) => {
 			if (!pass) ok = false;
 			console.log(`${pass ? "OK  " : "FAIL"} ${line}`);
 		};
-		const after = await loadCareer(db, id);
-		if (!after) throw new Error("career not loaded after the steps");
-		// Results of season 1 per competition vs. its fixtures in the steps played.
-		const counts = await db.execute<{
-			competition_season_id: number;
-			stage: "league" | "playoff";
-			league_api_id: number;
-			name: string;
-			total_rounds: number;
-			fixtures: number;
-			results: number;
-		}>(
-			sql`select gc.competition_season_id, gc.stage, cs.league_api_id, cs.name,
-					(select max(round) from dugout_fixture f where f.competition_season_id = gc.competition_season_id)::int as total_rounds,
-					(select count(*) from dugout_fixture f where f.competition_season_id = gc.competition_season_id)::int as fixtures,
-					(select count(*) from dugout_game_result r join dugout_fixture f on f.id = r.fixture_id
-						where r.game_id = ${id} and r.season_no = 1
-							and f.competition_season_id = gc.competition_season_id)::int as results
-				from dugout_game_competition gc
-				join dugout_competition_season cs on cs.id = gc.competition_season_id
-				where gc.game_id = ${id} and gc.season_no = 1
-				order by gc.tier, gc.competition_season_id`,
-		);
-		const lastStep = seasonEnded ? WORLD_STEPS : after.step - 1;
-		for (const c of counts) {
-			const rounds = await db.execute<{ round: number; n: number }>(
-				sql`select round, count(*)::int as n from dugout_fixture
-					where competition_season_id = ${c.competition_season_id} group by round`,
+		const timed = async <T>(f: () => Promise<T>) => {
+			const q0 = queries;
+			const t0 = performance.now();
+			const value = await f();
+			return { value, ms: performance.now() - t0, q: queries - q0 };
+		};
+		const position = async () => {
+			const c = await loadCareer(db, id);
+			if (!c) throw new Error("career not loaded");
+			return { seasonNo: c.seasonNo, step: c.step };
+		};
+		const hasPlayoffMatch = async (seasonNo: number, round: number) => {
+			const rows = await db.execute(
+				sql`select 1 from dugout_game_competition gc
+					join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+					where gc.game_id = ${id} and gc.season_no = ${seasonNo} and gc.stage = 'playoff'
+						and f.round = ${round}
+						and (f.home_club_id = ${created.clubId} or f.away_club_id = ${created.clubId})`,
 			);
-			// Play-off round r is played in step WORLD_STEPS + r, not on the league calendar.
-			const expected = rounds
-				.filter((r) =>
-					c.stage === "playoff"
-						? r.round <= lastStep - WORLD_STEPS
-						: stepOfRound(r.round, c.total_rounds) <= lastStep,
-				)
-				.reduce((a, r) => a + r.n, 0);
+			return rows.length > 0;
+		};
+		/** The user's play-off result and coach points, as written. */
+		const printOwnPlayoff = async (fixtureId: number) => {
+			const [r] = await db.execute<{
+				home_goals: number;
+				away_goals: number;
+				extra_time: boolean;
+				home_pens: number | null;
+				away_pens: number | null;
+				score: number;
+				expected: number;
+				delta: number;
+			}>(
+				sql`select r.home_goals, r.away_goals, r.extra_time, r.home_pens, r.away_pens,
+						m.score, m.expected, m.delta
+					from dugout_game_result r
+					join dugout_game_coach h on h.game_id = r.game_id and h.is_human
+					join dugout_game_coach_match m on m.game_id = r.game_id
+						and m.season_no = r.season_no and m.fixture_id = r.fixture_id and m.coach_id = h.id
+					where r.game_id = ${id} and r.fixture_id = ${fixtureId}`,
+			);
 			check(
-				c.results === expected,
-				`${c.name} (${c.league_api_id}${c.stage === "playoff" ? ", play-offs" : ""}): ${c.results} results, expected ${expected} after step ${lastStep} (${c.fixtures} fixtures, ${c.total_rounds} rounds)`,
+				r !== undefined,
+				r
+					? `user's play-off match ${fixtureId}: ${r.home_goals}:${r.away_goals}${r.extra_time ? " aet" : ""}${r.home_pens === null ? "" : `, pens ${r.home_pens}:${r.away_pens}`}; coach score ${r.score}, expected ${Number(r.expected).toFixed(3)}, delta ${Number(r.delta).toFixed(2)}`
+					: `user's play-off match ${fixtureId}: result and coach points written`,
+			);
+		};
+
+		let exited = false;
+		/** Plays up to `count` world steps from step 1 of season `seasonNo`; returns the position. */
+		const playSteps = async (seasonNo: number, count: number) => {
+			console.log(`--- season ${seasonNo}`);
+			console.log(
+				"steps  start_ms  start_q  finish_ms  finish_q  matches  states",
+			);
+			const startMs: number[] = [];
+			const finishMs: number[] = [];
+			const leagueMs: number[] = [];
+			const playoffMs: number[] = [];
+			let played = 0;
+			let step = 1;
+			while (played < count && step < SEASON_END_STEP) {
+				const playoffRound = step > WORLD_STEPS ? step - WORLD_STEPS : null;
+				const live =
+					playoffRound === null ||
+					(await hasPlayoffMatch(seasonNo, playoffRound));
+				let from = step;
+				let to = step;
+				let start: { ms: number; q: number } | null = null;
+				let finish: Timed<FinishSummary>;
+				let note = "";
+				if (!live) {
+					finish = await timed(() => playStageInDb(db, id, stepSeed()));
+					note = "stage";
+				} else {
+					const started = await timed(() => startInDb(db, id, stepSeed()));
+					start = started;
+					const row = started.value;
+					from = row.background.fromStep;
+					to = row.round;
+					const leave = playoffRound !== null && !exited;
+					await db.transaction(async (tx) => {
+						const locked = await lockLiveRow(tx, id);
+						if (!locked) throw new Error("no live row after start");
+						const next = advanceMatch(
+							locked,
+							leave ? EXIT_MINUTE : EXTRA_TIME_END,
+						);
+						if (!next.ok) throw new Error(next.error.code);
+						await updateLiveProgress(tx, id, {
+							minute: next.minute,
+							changes: next.changes,
+						});
+					});
+					finish = await timed(() =>
+						dropStaleRowOnRoundMoved(db, id, () =>
+							db.transaction(async (tx) => {
+								if (!leave) return finishInTx(tx, id);
+								const locked = await lockLiveRow(tx, id);
+								if (!locked) throw new Error("no live row to exit");
+								return exitInTx(tx, id, locked);
+							}),
+						),
+					);
+					if (playoffRound !== null) {
+						note = leave ? `live, left at ${EXIT_MINUTE}'` : "live";
+						await printOwnPlayoff(row.fixtureId);
+					}
+					if (leave) {
+						exited = true;
+						let again = "no error";
+						try {
+							await db.transaction((tx) => finishInTx(tx, id));
+						} catch (e) {
+							if (!isAppError(e, "noMatchToFinish")) throw e;
+							again = e.code;
+						}
+						const at = await position();
+						check(
+							again === "noMatchToFinish" &&
+								at.seasonNo === seasonNo &&
+								at.step === to + 1,
+							`exit of a play-off match: a second finish gives ${again}, position season ${at.seasonNo} step ${at.step} (expected step ${to + 1})`,
+						);
+					}
+				}
+				const summary = finish.value;
+				played += to - from + 1;
+				step = summary.nextRound;
+				if (start) startMs.push(start.ms);
+				finishMs.push(finish.ms);
+				(playoffRound === null ? leagueMs : playoffMs).push(
+					(start?.ms ?? 0) + finish.ms,
+				);
+				const label = from === to ? `${to}` : `${from}-${to}`;
+				console.log(
+					`${label.padStart(5)}  ${(start ? start.ms.toFixed(0) : "-").padStart(8)}  ${String(start?.q ?? "-").padStart(7)}  ${finish.ms.toFixed(0).padStart(9)}  ${String(finish.q).padStart(8)}  ${String(summary.results).padStart(7)}  ${String(summary.states).padStart(6)}${note ? `  ${note}` : ""}`,
+				);
+				if (to === WORLD_STEPS) {
+					const [cards] = await db.execute<{ n: number }>(
+						sql`select count(*)::int as n from dugout_game_player_state
+							where game_id = ${id} and yellow_count <> 0`,
+					);
+					check(
+						cards?.n === 0,
+						`yellow cards zeroed before the play-offs: ${cards?.n ?? "?"} players with cards`,
+					);
+				}
+			}
+			const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+			const stats = (xs: number[]) =>
+				xs.length === 0
+					? "-"
+					: `${xs.length}: sum ${sum(xs).toFixed(0)} ms, median ${median(xs).toFixed(0)}, max ${Math.max(...xs).toFixed(0)}`;
+			console.log(`world steps ${played}`);
+			console.log(`start         ${stats(startMs)}`);
+			console.log(`finish        ${stats(finishMs)}`);
+			console.log(`league step   ${stats(leagueMs)}`);
+			console.log(`play-off step ${stats(playoffMs)}`);
+			const at = await position();
+			check(
+				at.seasonNo === seasonNo && at.step === step,
+				`position: season ${at.seasonNo}, step ${at.step} (expected season ${seasonNo}, step ${step})`,
+			);
+			await checkResults(db, check, id, seasonNo, step - 1);
+			return at;
+		};
+
+		let at = await playSteps(1, steps);
+		if (at.step === SEASON_END_STEP) {
+			const tables = await loadTables(db, id, 1);
+			const winners = await checkPlayoffs(db, check, id, 1, tables);
+			const started = await timed(() => startSeason(db, id));
+			console.log(
+				`startSeason: ${started.ms.toFixed(0)} ms, ${started.q} queries, ${started.value.fixtures} fixtures of season ${started.value.seasonNo}`,
+			);
+			const once = await worldCounts(db, id);
+			let again = "no error";
+			try {
+				await startSeason(db, id);
+			} catch (e) {
+				if (!isAppError(e, "roundMoved")) throw e;
+				again = e.code;
+			}
+			const twice = await worldCounts(db, id);
+			check(
+				again === "roundMoved" && once === twice,
+				`repeated startSeason: ${again}, world unchanged (${twice})`,
+			);
+			const [tired] = await db.execute<{ n: number }>(
+				sql`select count(*)::int as n from dugout_game_player_state
+					where game_id = ${id} and (fitness <> 100 or yellow_count <> 0)`,
+			);
+			check(
+				tired?.n === 0,
+				`fitness 100 and no yellow cards at the start of season 2: ${tired?.n ?? "?"} players differ`,
+			);
+			await checkTransition(db, check, id, tables, winners);
+			// The human's league in season 2 against his move.
+			const clubLeague = (await loadMembership(db, id, 2)).find(
+				(m) => m.clubId === created.clubId,
+			)?.leagueApiId;
+			const now = await loadCareer(db, id);
+			const place =
+				(tables.get(first.human.leagueApiId) ?? []).indexOf(created.clubId) + 1;
+			check(
+				now !== null && now.human.leagueApiId === clubLeague,
+				`human's club: place ${place} in ${first.human.leagueApiId} -> season 2 in ${now?.human.leagueApiId ?? "?"} (fixtures: ${clubLeague ?? "?"})`,
+			);
+			at = await playSteps(2, season2Steps);
+		} else {
+			console.log(
+				`season 1 not finished (step ${at.step}): season 2 not started (--steps ${PLAYOFF_STEPS.final})`,
 			);
 		}
-		check(
-			seasonEnded
-				? after.seasonNo === 2 && after.step === 1
-				: after.seasonNo === 1,
-			`position: season ${after.seasonNo}, step ${after.step}${seasonEnded ? " (after step 46: season 2, step 1)" : ""}`,
-		);
-		if (seasonEnded) {
-			const copied = await db.execute<{ stage: string; n: number }>(
-				sql`select stage, count(*)::int as n from dugout_game_competition
-					where game_id = ${id} and season_no = 2 group by stage`,
-			);
-			const ofStage = (stage: string) =>
-				copied.find((r) => r.stage === stage)?.n ?? 0;
-			const leagues = counts.filter((c) => c.stage === "league").length;
-			check(
-				ofStage("league") === leagues && ofStage("playoff") === 0,
-				`world of season 2: ${ofStage("league")} leagues (expected ${leagues}), ${ofStage("playoff")} play-offs (expected 0)`,
-			);
-		}
+
+		// --- consistency of the current season and the coach points ---------------------------
 		// One club per player and >= 11 players per world club (the squads a start plays with).
 		const input = await loadStartInput(db, id);
 		if (!input) throw new Error("start input not loaded");
@@ -285,6 +802,30 @@ async function main(): Promise<number> {
 			unbalanced?.n === 0,
 			`matches with two deltas summing to 0: ${unbalanced?.n ?? "?"} wrong`,
 		);
+		// Every delta = B x tier weight (x the play-off factor) x (score - expected).
+		const weight = sql.join(
+			Object.entries(COACH_POINTS.tierWeights).map(
+				([tier, w]) => sql`when ${Number(tier)}::int then ${w}::float8`,
+			),
+			sql` `,
+		);
+		const [weights] = await db.execute<{ playoff: number; wrong: number }>(
+			sql`select count(*) filter (where gc.stage = 'playoff')::int as playoff,
+					count(*) filter (where abs(m.delta
+						- ${COACH_POINTS.base * COACH_POINTS.countryWeight}::float8
+							* (case gc.tier ${weight} end)
+							* (case when gc.stage = 'playoff' then ${PLAYOFF_WEIGHT_FACTOR}::float8 else 1 end)
+							* (m.score::float8 - m.expected)) > 1e-6)::int as wrong
+				from dugout_game_coach_match m
+				join dugout_fixture f on f.id = m.fixture_id
+				join dugout_game_competition gc on gc.game_id = m.game_id
+					and gc.season_no = m.season_no and gc.competition_season_id = f.competition_season_id
+				where m.game_id = ${id}`,
+		);
+		check(
+			weights?.wrong === 0,
+			`deltas with the weight of their tier, play-offs x ${PLAYOFF_WEIGHT_FACTOR} (${weights?.playoff ?? 0} play-off rows): ${weights?.wrong ?? "?"} wrong`,
+		);
 		const [ranks] = await db.execute<{
 			seats: number;
 			distinct_ranks: number;
@@ -328,6 +869,20 @@ async function main(): Promise<number> {
 		if (human) {
 			console.log(`player (of ${ranking.length}):`);
 			console.log(rankLine(human));
+		}
+		if (!keep) {
+			// One delete cascades to the game's competitions, fixtures, results and states.
+			await db.delete(schema.game).where(eq(schema.game.id, id));
+			gameId = null;
+			const [left] = await db.execute<{ n: number }>(
+				sql`select ((select count(*) from dugout_competition_season where game_id = ${id})
+						+ (select count(*) from dugout_fixture where source_key like ${`game:${id}:%`})
+						+ (select count(*) from dugout_game_result where game_id = ${id}))::int as n`,
+			);
+			check(
+				left?.n === 0,
+				`game ${id} deleted (use --keep to keep it): ${left?.n ?? "?"} rows of it left`,
+			);
 		}
 		console.log(ok ? "consistency OK" : "consistency FAILED");
 		return ok ? 0 : 3;

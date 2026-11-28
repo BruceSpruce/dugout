@@ -49,6 +49,8 @@ export type Career = {
 	};
 	/** The leagues of the current season (no play-offs), by tier then competition season id. */
 	competitions: CareerCompetition[];
+	/** The play-off competitions of the current season (none before its last league step). */
+	playoffs: CareerCompetition[];
 };
 
 /**
@@ -61,6 +63,7 @@ export async function loadCareer(
 	gameId: number,
 ): Promise<Career | null> {
 	const rows = await db.execute<{
+		stage: "league" | "playoff";
 		season_no: number;
 		current_round: number;
 		coach_id: number | null;
@@ -72,7 +75,7 @@ export async function loadCareer(
 		is_human_league: boolean;
 	}>(
 		sql`select g.season_no, g.current_round, h.id as coach_id, h.club_id, h.name as coach_name,
-				gc.tier, gc.competition_season_id, cs.league_api_id,
+				gc.stage, gc.tier, gc.competition_season_id, cs.league_api_id,
 				exists (
 					select 1 from dugout_fixture f
 					where f.competition_season_id = gc.competition_season_id
@@ -81,13 +84,20 @@ export async function loadCareer(
 			from dugout_game g
 			left join dugout_game_coach h on h.game_id = g.id and h.is_human
 			join dugout_game_competition gc on gc.game_id = g.id and gc.season_no = g.season_no
-				and gc.stage = 'league'
 			join dugout_competition_season cs on cs.id = gc.competition_season_id
 			where g.id = ${gameId}
 			order by gc.tier, gc.competition_season_id`,
 	);
 	const first = rows[0];
-	const own = rows.find((r) => r.is_human_league);
+	const own = rows.find((r) => r.stage === "league" && r.is_human_league);
+	const ofStage = (stage: "league" | "playoff"): CareerCompetition[] =>
+		rows
+			.filter((r) => r.stage === stage)
+			.map((r) => ({
+				tier: r.tier,
+				competitionSeasonId: r.competition_season_id,
+				leagueApiId: r.league_api_id,
+			}));
 	if (
 		!first ||
 		!own ||
@@ -109,11 +119,8 @@ export async function loadCareer(
 			leagueApiId: own.league_api_id,
 			tier: own.tier,
 		},
-		competitions: rows.map((r) => ({
-			tier: r.tier,
-			competitionSeasonId: r.competition_season_id,
-			leagueApiId: r.league_api_id,
-		})),
+		competitions: ofStage("league"),
+		playoffs: ofStage("playoff"),
 	};
 }
 

@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import type { FixtureResult } from "~/engine/club-strength";
-import { completedSeasons, gameHistory, seasonSummary } from "./season-summary";
+import type { PlayoffFinal } from "./load-transition";
+import {
+	completedBefore,
+	completedSeasons,
+	gameHistory,
+	seasonMove,
+	seasonSummary,
+	seasonTransition,
+} from "./season-summary";
 
 // 4 clubs, single round robin; club 1 (Delta) is the player.
 const clubs = [
@@ -247,5 +255,76 @@ describe("gameHistory with the user's league per season", () => {
 			Golf: 1,
 			Hotel: 1,
 		});
+	});
+});
+
+describe("completedBefore", () => {
+	it("the current season counts from step 50", () => {
+		expect(completedBefore({ seasonNo: 2, step: 1 })).toBe(2);
+		expect(completedBefore({ seasonNo: 2, step: 49 })).toBe(2);
+		expect(completedBefore({ seasonNo: 2, step: 50 })).toBe(3);
+	});
+});
+
+describe("seasonMove", () => {
+	// Championship final of season 1: club 3 beats club 5 on penalties.
+	const finals: PlayoffFinal[] = [
+		{
+			seasonNo: 1,
+			fixtureId: 1,
+			leagueApiId: 40,
+			round: 3,
+			homeClubId: 3,
+			awayClubId: 5,
+			result: {
+				homeGoals: 1,
+				awayGoals: 1,
+				extraTime: true,
+				penalties: { home: 4, away: 3 },
+			},
+		},
+	];
+	const move = (clubId: number, position: number, seasonNo = 1) =>
+		seasonMove({ seasonNo, leagueApiId: 40, position, clubId, finals });
+
+	it("from the place and the play-off final", () => {
+		expect(move(1, 2)).toBe("promoted");
+		expect(move(3, 6)).toBe("playoff");
+		expect(move(5, 3)).toBeNull();
+		expect(move(9, 21)).toBeNull();
+		expect(move(9, 22)).toBe("relegated");
+	});
+
+	it("a season without play-offs has no moves", () => {
+		expect(move(1, 1, 2)).toBeNull();
+	});
+});
+
+describe("seasonTransition", () => {
+	it("a season without play-offs: tables only", () => {
+		const t = seasonTransition(
+			{
+				fixtures: [
+					{
+						fixtureId: 1,
+						leagueApiId: 39,
+						competitionSeasonId: 1,
+						round: 1,
+						kickoffAt: new Date(0),
+						homeClubId: 1,
+						awayClubId: 2,
+					},
+				],
+				results: [{ fixtureId: 1, homeGoals: 0, awayGoals: 1 }],
+				playoffs: [],
+				tiers: new Map([[39, 1]]),
+				clubs: clubs.slice(0, 2),
+			},
+			1,
+		);
+		expect(t.tables.map((x) => x.leagueApiId)).toEqual([39]);
+		expect(t.tables[0]?.table.map((r) => r.clubId)).toEqual([2, 1]);
+		expect(t.moves).toEqual([]);
+		expect(t.playoffs).toEqual([]);
 	});
 });

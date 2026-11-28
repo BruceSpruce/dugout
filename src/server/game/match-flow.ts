@@ -2,13 +2,17 @@
 // step of the world calendar (world-calendar.ts): `startRound` plays every world match of the
 // steps up to the user's next match and builds the game_live_match row, `advanceMatch` / `applyChange` compute its next state,
 // `matchView` is what the match screen shows, `finishRound` is what the end of the round writes.
-// The SQL layer is load-match.ts.
+// In the play-off steps only the play-off matches of the step are played; `playStage` plays such a
+// step without a match of the user. The SQL layer is load-match.ts.
 
 import type { PlayerAttributes } from "~/engine/attributes";
 import type { PointsMatch } from "~/engine/coach-points";
 import {
+	EXTRA_TIME_END,
+	endMinuteOf,
 	FULL_TIME,
 	injuryAutoSubs,
+	type Knockout,
 	kickoffRatings,
 	LIVE_MODEL,
 	type LiveChange,
@@ -20,16 +24,25 @@ import {
 	validateChange,
 } from "~/engine/live-match";
 import {
+	type BackgroundMatch,
 	type OwnLineup,
+	type PreparedRound,
 	prepareRound,
 	type RoundFixture,
 	simulateBackgroundStep,
 } from "~/engine/live-round";
-import type { MatchModel, Ratings } from "~/engine/match";
+import { type MatchModel, neutralModel, type Ratings } from "~/engine/match";
 import type { PlayerState, RedCard } from "~/engine/player-state";
 import { createRng } from "~/engine/rng";
 import type { FormationId, Role, Style, Tactic } from "~/engine/tactics";
-import { nextOwnStep, stepOfRound, WORLD_STEPS } from "~/engine/world-calendar";
+import {
+	nextOwnStep,
+	PLAYOFF_ROUNDS,
+	playoffRoundOf,
+	SEASON_END_STEP,
+	stepOfRound,
+	WORLD_STEPS,
+} from "~/engine/world-calendar";
 import { type AppErrorData, appError } from "~/server/app-error";
 import { type ZoneKind, zonesFor } from "./league-zones";
 import {
@@ -63,8 +76,13 @@ export type StoredBackgroundMatch = {
 	step: number;
 	homeClubId: number;
 	awayClubId: number;
+	/** Goals after 90 or 120 minutes (without the shootout). */
 	homeGoals: number;
 	awayGoals: number;
+	/** Play-off match that went to extra time; missing = 90 minutes. */
+	extraTime?: boolean;
+	/** Shootout score; missing = no shootout. */
+	penalties?: { home: number; away: number };
 	/** Kickoff ratings of both elevens; missing in rows started before the coach points. */
 	ratings?: { home: Ratings; away: Ratings };
 	/** `playerId` missing in rows written before scorers were stored (= unknown scorer). */
@@ -167,9 +185,17 @@ export type StartInput = {
 	step: number;
 	/** Competition season of the user's league. */
 	ownCompetitionSeasonId: number;
-	/** Every competition of the world (fixtures of other competitions are ignored). */
+	/** Every league of the world: the league calendar (fixtures of other competitions are ignored). */
 	competitions: FlowCompetition[];
-	/** Fixtures of the world season (or only of the steps to play). */
+	/** The play-off competitions of the season; played in the play-off steps only. */
+	playoffs?: FlowCompetition[];
+	/** Results of the play-off matches already played (the first legs of the second legs). */
+	playoffResults?: {
+		fixtureId: number;
+		homeGoals: number;
+		awayGoals: number;
+	}[];
+	/** Fixtures of the world season (or only of the steps to play), play-offs included. */
 	fixtures: FlowFixture[];
 	/** Squad per club (base attributes), one club per player (worldSquads). */
 	squads: Map<number, PlayerAttributes[]>;
@@ -187,18 +213,184 @@ export type StartInput = {
 
 type EngineFixture = FlowFixture & RoundFixture;
 
+/** The user's saved lineup for the engine, checked against his squad and the players' states. */
+function ownLineupOf(
+	input: StartInput,
+): FlowResult<{ lineup: OwnLineup | null }> {
+	if (!input.lineup) return { ok: true, lineup: null };
+	const squad = input.squads.get(input.clubId) ?? [];
+	const checked = validateLineup(
+		input.lineup,
+		new Set(squad.map((p) => p.playerId)),
+	);
+	if (!checked.ok) {
+		return fail("savedLineupInvalid", { reason: checked.error });
+	}
+	const available = validateAvailability(input.lineup, squad, input.states);
+	if (!available.ok) return available;
+	return {
+		ok: true,
+		lineup: {
+			tactic: {
+				formation: input.lineup.formation as FormationId,
+				style: input.lineup.style as Style,
+			},
+			eleven: input.lineup.starters,
+			bench: input.lineup.bench,
+		},
+	};
+}
+
+/** A background match of world step `step` as the row stores it. */
+function storedMatch(
+	step: number,
+	b: BackgroundMatch<EngineFixture>,
+): StoredBackgroundMatch {
+	return {
+		fixtureId: b.fixture.fixtureId,
+		competitionSeasonId: b.fixture.competitionSeasonId,
+		step,
+		homeClubId: b.fixture.homeClubId,
+		awayClubId: b.fixture.awayClubId,
+		homeGoals: b.homeGoals,
+		awayGoals: b.awayGoals,
+		...(b.extraTime ? { extraTime: true } : {}),
+		...(b.penalties ? { penalties: b.penalties } : {}),
+		ratings: b.ratings,
+		goals: b.goals,
+	};
+}
+
+/** The state of every squad player of the clubs in `fixtures` (players without a state skipped). */
+function statesOfClubs(
+	squads: StartInput["squads"],
+	states: Map<number, PlayerState>,
+	fixtures: FlowFixture[],
+): StoredBackground["states"] {
+	const clubs = new Set<number>();
+	for (const f of fixtures) {
+		clubs.add(f.homeClubId);
+		clubs.add(f.awayClubId);
+	}
+	const out: StoredBackground["states"] = [];
+	for (const clubId of clubs) {
+		for (const p of squads.get(clubId) ?? []) {
+			const state = states.get(p.playerId);
+			if (state) out.push({ playerId: p.playerId, state });
+		}
+	}
+	return out;
+}
+
+const modelsOf = (competitions: FlowCompetition[]) =>
+	Object.fromEntries(
+		competitions.map((c) => [c.competitionSeasonId, c.matchModel]),
+	);
+
+/** The matches of one play-off step and the match model of every play-off competition there. */
+type PlayoffStep = {
+	/** By fixture id; second legs and finals carry their knockout description. */
+	fixtures: EngineFixture[];
+	/** Per play-off competition; without home advantage for the final (neutral pitch). */
+	models: Record<number, MatchModel>;
+};
+
+/**
+ * Play-off round `round` of the season: the matches of that round of the play-off competitions.
+ * A second leg gets the goals its clubs scored in the first one (throws when that one has no
+ * result), the final is played on a neutral pitch.
+ */
+function playoffStepOf(input: StartInput, round: number): PlayoffStep {
+	const competitions = new Map(
+		(input.playoffs ?? []).map((c) => [c.competitionSeasonId, c]),
+	);
+	const results = new Map(
+		(input.playoffResults ?? []).map((r) => [r.fixtureId, r]),
+	);
+	const final = round === PLAYOFF_ROUNDS;
+	const knockoutOf = (f: FlowFixture): Knockout | undefined => {
+		if (final) return { neutral: true };
+		if (round === 1) return undefined;
+		const first = input.fixtures.find(
+			(x) =>
+				x.competitionSeasonId === f.competitionSeasonId &&
+				x.round === round - 1 &&
+				x.homeClubId === f.awayClubId &&
+				x.awayClubId === f.homeClubId,
+		);
+		const result = first ? results.get(first.fixtureId) : undefined;
+		if (!result) {
+			throw new Error(
+				`match-flow: no first leg result for fixture ${f.fixtureId}`,
+			);
+		}
+		// From the view of this match: its home club was the away one.
+		return { firstLeg: { home: result.awayGoals, away: result.homeGoals } };
+	};
+	const fixtures: EngineFixture[] = [];
+	for (const f of input.fixtures) {
+		const c = competitions.get(f.competitionSeasonId);
+		if (!c || f.round !== round) continue;
+		const knockout = knockoutOf(f);
+		fixtures.push({
+			...f,
+			model: c.matchModel,
+			totalRounds: c.totalRounds,
+			...(knockout ? { knockout } : {}),
+		});
+	}
+	fixtures.sort((a, b) => a.fixtureId - b.fixtureId);
+	return {
+		fixtures,
+		models: modelsOf(
+			[...competitions.values()].map((c) =>
+				final ? { ...c, matchModel: neutralModel(c.matchModel) } : c,
+			),
+		),
+	};
+}
+
+const involves = (f: FlowFixture, clubId: number) =>
+	f.homeClubId === clubId || f.awayClubId === clubId;
+
+/** The new live row: the user's prepared match and every other match of the row's steps. */
+function liveRow(
+	input: StartInput,
+	prepared: PreparedRound<EngineFixture>,
+	step: number,
+	matchModel: MatchModel,
+	background: Omit<StoredBackground, "fromStep">,
+): LiveMatchRow {
+	return {
+		gameId: input.gameId,
+		fixtureId: prepared.fixture.fixtureId,
+		seasonNo: input.seasonNo,
+		round: step,
+		seed: prepared.seed,
+		setup: { ...prepared.setup, matchModel },
+		background: { ...background, fromStep: input.step },
+		changes: [],
+		minute: 0,
+		status: "live",
+	};
+}
+
 /**
  * Prepares the round: from the game's step `s` to `t`, the next step with a match of the user's
  * league (nextOwnStep), every world match of steps s..t-1 is played in the background step by
  * step (simulateBackgroundStep, states carried over), then step t with the user's match
  * (prepareRound: saved lineup or AI from available players, the rival as AI). Each match plays its
  * league's round, match model and rounds. Stores the matches of all steps and the state after them
- * of every squad player of the clubs that played. Errors are codes (AppErrorData).
+ * of every squad player of the clubs that played. In a play-off step only that step's play-off
+ * matches are played (s = t), and `noOwnFixture` means the user has none (playStage plays it).
+ * Errors are codes (AppErrorData).
  */
 export function startRound(
 	input: StartInput,
 ): FlowResult<{ row: LiveMatchRow }> {
 	if (input.existing === "live") return fail("matchInProgress");
+	const playoffRound = playoffRoundOf(input.step);
+	if (playoffRound !== null) return startPlayoffRound(input, playoffRound);
 	const competitions = new Map(
 		input.competitions.map((c) => [c.competitionSeasonId, c]),
 	);
@@ -229,31 +421,12 @@ export function startRound(
 	const own = ownStep.find(
 		(f) =>
 			f.competitionSeasonId === input.ownCompetitionSeasonId &&
-			(f.homeClubId === input.clubId || f.awayClubId === input.clubId),
+			involves(f, input.clubId),
 	);
 	if (!own) return fail("noOwnFixture");
 
-	const squad = input.squads.get(input.clubId) ?? [];
-	let ownLineup: OwnLineup | null = null;
-	if (input.lineup) {
-		const checked = validateLineup(
-			input.lineup,
-			new Set(squad.map((p) => p.playerId)),
-		);
-		if (!checked.ok) {
-			return fail("savedLineupInvalid", { reason: checked.error });
-		}
-		const available = validateAvailability(input.lineup, squad, input.states);
-		if (!available.ok) return available;
-		ownLineup = {
-			tactic: {
-				formation: input.lineup.formation as FormationId,
-				style: input.lineup.style as Style,
-			},
-			eleven: input.lineup.starters,
-			bench: input.lineup.bench,
-		};
-	}
+	const lineup = ownLineupOf(input);
+	if (!lineup.ok) return lineup;
 
 	const rng = createRng(input.seed);
 	const model = { ...LIVE_MODEL, match: ownCompetition.matchModel };
@@ -262,26 +435,6 @@ export function startRound(
 		totalRounds: ownCompetition.totalRounds,
 	};
 	const matches: StoredBackgroundMatch[] = [];
-	const stored = (
-		step: number,
-		b: {
-			fixture: EngineFixture;
-			homeGoals: number;
-			awayGoals: number;
-			ratings: { home: Ratings; away: Ratings };
-			goals: StoredBackgroundMatch["goals"];
-		},
-	): StoredBackgroundMatch => ({
-		fixtureId: b.fixture.fixtureId,
-		competitionSeasonId: b.fixture.competitionSeasonId,
-		step,
-		homeClubId: b.fixture.homeClubId,
-		awayClubId: b.fixture.awayClubId,
-		homeGoals: b.homeGoals,
-		awayGoals: b.awayGoals,
-		ratings: b.ratings,
-		goals: b.goals,
-	});
 	let states = input.states;
 	for (let step = input.step; step < lastStep; step++) {
 		const played = simulateBackgroundStep(
@@ -293,75 +446,107 @@ export function startRound(
 			options,
 		);
 		states = played.states;
-		for (const m of played.matches) matches.push(stored(step, m));
+		for (const m of played.matches) matches.push(storedMatch(step, m));
 	}
 	const prepared = prepareRound(
 		input.squads,
 		states,
 		ownStep,
 		input.clubId,
-		ownLineup,
+		lineup.lineup,
 		rng,
 		model,
 		options,
 	);
-	for (const m of prepared.background) matches.push(stored(lastStep, m));
-
-	const playedClubs = new Set<number>();
-	for (const list of byStep.values()) {
-		for (const f of list) {
-			playedClubs.add(f.homeClubId);
-			playedClubs.add(f.awayClubId);
-		}
-	}
-	const finalStates: StoredBackground["states"] = [];
-	for (const clubId of playedClubs) {
-		for (const p of input.squads.get(clubId) ?? []) {
-			const state = prepared.states.get(p.playerId);
-			if (state) finalStates.push({ playerId: p.playerId, state });
-		}
+	for (const m of prepared.background) {
+		matches.push(storedMatch(lastStep, m));
 	}
 
 	return {
 		ok: true,
-		row: {
-			gameId: input.gameId,
-			fixtureId: own.fixtureId,
-			seasonNo: input.seasonNo,
-			round: lastStep,
-			seed: prepared.seed,
-			setup: { ...prepared.setup, matchModel: ownCompetition.matchModel },
-			background: {
-				matches,
-				states: finalStates,
-				fromStep: input.step,
-				models: Object.fromEntries(
-					input.competitions.map((c) => [c.competitionSeasonId, c.matchModel]),
-				),
-			},
-			changes: [],
-			minute: 0,
-			status: "live",
-		},
+		row: liveRow(input, prepared, lastStep, ownCompetition.matchModel, {
+			matches,
+			states: statesOfClubs(
+				input.squads,
+				prepared.states,
+				[...byStep.values()].flat(),
+			),
+			models: modelsOf(input.competitions),
+		}),
+	};
+}
+
+/** startRound of a play-off step: no league calendar, one step, the user's tie live. */
+function startPlayoffRound(
+	input: StartInput,
+	round: number,
+): FlowResult<{ row: LiveMatchRow }> {
+	const stage = playoffStepOf(input, round);
+	const own = stage.fixtures.find((f) => involves(f, input.clubId));
+	// The final's model has no home advantage, for the match and its coach points alike.
+	const ownModel = own ? stage.models[own.competitionSeasonId] : undefined;
+	if (!own || !ownModel) return fail("noOwnFixture");
+
+	const lineup = ownLineupOf(input);
+	if (!lineup.ok) return lineup;
+
+	const prepared = prepareRound(
+		input.squads,
+		input.states,
+		stage.fixtures,
+		input.clubId,
+		lineup.lineup,
+		createRng(input.seed),
+		{ ...LIVE_MODEL, match: ownModel },
+		{ tactics: input.tactics, totalRounds: PLAYOFF_ROUNDS },
+	);
+
+	return {
+		ok: true,
+		row: liveRow(input, prepared, input.step, ownModel, {
+			matches: prepared.background.map((m) => storedMatch(input.step, m)),
+			states: statesOfClubs(input.squads, prepared.states, stage.fixtures),
+			models: stage.models,
+		}),
 	};
 }
 
 // --- advance / change -------------------------------------------------------------------------
 
 /**
- * Moves the match clock forward only (an earlier minute keeps the current one), max 90, and
- * appends explicit AI substitutions for the user's injured players left unreplaced (F5/F12).
+ * Last minute of the row's match with its changes so far: 90, or 120 for a knockout match level
+ * (on aggregate) after 90 minutes. Final once the row's minute has reached 90.
+ */
+export function endOfMatch(
+	row: Pick<LiveMatchRow, "setup" | "seed" | "changes">,
+): number {
+	if (!row.setup.knockout) return FULL_TIME;
+	return endMinuteOf(
+		row.setup,
+		playLive(row.setup, row.seed, row.changes, FULL_TIME).score,
+	);
+}
+
+/**
+ * Moves the match clock forward only (an earlier minute keeps the current one), max the end of the
+ * match (endOfMatch), and appends explicit AI substitutions for the user's injured players left
+ * unreplaced (F5/F12).
  */
 export function advanceMatch(
 	row: Pick<LiveMatchRow, "setup" | "seed" | "changes" | "minute" | "status">,
 	toMinute: number,
 ): FlowResult<{ minute: number; changes: LiveChange[] }> {
 	if (row.status !== "live") return fail("matchNotLive");
-	const minute = Math.min(
-		FULL_TIME,
+	const target = Math.min(
+		row.setup.knockout ? EXTRA_TIME_END : FULL_TIME,
 		Math.max(row.minute, Math.floor(toMinute)),
 	);
-	const changes = injuryAutoSubs(row.setup, row.seed, row.changes, minute);
+	const changes = injuryAutoSubs(row.setup, row.seed, row.changes, target);
+	// The end depends on the changes before minute 90, the ones just added included.
+	const minute = Math.max(
+		row.minute,
+		Math.min(target, endOfMatch({ ...row, changes })),
+	);
 	return { ok: true, minute, changes };
 }
 
@@ -405,21 +590,23 @@ export function aiTakeover(changes: LiveChange[]): number | null {
 }
 
 /**
- * The user leaves the match: the AI takes over at the current minute and the clock goes to 90.
- * The takeover is appended before the advance, so the AI fills injury vacancies from that minute.
- * At minute 90 nothing is appended (there is nothing left to coach).
+ * The user leaves the match: the AI takes over at the current minute and the clock goes to the end
+ * of the match (90, or 120 after extra time). The takeover is appended before the advance, so the
+ * AI fills injury vacancies from that minute. At the end of the match nothing is appended (there
+ * is nothing left to coach).
  */
 export function exitMatch(
 	row: Pick<LiveMatchRow, "setup" | "seed" | "changes" | "minute" | "status">,
-): FlowResult<{ minute: typeof FULL_TIME; changes: LiveChange[] }> {
+): FlowResult<{ minute: number; changes: LiveChange[] }> {
 	if (row.status !== "live") return fail("matchNotLive");
+	const coaching = row.minute < endOfMatch(row);
 	const changes: LiveChange[] =
-		row.minute < FULL_TIME && aiTakeover(row.changes) === null
+		coaching && aiTakeover(row.changes) === null
 			? [...row.changes, { minute: row.minute, by: "ai", kind: "takeover" }]
 			: row.changes;
-	const next = advanceMatch({ ...row, changes }, FULL_TIME);
+	const next = advanceMatch({ ...row, changes }, EXTRA_TIME_END);
 	if (!next.ok) return next;
-	return { ok: true, minute: FULL_TIME, changes: next.changes };
+	return { ok: true, minute: next.minute, changes: next.changes };
 }
 
 /** A live match untouched for this long is played out by the AI. */
@@ -526,7 +713,8 @@ const round1 = (x: number) => Math.round(x * 10) / 10;
 /**
  * The match screen at the row's minute: pure replay, no side effects. "Other matches" and the live
  * table hold only the matches of the row's step in the user's league (`competitionSeasonId`; null
- * = every competition of that step).
+ * = every competition of that step). In a play-off step `competitionSeasonId` is the play-off of
+ * his league and the table is the final one: play-off matches do not count in it.
  */
 export function matchView(
 	row: LiveRowLite,
@@ -632,10 +820,10 @@ export function matchView(
 			awayGoals: live.score.away,
 		},
 	];
-	const played = [
-		...results.filter((r) => !roundFixtures.has(r.fixtureId)),
-		...current,
-	];
+	const played =
+		row.round > WORLD_STEPS
+			? results
+			: [...results.filter((r) => !roundFixtures.has(r.fixtureId)), ...current];
 	const table = buildStandings({
 		clubs: clubs.map((c) => ({
 			clubId: c.clubId,
@@ -689,19 +877,15 @@ export function matchView(
 /** A point of the game: world step `round` of season `seasonNo`. */
 export type GamePosition = { seasonNo: number; round: number };
 
-export type NextPosition = GamePosition & {
-	/** The finished round was the last of its season; the next one opens a new season. */
-	seasonEnded: boolean;
-};
-
-/** Where the game goes after step `at`: the next step, or step 1 of the next season. */
-export function nextPosition(
-	at: GamePosition,
-	totalSteps: number = WORLD_STEPS,
-): NextPosition {
-	return at.round >= totalSteps
-		? { seasonNo: at.seasonNo + 1, round: 1, seasonEnded: true }
-		: { seasonNo: at.seasonNo, round: at.round + 1, seasonEnded: false };
+/**
+ * Where the game goes after step `at`: the next step of the same season, up to SEASON_END_STEP
+ * (the season is finished and waits for `startSeason`, which opens the next one).
+ */
+export function nextPosition(at: GamePosition): GamePosition {
+	return {
+		seasonNo: at.seasonNo,
+		round: Math.min(at.round + 1, SEASON_END_STEP),
+	};
 }
 
 /** A match of a finished round as the coach points read it. */
@@ -713,9 +897,22 @@ export type FinishedMatch = Omit<
 	competitionSeasonId: number | null;
 };
 
+/** A result of a finished round as written to game_result. */
+export type RoundResult = {
+	fixtureId: number;
+	/** Goals after 90 or 120 minutes (without the shootout). */
+	homeGoals: number;
+	awayGoals: number;
+	/** Missing = 90 minutes. */
+	extraTime?: boolean;
+	/** Shootout score; both missing = no shootout. */
+	homePens?: number;
+	awayPens?: number;
+};
+
 export type RoundFinish = {
 	/** Every match of the row's steps, the user's first. */
-	results: { fixtureId: number; homeGoals: number; awayGoals: number }[];
+	results: RoundResult[];
 	/** The same matches with clubs, step and kickoff ratings (the user's from his setup). */
 	matches: FinishedMatch[];
 	/** `background.models` of the row; missing in rows started before the coach points. */
@@ -737,13 +934,54 @@ export type RoundFinish = {
 	/** The game's step when the row started (the guard of the game update). */
 	from: GamePosition;
 	/** Where the game moves. */
-	next: NextPosition;
+	next: GamePosition;
+};
+
+function resultOf(
+	fixtureId: number,
+	score: { home: number; away: number },
+	extraTime: boolean | undefined,
+	penalties: { home: number; away: number } | undefined,
+): RoundResult {
+	return {
+		fixtureId,
+		homeGoals: score.home,
+		awayGoals: score.away,
+		...(extraTime ? { extraTime: true } : {}),
+		...(penalties
+			? { homePens: penalties.home, awayPens: penalties.away }
+			: {}),
+	};
+}
+
+const backgroundResult = (m: StoredBackgroundMatch): RoundResult =>
+	resultOf(
+		m.fixtureId,
+		{ home: m.homeGoals, away: m.awayGoals },
+		m.extraTime,
+		m.penalties,
+	);
+
+const backgroundFinished = ({
+	goals: _goals,
+	extraTime: _extraTime,
+	...m
+}: StoredBackgroundMatch): FinishedMatch => m;
+
+const backgroundGoals = (matches: StoredBackgroundMatch[]): RoundGoal[] =>
+	matches.flatMap((m) => numberGoals(m.fixtureId, m.goals));
+
+/** Goals after 90 or 120 minutes and, after a shootout, its score. */
+export type MatchScore = {
+	home: number;
+	away: number;
+	penalties?: { home: number; away: number };
 };
 
 /** The user's match of a live row with `score`, as the coach points read it. */
 function ownMatch(
 	row: Pick<LiveMatchRow, "fixtureId" | "round" | "setup">,
-	score: { home: number; away: number },
+	score: MatchScore,
 ): FinishedMatch {
 	return {
 		fixtureId: row.fixtureId,
@@ -753,6 +991,7 @@ function ownMatch(
 		awayClubId: row.setup.away.clubId,
 		homeGoals: score.home,
 		awayGoals: score.away,
+		...(score.penalties ? { penalties: score.penalties } : {}),
 		ratings: kickoffRatings(row.setup),
 	};
 }
@@ -763,7 +1002,7 @@ function ownMatch(
  */
 export function previewFinish(
 	row: LiveRowLite,
-	score: { home: number; away: number },
+	score: MatchScore,
 ): Pick<RoundFinish, "matches" | "models" | "ownModel"> {
 	return {
 		matches: [ownMatch(row, score)],
@@ -773,16 +1012,14 @@ export function previewFinish(
 }
 
 /**
- * What the end of the round writes; only at minute 90: every match of the row's steps, the states
- * and the move from the row's first step to the step after the user's match (after step
- * `totalSteps` = WORLD_STEPS, step 1 of the next season).
+ * What the end of the round writes; only at the end of the match (endOfMatch: 90, or 120 after
+ * extra time): every match of the row's steps, the states and the move from the row's first step
+ * to the step after the user's match.
  */
-export function finishRound(
-	row: LiveMatchRow,
-	totalSteps: number = WORLD_STEPS,
-): FlowResult<RoundFinish> {
-	if (row.minute < FULL_TIME) return fail("matchStillRunning");
-	const live = playLive(row.setup, row.seed, row.changes, FULL_TIME);
+export function finishRound(row: LiveMatchRow): FlowResult<RoundFinish> {
+	const end = endOfMatch(row);
+	if (row.minute < end) return fail("matchStillRunning");
+	const live = playLive(row.setup, row.seed, row.changes, end);
 	const outcome = live.outcome;
 	if (!outcome) return fail("matchStillRunning");
 
@@ -794,20 +1031,12 @@ export function finishRound(
 	return {
 		ok: true,
 		results: [
-			{
-				fixtureId: row.fixtureId,
-				homeGoals: live.score.home,
-				awayGoals: live.score.away,
-			},
-			...row.background.matches.map((m) => ({
-				fixtureId: m.fixtureId,
-				homeGoals: m.homeGoals,
-				awayGoals: m.awayGoals,
-			})),
+			resultOf(row.fixtureId, live.score, outcome.extraTime, outcome.penalties),
+			...row.background.matches.map(backgroundResult),
 		],
 		matches: [
-			ownMatch(row, live.score),
-			...row.background.matches.map(({ goals: _goals, ...m }) => m),
+			ownMatch(row, { ...live.score, penalties: outcome.penalties }),
+			...row.background.matches.map(backgroundFinished),
 		],
 		models: row.background.models,
 		ownModel: row.setup.matchModel,
@@ -820,9 +1049,7 @@ export function finishRound(
 						: [],
 				),
 			),
-			...row.background.matches.flatMap((m) =>
-				numberGoals(m.fixtureId, m.goals),
-			),
+			...backgroundGoals(row.background.matches),
 		],
 		states: [...states].map(([playerId, state]) => ({ playerId, state })),
 		played: outcome.players.map((p) => ({
@@ -836,9 +1063,48 @@ export function finishRound(
 			seasonNo: row.seasonNo,
 			round: row.background.fromStep,
 		},
-		next: nextPosition(
-			{ seasonNo: row.seasonNo, round: row.round },
-			totalSteps,
-		),
+		next: nextPosition({ seasonNo: row.seasonNo, round: row.round }),
+	};
+}
+
+/**
+ * A play-off step without a match of the user: every play-off match of the step played in the
+ * background, written as one step (no live row). `notPlayoffStage` outside the play-off steps,
+ * `stageHasOwnMatch` when the user has a match there (startRound plays it). Throws when the step
+ * has no play-off matches.
+ */
+export function playStage(input: StartInput): FlowResult<RoundFinish> {
+	if (input.existing === "live") return fail("matchInProgress");
+	const round = playoffRoundOf(input.step);
+	if (round === null) return fail("notPlayoffStage");
+	const stage = playoffStepOf(input, round);
+	if (stage.fixtures.some((f) => involves(f, input.clubId))) {
+		return fail("stageHasOwnMatch");
+	}
+	if (stage.fixtures.length === 0) {
+		throw new Error(
+			`match-flow: no play-off matches in step ${input.step} of game ${input.gameId}`,
+		);
+	}
+	const played = simulateBackgroundStep(
+		input.squads,
+		input.states,
+		stage.fixtures,
+		createRng(input.seed),
+		LIVE_MODEL,
+		{ tactics: input.tactics, totalRounds: PLAYOFF_ROUNDS },
+	);
+	const matches = played.matches.map((m) => storedMatch(input.step, m));
+	const from = { seasonNo: input.seasonNo, round: input.step };
+	return {
+		ok: true,
+		results: matches.map(backgroundResult),
+		matches: matches.map(backgroundFinished),
+		models: stage.models,
+		goals: backgroundGoals(matches),
+		states: statesOfClubs(input.squads, played.states, stage.fixtures),
+		played: [],
+		from,
+		next: nextPosition(from),
 	};
 }

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { FULL_TIME } from "~/engine/live-match";
+import { EXTRA_TIME_END } from "~/engine/live-match";
 import {
 	appTRPCError,
 	createTRPCRouter,
@@ -32,6 +32,7 @@ import {
 	dropStaleRowOnRoundMoved,
 	exitInTx,
 	finishInTx,
+	playStageInDb,
 	startInDb,
 } from "~/server/game/round-tx";
 
@@ -51,6 +52,7 @@ const changeInput = z.discriminatedUnion("kind", [
 const bad = (error: AppErrorData) => appTRPCError("BAD_REQUEST", error);
 const gameNotFound = () => appTRPCError("NOT_FOUND", appError("gameNotFound"));
 const noLiveMatch = () => bad(appError("matchNotLive"));
+const randomSeed = () => Math.floor(Math.random() * 2 ** 31);
 
 type Ctx = { db: Parameters<typeof loadViewContext>[0] };
 
@@ -68,7 +70,7 @@ async function viewOf(ctx: Ctx, row: LiveRowLite) {
 	);
 	return {
 		...view,
-		/** The user's coach points for this result; only at minute 90, else null. */
+		/** The user's coach points for this result; only at the end of the match, else null. */
 		pointsPreview: await previewOrNull(ctx, row, view.score),
 	};
 }
@@ -105,9 +107,20 @@ export const matchRouter = createTRPCRouter({
 		.input(z.object({ gameId }))
 		.mutation(async ({ ctx, input }) => {
 			const row = await mapped(() =>
-				startInDb(ctx.db, input.gameId, Math.floor(Math.random() * 2 ** 31)),
+				startInDb(ctx.db, input.gameId, randomSeed()),
 			);
 			return viewOf(ctx, row);
+		}),
+
+	/**
+	 * Plays the current play-off stage without a match of the user (steps 47..49) and writes it in
+	 * one transaction. BAD_REQUEST outside the play-offs, when the user plays in the stage, or when
+	 * the position moved.
+	 */
+	playStage: publicProcedure
+		.input(z.object({ gameId }))
+		.mutation(async ({ ctx, input }) => {
+			return mapped(() => playStageInDb(ctx.db, input.gameId, randomSeed()));
 		}),
 
 	/** The live match at the stored minute; null when no match is live. Pure read. */
@@ -119,10 +132,16 @@ export const matchRouter = createTRPCRouter({
 			return viewOf(ctx, row);
 		}),
 
-	/** Moves the clock forward only (max 90); adds AI subs for the user's unreplaced injured players. */
+	/**
+	 * Moves the clock forward only (max the end of the match: 90, or 120 with extra time); adds AI
+	 * subs for the user's unreplaced injured players.
+	 */
 	advance: publicProcedure
 		.input(
-			z.object({ gameId, toMinute: z.number().int().min(0).max(FULL_TIME) }),
+			z.object({
+				gameId,
+				toMinute: z.number().int().min(0).max(EXTRA_TIME_END),
+			}),
 		)
 		.mutation(async ({ ctx, input }) => {
 			const row = await ctx.db.transaction(async (tx) => {
@@ -160,9 +179,8 @@ export const matchRouter = createTRPCRouter({
 		}),
 
 	/**
-	 * Ends the round in one transaction: conditional takeover of the live row at minute 90, then
-	 * results, player states and the next round (round 1 of the next season after the last one).
-	 * A second finish is BAD_REQUEST.
+	 * Ends the round in one transaction: conditional takeover of the live row at the end of the
+	 * match, then results, player states and the next step. A second finish is BAD_REQUEST.
 	 */
 	finish: publicProcedure
 		.input(z.object({ gameId }))
@@ -176,7 +194,7 @@ export const matchRouter = createTRPCRouter({
 
 	/**
 	 * The user leaves the live match: the AI coaches the user's side from the current minute, the
-	 * match is played to 90 and the round is written, all in one transaction. Returns what finish
+	 * match is played to its end and the round is written, all in one transaction. Returns what finish
 	 * returns; no live match is BAD_REQUEST.
 	 */
 	exit: publicProcedure

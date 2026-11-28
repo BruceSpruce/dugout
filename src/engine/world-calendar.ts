@@ -12,6 +12,17 @@ export const PLAYOFF_STEPS = { semi1: 47, semi2: 48, final: 49 } as const;
 /** Position of a finished season: nothing is played, the next season waits to be started. */
 export const SEASON_END_STEP = 50;
 
+/** Rounds of a play-off competition: two semi-final legs and the final. */
+export const PLAYOFF_ROUNDS = 3;
+
+/** Play-off round (1..PLAYOFF_ROUNDS) played in world step `step`; null outside the play-offs. */
+export function playoffRoundOf(step: number): number | null {
+	const round = step - WORLD_STEPS;
+	return Number.isInteger(round) && round >= 1 && round <= PLAYOFF_ROUNDS
+		? round
+		: null;
+}
+
 const checkRounds = (totalRounds: number) => {
 	if (
 		!Number.isInteger(totalRounds) ||

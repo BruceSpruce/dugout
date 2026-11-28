@@ -6,7 +6,7 @@
 import { type SQL, sql } from "drizzle-orm";
 
 import { pointsOfWrite, rankCoaches } from "~/engine/coach-points";
-import { FULL_TIME } from "~/engine/live-match";
+import { FULL_TIME, playLive } from "~/engine/live-match";
 import { gameCoachMatch } from "~/server/db/schema";
 import { loadSeasonMatchModel } from "~/server/engine-input/competition-season";
 import type { DbOrTx } from "./load-career";
@@ -159,10 +159,10 @@ async function loadPointsInput(
 }
 
 /**
- * The user's points for the live match at minute 90, as the step write will compute them: the same
- * input and function for his match alone (the clubs of his league play only once in a write, so
- * their points before it are the stored ones). Null before minute 90, and in a career without
- * start points yet (the write gives them first).
+ * The user's points for the live match at its end (90, or 120 after extra time), as the step write
+ * will compute them: the same input and function for his match alone (the clubs of his league play
+ * only once in a write, so their points before it are the stored ones). Null before the end of the
+ * match, and in a career without start points yet (the write gives them first).
  */
 export async function previewCoachPoints(
 	db: DbOrTx,
@@ -171,13 +171,18 @@ export async function previewCoachPoints(
 ): Promise<number | null> {
 	const side = row.setup.userSide;
 	if (row.status !== "live" || row.minute < FULL_TIME || !side) return null;
+	// A knockout match: whether it has ended, and its shootout, come from the replay.
+	const knockout = row.setup.knockout
+		? playLive(row.setup, row.seed, row.changes, row.minute)
+		: null;
+	if (knockout && !knockout.finished) return null;
 	const seats = await loadSeats(db, row.gameId, row.seasonNo);
 	if (!seats[0]?.seeded) return null;
 	const input = await loadPointsInput(
 		db,
 		row.gameId,
 		seats,
-		previewFinish(row, score),
+		previewFinish(row, { ...score, penalties: knockout?.outcome?.penalties }),
 	);
 	return deltaOfClub(input, row.setup[side].clubId);
 }

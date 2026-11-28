@@ -2,7 +2,20 @@
 
 import type { FixtureResult, TableRow } from "~/engine/club-strength";
 import { leagueStats } from "~/engine/season";
+import { type ClubMove, transitionWorld } from "~/engine/season-transition";
+import { PLAYOFF_ROUNDS, SEASON_END_STEP } from "~/engine/world-calendar";
+import type { PlayoffFinal, SeasonOutcome } from "./load-transition";
 import { buildStandings } from "./standings";
+import {
+	finalTables,
+	finalWinner,
+	moveOfClub,
+	PLAYOFF_LEAGUES,
+	type PlayoffMatch,
+	playoffLadders,
+	playoffResultsOf,
+	transitionInputOf,
+} from "./transition";
 
 type Club = { clubId: number; name: string };
 
@@ -187,7 +200,118 @@ export function gameHistory(input: {
 	return { seasons, allTime };
 }
 
-/** Groups result rows by season, keeping only completed seasons (seasonNo < current). */
+/**
+ * Seasons below this number are completed: the current one too once it is finished (step
+ * SEASON_END_STEP), before the next season starts.
+ */
+export const completedBefore = (at: { seasonNo: number; step: number }) =>
+	at.step >= SEASON_END_STEP ? at.seasonNo + 1 : at.seasonNo;
+
+/** A play-off match of the season summary with the clubs' names. */
+export type SummaryPlayoffMatch = {
+	fixtureId: number;
+	/** 1, 2 = the semi-final legs, 3 = the final. */
+	round: number;
+	home: Club;
+	away: Club;
+	/** Goals after 90 or 120 minutes, extra time and the shootout; null = not played. */
+	result: PlayoffMatch["result"];
+};
+
+export type SummaryPlayoff = {
+	leagueApiId: number;
+	semis: { legs: SummaryPlayoffMatch[]; winnerClubId: number | null }[];
+	final: (SummaryPlayoffMatch & { winnerClubId: number | null }) | null;
+};
+
+export type SeasonTransition = {
+	/** Final table of every league of the season's world, by tier. */
+	tables: { leagueApiId: number; tier: number; table: TableRow[] }[];
+	/** Promotions and relegations; empty for a season without decided play-offs. */
+	moves: (ClubMove & { name: string })[];
+	playoffs: SummaryPlayoff[];
+};
+
+/**
+ * The end of a season across the whole world: every final table, the play-off ladders and the
+ * moves, computed again from the results (`seed` = the game's transitionSeed of that season, so
+ * they are the ones the next season was built from). A season played without play-offs has no
+ * moves.
+ */
+export function seasonTransition(
+	outcome: SeasonOutcome,
+	seed: number,
+): SeasonTransition {
+	const { fixtures, results, clubs } = outcome;
+	const names = new Map(clubs.map((c) => [c.clubId, c.name]));
+	const club = (clubId: number): Club => ({
+		clubId,
+		name: names.get(clubId) ?? `#${clubId}`,
+	});
+	const tierOf = (leagueApiId: number) => outcome.tiers.get(leagueApiId) ?? 0;
+	const tables = [...finalTables(results, fixtures, clubs)]
+		.map(([leagueApiId, table]) => ({
+			leagueApiId,
+			tier: tierOf(leagueApiId),
+			table,
+		}))
+		.sort((a, b) => a.tier - b.tier || a.leagueApiId - b.leagueApiId);
+	const playoffResults = playoffResultsOf(outcome.playoffs);
+	const decided = PLAYOFF_LEAGUES.every((leagueApiId) =>
+		playoffResults.some(
+			(r) => r.leagueApiId === leagueApiId && r.round === PLAYOFF_ROUNDS,
+		),
+	);
+	const moves = decided
+		? transitionWorld(
+				transitionInputOf(results, fixtures, playoffResults, clubs, seed),
+			).moves
+		: [];
+	const match = (m: PlayoffMatch): SummaryPlayoffMatch => ({
+		fixtureId: m.fixtureId,
+		round: m.round,
+		home: club(m.homeClubId),
+		away: club(m.awayClubId),
+		result: m.result,
+	});
+	return {
+		tables,
+		moves: moves.map((m) => ({ ...m, name: club(m.clubId).name })),
+		playoffs: playoffLadders(outcome.playoffs).map((l) => ({
+			leagueApiId: l.leagueApiId,
+			semis: l.semis.map((t) => ({
+				legs: t.legs.map(match),
+				winnerClubId: t.winnerClubId,
+			})),
+			final: l.final && {
+				...match(l.final),
+				winnerClubId: l.final.winnerClubId,
+			},
+		})),
+	};
+}
+
+/**
+ * How the user's club moved after a completed season: from its place in his league and the
+ * play-off finals of the game. Null = it stayed, also in a season played without play-offs.
+ */
+export function seasonMove(input: {
+	seasonNo: number;
+	leagueApiId: number;
+	position: number;
+	clubId: number;
+	/** Played finals of the game (any season and league). */
+	finals: PlayoffFinal[];
+}): ClubMove["kind"] | null {
+	const finals = input.finals.filter((f) => f.seasonNo === input.seasonNo);
+	if (finals.length === 0) return null;
+	const won = playoffResultsOf(
+		finals.filter((f) => f.leagueApiId === input.leagueApiId),
+	).some((r) => finalWinner(r) === input.clubId);
+	return moveOfClub(input.leagueApiId, input.position, won);
+}
+
+/** Groups result rows by season, keeping only completed seasons (seasonNo < `current`, see completedBefore). */
 export function completedSeasons(
 	rows: (FixtureResult & { seasonNo: number })[],
 	currentSeasonNo: number,

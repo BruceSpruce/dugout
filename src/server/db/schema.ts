@@ -231,7 +231,7 @@ export const game = createTable("game", {
 	// calendar (every league maps its rounds onto them), 47..49 promotion play-offs, 50 season
 	// finished.
 	currentRound: integer("current_round").notNull().default(1),
-	// Season of the game, from 1; every season replays the same fixtures.
+	// Season of the game, from 1; season N+1 has its own competitions (startSeason).
 	seasonNo: integer("season_no").notNull().default(1),
 	createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
 		.notNull()
@@ -327,7 +327,7 @@ export const gameCoachMatch = createTable(
 		step: integer().notNull(),
 		// Expected result of this coach, 0..1.
 		expected: doublePrecision().notNull(),
-		// Result of this coach: 1 / 0.5 / 0.
+		// Result of this coach: 1 / 0.5 / 0; after a shootout 0.75 / 0.25.
 		score: real().notNull(),
 		delta: doublePrecision().notNull(),
 	},
@@ -395,7 +395,7 @@ export const gameGoal = createTable(
 			.references(() => fixture.id),
 		// 1.. within the match: by minute, home before away in the same minute.
 		seq: integer().notNull(),
-		// 1..90
+		// 1..90, up to 120 with extra time.
 		minute: integer().notNull(),
 		// home | away
 		side: text().notNull(),

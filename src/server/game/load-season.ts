@@ -12,6 +12,8 @@ export type SeasonGame = {
 	clubId: number;
 	/** The game's current season. */
 	seasonNo: number;
+	/** The game's position in it (dugout_game.current_round). */
+	step: number;
 	leagueApiId: number;
 	/** Competition season of the human's league in the requested season. */
 	competitionSeasonId: number;
@@ -85,6 +87,7 @@ export async function loadSeasonGame(
 	return {
 		clubId: career.human.clubId,
 		seasonNo: career.seasonNo,
+		step: career.step,
 		leagueApiId: league.leagueApiId,
 		competitionSeasonId: league.competitionSeasonId,
 		clubs,
@@ -122,16 +125,16 @@ export async function loadSeasonResults(
 }
 
 /**
- * Results of all completed seasons (season_no < the game's current season_no), each season in
- * the human's league of that season (see loadHumanLeagues).
+ * Results of all completed seasons (season_no < `beforeSeasonNo`, see completedBefore), each
+ * season in the human's league of that season (see loadHumanLeagues).
  */
 export async function loadCompletedResults(
 	db: Db,
 	gameId: number,
-	currentSeasonNo: number,
+	beforeSeasonNo: number,
 	leagues: HumanLeague[],
 ): Promise<(FixtureResult & { seasonNo: number })[]> {
-	const pairs = leagues.filter((l) => l.seasonNo < currentSeasonNo);
+	const pairs = leagues.filter((l) => l.seasonNo < beforeSeasonNo);
 	if (pairs.length === 0) return [];
 	const rows = await db.execute<{
 		season_no: number;
@@ -149,7 +152,7 @@ export async function loadCompletedResults(
 				sql`, `,
 			)}) as hl(season_no, competition_season_id)
 				on hl.season_no = r.season_no and hl.competition_season_id = f.competition_season_id
-			where r.game_id = ${gameId} and r.season_no < ${currentSeasonNo}`,
+			where r.game_id = ${gameId} and r.season_no < ${beforeSeasonNo}`,
 	);
 	return rows.map((r) => ({
 		seasonNo: r.season_no,

@@ -8,7 +8,7 @@ import {
 	createTRPCRouter,
 	publicProcedure,
 } from "~/server/api/trpc";
-import { appError } from "~/server/app-error";
+import { AppError, appError } from "~/server/app-error";
 import { game, gameLineup } from "~/server/db/schema";
 import { loadRanking } from "~/server/game/coach-ranking";
 import { zonesFor } from "~/server/game/league-zones";
@@ -38,14 +38,23 @@ import {
 	loadSeasonGoals,
 	loadSeasonResults,
 } from "~/server/game/load-season";
+import {
+	loadPlayoffFinals,
+	loadSeasonOutcome,
+} from "~/server/game/load-transition";
 import { rankingSummary } from "~/server/game/ranking";
 import { buildRoundScreen } from "~/server/game/round-screen";
+import { startSeason } from "~/server/game/season-start";
 import {
+	completedBefore,
 	completedSeasons,
 	gameHistory,
+	seasonMove,
 	seasonSummary,
+	seasonTransition,
 } from "~/server/game/season-summary";
 import { buildStandings } from "~/server/game/standings";
+import { transitionSeed } from "~/server/game/transition";
 import { POOL_TIER } from "~/server/game/world";
 import en from "../../../../messages/en.json";
 import pl from "../../../../messages/pl.json";
@@ -168,6 +177,30 @@ export const gameRouter = createTRPCRouter({
 				: ranking.rows.filter((r) => r.tier === input.tier);
 		}),
 
+	/**
+	 * Starts the next season of a finished one (step 50): the leagues after promotion and
+	 * relegation with new schedules, all in one transaction. BAD_REQUEST `roundMoved` when the game
+	 * is not at the end of a season (also on a repeated call).
+	 */
+	startSeason: publicProcedure
+		.input(z.object({ gameId }))
+		.mutation(async ({ ctx, input }) => {
+			try {
+				return await startSeason(ctx.db, input.gameId);
+			} catch (e) {
+				if (e instanceof AppError) {
+					throw e.code === "gameNotFound"
+						? gameNotFound()
+						: appTRPCError("BAD_REQUEST", e.toData());
+				}
+				throw e;
+			}
+		}),
+
+	/**
+	 * Summary of a completed season (the current one from step 50): the user's league, and for the
+	 * whole world the final tables, the promotions and relegations (`moves`) and the play-offs.
+	 */
 	season: publicProcedure
 		.input(z.object({ gameId, seasonNo: id }))
 		.query(async ({ ctx, input }) => {
@@ -175,8 +208,8 @@ export const gameRouter = createTRPCRouter({
 			if (!current) {
 				throw gameNotFound();
 			}
-			// Only completed seasons: the current one is still running, later ones do not exist.
-			if (input.seasonNo >= current.seasonNo) {
+			// Only completed seasons: a running one is not, later ones do not exist.
+			if (input.seasonNo >= completedBefore(current)) {
 				throw appTRPCError("NOT_FOUND", appError("seasonNotCompleted"));
 			}
 			// The human's league in that season (game_competition of the season).
@@ -209,8 +242,13 @@ export const gameRouter = createTRPCRouter({
 				results,
 				goals,
 			});
+			const transition = seasonTransition(
+				await loadSeasonOutcome(ctx.db, input.gameId, input.seasonNo),
+				transitionSeed(input.gameId, input.seasonNo),
+			);
 			return {
 				...summary,
+				...transition,
 				leagueApiId: g.leagueApiId,
 				standings,
 				zones: zonesFor(g.leagueApiId, g.clubs.length),
@@ -226,13 +264,15 @@ export const gameRouter = createTRPCRouter({
 				throw gameNotFound();
 			}
 			// Each completed season in the human's league of that season.
+			const before = completedBefore(g);
 			const leagues = await loadHumanLeagues(ctx.db, input.gameId);
 			const rows = await loadCompletedResults(
 				ctx.db,
 				input.gameId,
-				g.seasonNo,
+				before,
 				leagues,
 			);
+			const finals = await loadPlayoffFinals(ctx.db, input.gameId);
 			const clubsOf = new Map(
 				await Promise.all(
 					[...new Set(leagues.map((l) => l.competitionSeasonId))].map(
@@ -243,7 +283,7 @@ export const gameRouter = createTRPCRouter({
 			const leagueOf = new Map(leagues.map((l) => [l.seasonNo, l]));
 			const history = gameHistory({
 				clubs: g.clubs,
-				seasons: completedSeasons(rows, g.seasonNo).map((s) => {
+				seasons: completedSeasons(rows, before).map((s) => {
 					const league = leagueOf.get(s.seasonNo);
 					return {
 						...s,
@@ -254,10 +294,22 @@ export const gameRouter = createTRPCRouter({
 			});
 			return {
 				...history,
-				seasons: history.seasons.map((s) => ({
-					...s,
-					leagueApiId: leagueOf.get(s.seasonNo)?.leagueApiId ?? g.leagueApiId,
-				})),
+				seasons: history.seasons.map((s) => {
+					const leagueApiId =
+						leagueOf.get(s.seasonNo)?.leagueApiId ?? g.leagueApiId;
+					return {
+						...s,
+						leagueApiId,
+						/** The club's move after the season; null = it stayed in the league. */
+						move: seasonMove({
+							seasonNo: s.seasonNo,
+							leagueApiId,
+							position: s.position,
+							clubId: g.clubId,
+							finals,
+						}),
+					};
+				}),
 				userClubId: g.clubId,
 			};
 		}),

@@ -110,6 +110,8 @@
 		"noOwnFixture": "Twój klub nie ma meczu w bieżącej kolejce.",
 		"savedLineupInvalid": "Zapisany skład: {reason}",
 		"roundMoved": "Kolejka została już zapisana (gra jest w innej kolejce).",
+		"notPlayoffStage": "Gra nie jest na etapie baraży.",
+		"stageHasOwnMatch": "Twój klub gra w tym etapie baraży — rozegraj mecz.",
 		"unknownFormation": "Nieznana formacja.",
 		"unknownStyle": "Nieznany styl gry.",
 		"lineupSize": "W składzie musi być dokładnie {n} zawodników.",

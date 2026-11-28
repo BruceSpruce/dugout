@@ -1,12 +1,19 @@
 // DB layer for the round flow: thin SQL, the logic lives in match-flow.ts.
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import type { PlayerAttributes } from "~/engine/attributes";
+import { EXTRA_TIME_END, FULL_TIME } from "~/engine/live-match";
 import { computeTierAttributes } from "~/engine/tier-strength";
+import {
+	PLAYOFF_ROUNDS,
+	PLAYOFF_STEPS,
+	playoffRoundOf,
+} from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { AppError } from "~/server/app-error";
 import {
+	fixture,
 	gameGoal,
 	gameLineup,
 	gameLiveMatch,
@@ -25,6 +32,7 @@ import {
 	loadWorldClubOf,
 } from "./load-career";
 import { loadSeasonClubs } from "./load-round-screen";
+import { createPlayoffFinals, createPlayoffSemis } from "./load-transition";
 import type {
 	FlowCompetition,
 	FlowFixture,
@@ -133,12 +141,13 @@ export async function lockLiveRowAged(
 }
 
 /**
- * Everything startRound needs except the seed, for the whole world of the game's season: per
- * league its fixtures, rounds and match model; the squads with attributes from the squad sources
- * of season 1 (computed per competition season from its full stats pool), each player in one club
- * (loadWorldClubOf); the coaching seats' tactics and the game's player states. Null when the game
- * is missing; throws AppError `worldNotLoaded` (params.leagues: comma-separated league api ids)
- * when a league of the season has no fixtures.
+ * Everything startRound and playStage need except the seed, for the whole world of the game's
+ * season: per league its fixtures, rounds and match model, the same for the play-offs once they
+ * exist (with the results of their played matches); the squads with attributes from the squad
+ * sources of season 1 (computed per competition season from its full stats pool), each player in
+ * one club (loadWorldClubOf); the coaching seats' tactics and the game's player states. Null when
+ * the game is missing; throws AppError `worldNotLoaded` (params.leagues: comma-separated league
+ * api ids) when a league of the season has no fixtures.
  */
 export async function loadStartInput(
 	db: Db,
@@ -182,7 +191,38 @@ export async function loadStartInput(
 	if (missing.length > 0) {
 		throw new AppError("worldNotLoaded", { leagues: missing.join(",") });
 	}
-	const ids = career.competitions.map((c) => c.competitionSeasonId);
+	const playoffs: FlowCompetition[] = [];
+	for (const c of career.playoffs) {
+		playoffs.push({
+			competitionSeasonId: c.competitionSeasonId,
+			// All three rounds, also before the final exists.
+			totalRounds: PLAYOFF_ROUNDS,
+			matchModel: await loadSeasonMatchModel(db, c.competitionSeasonId),
+		});
+	}
+	const playoffIds = playoffs.map((c) => c.competitionSeasonId);
+	const playoffResults =
+		playoffIds.length === 0
+			? []
+			: await db
+					.select({
+						fixtureId: gameResult.fixtureId,
+						homeGoals: gameResult.homeGoals,
+						awayGoals: gameResult.awayGoals,
+					})
+					.from(gameResult)
+					.innerJoin(fixture, eq(fixture.id, gameResult.fixtureId))
+					.where(
+						and(
+							eq(gameResult.gameId, gameId),
+							eq(gameResult.seasonNo, career.seasonNo),
+							inArray(fixture.competitionSeasonId, playoffIds),
+						),
+					);
+	const ids = [
+		...career.competitions.map((c) => c.competitionSeasonId),
+		...playoffIds,
+	];
 	const fixtureRows = await db.execute<{
 		id: number;
 		round: number;
@@ -223,6 +263,8 @@ export async function loadStartInput(
 		step: career.step,
 		ownCompetitionSeasonId: human.competitionSeasonId,
 		competitions,
+		playoffs,
+		playoffResults,
 		fixtures,
 		squads,
 		states: await loadPlayerStates(db, gameId),
@@ -281,7 +323,11 @@ export async function updateLiveProgress(
 		);
 }
 
-/** Clubs of the human's league and the game's results of the current season (for the live table). */
+/**
+ * Clubs of the human's league and the game's results of the current season (for the live table);
+ * `competitionSeasonId` is the competition of the "other matches": the human's league, in the
+ * play-off steps the play-off of that league.
+ */
 export async function loadViewContext(
 	db: Db,
 	gameId: number,
@@ -306,10 +352,15 @@ export async function loadViewContext(
 			where r.game_id = ${gameId} and r.season_no = ${career.seasonNo}
 				and f.competition_season_id = ${career.human.competitionSeasonId}`,
 	);
+	const playoff =
+		playoffRoundOf(career.step) === null
+			? undefined
+			: career.playoffs.find((c) => c.tier === career.human.tier);
 	return {
 		clubs,
 		leagueApiId: career.human.leagueApiId,
-		competitionSeasonId: career.human.competitionSeasonId,
+		competitionSeasonId:
+			playoff?.competitionSeasonId ?? career.human.competitionSeasonId,
 		results: rows.map((r) => ({
 			fixtureId: r.fixture_id,
 			homeClubId: r.home_club_id,
@@ -321,8 +372,10 @@ export async function loadViewContext(
 }
 
 /**
- * Atomic takeover of the end of the round (plan-review F2): flips a live row at minute 90 to
- * finished and returns it; null when there is none (not live, not at 90, already finished).
+ * Atomic takeover of the end of the round (plan-review F2): flips a live row at minute 90 or 120
+ * to finished and returns it; null when there is none (not live, at another minute, already
+ * finished). A knockout match at 90 that goes on to extra time is rejected by finishRound
+ * (`matchStillRunning`), which rolls the takeover back.
  */
 export async function claimFinish(
 	db: DbOrTx,
@@ -335,7 +388,7 @@ export async function claimFinish(
 			and(
 				eq(gameLiveMatch.gameId, gameId),
 				eq(gameLiveMatch.status, "live"),
-				eq(gameLiveMatch.minute, 90),
+				inArray(gameLiveMatch.minute, [FULL_TIME, EXTRA_TIME_END]),
 			),
 		)
 		.returning();
@@ -345,11 +398,11 @@ export async function claimFinish(
 const STATE_CHUNK = 1000;
 
 /**
- * Writes the round: results and goals of every world match of the row's steps in
- * `finish.from.seasonNo` (on conflict do nothing), player states of the whole world (upsert in
- * chunks), after the last world step fitness 100 and yellow cards 0 for every player state of the
- * game and the world copied to the next season, then moves the game to `finish.next` guarded by
- * `finish.from` (the step the row started at).
+ * Writes a step (of a live row or of playStage): results and goals of every match of its steps in
+ * `finish.from.seasonNo` (on conflict do nothing), player states (upsert in chunks); after the
+ * last league step yellow cards 0 for every player state of the game and the play-offs with their
+ * semi-finals, after the second legs the finals; then moves the game to `finish.next` guarded by
+ * `finish.from` (the step it started at).
  */
 export async function writeRoundFinish(
 	db: DbOrTx,
@@ -416,22 +469,17 @@ export async function writeRoundFinish(
 				},
 			});
 	}
-	if (finish.next.seasonEnded) {
-		// After the upsert above, so the last round's states do not overwrite the reset.
-		// Injuries, bans and form carry over to the next season.
+	if (finish.next.round === PLAYOFF_STEPS.semi1) {
+		// After the upsert above, so the last step's cards do not overwrite the reset. The
+		// play-offs count their own yellow cards; injuries, bans and form carry over.
 		await db.execute(
-			sql`update dugout_game_player_state set fitness = 100, yellow_count = 0
+			sql`update dugout_game_player_state set yellow_count = 0
 				where game_id = ${gameId}`,
 		);
-		// The same leagues play the next season (no promotion or relegation yet).
-		await db.execute(
-			sql`insert into dugout_game_competition (game_id, season_no, tier, competition_season_id)
-				select game_id, ${finish.next.seasonNo}, tier, competition_season_id
-				from dugout_game_competition
-				where game_id = ${gameId} and season_no = ${finish.from.seasonNo}
-					and stage = 'league'
-				on conflict do nothing`,
-		);
+		await createPlayoffSemis(db, gameId, finish.from.seasonNo);
+	}
+	if (finish.next.round === PLAYOFF_STEPS.final) {
+		await createPlayoffFinals(db, gameId, finish.from.seasonNo);
 	}
 	const advanced = await db.execute(
 		sql`update dugout_game

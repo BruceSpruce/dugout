@@ -1,6 +1,6 @@
 // The round's DB transactions shared by the match router and `career:smoke`: start (world input,
-// startRound, live row), finish and exit. Errors are thrown as AppError; the router maps them to
-// tRPC errors.
+// startRound, live row), finish, exit and a play-off stage without the user's match. Errors are
+// thrown as AppError; the router maps them to tRPC errors.
 
 import { sql } from "drizzle-orm";
 
@@ -20,6 +20,8 @@ import {
 	finishRound,
 	type LiveMatchRow,
 	type LiveRowLite,
+	playStage,
+	type RoundFinish,
 	startRound,
 } from "./match-flow";
 
@@ -44,22 +46,38 @@ export async function startInDb(
 }
 
 export type FinishSummary = {
-	/** World step of the user's match. */
+	/** World step of the user's match, or the play-off stage played without him. */
 	round: number;
-	/** The game's step after the finish (1 after the last step). */
+	/** The game's step after the finish (SEASON_END_STEP after the final). */
 	nextRound: number;
-	seasonEnded: boolean;
-	/** Matches written (every world match of the row's steps). */
+	/** Matches written (every match of the steps played). */
 	results: number;
 	/** Player states written. */
 	states: number;
 };
 
+/** The writes of a played step inside its transaction: the step, then the coach points. */
+async function writeStep(
+	tx: DbOrTx,
+	gameId: number,
+	round: number,
+	finish: RoundFinish,
+): Promise<FinishSummary> {
+	await writeRoundFinish(tx, gameId, finish);
+	await applyCoachPoints(tx, gameId, finish);
+	return {
+		round,
+		nextRound: finish.next.round,
+		results: finish.results.length,
+		states: finish.states.length,
+	};
+}
+
 /**
  * The end of the round inside a transaction, shared by finish, exit and settle: conditional
- * takeover of the live row at minute 90, then the results of every world match of the row's steps,
- * player states and the next step (or step 1 of the next season after the last one), then the
- * coach points and the ranking.
+ * takeover of the live row at the end of the match, then the results of every match of the row's
+ * steps, player states and the next step (with the play-off matches it needs), then the coach
+ * points and the ranking.
  * `noMatchToFinish`, `matchStillRunning` or `roundMoved` (the transaction must roll back).
  */
 export async function finishInTx(
@@ -70,18 +88,27 @@ export async function finishInTx(
 	if (!row) throw new AppError("noMatchToFinish");
 	const finish = finishRound(row);
 	if (!finish.ok) throw AppError.from(finish.error);
-	await writeRoundFinish(tx, gameId, finish);
-	await applyCoachPoints(tx, gameId, finish);
-	return {
-		round: row.round,
-		nextRound: finish.next.round,
-		seasonEnded: finish.next.seasonEnded,
-		results: finish.results.length,
-		states: finish.states.length,
-	};
+	return writeStep(tx, gameId, row.round, finish);
 }
 
-/** Exit inside a transaction on a locked live row: AI takeover, clock to 90, end of the round. */
+/**
+ * A play-off stage without the user's match: loads the world input, plays every play-off match of
+ * the game's step and writes them in one transaction, without a live row. `gameNotFound`, a
+ * playStage code, or `roundMoved` when the position moved since the input was read.
+ */
+export async function playStageInDb(
+	db: Db,
+	gameId: number,
+	seed: number,
+): Promise<FinishSummary> {
+	const data = await loadStartInput(db, gameId);
+	if (!data) throw new AppError("gameNotFound");
+	const played = playStage({ ...data, seed });
+	if (!played.ok) throw AppError.from(played.error);
+	return db.transaction((tx) => writeStep(tx, gameId, data.step, played));
+}
+
+/** Exit inside a transaction on a locked live row: AI takeover, clock to the end of the match, end of the round. */
 export async function exitInTx(
 	tx: DbOrTx,
 	gameId: number,

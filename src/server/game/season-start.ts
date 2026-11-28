@@ -1,0 +1,119 @@
+// "Start season N+1": from a finished season (step SEASON_END_STEP) the leagues after promotion
+// and relegation, their competitions and schedules of the game, fresh fitness and card counts, in
+// one transaction guarded by the game's position. newSeasonPlans is pure; the rest is the DB layer.
+
+import { sql } from "drizzle-orm";
+
+import { seasonFixtures } from "~/engine/schedule";
+import { type Transition, transitionWorld } from "~/engine/season-transition";
+import { SEASON_END_STEP } from "~/engine/world-calendar";
+import type { Db } from "~/import/api-football/load";
+import { careerTierOf } from "~/import/world/england";
+import { AppError } from "~/server/app-error";
+import type { DbOrTx } from "./load-career";
+import {
+	type GameCompetitionPlan,
+	insertGameCompetitions,
+	loadLeagueTemplates,
+	loadSeasonOutcome,
+} from "./load-transition";
+import {
+	leagueSourceKey,
+	playoffResultsOf,
+	scheduleSeed,
+	transitionInputOf,
+	transitionSeed,
+} from "./transition";
+
+/**
+ * The leagues of season `seasonNo` of a game with their fixtures (a double round-robin per
+ * league, seeded by game, season and league), from the transition of the season before.
+ */
+export function newSeasonPlans(
+	gameId: number,
+	seasonNo: number,
+	leagues: Transition["leagues"],
+): GameCompetitionPlan[] {
+	return Object.entries(leagues).map(([key, clubIds]) => {
+		const leagueApiId = Number(key);
+		return {
+			leagueApiId,
+			tier: careerTierOf(leagueApiId),
+			seasonNo,
+			stage: "league",
+			matches: seasonFixtures(
+				clubIds,
+				scheduleSeed(gameId, seasonNo, leagueApiId),
+				seasonNo,
+			).map((m) => ({
+				...m,
+				sourceKey: leagueSourceKey(gameId, seasonNo, leagueApiId, m),
+			})),
+		};
+	});
+}
+
+export type SeasonStart = {
+	/** The season that starts. */
+	seasonNo: number;
+	/** League fixtures created for it. */
+	fixtures: number;
+};
+
+/**
+ * startSeason inside a transaction. `gameNotFound`; `roundMoved` when the game is not at the end
+ * of a season (also on a repeated call after a successful one).
+ */
+export async function startSeasonInTx(
+	tx: DbOrTx,
+	gameId: number,
+): Promise<SeasonStart> {
+	// The row lock makes a concurrent call wait and then see the new position.
+	const [at] = await tx.execute<{ season_no: number; current_round: number }>(
+		sql`select season_no, current_round from dugout_game where id = ${gameId} for update`,
+	);
+	if (!at) throw new AppError("gameNotFound");
+	if (at.current_round !== SEASON_END_STEP) throw new AppError("roundMoved");
+	const finished = at.season_no;
+	const next = finished + 1;
+
+	const outcome = await loadSeasonOutcome(tx, gameId, finished);
+	const { leagues } = transitionWorld(
+		transitionInputOf(
+			outcome.results,
+			outcome.fixtures,
+			playoffResultsOf(outcome.playoffs),
+			outcome.clubs,
+			transitionSeed(gameId, finished),
+		),
+	);
+	const plans = newSeasonPlans(gameId, next, leagues);
+	await insertGameCompetitions(
+		tx,
+		gameId,
+		await loadLeagueTemplates(tx, gameId),
+		plans,
+	);
+	// Injuries, bans and form carry over to the new season.
+	await tx.execute(
+		sql`update dugout_game_player_state set fitness = 100, yellow_count = 0
+			where game_id = ${gameId}`,
+	);
+	const advanced = await tx.execute(
+		sql`update dugout_game set season_no = ${next}, current_round = 1
+			where id = ${gameId} and season_no = ${finished}
+				and current_round = ${SEASON_END_STEP}
+			returning id`,
+	);
+	if (advanced.length === 0) {
+		// Throwing rolls back the whole transaction.
+		throw new AppError("roundMoved");
+	}
+	return {
+		seasonNo: next,
+		fixtures: plans.reduce((n, p) => n + p.matches.length, 0),
+	};
+}
+
+export const startSeason = (db: Db, gameId: number): Promise<SeasonStart> =>
+	db.transaction((tx) => startSeasonInTx(tx, gameId));

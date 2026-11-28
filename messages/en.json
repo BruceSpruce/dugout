@@ -110,6 +110,8 @@
 		"noOwnFixture": "Your club has no match in the current round.",
 		"savedLineupInvalid": "Saved lineup: {reason}",
 		"roundMoved": "The round has already been saved (the game is in another round).",
+		"notPlayoffStage": "The game is not at a play-off stage.",
+		"stageHasOwnMatch": "Your club plays in this play-off stage: play the match.",
 		"unknownFormation": "Unknown formation.",
 		"unknownStyle": "Unknown playing style.",
 		"lineupSize": "The lineup must have exactly {n} players.",
