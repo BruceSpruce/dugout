@@ -183,6 +183,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 	const router = useRouter();
 	const t = useTranslations();
 	const tm = useTranslations("match");
+	const tp = useTranslations("round.playoffs");
 	const tl = useTranslations("labels");
 	const tr = useTranslations("ranking");
 	const format = useFormatter();
@@ -489,7 +490,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 							onClick={() => void onFinish()}
 							type="button"
 						>
-							{tm("finishRound")}
+							{view.playoff ? tm("finishStage") : tm("finishRound")}
 						</button>
 					) : (
 						<>
@@ -763,6 +764,13 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 									{m.homeGoals} : {m.awayGoals}
 								</span>
 								<span>{m.away.name}</span>
+								{m.extraTime ? (
+									<span className="col-span-3 text-center text-xs text-yellow-300">
+										{[tp("aet"), m.penalties ? tp("pens", m.penalties) : null]
+											.filter((x) => x !== null)
+											.join(", ")}
+									</span>
+								) : null}
 							</li>
 						))}
 					</ul>

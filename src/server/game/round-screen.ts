@@ -139,6 +139,25 @@ export type RoundScreen = {
 			awayGoals: number;
 		}[];
 	} | null;
+	/**
+	 * Steps 48..50: the matches of the play-off stage before the current one (semi-final first legs,
+	 * second legs, finals) per league, in place of `previousRound`; null in other steps and when
+	 * that stage has no matches (a season without play-offs).
+	 */
+	previousPlayoff: {
+		stage: PlayoffStage;
+		leagues: {
+			leagueApiId: number;
+			matches: {
+				home: string;
+				away: string;
+				homeGoals: number;
+				awayGoals: number;
+				extraTime: boolean;
+				penalties?: { home: number; away: number };
+			}[];
+		}[];
+	} | null;
 	/** The user's match of the previous round was played out by the AI (exit or abandoned). */
 	aiFinished: {
 		home: string;
@@ -203,6 +222,7 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 			playoffRound === null
 				? nextLeagueMatch(input, nameOf)
 				: nextPlayoffMatch(input, playoffRound),
+		previousPlayoff: previousPlayoffOf(input),
 		playoffs: stage
 			? {
 					stage,
@@ -210,6 +230,46 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 				}
 			: null,
 		...shown,
+	};
+}
+
+/**
+ * The play-off stage before the current world step (48 -> round 1, 49 -> 2, 50 -> 3) with its
+ * played matches per league; null before step 48 or when that stage has none.
+ */
+function previousPlayoffOf(
+	input: RoundScreenInput,
+): RoundScreen["previousPlayoff"] {
+	const round = input.currentStep - WORLD_STEPS - 1;
+	const stage = PLAYOFF_STAGES[round - 1];
+	if (round < 1 || round > PLAYOFF_ROUNDS || !stage) return null;
+	const names = new Map(input.playoffClubs.map((c) => [c.clubId, c.name]));
+	const nameOf = (id: number) => names.get(id) ?? `#${id}`;
+	const leagues = new Map<
+		number,
+		NonNullable<RoundScreen["previousPlayoff"]>["leagues"][number]["matches"]
+	>();
+	for (const m of [...input.playoffs].sort(
+		(a, b) => a.fixtureId - b.fixtureId,
+	)) {
+		if (m.round !== round || !m.result) continue;
+		const list = leagues.get(m.leagueApiId) ?? [];
+		list.push({
+			home: nameOf(m.homeClubId),
+			away: nameOf(m.awayClubId),
+			homeGoals: m.result.homeGoals,
+			awayGoals: m.result.awayGoals,
+			extraTime: m.result.extraTime,
+			...(m.result.penalties ? { penalties: m.result.penalties } : {}),
+		});
+		leagues.set(m.leagueApiId, list);
+	}
+	if (leagues.size === 0) return null;
+	return {
+		stage,
+		leagues: [...leagues]
+			.sort(([a], [b]) => a - b)
+			.map(([leagueApiId, matches]) => ({ leagueApiId, matches })),
 	};
 }
 

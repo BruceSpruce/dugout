@@ -62,7 +62,8 @@ export default async function GamePage({
 		if (e instanceof TRPCError && e.code === "NOT_FOUND") notFound();
 		throw e;
 	}
-	const { nextMatch, previousRound, playoffs, ranking } = screen;
+	const { nextMatch, previousRound, previousPlayoff, playoffs, ranking } =
+		screen;
 	// The finished season waiting for the next one (step 50); null while it is played.
 	const finished =
 		screen.step >= SEASON_END_STEP
@@ -71,6 +72,7 @@ export default async function GamePage({
 	const live = await api.match.view({ gameId });
 	const t = await getTranslations("round");
 	const tc = await getTranslations("common");
+	const tl = await getTranslations("career.league");
 	const tabs = screen.tabs.map((x) => {
 		const key = leagueKeyOf(x.leagueApiId);
 		return {
@@ -256,17 +258,56 @@ export default async function GamePage({
 			</section>
 
 			<section className="w-full max-w-3xl">
-				<h2 className="mb-2 text-xl font-bold">{t("previousRound")}</h2>
-				{previousRound ? (
-					<ul className="flex flex-col gap-1">
-						{previousRound.matches.map((m) => (
-							<li key={`${m.home}-${m.away}`}>
-								{m.home} {m.homeGoals}:{m.awayGoals} {m.away}
-							</li>
-						))}
-					</ul>
+				{previousPlayoff ? (
+					<>
+						<h2 className="mb-2 text-xl font-bold">
+							{t("playoffs.previousStage", {
+								stage: t(`playoffs.stage.${previousPlayoff.stage}`),
+							})}
+						</h2>
+						{previousPlayoff.leagues.map((l) => {
+							const key = leagueKeyOf(l.leagueApiId);
+							return (
+								<div className="mb-2" key={l.leagueApiId}>
+									<h3 className="font-semibold text-green-200">
+										{key ? tl(key) : String(l.leagueApiId)}
+									</h3>
+									<ul className="flex flex-col gap-1">
+										{l.matches.map((m) => (
+											<li key={`${m.home}-${m.away}`}>
+												{m.home} {m.homeGoals}:{m.awayGoals} {m.away}
+												{m.extraTime
+													? ` (${[
+															t("playoffs.aet"),
+															m.penalties
+																? t("playoffs.pens", m.penalties)
+																: null,
+														]
+															.filter((x) => x !== null)
+															.join(", ")})`
+													: ""}
+											</li>
+										))}
+									</ul>
+								</div>
+							);
+						})}
+					</>
 				) : (
-					<p>{t("noPreviousRound")}</p>
+					<>
+						<h2 className="mb-2 text-xl font-bold">{t("previousRound")}</h2>
+						{previousRound ? (
+							<ul className="flex flex-col gap-1">
+								{previousRound.matches.map((m) => (
+									<li key={`${m.home}-${m.away}`}>
+										{m.home} {m.homeGoals}:{m.awayGoals} {m.away}
+									</li>
+								))}
+							</ul>
+						) : (
+							<p>{t("noPreviousRound")}</p>
+						)}
+					</>
 				)}
 			</section>
 		</main>

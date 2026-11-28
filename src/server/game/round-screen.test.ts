@@ -527,4 +527,57 @@ describe("buildRoundScreen: play-off steps (season-transition p6)", () => {
 		expect(s.playoffs).toBeNull();
 		expect(s.nextMatch).toBeNull();
 	});
+
+	it("previousPlayoff: steps 48-50 show the stage before, per league, with marks", () => {
+		const finals = [
+			match(1200, 40, 3, 1, 3, [1, 1], { home: 4, away: 3 }),
+			match(1300, 41, 3, 22, 24, [2, 0]),
+		];
+		const all = [...semis, ...finals];
+		expect(at(47, all).previousPlayoff).toBeNull();
+		const s48 = at(48, all).previousPlayoff;
+		expect(s48?.stage).toBe("semi1");
+		expect(s48?.leagues.map((l) => l.leagueApiId)).toEqual([40, 41]);
+		expect(s48?.leagues[0]?.matches).toEqual([
+			{
+				home: "Club 2",
+				away: "Club 1",
+				homeGoals: 1,
+				awayGoals: 0,
+				extraTime: false,
+			},
+			{
+				home: "Club 4",
+				away: "Club 3",
+				homeGoals: 0,
+				awayGoals: 2,
+				extraTime: false,
+			},
+		]);
+		const s49 = at(49, all).previousPlayoff;
+		expect(s49?.stage).toBe("semi2");
+		expect(s49?.leagues[0]?.matches[0]).toEqual({
+			home: "Club 1",
+			away: "Club 2",
+			homeGoals: 2,
+			awayGoals: 1,
+			extraTime: true,
+			penalties: { home: 5, away: 4 },
+		});
+		const s50 = at(50, all).previousPlayoff;
+		expect(s50?.stage).toBe("final");
+		expect(s50?.leagues[0]?.matches[0]).toMatchObject({
+			extraTime: true,
+			penalties: { home: 4, away: 3 },
+		});
+		expect(s50?.leagues[1]?.matches).toHaveLength(1);
+	});
+
+	it("previousPlayoff: null without play-offs (old season at step 50) and in league steps", () => {
+		expect(at(50, []).previousPlayoff).toBeNull();
+		expect(at(48, []).previousPlayoff).toBeNull();
+		expect(buildRoundScreen(base).previousPlayoff).toBeNull();
+		// An unplayed stage is not shown.
+		expect(at(50, semis.map(unplayed)).previousPlayoff).toBeNull();
+	});
 });

@@ -705,6 +705,8 @@ export type MatchView = {
 	 * 120 (extra time), so a running match does not give away that it goes to extra time.
 	 */
 	endMinute: number;
+	/** Play-off match (world step after the league): the round ends a stage, not a league round. */
+	playoff: boolean;
 	/** Play-off final: neutral pitch. */
 	neutral: boolean;
 	/** Second leg of a tie: `score` plus the first leg, for this match's home and away club. */
@@ -727,6 +729,9 @@ export type MatchView = {
 		awayGoals: number;
 		/** Goals up to the current minute, oldest first. */
 		goals: { minute: number; side: Side }[];
+		/** Only once the clock has reached the end of that match: it went to extra time / its shootout. */
+		extraTime?: boolean;
+		penalties?: { home: number; away: number };
 	}[];
 	/** Live table: earlier rounds plus the current scores of this round. */
 	table: StandingRow[];
@@ -823,6 +828,13 @@ export function matchView(
 			homeGoals: goals.filter((g) => g.side === "home").length,
 			awayGoals: goals.filter((g) => g.side === "away").length,
 			goals,
+			// A match with extra time ends at EXTRA_TIME_END: its marks show only from then on.
+			...(m.extraTime && live.minute >= EXTRA_TIME_END
+				? { extraTime: true }
+				: {}),
+			...(m.penalties && live.minute >= EXTRA_TIME_END
+				? { penalties: m.penalties }
+				: {}),
 		};
 	});
 
@@ -879,6 +891,7 @@ export function matchView(
 			live.minute < FULL_TIME || (live.finished && live.minute === FULL_TIME)
 				? FULL_TIME
 				: EXTRA_TIME_END,
+		playoff: row.round > WORLD_STEPS,
 		neutral: row.setup.knockout?.neutral ?? false,
 		...(firstLeg
 			? {

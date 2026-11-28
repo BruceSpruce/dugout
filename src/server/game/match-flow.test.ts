@@ -989,6 +989,36 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 		expect(view.table.every((t) => t.played === 0)).toBe(true);
 	});
 
+	it("inne mecze: dogrywka i karne tla dopiero gdy zegar dojdzie do 120", () => {
+		for (let seed = 1; seed <= 300; seed++) {
+			const row = started(input(48, { seed }));
+			if (atMinute(row, 120).minute !== 120) continue;
+			const other = row.background.matches[0];
+			if (!other) throw new Error("fixture");
+			const patched: LiveMatchRow = {
+				...row,
+				background: {
+					...row.background,
+					matches: [
+						{ ...other, extraTime: true, penalties: { home: 4, away: 2 } },
+						...row.background.matches.slice(1),
+					],
+				},
+			};
+			const clubs = playoffWorld().clubs;
+			const early = matchView(atMinute(patched, 90), clubs, [], 40, PO);
+			expect(early.playoff).toBe(true);
+			expect(early.others.every((o) => o.extraTime === undefined)).toBe(true);
+			expect(early.others.every((o) => o.penalties === undefined)).toBe(true);
+			const end = matchView(atMinute(patched, 120), clubs, [], 40, PO);
+			const marked = end.others.find((o) => o.fixtureId === other.fixtureId);
+			expect(marked?.extraTime).toBe(true);
+			expect(marked?.penalties).toEqual({ home: 4, away: 2 });
+			return;
+		}
+		throw new Error("no seed with extra time");
+	});
+
 	it("rewanz: pierwszy mecz z wyniku, koniec 90 albo 120, finishRound dopiero na koncu", () => {
 		const ends = new Set<number>();
 		for (let seed = 1; seed <= 200 && ends.size < 2; seed++) {
