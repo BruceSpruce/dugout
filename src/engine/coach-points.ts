@@ -1,14 +1,16 @@
 // Coach points (PRD S-02): per match delta = B x weight x (result - expected), play-off matches
-// weighted up, start points of the AI coaches by their club's table position, ranking of the coach
-// seats.
+// weighted up, then a little luck and a protection near zero (a coach never goes below zero), start
+// points of the AI coaches by their club's table position, ranking of the coach seats.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
+import { deriveSeed } from "./live-match";
 import {
 	MATCH_MODEL,
 	type MatchModel,
 	outcomeProbabilities,
 	type Ratings,
 } from "./match";
+import { createRng } from "./rng";
 
 /**
  * Parameters of the coach points. To be tuned after playtesting in the game.
@@ -17,9 +19,12 @@ import {
  * - countryWeight: weight of the country (only England in milestone 1).
  * - rankShare: share of the ranking Elo in the expected result (the rest comes from the goal model).
  * - seedScale: S, the spread of the start table of a tier and the scale of the ranking Elo.
+ * - luck: every delta is multiplied by a random factor in 1 - luck .. 1 + luck.
+ * - protection: size of the zone near zero, in stakes (B x w) of the match; above 1.375 =
+ *   (1 + luck) x PLAYOFF_WEIGHT_FACTOR no loss can take a coach below zero.
  */
 export const COACH_POINTS = {
-	base: 400,
+	base: 200,
 	tierWeights: { 1: 1, 2: 0.3, 3: 0.1, 4: 0.01, 5: 0.001 } as Record<
 		number,
 		number
@@ -27,6 +32,8 @@ export const COACH_POINTS = {
 	countryWeight: 1,
 	rankShare: 0.2,
 	seedScale: 4000,
+	luck: 0.1,
+	protection: 3,
 };
 
 /** Weight of a play-off match relative to a league match of the same tier. */
@@ -96,7 +103,10 @@ function resultOf({ homeGoals, awayGoals, penalties }: MatchScore): number {
 	return homeGoals === awayGoals ? 0.5 : 0;
 }
 
-/** Points of both coaches for one match; `expected` is the home coach's (the away one gets 1 - expected). Sum = 0. */
+/**
+ * Points of both coaches for one match before luck and protection (settleDelta); `expected` is the
+ * home coach's (the away one gets 1 - expected). Sum = 0.
+ */
 export function matchPoints(
 	input: MatchScore & {
 		expected: number;
@@ -111,6 +121,38 @@ export function matchPoints(
 		(input.playoff ? PLAYOFF_WEIGHT_FACTOR : 1) *
 		(resultOf(input) - input.expected);
 	return { home, away: -home };
+}
+
+/**
+ * The delta a coach really gets: `raw` (matchPoints) x a luck factor, adjusted near zero. Within
+ * protection x B x w points the closeness to zero goes from 0 to 1: a loss shrinks by it (to
+ * nothing at zero points), a gain grows by a random share of it (up to double). `rolls` are two
+ * numbers in [0, 1): the luck and the bonus. The two coaches of a match do not sum to 0.
+ */
+export function settleDelta(input: {
+	raw: number;
+	/** The coach's points before the match. */
+	points: number;
+	tier: number;
+	rolls: [number, number];
+}): number {
+	const [luckRoll, bonusRoll] = input.rolls;
+	const luck = 1 + COACH_POINTS.luck * (2 * luckRoll - 1);
+	const zone =
+		COACH_POINTS.protection * COACH_POINTS.base * matchWeight(input.tier);
+	const closeness = Math.min(1, Math.max(0, 1 - input.points / zone));
+	const protection = input.raw > 0 ? 1 + closeness * bonusRoll : 1 - closeness;
+	return input.raw * luck * protection;
+}
+
+/** The two rolls of a coach in a match: the same for every computation of that match. */
+function rollsOf(
+	seed: number,
+	fixtureId: number,
+	coachId: number,
+): [number, number] {
+	const rng = createRng(deriveSeed(seed, fixtureId, coachId));
+	return [rng(), rng()];
 }
 
 /** Start points of an AI coach: seedScale x w x (n + 1 - position) / n (position 1 = champion). */
@@ -178,13 +220,15 @@ export type PointsDelta = {
  * from the points after the previous steps (a coach plays at most once per step, so the order
  * inside a step does not matter). `seats` maps club to coach and the points before the write;
  * a match whose club has no seat is skipped. `models` and `tiers` are per competitionSeasonId (a
- * missing model = MATCH_MODEL, a missing tier throws). Returns the deltas and the points after.
+ * missing model = MATCH_MODEL, a missing tier throws). `seed` drives the luck of every delta (one
+ * per game and season). Returns the deltas and the points after.
  */
 export function pointsOfWrite(input: {
 	matches: PointsMatch[];
 	seats: Map<number, { coachId: number; points: number }>;
 	models: Map<number, MatchModel>;
 	tiers: Map<number, number>;
+	seed: number;
 }): { deltas: PointsDelta[]; points: Map<number, number> } {
 	const points = new Map<number, number>();
 	for (const s of input.seats.values()) points.set(s.coachId, s.points);
@@ -226,6 +270,15 @@ export function pointsOfWrite(input: {
 				tier,
 			});
 			const score = resultOf(m);
+			const settled = (coachId: number, raw: number, before: number) =>
+				settleDelta({
+					raw,
+					points: before,
+					tier,
+					rolls: rollsOf(input.seed, m.fixtureId, coachId),
+				});
+			const homeDelta = settled(home.coachId, d.home, homePoints);
+			const awayDelta = settled(away.coachId, d.away, awayPoints);
 			deltas.push(
 				{
 					fixtureId: m.fixtureId,
@@ -233,7 +286,7 @@ export function pointsOfWrite(input: {
 					step,
 					expected,
 					score,
-					delta: d.home,
+					delta: homeDelta,
 				},
 				{
 					fixtureId: m.fixtureId,
@@ -241,11 +294,11 @@ export function pointsOfWrite(input: {
 					step,
 					expected: 1 - expected,
 					score: 1 - score,
-					delta: d.away,
+					delta: awayDelta,
 				},
 			);
-			points.set(home.coachId, (points.get(home.coachId) ?? 0) + d.home);
-			points.set(away.coachId, (points.get(away.coachId) ?? 0) + d.away);
+			points.set(home.coachId, (points.get(home.coachId) ?? 0) + homeDelta);
+			points.set(away.coachId, (points.get(away.coachId) ?? 0) + awayDelta);
 		}
 	}
 	return { deltas, points };

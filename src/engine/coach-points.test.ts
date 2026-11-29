@@ -10,6 +10,7 @@ import {
 	rankCoaches,
 	SHOOTOUT_RESULT,
 	seedPoints,
+	settleDelta,
 } from "./coach-points";
 import { MATCH_MODEL } from "./match";
 
@@ -70,13 +71,13 @@ describe("matchPoints", () => {
 	it("PRD examples at E = 0.5", () => {
 		const pts = (tier: number, h: number, a: number) =>
 			matchPoints({ expected: 0.5, homeGoals: h, awayGoals: a, tier });
-		expect(pts(1, 1, 0).home).toBeCloseTo(200, 9);
-		expect(pts(1, 1, 0).away).toBeCloseTo(-200, 9);
-		expect(pts(2, 1, 0).home).toBeCloseTo(60, 9);
-		expect(pts(2, 0, 1).home).toBeCloseTo(-60, 9);
-		expect(pts(4, 1, 0).home).toBeCloseTo(2, 9);
-		expect(pts(5, 1, 0).home).toBeCloseTo(0.2, 9);
-		expect(pts(5, 0, 1).away).toBeCloseTo(0.2, 9);
+		expect(pts(1, 1, 0).home).toBeCloseTo(100, 9);
+		expect(pts(1, 1, 0).away).toBeCloseTo(-100, 9);
+		expect(pts(2, 1, 0).home).toBeCloseTo(30, 9);
+		expect(pts(2, 0, 1).home).toBeCloseTo(-30, 9);
+		expect(pts(4, 1, 0).home).toBeCloseTo(1, 9);
+		expect(pts(5, 1, 0).home).toBeCloseTo(0.1, 9);
+		expect(pts(5, 0, 1).away).toBeCloseTo(0.1, 9);
 	});
 
 	it("equal opponents and a draw give 0", () => {
@@ -117,6 +118,55 @@ describe("matchPoints", () => {
 			tier: 3,
 		});
 		expect(d.home + d.away).toBeCloseTo(0, 12);
+	});
+});
+
+describe("settleDelta", () => {
+	// Championship: a stake is 200 x 0.3 = 60 points, the protection zone 180.
+	const settle = (raw: number, points: number, rolls: [number, number]) =>
+		settleDelta({ raw, points, tier: 2, rolls });
+
+	it("parameters", () => {
+		expect(COACH_POINTS).toMatchObject({
+			base: 200,
+			luck: 0.1,
+			protection: 3,
+		});
+	});
+
+	it("far from zero only the luck of 90..110% applies, to gains and losses", () => {
+		for (const raw of [40, -40]) {
+			expect(settle(raw, 180, [0, 0.9])).toBeCloseTo(0.9 * raw, 10);
+			expect(settle(raw, 5000, [0.5, 0.9])).toBeCloseTo(raw, 10);
+			expect(settle(raw, 5000, [1, 0.9])).toBeCloseTo(1.1 * raw, 10);
+		}
+	});
+
+	it("near zero a loss shrinks and a gain grows by a random share", () => {
+		// half way into the zone
+		expect(settle(-40, 90, [0.5, 0.8])).toBeCloseTo(-20, 10);
+		expect(settle(40, 90, [0.5, 0.8])).toBeCloseTo(40 * 1.4, 10);
+		expect(settle(40, 90, [0.5, 0])).toBeCloseTo(40, 10);
+	});
+
+	it("at zero a loss costs nothing and a gain can double", () => {
+		expect(settle(-40, 0, [1, 1])).toBeCloseTo(0, 10);
+		expect(settle(40, 0, [0.5, 1])).toBeCloseTo(80, 10);
+		// points stored below zero before this rule: the same as zero
+		expect(settle(-40, -500, [1, 1])).toBeCloseTo(0, 10);
+		expect(settle(40, -500, [0.5, 1])).toBeCloseTo(80, 10);
+	});
+
+	it("the worst loss of every tier leaves a coach with points above zero", () => {
+		for (const tier of [1, 2, 3, 4, 5]) {
+			const stake = COACH_POINTS.base * matchWeight(tier);
+			const raw = -stake * PLAYOFF_WEIGHT_FACTOR;
+			for (let i = 1; i <= 600; i++) {
+				const points = (stake * i) / 100;
+				const delta = settleDelta({ raw, points, tier, rolls: [1, 1] });
+				expect(points + delta).toBeGreaterThan(0);
+			}
+		}
 	});
 });
 
@@ -179,7 +229,7 @@ describe("pointsOfWrite", () => {
 	it("the second step starts from the points after the first", () => {
 		// club 10 plays in steps 1 and 2; its second match must see the points won in the first
 		const matches = [m(2, 2, 10, 30, 0, 0), m(1, 1, 10, 20, 1, 0)];
-		const out = pointsOfWrite({ matches, seats, models, tiers });
+		const out = pointsOfWrite({ matches, seats, models, tiers, seed: 5 });
 		expect(out.deltas.map((d) => d.step)).toEqual([1, 1, 2, 2]);
 		const second = out.deltas.find((d) => d.fixtureId === 2 && d.coachId === 1);
 		const firstDelta = out.deltas.find(
@@ -199,16 +249,61 @@ describe("pointsOfWrite", () => {
 		expect(out.points.get(1)).toBeCloseTo(total, 9);
 	});
 
-	it("sums of all points stay at the seeded total and skips seatless clubs", () => {
+	it("skips matches of seatless clubs", () => {
 		const out = pointsOfWrite({
 			matches: [m(1, 1, 10, 20, 3, 1), m(2, 1, 30, 99, 1, 1)],
 			seats,
 			models,
 			tiers,
+			seed: 5,
 		});
-		expect(out.deltas).toHaveLength(2);
-		const sum = [...out.points.values()].reduce((a, b) => a + b, 0);
-		expect(sum).toBeCloseTo(0, 9);
+		expect(out.deltas.map((d) => d.fixtureId)).toEqual([1, 1]);
+	});
+
+	it("the same seed repeats the deltas, another seed changes them within the luck", () => {
+		const run = (seed: number) =>
+			pointsOfWrite({
+				matches: [m(1, 1, 10, 20, 1, 0)],
+				seats: new Map([
+					[10, { coachId: 1, points: 2000 }],
+					[20, { coachId: 2, points: 2000 }],
+				]),
+				models,
+				tiers,
+				seed,
+			}).deltas;
+		expect(run(5)).toEqual(run(5));
+		const [home, away] = run(5);
+		const raw = COACH_POINTS.base * (1 - (home?.expected ?? 0));
+		expect(run(6)[0]?.delta).not.toBe(home?.delta);
+		for (const d of [home?.delta ?? 0, -(away?.delta ?? 0)]) {
+			expect(d).toBeGreaterThanOrEqual(0.9 * raw);
+			expect(d).toBeLessThanOrEqual(1.1 * raw);
+		}
+		// each coach rolls his own luck
+		expect(home?.delta).not.toBeCloseTo(-(away?.delta ?? 0), 6);
+	});
+
+	it("a long losing run never takes a coach to zero or below", () => {
+		const matches = Array.from({ length: 300 }, (_, i) =>
+			m(i + 1, i + 1, 10, 20, 0, 5),
+		);
+		const out = pointsOfWrite({
+			matches,
+			seats: new Map([
+				[10, { coachId: 1, points: 900 }],
+				[20, { coachId: 2, points: 900 }],
+			]),
+			models,
+			tiers,
+			seed: 5,
+		});
+		let points = 900;
+		for (const d of out.deltas.filter((d) => d.coachId === 1)) {
+			points += d.delta;
+			expect(points).toBeGreaterThan(0);
+		}
+		expect(out.points.get(1)).toBeCloseTo(points, 9);
 	});
 
 	it("throws on a competition without a tier", () => {
@@ -218,6 +313,7 @@ describe("pointsOfWrite", () => {
 				seats,
 				models,
 				tiers: new Map(),
+				seed: 5,
 			}),
 		).toThrow();
 	});
@@ -244,6 +340,7 @@ describe("play-offs (season-transition p1)", () => {
 			]),
 			models: new Map([[7, MATCH_MODEL]]),
 			tiers: new Map([[7, 2]]),
+			seed: 5,
 		}).deltas;
 
 	it("constants", () => {
@@ -251,13 +348,19 @@ describe("play-offs (season-transition p1)", () => {
 		expect(SHOOTOUT_RESULT).toEqual({ winner: 0.75, loser: 0.25 });
 	});
 
-	it("a league match is unchanged: base x tier weight x (result - expected)", () => {
+	/** A delta far from zero: the formula x a luck of 90..110%. */
+	const withinLuck = (delta: number, raw: number) => {
+		expect(delta / raw).toBeGreaterThanOrEqual(0.9);
+		expect(delta / raw).toBeLessThanOrEqual(1.1);
+	};
+
+	it("a league match: base x tier weight x (result - expected), up to the luck", () => {
 		const [home, away] = write(match());
 		expect(home?.score).toBe(1);
 		expect(away?.score).toBe(0);
-		expect(home?.delta).toBeCloseTo(
+		withinLuck(
+			home?.delta ?? 0,
 			COACH_POINTS.base * matchWeight(2) * (1 - (home?.expected ?? 0)),
-			10,
 		);
 	});
 
@@ -289,14 +392,13 @@ describe("play-offs (season-transition p1)", () => {
 			);
 			expect(home?.score).toBe(score);
 			expect(away?.score).toBe(1 - score);
-			expect(home?.delta).toBeCloseTo(
+			withinLuck(
+				home?.delta ?? 0,
 				COACH_POINTS.base *
 					matchWeight(2) *
 					1.25 *
 					(score - (home?.expected ?? 0)),
-				10,
 			);
-			expect((home?.delta ?? 0) + (away?.delta ?? 0)).toBeCloseTo(0, 10);
 		}
 	});
 });

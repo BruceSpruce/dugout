@@ -790,41 +790,56 @@ async function main(): Promise<number> {
 			sums?.wrong === 0,
 			`points = seed_points + sum of deltas: ${sums?.wrong ?? "?"} wrong of ${sums?.seats ?? 0} seats`,
 		);
-		const [unbalanced] = await db.execute<{ n: number }>(
-			sql`select count(*)::int as n from (
-					select season_no, fixture_id from dugout_game_coach_match
-					where game_id = ${id}
-					group by season_no, fixture_id
-					having abs(sum(delta)) > 1e-9 or count(*) <> 2
-				) x`,
-		);
-		check(
-			unbalanced?.n === 0,
-			`matches with two deltas summing to 0: ${unbalanced?.n ?? "?"} wrong`,
-		);
-		// Every delta = B x tier weight (x the play-off factor) x (score - expected).
+		// Every delta = B x tier weight (x the play-off factor) x (score - expected), times the
+		// luck and, near zero, the protection: a loss between nothing and the luck, a gain up to double.
 		const weight = sql.join(
 			Object.entries(COACH_POINTS.tierWeights).map(
 				([tier, w]) => sql`when ${Number(tier)}::int then ${w}::float8`,
 			),
 			sql` `,
 		);
+		const [pairs] = await db.execute<{ n: number }>(
+			sql`select count(*)::int as n from (
+					select season_no, fixture_id from dugout_game_coach_match
+					where game_id = ${id}
+					group by season_no, fixture_id
+					having count(*) <> 2
+				) x`,
+		);
+		check(pairs?.n === 0, `matches with two deltas: ${pairs?.n ?? "?"} wrong`);
+		const low = 1 - COACH_POINTS.luck;
+		const high = 1 + COACH_POINTS.luck;
 		const [weights] = await db.execute<{ playoff: number; wrong: number }>(
-			sql`select count(*) filter (where gc.stage = 'playoff')::int as playoff,
-					count(*) filter (where abs(m.delta
-						- ${COACH_POINTS.base * COACH_POINTS.countryWeight}::float8
+			sql`select count(*) filter (where stage = 'playoff')::int as playoff,
+					count(*) filter (where case
+						when raw > 0 then delta < raw * ${low}::float8 - 1e-6
+							or delta > raw * ${2 * high}::float8 + 1e-6
+						else delta > 1e-6 or delta < raw * ${high}::float8 - 1e-6
+					end)::int as wrong
+				from (
+					select gc.stage, m.delta,
+						${COACH_POINTS.base * COACH_POINTS.countryWeight}::float8
 							* (case gc.tier ${weight} end)
 							* (case when gc.stage = 'playoff' then ${PLAYOFF_WEIGHT_FACTOR}::float8 else 1 end)
-							* (m.score::float8 - m.expected)) > 1e-6)::int as wrong
-				from dugout_game_coach_match m
-				join dugout_fixture f on f.id = m.fixture_id
-				join dugout_game_competition gc on gc.game_id = m.game_id
-					and gc.season_no = m.season_no and gc.competition_season_id = f.competition_season_id
-				where m.game_id = ${id}`,
+							* (m.score::float8 - m.expected) as raw
+					from dugout_game_coach_match m
+					join dugout_fixture f on f.id = m.fixture_id
+					join dugout_game_competition gc on gc.game_id = m.game_id
+						and gc.season_no = m.season_no and gc.competition_season_id = f.competition_season_id
+					where m.game_id = ${id}
+				) x`,
 		);
 		check(
 			weights?.wrong === 0,
-			`deltas with the weight of their tier, play-offs x ${PLAYOFF_WEIGHT_FACTOR} (${weights?.playoff ?? 0} play-off rows): ${weights?.wrong ?? "?"} wrong`,
+			`deltas with the weight of their tier, play-offs x ${PLAYOFF_WEIGHT_FACTOR}, within luck and protection (${weights?.playoff ?? 0} play-off rows): ${weights?.wrong ?? "?"} wrong`,
+		);
+		const [negative] = await db.execute<{ n: number; min: number }>(
+			sql`select count(*) filter (where points < 0)::int as n, min(points)::float8 as min
+				from dugout_game_coach where game_id = ${id}`,
+		);
+		check(
+			negative?.n === 0,
+			`no coach below zero: ${negative?.n ?? "?"} below, lowest ${Number(negative?.min).toFixed(3)}`,
 		);
 		const [ranks] = await db.execute<{
 			seats: number;

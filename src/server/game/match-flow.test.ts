@@ -814,7 +814,7 @@ describe("krok swiata (career-world-l2 p3)", () => {
 			competition_season_id: clubId <= 20 ? CS : OTHER,
 			tier: clubId <= 20 ? 1 : 2,
 		}));
-		const whole = pointsInputOf(7, seats, finish);
+		const whole = pointsInputOf(7, stored.seasonNo, seats, finish);
 		// Background matches of the earlier step moved points before the user's step.
 		const written = pointsOfWrite(whole);
 		expect(written.deltas.some((d) => d.step === 1 && d.delta !== 0)).toBe(
@@ -822,7 +822,12 @@ describe("krok swiata (career-world-l2 p3)", () => {
 		);
 		const view = matchView(stored, w.clubs, [], 39, CS);
 		const preview = deltaOfClub(
-			pointsInputOf(7, seats, previewFinish(stored, view.score)),
+			pointsInputOf(
+				7,
+				stored.seasonNo,
+				seats,
+				previewFinish(stored, view.score),
+			),
 			OWN,
 		);
 		expect(preview).not.toBeNull();

@@ -3,6 +3,7 @@
 // The SQL layer is coach-ranking.ts.
 
 import { type PointsMatch, pointsOfWrite } from "~/engine/coach-points";
+import { deriveSeed } from "~/engine/live-match";
 import type { MatchModel } from "~/engine/match";
 import { WORLD_STEPS } from "~/engine/world-calendar";
 import type { RoundFinish } from "./match-flow";
@@ -26,11 +27,13 @@ export type PointsFinish = Pick<RoundFinish, "matches" | "models" | "ownModel">;
  * The input of pointsOfWrite for the matches of `finish`: the user's match (no competition in the
  * row) gets its home club's one (after the league steps: the play-off competition) and the model
  * it was started with. A match of a play-off competition counts with the tier of its league and
- * `playoff: true`. `models` holds only what the row knows; the caller adds the missing ones. Throws
- * for a match without a competition.
+ * `playoff: true`. `models` holds only what the row knows; the caller adds the missing ones. The
+ * luck seed comes from the game and the season, so the preview and the write agree. Throws for a
+ * match without a competition.
  */
 export function pointsInputOf(
 	gameId: number,
+	seasonNo: number,
 	seats: SeatRow[],
 	finish: PointsFinish,
 ): Parameters<typeof pointsOfWrite>[0] {
@@ -82,6 +85,7 @@ export function pointsInputOf(
 		),
 		models,
 		tiers,
+		seed: deriveSeed(gameId, seasonNo),
 	};
 }
 

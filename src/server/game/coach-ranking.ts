@@ -146,10 +146,11 @@ async function loadSeats(tx: DbOrTx, gameId: number, seasonNo: number) {
 async function loadPointsInput(
 	db: DbOrTx,
 	gameId: number,
+	seasonNo: number,
 	seats: SeatRow[],
 	finish: PointsFinish,
 ) {
-	const input = pointsInputOf(gameId, seats, finish);
+	const input = pointsInputOf(gameId, seasonNo, seats, finish);
 	for (const id of new Set(input.matches.map((m) => m.competitionSeasonId))) {
 		if (!input.models.has(id)) {
 			input.models.set(id, await loadSeasonMatchModel(db, id));
@@ -181,6 +182,7 @@ export async function previewCoachPoints(
 	const input = await loadPointsInput(
 		db,
 		row.gameId,
+		row.seasonNo,
 		seats,
 		previewFinish(row, { ...score, penalties: knockout?.outcome?.penalties }),
 	);
@@ -250,7 +252,7 @@ export async function applyCoachPoints(
 		seats = await loadSeats(tx, gameId, seasonNo);
 	}
 	const { deltas } = pointsOfWrite(
-		await loadPointsInput(tx, gameId, seats, finish),
+		await loadPointsInput(tx, gameId, seasonNo, seats, finish),
 	);
 	let inserted = 0;
 	if (deltas.length > 0) {

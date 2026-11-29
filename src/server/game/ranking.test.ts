@@ -74,7 +74,7 @@ describe("pointsInputOf", () => {
 		...over,
 	});
 	const inputOf = (...matches: PointsFinish["matches"]) =>
-		pointsInputOf(7, seats, { matches });
+		pointsInputOf(7, 1, seats, { matches });
 
 	it("a play-off match counts with its league's tier and the play-off weight", () => {
 		const input = inputOf(match({}));
@@ -101,6 +101,13 @@ describe("pointsInputOf", () => {
 			competitionSeasonId: LEAGUE,
 			playoff: false,
 		});
+	});
+
+	it("the luck seed follows the game and the season", () => {
+		const seedOf = (gameId: number, seasonNo: number) =>
+			pointsInputOf(gameId, seasonNo, seats, { matches: [match({})] }).seed;
+		expect(seedOf(7, 1)).toBe(seedOf(7, 1));
+		expect(new Set([seedOf(7, 1), seedOf(7, 2), seedOf(8, 1)]).size).toBe(3);
 	});
 
 	it("throws for a play-off step of a club whose league has no play-off", () => {
