@@ -288,16 +288,18 @@ export type SeedSeat = {
 
 const POOL_KEY = /^pool:[^:]+:(\d+)$/;
 
+/** Where a club starts a career: its place among the `clubs` of its competition. */
+export type StartPlace = { tier: number; position: number; clubs: number };
+
 /**
- * Start points and rank of every seat (seedPoints by the club's position in its competition, 0 for
- * the human). Position in tiers 1-4: the table of the played fixtures (a club without one is last);
- * in the pool: the club number of its source key, the strength ramp of the pool (no key = last). A
- * club outside the fixtures gets 0 points and ranks as a pool club.
+ * Start place of every club of the fixtures. Position in tiers 1-4: the table of the played
+ * fixtures (a club without one is last); in the pool: the club number of its source key, the
+ * strength ramp of the pool (no key = last). Positions can repeat (several clubs last).
  */
-export function startRanking(
-	seats: SeedSeat[],
+export function startPlaces(
+	seats: Pick<SeedSeat, "clubId" | "clubName" | "sourceKey">[],
 	fixtures: SeedFixture[],
-): { coachId: number; points: number; rank: number }[] {
+): Map<number, StartPlace> {
 	const seatOf = new Map(seats.map((s) => [s.clubId, s]));
 	const competitions = new Map<number, SeedFixture[]>();
 	for (const f of fixtures) {
@@ -305,10 +307,7 @@ export function startRanking(
 		if (list) list.push(f);
 		else competitions.set(f.competitionSeasonId, [f]);
 	}
-	const places = new Map<
-		number,
-		{ tier: number; position: number; clubs: number }
-	>();
+	const places = new Map<number, StartPlace>();
 	for (const list of competitions.values()) {
 		const tier = list[0]?.tier ?? POOL_TIER;
 		const clubIds = [
@@ -346,6 +345,18 @@ export function startRanking(
 			});
 		}
 	}
+	return places;
+}
+
+/**
+ * Start points and rank of every seat (seedPoints by the club's start place (startPlaces), 0 for
+ * the human). A club outside the fixtures gets 0 points and ranks as a pool club.
+ */
+export function startRanking(
+	seats: SeedSeat[],
+	fixtures: SeedFixture[],
+): { coachId: number; points: number; rank: number }[] {
+	const places = startPlaces(seats, fixtures);
 	const rows = seats.map((s) => {
 		const place = places.get(s.clubId);
 		return {
