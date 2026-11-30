@@ -1,22 +1,30 @@
 // DB layer of the board objective: the goals of a season for every coaching seat, written in the
-// transaction that creates the season (createCareer, startSeason), and their evaluation with the
-// bonuses, in the transaction of the step write that ends the season. seasonGoalRows and
-// evaluationsOf are pure; the rules are in ~/engine/board-goal.ts.
+// transaction that creates the season (createCareer, startSeason), their evaluation with the
+// bonuses, in the transaction of the step write that ends the season, and the reads of the player's
+// goals for the views. seasonGoalRows, evaluationsOf and goalView are pure; the rules are in
+// ~/engine/board-goal.ts.
 
 import { sql } from "drizzle-orm";
 
 import type { PlayerAttributes } from "~/engine/attributes";
 import {
+	BOARD_GOAL,
+	bonusStake,
 	evaluateGoal,
 	expectedPlaces,
 	type GoalId,
 	type GoalOutcome,
 	goalFor,
+	goalLadder,
 	seasonBonuses,
 	squadScore,
 } from "~/engine/board-goal";
 import { deriveSeed } from "~/engine/live-match";
-import type { ClubMove } from "~/engine/season-transition";
+import {
+	CAREER_RULES,
+	type CareerLeagueId,
+	type ClubMove,
+} from "~/engine/season-transition";
 import { PLAYOFF_ROUNDS } from "~/engine/world-calendar";
 import { gameCoachSeason } from "~/server/db/schema";
 import type { DbOrTx } from "./load-career";
@@ -314,4 +322,179 @@ export async function evaluateSeasonGoals(
 			returning s.coach_id`,
 	);
 	return updated.length;
+}
+
+/** The season row of a coach with the tier of its league, as the views read it. */
+export type GoalRecord = {
+	seasonNo: number;
+	leagueApiId: number;
+	tier: number;
+	expectedPlace: number;
+	goal: GoalId;
+	extraGoal: GoalId;
+	/** Null, like `outcome`, before the evaluation. */
+	finalPlace: number | null;
+	outcome: GoalOutcome | null;
+	move: ClubMove["kind"] | null;
+	/** Bonus points as stored (a penalty may be cut). */
+	goalDelta: number;
+	moveDelta: number;
+};
+
+/** A goal with its threshold in the league. */
+export type GoalTarget = {
+	id: GoalId;
+	/** The lowest table place that meets the goal. */
+	place: number;
+	/** A won play-off from below that place meets it too. */
+	orPlayoff: boolean;
+};
+
+export type GoalView = {
+	goal: GoalTarget;
+	extraGoal: GoalTarget;
+	expectedPlace: number;
+	/**
+	 * Nominal bonuses of the league in points; a penalty applied at the end of the season may be
+	 * smaller (maxPenaltyShare). Null = the league has no such move.
+	 */
+	bonus: {
+		met: number;
+		exceeded: number;
+		failed: number;
+		promoted: number | null;
+		relegated: number | null;
+	};
+	maxPenaltyShare: number;
+	/** Null before the evaluation. */
+	result: {
+		finalPlace: number;
+		outcome: GoalOutcome;
+		move: ClubMove["kind"] | null;
+		/** The bonuses as stored. */
+		goalDelta: number;
+		moveDelta: number;
+		/** A stored penalty is smaller than the nominal one. */
+		cut: boolean;
+	} | null;
+};
+
+/** Float noise allowed between a stored penalty and the nominal one. */
+const CUT_TOLERANCE = 1e-9;
+
+/** What the views show of a season row; throws for a goal that is not on the league's ladder. */
+export function goalView(record: GoalRecord): GoalView {
+	const { leagueApiId, finalPlace, outcome, move, goalDelta, moveDelta } =
+		record;
+	const ladder = goalLadder(leagueApiId);
+	const rules = CAREER_RULES[leagueApiId as CareerLeagueId];
+	const target = (id: GoalId): GoalTarget => {
+		const rung = ladder.find((r) => r.id === id);
+		if (!rung) {
+			throw new Error(`coach-goals: no goal ${id} in league ${leagueApiId}`);
+		}
+		return {
+			id,
+			place: rung.place,
+			orPlayoff:
+				id !== "title" &&
+				rules.playoff !== undefined &&
+				rung.place < rules.playoff[1],
+		};
+	};
+	const stake = bonusStake(record.tier);
+	const points = {
+		met: stake * BOARD_GOAL.bonus.met,
+		exceeded: stake * BOARD_GOAL.bonus.exceeded,
+		failed: stake * BOARD_GOAL.bonus.failed,
+		promoted: stake * BOARD_GOAL.bonus.promoted,
+		relegated: stake * BOARD_GOAL.bonus.relegated,
+	};
+	const isCut = (stored: number, nominal: number) =>
+		nominal < 0 && stored - nominal > CUT_TOLERANCE;
+	return {
+		goal: target(record.goal),
+		extraGoal: target(record.extraGoal),
+		expectedPlace: record.expectedPlace,
+		bonus: {
+			...points,
+			promoted:
+				rules.promoted > 0 || rules.playoff !== undefined
+					? points.promoted
+					: null,
+			relegated: rules.relegated > 0 ? points.relegated : null,
+		},
+		maxPenaltyShare: BOARD_GOAL.maxPenaltyShare,
+		result:
+			outcome === null || finalPlace === null
+				? null
+				: {
+						finalPlace,
+						outcome,
+						move,
+						goalDelta,
+						moveDelta,
+						cut:
+							isCut(goalDelta, points[outcome]) ||
+							(move === "relegated" && isCut(moveDelta, points.relegated)),
+					},
+	};
+}
+
+/**
+ * The season rows of the game's human coach, by season; one season only when `seasonNo` is given.
+ */
+export async function loadPlayerGoals(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo?: number,
+): Promise<GoalRecord[]> {
+	const rows = await db.execute<{
+		season_no: number;
+		league_api_id: number;
+		tier: number;
+		expected_place: number;
+		goal: GoalId;
+		extra_goal: GoalId;
+		final_place: number | null;
+		outcome: GoalOutcome | null;
+		move: ClubMove["kind"] | null;
+		goal_delta: number;
+		move_delta: number;
+	}>(
+		sql`select s.season_no, s.league_api_id, gc.tier, s.expected_place, s.goal, s.extra_goal,
+				s.final_place, s.outcome, s.move, s.goal_delta, s.move_delta
+			from dugout_game_coach h
+			join dugout_game_coach_season s on s.game_id = h.game_id and s.coach_id = h.id
+			join dugout_game_competition gc
+				on gc.game_id = s.game_id and gc.season_no = s.season_no and gc.stage = 'league'
+			join dugout_competition_season cs
+				on cs.id = gc.competition_season_id and cs.league_api_id = s.league_api_id
+			where h.game_id = ${gameId} and h.is_human
+				and (${seasonNo ?? null}::int is null or s.season_no = ${seasonNo ?? null}::int)
+			order by s.season_no`,
+	);
+	return rows.map((r) => ({
+		seasonNo: r.season_no,
+		leagueApiId: r.league_api_id,
+		tier: r.tier,
+		expectedPlace: r.expected_place,
+		goal: r.goal,
+		extraGoal: r.extra_goal,
+		finalPlace: r.final_place,
+		outcome: r.outcome,
+		move: r.move,
+		goalDelta: Number(r.goal_delta),
+		moveDelta: Number(r.move_delta),
+	}));
+}
+
+/** The view of the player's goal of one season; null without a row. */
+export async function loadPlayerGoal(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+): Promise<GoalView | null> {
+	const [record] = await loadPlayerGoals(db, gameId, seasonNo);
+	return record ? goalView(record) : null;
 }

@@ -294,6 +294,10 @@ export function evaluateGoal(input: {
 	return main ? "met" : "failed";
 }
 
+/** One stake of the season bonuses in a league of `tier`, in points. */
+export const bonusStake = (tier: number): number =>
+	COACH_POINTS.base * matchWeight(tier);
+
 /**
  * The one-off points of a coach at the end of a season, in stakes of the finished season's league
  * tier, without luck: for the goal outcome and for a promotion (direct or by play-off) or a
@@ -307,7 +311,7 @@ export function seasonBonuses(input: {
 	move: ClubMove["kind"] | null;
 	points: number;
 }): { goalDelta: number; moveDelta: number } {
-	const stake = COACH_POINTS.base * matchWeight(input.tier);
+	const stake = bonusStake(input.tier);
 	const { bonus } = BOARD_GOAL;
 	const goal = stake * bonus[input.outcome];
 	const move =

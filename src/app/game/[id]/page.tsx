@@ -6,6 +6,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { SEASON_END_STEP } from "~/engine/world-calendar";
 import { leagueKeyOf } from "~/i18n/labels";
 import { api } from "~/trpc/server";
+import { BoardGoal } from "./_components/board-goal";
 import { CoachRankingTable } from "./_components/coach-ranking-table";
 import { LeagueTable } from "./_components/league-table";
 import { LeagueTabs } from "./_components/league-tabs";
@@ -170,6 +171,12 @@ export default async function GamePage({
 			{ranking ? (
 				<div className="w-full max-w-3xl">
 					<RankingStrip ranking={ranking} />
+				</div>
+			) : null}
+
+			{screen.goal ? (
+				<div className="w-full max-w-3xl">
+					<BoardGoal goal={screen.goal} />
 				</div>
 			) : null}
 

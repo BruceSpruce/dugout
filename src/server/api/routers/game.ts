@@ -10,6 +10,7 @@ import {
 } from "~/server/api/trpc";
 import { AppError, appError } from "~/server/app-error";
 import { game, gameLineup } from "~/server/db/schema";
+import { loadPlayerGoal, loadPlayerGoals } from "~/server/game/coach-goals";
 import { loadRanking } from "~/server/game/coach-ranking";
 import { zonesFor } from "~/server/game/league-zones";
 import {
@@ -139,6 +140,8 @@ export const gameRouter = createTRPCRouter({
 	 * The round screen; `competitionSeasonId` shows another league of the game's world in the
 	 * table and the last results (`competitionNotInWorld` for a competition outside it).
 	 * `ranking` is the user's part of the coach ranking, null before the game has start points.
+	 * `goal` is the user's board objective of the current season (evaluated from step 50), null
+	 * without one.
 	 */
 	roundScreen: publicProcedure
 		.input(z.object({ gameId, competitionSeasonId: id.optional() }))
@@ -157,6 +160,7 @@ export const gameRouter = createTRPCRouter({
 			return {
 				...buildRoundScreen(loaded.input),
 				ranking: ranking ? rankingSummary(ranking) : null,
+				goal: await loadPlayerGoal(ctx.db, input.gameId, loaded.input.seasonNo),
 			};
 		}),
 
@@ -201,7 +205,8 @@ export const gameRouter = createTRPCRouter({
 	/**
 	 * Summary of a completed season (the current one from step 50): the user's league, and for the
 	 * whole world the final tables, the promotions and relegations (`moves`) and the play-offs, with
-	 * `overview` = champions, moves per league and the user's league of the next season.
+	 * `overview` = champions, moves per league and the user's league of the next season, and
+	 * `goal` = the user's board objective of that season with its evaluation (null without one).
 	 */
 	season: publicProcedure
 		.input(z.object({ gameId, seasonNo: id }))
@@ -256,6 +261,7 @@ export const gameRouter = createTRPCRouter({
 				standings,
 				zones: zonesFor(g.leagueApiId, g.clubs.length),
 				userClubId: g.clubId,
+				goal: await loadPlayerGoal(ctx.db, input.gameId, input.seasonNo),
 			};
 		}),
 
@@ -284,6 +290,12 @@ export const gameRouter = createTRPCRouter({
 				),
 			);
 			const leagueOf = new Map(leagues.map((l) => [l.seasonNo, l]));
+			const goalOf = new Map(
+				(await loadPlayerGoals(ctx.db, input.gameId)).map((r) => [
+					r.seasonNo,
+					r,
+				]),
+			);
 			const history = gameHistory({
 				clubs: g.clubs,
 				seasons: completedSeasons(rows, before).map((s) => {
@@ -303,6 +315,9 @@ export const gameRouter = createTRPCRouter({
 					return {
 						...s,
 						leagueApiId,
+						/** The user's board objective and its outcome; null without one. */
+						goal: goalOf.get(s.seasonNo)?.goal ?? null,
+						outcome: goalOf.get(s.seasonNo)?.outcome ?? null,
 						/** The club's move after the season; null = a season without play-offs. */
 						move: historyMove({
 							seasonNo: s.seasonNo,

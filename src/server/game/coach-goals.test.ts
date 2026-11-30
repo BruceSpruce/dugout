@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { type EvaluationRow, evaluationsOf } from "./coach-goals";
+import { BOARD_GOAL } from "~/engine/board-goal";
+import {
+	type EvaluationRow,
+	evaluationsOf,
+	type GoalRecord,
+	goalView,
+} from "./coach-goals";
 import type { SeasonOutcome } from "./load-transition";
 
 /** The Championship (tier 2, stake 60) with 24 clubs: club N finishes in place N. */
@@ -133,5 +139,107 @@ describe("evaluationsOf", () => {
 		expect(() => evaluate([row(99, "survival", "midTable")])).toThrow(
 			"no table place",
 		);
+	});
+});
+
+describe("goalView", () => {
+	/** A Championship row (tier 2, stake 60) not evaluated yet. */
+	const record = (over: Partial<GoalRecord> = {}): GoalRecord => ({
+		seasonNo: 1,
+		leagueApiId: LEAGUE,
+		tier: 2,
+		expectedPlace: 2,
+		goal: "promotion",
+		extraGoal: "title",
+		finalPlace: null,
+		outcome: null,
+		move: null,
+		goalDelta: 0,
+		moveDelta: 0,
+		...over,
+	});
+	const { bonus } = BOARD_GOAL;
+
+	it("shows the thresholds and the nominal bonuses before the evaluation", () => {
+		const view = goalView(record());
+		expect(view.goal).toEqual({ id: "promotion", place: 2, orPlayoff: true });
+		expect(view.extraGoal).toEqual({
+			id: "title",
+			place: 1,
+			orPlayoff: false,
+		});
+		expect(view.expectedPlace).toBe(2);
+		expect(view.bonus).toEqual({
+			met: 60 * bonus.met,
+			exceeded: 60 * bonus.exceeded,
+			failed: 60 * bonus.failed,
+			promoted: 60 * bonus.promoted,
+			relegated: 60 * bonus.relegated,
+		});
+		expect(view.maxPenaltyShare).toBe(BOARD_GOAL.maxPenaltyShare);
+		expect(view.result).toBeNull();
+	});
+
+	it("needs no play-off note for a goal that covers the play-off places", () => {
+		const view = goalView(record({ goal: "playoffs", extraGoal: "promotion" }));
+		expect(view.goal).toEqual({ id: "playoffs", place: 6, orPlayoff: false });
+	});
+
+	it("has no promotion bonus in the top league and no relegation in the pool", () => {
+		const top = goalView(
+			record({ leagueApiId: 39, tier: 1, goal: "topFour", extraGoal: "title" }),
+		);
+		expect(top.bonus.promoted).toBeNull();
+		expect(top.bonus.relegated).not.toBeNull();
+		const pool = goalView(
+			record({
+				leagueApiId: 900001,
+				tier: 5,
+				goal: "topSix",
+				extraGoal: "title",
+			}),
+		);
+		expect(pool.bonus.relegated).toBeNull();
+		expect(pool.bonus.promoted).toBeCloseTo(0.2 * bonus.promoted);
+		expect(pool.goal.orPlayoff).toBe(false);
+	});
+
+	it("shows the evaluation with the stored bonuses", () => {
+		const view = goalView(
+			record({
+				finalPlace: 22,
+				outcome: "failed",
+				move: "relegated",
+				goalDelta: 60 * bonus.failed,
+				moveDelta: 60 * bonus.relegated,
+			}),
+		);
+		expect(view.result).toEqual({
+			finalPlace: 22,
+			outcome: "failed",
+			move: "relegated",
+			goalDelta: 60 * bonus.failed,
+			moveDelta: 60 * bonus.relegated,
+			cut: false,
+		});
+	});
+
+	it.each([
+		{ goalDelta: 0, moveDelta: 60 * bonus.relegated },
+		{ goalDelta: 60 * bonus.failed, moveDelta: -50 },
+	])("marks a cut penalty (%o) and keeps the stored values", (deltas) => {
+		const view = goalView(
+			record({
+				finalPlace: 22,
+				outcome: "failed",
+				move: "relegated",
+				...deltas,
+			}),
+		);
+		expect(view.result).toMatchObject({ ...deltas, cut: true });
+	});
+
+	it("throws for a goal outside the league's ladder", () => {
+		expect(() => goalView(record({ goal: "europe" }))).toThrow("no goal");
 	});
 });

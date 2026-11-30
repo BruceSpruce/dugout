@@ -417,5 +417,58 @@
 			"stayed": "utrzymanie",
 			"unknown": "–"
 		}
+	},
+	"goal": {
+		"card": {
+			"title": "Cel zarządu",
+			"reviewTitle": "Ocena zarządu",
+			"main": "Cel",
+			"extra": "Cel dodatkowy",
+			"expected": "Oczekiwane miejsce: {place}",
+			"finalPlace": "Miejsce w tabeli: {place}",
+			"outcome": "Ocena celu"
+		},
+		"threshold": {
+			"first": "1. miejsce",
+			"places": "miejsca 1–{place}",
+			"orPlayoff": "miejsca 1–{place} lub wygrane baraże"
+		},
+		"id": {
+			"title": "Mistrzostwo",
+			"topFour": "Pierwsza czwórka",
+			"promotion": "Awans",
+			"europe": "Europejskie puchary",
+			"playoffs": "Miejsce w barażach",
+			"topSix": "Pierwsza szóstka",
+			"upperHalf": "Górna połowa tabeli",
+			"midTable": "Środek tabeli",
+			"survival": "Utrzymanie"
+		},
+		"outcome": {
+			"failed": "niespełniony",
+			"met": "spełniony",
+			"exceeded": "przekroczony"
+		},
+		"bonus": {
+			"title": "Bonusy na koniec sezonu",
+			"met": "Cel spełniony",
+			"exceeded": "Cel przekroczony",
+			"failed": "Cel niespełniony",
+			"promoted": "Awans",
+			"relegated": "Spadek",
+			"forGoal": "Bonus za cel",
+			"forMove": {
+				"promoted": "Bonus za awans",
+				"playoff": "Bonus za awans z baraży",
+				"relegated": "Kara za spadek"
+			},
+			"points": "{delta} pkt",
+			"upTo": "do {delta} pkt",
+			"limit": "Kary za sezon zabierają łącznie najwyżej {share} punktów trenera (po meczach, razem z dodatnimi bonusami)."
+		},
+		"history": {
+			"column": "Cel",
+			"none": "–"
+		}
 	}
 }

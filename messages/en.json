@@ -417,5 +417,58 @@
 			"stayed": "stayed",
 			"unknown": "–"
 		}
+	},
+	"goal": {
+		"card": {
+			"title": "Board objective",
+			"reviewTitle": "Board review",
+			"main": "Objective",
+			"extra": "Stretch objective",
+			"expected": "Expected place: {place}",
+			"finalPlace": "League place: {place}",
+			"outcome": "Objective result"
+		},
+		"threshold": {
+			"first": "1st place",
+			"places": "places 1–{place}",
+			"orPlayoff": "places 1–{place} or winning the play-offs"
+		},
+		"id": {
+			"title": "Win the title",
+			"topFour": "Top four",
+			"promotion": "Promotion",
+			"europe": "European places",
+			"playoffs": "Reach the play-offs",
+			"topSix": "Top six",
+			"upperHalf": "Top half",
+			"midTable": "Mid-table",
+			"survival": "Avoid relegation"
+		},
+		"outcome": {
+			"failed": "failed",
+			"met": "met",
+			"exceeded": "exceeded"
+		},
+		"bonus": {
+			"title": "End-of-season bonuses",
+			"met": "Objective met",
+			"exceeded": "Objective exceeded",
+			"failed": "Objective failed",
+			"promoted": "Promotion",
+			"relegated": "Relegation",
+			"forGoal": "Objective bonus",
+			"forMove": {
+				"promoted": "Promotion bonus",
+				"playoff": "Play-off promotion bonus",
+				"relegated": "Relegation penalty"
+			},
+			"points": "{delta} pts",
+			"upTo": "up to {delta} pts",
+			"limit": "A season's penalties together take at most {share} of the manager's points (after the matches, plus any positive bonuses)."
+		},
+		"history": {
+			"column": "Objective",
+			"none": "–"
+		}
 	}
 }

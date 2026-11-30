@@ -5,6 +5,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 
 import { leagueKeyOf } from "~/i18n/labels";
 import { api } from "~/trpc/server";
+import { BoardGoal } from "../../_components/board-goal";
 import { LeagueTable } from "../../_components/league-table";
 import { SeasonOverview } from "../../_components/season-overview";
 
@@ -75,23 +76,28 @@ export default async function SeasonSummaryPage({
 				</p>
 			</div>
 
-			<section className="w-full max-w-3xl rounded-lg bg-white/10 p-4">
-				<h2 className="mb-2 text-xl font-bold">{t("yourSeason")}</h2>
-				<ul className="flex flex-col gap-1">
-					<li>{t("position", { value: user.position })}</li>
-					<li>{t("points", { value: user.points })}</li>
-					<li>
-						{t("record", {
-							won: user.won,
-							drawn: user.drawn,
-							lost: user.lost,
-						})}
-					</li>
-					<li>
-						{t("goals", { for: user.goalsFor, against: user.goalsAgainst })}
-					</li>
-				</ul>
-			</section>
+			<div
+				className={`grid w-full max-w-3xl items-start gap-3 ${data.goal ? "sm:grid-cols-2" : ""}`}
+			>
+				<section className="rounded-lg bg-white/10 p-4">
+					<h2 className="mb-2 text-xl font-bold">{t("yourSeason")}</h2>
+					<ul className="flex flex-col gap-1">
+						<li>{t("position", { value: user.position })}</li>
+						<li>{t("points", { value: user.points })}</li>
+						<li>
+							{t("record", {
+								won: user.won,
+								drawn: user.drawn,
+								lost: user.lost,
+							})}
+						</li>
+						<li>
+							{t("goals", { for: user.goalsFor, against: user.goalsAgainst })}
+						</li>
+					</ul>
+				</section>
+				{data.goal ? <BoardGoal goal={data.goal} /> : null}
+			</div>
 
 			<section className="w-full max-w-3xl">
 				<h2 className="mb-2 text-xl font-bold">{t("finalTable")}</h2>

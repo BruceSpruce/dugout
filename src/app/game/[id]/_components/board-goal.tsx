@@ -1,0 +1,130 @@
+// The user's board objective of a season: before the evaluation the goals with their thresholds and
+// the nominal bonuses, after it the review with the bonuses as stored. Shared by the round screen
+// and the season summary. No state: renders on the server.
+
+import { useFormatter, useTranslations } from "next-intl";
+
+import type { GoalOutcome } from "~/engine/board-goal";
+import type { GoalTarget, GoalView } from "~/server/game/coach-goals";
+import { deltaClass, deltaFormat } from "./points-format";
+
+const OUTCOME_CLASS: Record<GoalOutcome, string> = {
+	failed: "text-red-400",
+	met: "text-green-400",
+	exceeded: "text-yellow-300",
+};
+
+/** Colour of a goal outcome. */
+export const outcomeClass = (outcome: GoalOutcome): string =>
+	OUTCOME_CLASS[outcome];
+
+/** A label with its value; the value wraps below on a narrow screen. */
+function Line({
+	label,
+	children,
+}: {
+	label: string;
+	children: React.ReactNode;
+}) {
+	return (
+		<div className="flex flex-wrap justify-between gap-x-3 border-t border-white/10 py-1">
+			<dt className="text-green-200">{label}</dt>
+			<dd className="text-right font-semibold tabular-nums">{children}</dd>
+		</div>
+	);
+}
+
+export function BoardGoal({ goal }: { goal: GoalView }) {
+	const t = useTranslations("goal");
+	const format = useFormatter();
+	const { bonus, result } = goal;
+	const signed = (delta: number) => format.number(delta, deltaFormat(delta));
+	const target = ({ id, place, orPlayoff }: GoalTarget) => (
+		<>
+			{t(`id.${id}`)}{" "}
+			<span className="font-normal text-green-100">
+				(
+				{id === "title"
+					? t("threshold.first")
+					: t(orPlayoff ? "threshold.orPlayoff" : "threshold.places", {
+							place,
+						})}
+				)
+			</span>
+		</>
+	);
+	const stored = (delta: number) => (
+		<span className={deltaClass(delta)}>
+			{t("bonus.points", { delta: signed(delta) })}
+		</span>
+	);
+	/** A bonus before the evaluation; a penalty is only its upper limit. */
+	const nominal = (delta: number) => (
+		<span className={deltaClass(delta)}>
+			{t(delta < 0 ? "bonus.upTo" : "bonus.points", { delta: signed(delta) })}
+		</span>
+	);
+	const limit = (
+		<p className="mt-2 text-xs text-green-100">
+			{t("bonus.limit", {
+				share: format.number(goal.maxPenaltyShare, { style: "percent" }),
+			})}
+		</p>
+	);
+
+	return (
+		<section className="rounded-lg bg-white/10 p-4 text-sm">
+			<h2 className="mb-2 text-xl font-bold">
+				{result ? t("card.reviewTitle") : t("card.title")}
+			</h2>
+			<dl>
+				<Line label={t("card.main")}>{target(goal.goal)}</Line>
+				<Line label={t("card.extra")}>{target(goal.extraGoal)}</Line>
+				{result ? (
+					<>
+						<Line label={t("card.outcome")}>
+							<span className={outcomeClass(result.outcome)}>
+								{t(`outcome.${result.outcome}`)}
+							</span>
+						</Line>
+						<Line label={t("bonus.forGoal")}>{stored(result.goalDelta)}</Line>
+						{result.move ? (
+							<Line label={t(`bonus.forMove.${result.move}`)}>
+								{stored(result.moveDelta)}
+							</Line>
+						) : null}
+					</>
+				) : null}
+			</dl>
+			<p className="mt-2 text-green-100">
+				{result
+					? `${t("card.finalPlace", { place: result.finalPlace })} · `
+					: ""}
+				{t("card.expected", { place: goal.expectedPlace })}
+			</p>
+			{result ? (
+				result.cut ? (
+					limit
+				) : null
+			) : (
+				<>
+					<h3 className="mt-3 mb-1 text-base font-bold">{t("bonus.title")}</h3>
+					<dl>
+						<Line label={t("bonus.met")}>{nominal(bonus.met)}</Line>
+						<Line label={t("bonus.exceeded")}>{nominal(bonus.exceeded)}</Line>
+						<Line label={t("bonus.failed")}>{nominal(bonus.failed)}</Line>
+						{bonus.promoted !== null ? (
+							<Line label={t("bonus.promoted")}>{nominal(bonus.promoted)}</Line>
+						) : null}
+						{bonus.relegated !== null ? (
+							<Line label={t("bonus.relegated")}>
+								{nominal(bonus.relegated)}
+							</Line>
+						) : null}
+					</dl>
+					{limit}
+				</>
+			)}
+		</section>
+	);
+}
