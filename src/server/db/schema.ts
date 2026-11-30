@@ -22,7 +22,10 @@ import {
 	uniqueIndex,
 } from "drizzle-orm/pg-core";
 
+import type { GoalId, GoalOutcome } from "~/engine/board-goal";
 import type { LiveChange, LiveSetup } from "~/engine/live-match";
+import type { RedCard } from "~/engine/player-state";
+import type { ClubMove } from "~/engine/season-transition";
 import type { StoredBackground } from "~/server/game/match-flow";
 
 export const createTable = pgTableCreator((name) => `dugout_${name}`);
@@ -346,6 +349,46 @@ export const gameCoachMatch = createTable(
 	],
 );
 
+// Board objective of a coaching seat per season (src/engine/board-goal.ts): set when the season
+// starts; the evaluation columns and bonuses are filled once, after the play-off finals.
+export const gameCoachSeason = createTable(
+	"game_coach_season",
+	{
+		gameId: integer("game_id")
+			.notNull()
+			.references(() => game.id, { onDelete: "cascade" }),
+		seasonNo: integer("season_no").notNull(),
+		coachId: integer("coach_id")
+			.notNull()
+			.references(() => gameCoach.id, { onDelete: "cascade" }),
+		// League of the club in the season.
+		leagueApiId: integer("league_api_id").notNull(),
+		expectedPlace: integer("expected_place").notNull(),
+		goal: text().$type<GoalId>().notNull(),
+		// The goal one rung above the main one.
+		extraGoal: text("extra_goal").$type<GoalId>().notNull(),
+		// Null until evaluated: place in the league table, outcome and move (null = stayed).
+		finalPlace: integer("final_place"),
+		outcome: text().$type<GoalOutcome>(),
+		move: text().$type<ClubMove["kind"]>(),
+		// Bonus points as applied (a penalty already cut so that points do not drop below zero).
+		goalDelta: doublePrecision("goal_delta").notNull().default(0),
+		moveDelta: doublePrecision("move_delta").notNull().default(0),
+	},
+	(t) => [
+		primaryKey({ columns: [t.gameId, t.seasonNo, t.coachId] }),
+		index("game_coach_season_coach_idx").on(t.coachId),
+		check(
+			"game_coach_season_outcome_ck",
+			sql`${t.outcome} in ('failed', 'met', 'exceeded')`,
+		),
+		check(
+			"game_coach_season_move_ck",
+			sql`${t.move} in ('promoted', 'playoff', 'relegated')`,
+		),
+	],
+);
+
 export const gameResult = createTable(
 	"game_result",
 	{
@@ -446,6 +489,48 @@ export const gamePlayerState = createTable(
 	(t) => [
 		primaryKey({ columns: [t.gameId, t.playerId] }),
 		index("game_player_state_player_idx").on(t.playerId),
+	],
+);
+
+// Ledger of appearances: one row per player who was on the pitch in a match of the game.
+export const gamePlayerMatch = createTable(
+	"game_player_match",
+	{
+		gameId: integer("game_id")
+			.notNull()
+			.references(() => game.id, { onDelete: "cascade" }),
+		seasonNo: integer("season_no").notNull(),
+		fixtureId: integer("fixture_id")
+			.notNull()
+			.references(() => fixture.id),
+		playerId: integer("player_id")
+			.notNull()
+			.references(() => player.id),
+		// The club he played for.
+		clubId: integer("club_id")
+			.notNull()
+			.references(() => club.id),
+		// World step the match was played in.
+		step: integer().notNull(),
+		// 1..90, up to 120 with extra time.
+		minutes: integer().notNull(),
+		yellow: boolean().notNull(),
+		// Null = no red card.
+		red: text().$type<Exclude<RedCard, "none">>(),
+		// Injury picked up in the match, in matches to miss; 0 = none.
+		injured: integer().notNull(),
+	},
+	(t) => [
+		primaryKey({
+			columns: [t.gameId, t.seasonNo, t.fixtureId, t.playerId],
+		}),
+		// Appearances of a club in a season; the history of a player.
+		index("game_player_match_game_season_club_idx").on(
+			t.gameId,
+			t.seasonNo,
+			t.clubId,
+		),
+		index("game_player_match_game_player_idx").on(t.gameId, t.playerId),
 	],
 );
 

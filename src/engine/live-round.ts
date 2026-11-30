@@ -27,7 +27,12 @@ import {
 	simulateMatchRatings,
 } from "./match";
 import { penaltyShootout } from "./penalties";
-import { type PlayerState, updateForm } from "./player-state";
+import {
+	type MatchEvents,
+	type PlayerState,
+	type RedCard,
+	updateForm,
+} from "./player-state";
 import { createRng, type Rng } from "./rng";
 import {
 	afterClubMatch,
@@ -64,6 +69,17 @@ export type RoundFixture = SeasonFixture & {
 	knockout?: Knockout;
 };
 
+/** A player of an eleven in a background match: he played it from the first to the last minute. */
+export type Appearance = {
+	playerId: number;
+	/** 90, or 120 after extra time (a card or an injury does not shorten a background match). */
+	minutes: number;
+	yellow: boolean;
+	red: RedCard;
+	/** Injury length in matches, 0 = none. */
+	injured: number;
+};
+
 export type BackgroundMatch<F extends SeasonFixture = SeasonFixture> = {
 	fixture: F;
 	/** Goals after 90 or 120 minutes (without the shootout). */
@@ -74,6 +90,8 @@ export type BackgroundMatch<F extends SeasonFixture = SeasonFixture> = {
 	penalties?: { home: number; away: number };
 	/** Ratings of both elevens at kickoff (before the match; for the coach points). */
 	ratings: { home: Ratings; away: Ratings };
+	/** Both elevens in lineup order (empty slots dropped) with their cards and injuries. */
+	appearances: { home: Appearance[]; away: Appearance[] };
 	/** Goal minutes for the live ticker, sorted; scorer from the side's eleven (null = empty eleven). */
 	goals: { minute: number; side: Side; playerId: number | null }[];
 };
@@ -142,6 +160,26 @@ type KnockoutPlay = {
 	formBefore: { home: [number, number][]; away: [number, number][] };
 };
 
+/** Appearances of a lineup from its match events (afterClubMatch returns them in lineup order). */
+function appearancesOf(
+	lineup: PlayerAttributes[],
+	events: MatchEvents[],
+): Appearance[] {
+	return events.flatMap((e, i) => {
+		const p = lineup[i];
+		if (!p) return [];
+		return [
+			{
+				playerId: p.playerId,
+				minutes: FULL_TIME,
+				yellow: e.yellow,
+				red: e.red,
+				injured: e.injured,
+			},
+		];
+	});
+}
+
 /**
  * One background match exactly like a batch round (prepareClubRound -> simulateMatchRatings ->
  * afterClubMatch home then away) on the fixture's own round, match model and rounds; `next` is
@@ -203,7 +241,7 @@ function playBackground<F extends RoundFixture>(
 				},
 			}
 		: null;
-	afterClubMatch(
+	const homeEvents = afterClubMatch(
 		home.lineup,
 		originals,
 		next,
@@ -214,7 +252,7 @@ function playBackground<F extends RoundFixture>(
 		model.state,
 		totalRounds,
 	);
-	afterClubMatch(
+	const awayEvents = afterClubMatch(
 		away.lineup,
 		originals,
 		next,
@@ -232,6 +270,10 @@ function playBackground<F extends RoundFixture>(
 			awayGoals,
 			extraTime: false,
 			ratings: { home: home.ratings, away: away.ratings },
+			appearances: {
+				home: appearancesOf(home.lineup, homeEvents),
+				away: appearancesOf(away.lineup, awayEvents),
+			},
 			goals: [],
 		},
 		elevens: {
@@ -255,7 +297,7 @@ function shootoutSide(side: Elevens["home"]) {
  * Extra time and penalties of a background knockout match level after 90 minutes (on aggregate),
  * all drawn from the match's own sub-stream of `seed`: goals of the model x 30/90 on the kickoff
  * ratings with minutes in (90, 120] and scorers, then the shootout if still level. Updates `match`
- * and sets the form of both lineups from the final result (a shootout counts as a draw).
+ * (its appearances to 120 minutes) and sets the form of both lineups from the final result (a shootout counts as a draw).
  */
 function playExtraTime<F extends SeasonFixture>(
 	match: BackgroundMatch<F>,
@@ -275,6 +317,9 @@ function playExtraTime<F extends SeasonFixture>(
 		extraTimeModel(play.model),
 	);
 	match.extraTime = true;
+	for (const a of [...match.appearances.home, ...match.appearances.away]) {
+		a.minutes = EXTRA_TIME_END;
+	}
 	match.homeGoals += extra.homeGoals;
 	match.awayGoals += extra.awayGoals;
 	const goals = goalMinutes(

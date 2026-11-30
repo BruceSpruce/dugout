@@ -24,6 +24,7 @@ import {
 	validateChange,
 } from "~/engine/live-match";
 import {
+	type Appearance,
 	type BackgroundMatch,
 	type OwnLineup,
 	type PreparedRound,
@@ -89,6 +90,33 @@ export type StoredBackgroundMatch = {
 	goals: { minute: number; side: Side; playerId?: number | null }[];
 };
 
+/** Red card codes of a stored appearance: the index in this list. */
+const RED_CODES: readonly RedCard[] = ["none", "straight", "second-yellow"];
+
+/** An appearance as the row stores it (compact: a row holds thousands of them). */
+export type StoredAppearance = [
+	playerId: number,
+	minutes: number,
+	yellow: 0 | 1,
+	/** Index in RED_CODES. */
+	red: number,
+	injured: number,
+];
+
+/** Appearances of the background matches by fixture id. */
+export type StoredAppearances = Record<
+	number,
+	{ home: StoredAppearance[]; away: StoredAppearance[] }
+>;
+
+/** A player on the pitch in a match of a finished round, as written to game_player_match. */
+export type RoundAppearance = Appearance & {
+	fixtureId: number;
+	clubId: number;
+	/** World step the match was played in. */
+	step: number;
+};
+
 /** A goal of a finished round as written to game_goal. */
 export type RoundGoal = {
 	fixtureId: number;
@@ -120,8 +148,8 @@ export function numberGoals(
 }
 
 /**
- * game_live_match.background: every other world match of the steps `fromStep`..row round and the
- * state after them.
+ * game_live_match.background: every other world match of the steps `fromStep`..row round, who
+ * played in them and the state after them.
  */
 export type StoredBackground = {
 	matches: StoredBackgroundMatch[];
@@ -131,6 +159,8 @@ export type StoredBackground = {
 	 * overrides those who played).
 	 */
 	states: { playerId: number; state: PlayerState }[];
+	/** Kept apart from `matches`, so that the lite read of the row can leave it out. */
+	appearances: StoredAppearances;
 	/** First world step the row plays (the game's step at start). */
 	fromStep: number;
 	/** Match model of every competition at the row's start; missing in rows started before the coach points. */
@@ -155,11 +185,12 @@ export type LiveMatchRow = {
 };
 
 /**
- * A live row read without `background.states` (the whole world, ~5000 entries): what the clock,
- * changes, exit and the view need. Only finish (claimFinish) reads the states.
+ * A live row read without `background.states` (the whole world, ~5000 entries) and
+ * `background.appearances` (every background match): what the clock, changes, exit and the view
+ * need. Only finish (claimFinish) reads them.
  */
 export type LiveRowLite = Omit<LiveMatchRow, "background"> & {
-	background: Omit<StoredBackground, "states">;
+	background: Omit<StoredBackground, "states" | "appearances">;
 };
 
 export type FlowResult<T> =
@@ -258,6 +289,33 @@ function storedMatch(
 		...(b.penalties ? { penalties: b.penalties } : {}),
 		ratings: b.ratings,
 		goals: b.goals,
+	};
+}
+
+const storedAppearance = (a: Appearance): StoredAppearance => [
+	a.playerId,
+	a.minutes,
+	a.yellow ? 1 : 0,
+	RED_CODES.indexOf(a.red),
+	a.injured,
+];
+
+/** The matches of world step `step` and their appearances as the row stores them. */
+function storedStep(
+	step: number,
+	played: BackgroundMatch<EngineFixture>[],
+): Pick<StoredBackground, "matches" | "appearances"> {
+	return {
+		matches: played.map((b) => storedMatch(step, b)),
+		appearances: Object.fromEntries(
+			played.map((b) => [
+				b.fixture.fixtureId,
+				{
+					home: b.appearances.home.map(storedAppearance),
+					away: b.appearances.away.map(storedAppearance),
+				},
+			]),
+		),
 	};
 }
 
@@ -435,6 +493,15 @@ export function startRound(
 		totalRounds: ownCompetition.totalRounds,
 	};
 	const matches: StoredBackgroundMatch[] = [];
+	const appearances: StoredAppearances = {};
+	const store = (
+		step: number,
+		played: BackgroundMatch<EngineFixture>[],
+	): void => {
+		const stored = storedStep(step, played);
+		matches.push(...stored.matches);
+		Object.assign(appearances, stored.appearances);
+	};
 	let states = input.states;
 	for (let step = input.step; step < lastStep; step++) {
 		const played = simulateBackgroundStep(
@@ -446,7 +513,7 @@ export function startRound(
 			options,
 		);
 		states = played.states;
-		for (const m of played.matches) matches.push(storedMatch(step, m));
+		store(step, played.matches);
 	}
 	const prepared = prepareRound(
 		input.squads,
@@ -458,14 +525,13 @@ export function startRound(
 		model,
 		options,
 	);
-	for (const m of prepared.background) {
-		matches.push(storedMatch(lastStep, m));
-	}
+	store(lastStep, prepared.background);
 
 	return {
 		ok: true,
 		row: liveRow(input, prepared, lastStep, ownCompetition.matchModel, {
 			matches,
+			appearances,
 			states: statesOfClubs(
 				input.squads,
 				prepared.states,
@@ -504,7 +570,7 @@ function startPlayoffRound(
 	return {
 		ok: true,
 		row: liveRow(input, prepared, input.step, ownModel, {
-			matches: prepared.background.map((m) => storedMatch(input.step, m)),
+			...storedStep(input.step, prepared.background),
 			states: statesOfClubs(input.squads, prepared.states, stage.fixtures),
 			models: stage.models,
 		}),
@@ -999,6 +1065,8 @@ export type RoundFinish = {
 	goals: RoundGoal[];
 	/** State of every squad player of the clubs that played (live outcome over the background state). */
 	states: { playerId: number; state: PlayerState }[];
+	/** Every player on the pitch in a match of the row's steps, the user's match first. */
+	appearances: RoundAppearance[];
 	/** Per player of the user's match who played: cards and injury (for logs/tests). */
 	played: {
 		playerId: number;
@@ -1046,6 +1114,33 @@ const backgroundFinished = ({
 
 const backgroundGoals = (matches: StoredBackgroundMatch[]): RoundGoal[] =>
 	matches.flatMap((m) => numberGoals(m.fixtureId, m.goals));
+
+/** The appearances of background matches, home before away. Throws for a match without them. */
+function backgroundAppearances({
+	matches,
+	appearances,
+}: Pick<StoredBackground, "matches" | "appearances">): RoundAppearance[] {
+	return matches.flatMap((m) => {
+		const sides = appearances[m.fixtureId];
+		if (!sides) {
+			throw new Error(`match-flow: no appearances of fixture ${m.fixtureId}`);
+		}
+		const of = (clubId: number, list: StoredAppearance[]) =>
+			list.map(
+				([playerId, minutes, yellow, red, injured]): RoundAppearance => ({
+					fixtureId: m.fixtureId,
+					playerId,
+					clubId,
+					step: m.step,
+					minutes,
+					yellow: yellow === 1,
+					red: RED_CODES[red] ?? "none",
+					injured,
+				}),
+			);
+		return [...of(m.homeClubId, sides.home), ...of(m.awayClubId, sides.away)];
+	});
+}
 
 /** Goals after 90 or 120 minutes and, after a shootout, its score. */
 export type MatchScore = {
@@ -1128,6 +1223,19 @@ export function finishRound(row: LiveMatchRow): FlowResult<RoundFinish> {
 			...backgroundGoals(row.background.matches),
 		],
 		states: [...states].map(([playerId, state]) => ({ playerId, state })),
+		appearances: [
+			...outcome.players.map((p) => ({
+				fixtureId: row.fixtureId,
+				playerId: p.playerId,
+				clubId: p.clubId,
+				step: row.round,
+				minutes: p.minutes,
+				yellow: p.yellow,
+				red: p.red,
+				injured: p.injured,
+			})),
+			...backgroundAppearances(row.background),
+		],
 		played: outcome.players.map((p) => ({
 			playerId: p.playerId,
 			minutes: p.minutes,
@@ -1180,7 +1288,8 @@ export function playStage(
 		LIVE_MODEL,
 		{ tactics: input.tactics, totalRounds: PLAYOFF_ROUNDS },
 	);
-	const matches = played.matches.map((m) => storedMatch(input.step, m));
+	const stored = storedStep(input.step, played.matches);
+	const { matches } = stored;
 	const from = { seasonNo: input.seasonNo, round: input.step };
 	return {
 		ok: true,
@@ -1189,6 +1298,7 @@ export function playStage(
 		models: stage.models,
 		goals: backgroundGoals(matches),
 		states: statesOfClubs(input.squads, played.states, stage.fixtures),
+		appearances: backgroundAppearances(stored),
 		played: [],
 		from,
 		next: nextPosition(from),

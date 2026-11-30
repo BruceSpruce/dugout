@@ -17,6 +17,7 @@ import {
 	gameGoal,
 	gameLineup,
 	gameLiveMatch,
+	gamePlayerMatch,
 	gamePlayerState,
 	gameResult,
 } from "~/server/db/schema";
@@ -61,8 +62,9 @@ const asRow = (r: typeof gameLiveMatch.$inferSelect): LiveMatchRow => ({
 });
 
 /**
- * Columns of a live row without `background.states` (jsonb minus the key, cut in Postgres): the
- * clock, changes, exit and the view run on every tick and do not need the world's states.
+ * Columns of a live row without `background.states` and `background.appearances` (jsonb minus the
+ * keys, cut in Postgres): the clock, changes, exit and the view run on every tick and do not need
+ * the world's states or who played.
  */
 const liteColumns = {
 	gameId: gameLiveMatch.gameId,
@@ -73,7 +75,7 @@ const liteColumns = {
 	setup: gameLiveMatch.setup,
 	background: sql<
 		LiveRowLite["background"]
-	>`${gameLiveMatch.background} - 'states'`,
+	>`${gameLiveMatch.background} - 'states' - 'appearances'`,
 	changes: gameLiveMatch.changes,
 	minute: gameLiveMatch.minute,
 	status: gameLiveMatch.status,
@@ -101,7 +103,10 @@ export async function loadLiveRow(
 	return r ? asLite(r) : null;
 }
 
-/** Live row (without states) locked for update (inside a transaction), only when status = live. */
+/**
+ * Live row (without states and appearances) locked for update (inside a transaction), only when
+ * status = live.
+ */
 export async function lockLiveRow(
 	db: DbOrTx,
 	gameId: number,
@@ -396,13 +401,15 @@ export async function claimFinish(
 }
 
 const STATE_CHUNK = 1000;
+// About 1.5 thousand appearances per world step; 10 parameters per row.
+const APPEARANCE_CHUNK = 1000;
 
 /**
- * Writes a step (of a live row or of playStage): results and goals of every match of its steps in
- * `finish.from.seasonNo` (on conflict do nothing), player states (upsert in chunks); after the
- * last league step yellow cards 0 for every player state of the game and the play-offs with their
- * semi-finals, after the second legs the finals; then moves the game to `finish.next` guarded by
- * `finish.from` (the step it started at).
+ * Writes a step (of a live row or of playStage): results, goals and appearances of every match of
+ * its steps in `finish.from.seasonNo` (on conflict do nothing), player states (upsert in chunks);
+ * after the last league step yellow cards 0 for every player state of the game and the play-offs
+ * with their semi-finals, after the second legs the finals; then moves the game to `finish.next`
+ * guarded by `finish.from` (the step it started at).
  */
 export async function writeRoundFinish(
 	db: DbOrTx,
@@ -440,6 +447,27 @@ export async function writeRoundFinish(
 					gameGoal.seasonNo,
 					gameGoal.fixtureId,
 					gameGoal.seq,
+				],
+			});
+	}
+	// Appearances too: never an increment, a repeated finish adds no rows.
+	for (let i = 0; i < finish.appearances.length; i += APPEARANCE_CHUNK) {
+		await db
+			.insert(gamePlayerMatch)
+			.values(
+				finish.appearances.slice(i, i + APPEARANCE_CHUNK).map((a) => ({
+					gameId,
+					seasonNo: finish.from.seasonNo,
+					...a,
+					red: a.red === "none" ? null : a.red,
+				})),
+			)
+			.onConflictDoNothing({
+				target: [
+					gamePlayerMatch.gameId,
+					gamePlayerMatch.seasonNo,
+					gamePlayerMatch.fixtureId,
+					gamePlayerMatch.playerId,
 				],
 			});
 	}

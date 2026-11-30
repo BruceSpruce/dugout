@@ -604,6 +604,140 @@ describe("finishRound", () => {
 	});
 });
 
+describe("wystepy (board-objective p2)", () => {
+	const minutesOf = (list: { minutes: number }[]) =>
+		list.reduce((s, a) => s + a.minutes, 0);
+
+	it("tlo: 11 wierszy i 990 minut na klub w meczu, kartki i kontuzje zgodne ze stanem", () => {
+		const w = world();
+		const row = atMinute(started(baseInput(w)), 90);
+		const stored = JSON.parse(JSON.stringify(row)) as LiveMatchRow;
+		const r = finishRound(stored);
+		if (!r.ok) throw new Error(r.error.code);
+		const states = new Map(r.states.map((s) => [s.playerId, s.state]));
+		for (const m of row.background.matches) {
+			const rows = r.appearances.filter((a) => a.fixtureId === m.fixtureId);
+			expect(rows).toHaveLength(22);
+			for (const clubId of [m.homeClubId, m.awayClubId]) {
+				const side = rows.filter((a) => a.clubId === clubId);
+				expect(side).toHaveLength(11);
+				expect(minutesOf(side)).toBe(11 * 90);
+				const squad = (w.squads.get(clubId) ?? []).map((p) => p.playerId);
+				for (const a of side) {
+					expect(squad).toContain(a.playerId);
+					expect(a.step).toBe(m.step);
+				}
+			}
+		}
+		// Fresh states and one match each: the ledger explains the counters, the user's match too.
+		for (const a of r.appearances) {
+			expect(states.get(a.playerId)?.injuredFor).toBe(a.injured);
+			expect(states.get(a.playerId)?.yellowCount).toBe(
+				a.yellow && a.red !== "second-yellow" ? 1 : 0,
+			);
+		}
+		expect(r.appearances.some((a) => a.yellow)).toBe(true);
+		expect(r.appearances.some((a) => a.injured > 0)).toBe(true);
+		const keys = r.appearances.map((a) => `${a.fixtureId}:${a.playerId}`);
+		expect(new Set(keys).size).toBe(keys.length);
+	});
+
+	it("mecz gracza ze zmiana: minuty z meczu, 990 na strone bez czerwonych i luk", () => {
+		const w = world();
+		for (let seed = 1; seed <= 100; seed++) {
+			let row = atMinute(started(baseInput(w, { seed })), 60);
+			const live = playLive(row.setup, row.seed, row.changes, 60);
+			const out = live.sides.home.slots[10]?.playerId ?? -1;
+			const inId = live.sides.home.bench[0] ?? -1;
+			const sub = applyChange(row, { kind: "sub", out, in: inId });
+			if (!sub.ok) continue;
+			row = atMinute({ ...row, changes: sub.changes }, 90);
+			const full = playLive(row.setup, row.seed, row.changes, 90);
+			// A red card or an injury in the last minutes can leave a slot empty.
+			if (
+				full.events.some((e) =>
+					["red", "second-yellow", "injury"].includes(e.kind),
+				)
+			) {
+				continue;
+			}
+			const r = finishRound(row);
+			if (!r.ok) throw new Error(r.error.code);
+			const own = r.appearances.filter((a) => a.fixtureId === row.fixtureId);
+			expect(own).toEqual(
+				full.outcome?.players.map(({ state: _state, ...p }) => ({
+					...p,
+					fixtureId: row.fixtureId,
+					step: row.round,
+				})),
+			);
+			for (const clubId of [OWN, 2]) {
+				expect(minutesOf(own.filter((a) => a.clubId === clubId))).toBe(11 * 90);
+			}
+			expect(own.find((a) => a.playerId === out)?.minutes).toBe(60);
+			expect(own.find((a) => a.playerId === inId)?.minutes).toBe(30);
+			return;
+		}
+		throw new Error("no seed with a clean match and a sub");
+	});
+
+	it("kilka krokow w jednym wierszu: wystepy kazdego meczu z jego krokiem", () => {
+		const w = world(1, 2);
+		// A 38-round league starts in step 2; step 1 holds round 1 of the 46-round one.
+		for (let c = 21; c <= 24; c++) w.squads.set(c, squadOf(c, 70));
+		for (const [fixtureId, round, home, away] of [
+			[300, 1, 21, 22],
+			[301, 1, 23, 24],
+			[400, 2, 22, 21],
+			[401, 2, 24, 23],
+		] as const) {
+			w.fixtures.push({
+				fixtureId,
+				round,
+				homeClubId: home,
+				awayClubId: away,
+				competitionSeasonId: 2,
+			});
+		}
+		const row = atMinute(
+			started(
+				baseInput(w, {
+					competitions: [
+						{
+							competitionSeasonId: CS,
+							totalRounds: 38,
+							matchModel: MATCH_MODEL,
+						},
+						{
+							competitionSeasonId: 2,
+							totalRounds: 46,
+							matchModel: MATCH_MODEL,
+						},
+					],
+				}),
+			),
+			90,
+		);
+		const r = finishRound(JSON.parse(JSON.stringify(row)) as LiveMatchRow);
+		if (!r.ok) throw new Error(r.error.code);
+		const steps = (fixtureId: number) => [
+			...new Set(
+				r.appearances
+					.filter((a) => a.fixtureId === fixtureId)
+					.map((a) => a.step),
+			),
+		];
+		expect([300, 301, 400, 401].map(steps)).toEqual([[1], [1], [2], [2]]);
+		// Club 21 played twice: two rows per starter, one per match.
+		const club = r.appearances.filter((a) => a.clubId === 21);
+		expect(club).toHaveLength(22);
+		expect(minutesOf(club)).toBe(2 * 11 * 90);
+		expect(new Set(r.appearances.map((a) => a.fixtureId))).toEqual(
+			new Set(r.results.map((x) => x.fixtureId)),
+		);
+	});
+});
+
 describe("numberGoals", () => {
 	it("po minucie, w tej samej minucie gospodarze pierwsi; brak playerId = null", () => {
 		expect(
@@ -1205,6 +1339,20 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 		expect(r.states).toHaveLength(8 * 25);
 		expect(r.played).toEqual([]);
 		expect(r.ownModel).toBeUndefined();
+		for (const x of r.matches) {
+			const rows = r.appearances.filter((a) => a.fixtureId === x.fixtureId);
+			expect(rows).toHaveLength(22);
+			expect(rows.every((a) => a.step === 48)).toBe(true);
+			for (const clubId of [x.homeClubId, x.awayClubId]) {
+				const side = rows.filter((a) => a.clubId === clubId);
+				const extra = r.results.find(
+					(y) => y.fixtureId === x.fixtureId,
+				)?.extraTime;
+				expect(side.reduce((n, a) => n + a.minutes, 0)).toBe(
+					11 * (extra ? 120 : 90),
+				);
+			}
+		}
 		for (const x of r.results) {
 			expect(r.goals.filter((g) => g.fixtureId === x.fixtureId)).toHaveLength(
 				x.homeGoals + x.awayGoals,
