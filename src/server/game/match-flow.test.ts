@@ -25,6 +25,7 @@ import {
 	numberGoals,
 	playStage,
 	previewFinish,
+	type RoundAppearance,
 	type StartInput,
 	startRound,
 } from "./match-flow";
@@ -38,6 +39,18 @@ import {
 	semiFinalMatches,
 	transitionInputOf,
 } from "./transition";
+
+/** A background match: `end` minutes, fewer only with a red card or an injury. */
+const expectBackgroundMinutes = (list: RoundAppearance[], end = 90) => {
+	for (const a of list) {
+		if (a.red === "none" && a.injured === 0) {
+			expect(a.minutes).toBe(end);
+			continue;
+		}
+		expect(a.minutes).toBeGreaterThanOrEqual(1);
+		expect(a.minutes).toBeLessThanOrEqual(end);
+	}
+};
 
 let nextId = 1;
 const player = (
@@ -608,7 +621,7 @@ describe("wystepy (board-objective p2)", () => {
 	const minutesOf = (list: { minutes: number }[]) =>
 		list.reduce((s, a) => s + a.minutes, 0);
 
-	it("tlo: 11 wierszy i 990 minut na klub w meczu, kartki i kontuzje zgodne ze stanem", () => {
+	it("tlo: 11 wierszy na klub w meczu, krotsze minuty tylko po czerwonej i kontuzji, kartki i kontuzje zgodne ze stanem", () => {
 		const w = world();
 		const row = atMinute(started(baseInput(w)), 90);
 		const stored = JSON.parse(JSON.stringify(row)) as LiveMatchRow;
@@ -621,7 +634,7 @@ describe("wystepy (board-objective p2)", () => {
 			for (const clubId of [m.homeClubId, m.awayClubId]) {
 				const side = rows.filter((a) => a.clubId === clubId);
 				expect(side).toHaveLength(11);
-				expect(minutesOf(side)).toBe(11 * 90);
+				expectBackgroundMinutes(side);
 				const squad = (w.squads.get(clubId) ?? []).map((p) => p.playerId);
 				for (const a of side) {
 					expect(squad).toContain(a.playerId);
@@ -731,7 +744,7 @@ describe("wystepy (board-objective p2)", () => {
 		// Club 21 played twice: two rows per starter, one per match.
 		const club = r.appearances.filter((a) => a.clubId === 21);
 		expect(club).toHaveLength(22);
-		expect(minutesOf(club)).toBe(2 * 11 * 90);
+		expectBackgroundMinutes(club);
 		expect(new Set(r.appearances.map((a) => a.fixtureId))).toEqual(
 			new Set(r.results.map((x) => x.fixtureId)),
 		);
@@ -1348,9 +1361,7 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 				const extra = r.results.find(
 					(y) => y.fixtureId === x.fixtureId,
 				)?.extraTime;
-				expect(side.reduce((n, a) => n + a.minutes, 0)).toBe(
-					11 * (extra ? 120 : 90),
-				);
+				expectBackgroundMinutes(side, extra ? 120 : 90);
 			}
 		}
 		for (const x of r.results) {

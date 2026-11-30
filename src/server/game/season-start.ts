@@ -12,8 +12,9 @@ import { SEASON_END_STEP } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { careerTierOf } from "~/import/world/england";
 import { AppError } from "~/server/app-error";
+import type { DbOrTx } from "~/server/db/types";
 import { assignSeasonGoals, loadSeasonMinutes } from "./coach-goals";
-import { type DbOrTx, loadWorldSquads } from "./load-career";
+import { loadWorldSquads } from "./load-career";
 import {
 	type GameCompetitionPlan,
 	insertGameCompetitions,

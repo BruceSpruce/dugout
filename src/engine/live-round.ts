@@ -69,10 +69,13 @@ export type RoundFixture = SeasonFixture & {
 	knockout?: Knockout;
 };
 
-/** A player of an eleven in a background match: he played it from the first to the last minute. */
+/** A player of an eleven in a background match: on the pitch from the first minute. */
 export type Appearance = {
 	playerId: number;
-	/** 90, or 120 after extra time (a card or an injury does not shorten a background match). */
+	/**
+	 * 90, or 120 after extra time; with a red card or an injury in this match, the minute he left
+	 * (1..90 or 1..120). Nobody replaces him, so a side may total less than 11 full matches.
+	 */
 	minutes: number;
 	yellow: boolean;
 	red: RedCard;
@@ -100,6 +103,8 @@ export type BackgroundMatch<F extends SeasonFixture = SeasonFixture> = {
 const SCORERS_KEY = 0x5c0e;
 /** Key of the extra time and penalties sub-stream of a background knockout match. */
 const KO_KEY = 0x40c0;
+/** Key of the sub-streams (one per player) of the minutes a background match is left early. */
+const EXIT_KEY = 0xe817;
 
 /** Scorer from the eleven in slot order, weighted like the live match (scorerWeight). */
 function pickScorer(
@@ -297,7 +302,8 @@ function shootoutSide(side: Elevens["home"]) {
  * Extra time and penalties of a background knockout match level after 90 minutes (on aggregate),
  * all drawn from the match's own sub-stream of `seed`: goals of the model x 30/90 on the kickoff
  * ratings with minutes in (90, 120] and scorers, then the shootout if still level. Updates `match`
- * (its appearances to 120 minutes) and sets the form of both lineups from the final result (a shootout counts as a draw).
+ * (its appearances to 120 minutes; shortenMinutes cuts those of players who left early) and sets
+ * the form of both lineups from the final result (a shootout counts as a draw).
  */
 function playExtraTime<F extends SeasonFixture>(
 	match: BackgroundMatch<F>,
@@ -357,6 +363,39 @@ function playExtraTime<F extends SeasonFixture>(
 			const state = states.get(playerId);
 			if (!state) continue;
 			states.set(playerId, updateForm({ ...state, form }, result, model.state));
+		}
+	}
+}
+
+/**
+ * Minute in 1..`end` in which a player with a red card or an injury left the pitch, uniform like in
+ * the live match; a second yellow comes after a first one, and of a red card and an injury the
+ * earlier counts. `end` for a player with neither.
+ */
+function exitMinute(a: Appearance, end: number, rng: Rng): number {
+	const after = (from: number, to: number) =>
+		from + 1 + Math.floor(rng() * (to - from));
+	let exit = end;
+	if (a.red === "straight") exit = after(0, end);
+	if (a.red === "second-yellow") exit = after(after(0, end - 1), end);
+	if (a.injured > 0) exit = Math.min(exit, after(0, end));
+	return exit;
+}
+
+/**
+ * Ends the minutes of dismissed and injured players at their exit, once the length of every match
+ * is known. Each player draws from his own sub-stream of `seed` (his club plays once per step), so
+ * no other draw of the step changes.
+ */
+function shortenMinutes<F extends SeasonFixture>(
+	matches: BackgroundMatch<F>[],
+	seed: number,
+): void {
+	for (const { appearances, extraTime } of matches) {
+		const end = extraTime ? EXTRA_TIME_END : FULL_TIME;
+		for (const a of [...appearances.home, ...appearances.away]) {
+			const rng = createRng(deriveSeed(seed, EXIT_KEY, a.playerId));
+			a.minutes = exitMinute(a, end, rng);
 		}
 	}
 }
@@ -492,6 +531,7 @@ export function prepareRound<F extends RoundFixture>(
 	// scorers were stored, so results, states and the live seed do not change.
 	const seed = drawGoals(background, elevens, rng);
 	playKnockouts(background, elevens, knockouts, seed, next, model);
+	shortenMinutes(background, seed);
 	if (!setup) throw new Error("prepareRound: own fixture not prepared");
 	return { round, fixture: own, setup, seed, background, states: next };
 }
@@ -535,6 +575,7 @@ export function simulateBackgroundStep<F extends RoundFixture>(
 	}
 	const seed = drawGoals(matches, elevens, rng);
 	playKnockouts(matches, elevens, knockouts, seed, next, model);
+	shortenMinutes(matches, seed);
 	return { states: next, matches };
 }
 

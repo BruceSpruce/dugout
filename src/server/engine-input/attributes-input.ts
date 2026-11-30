@@ -8,7 +8,7 @@ import type { Counters, PlayerInput, Position } from "~/engine/attributes";
 import type { FixtureResult } from "~/engine/club-strength";
 import type { Tier } from "~/engine/tier-strength";
 import { careerTierOf } from "~/import/world/england";
-import type { DbOrTx } from "~/server/game/load-career";
+import type { DbOrTx } from "~/server/db/types";
 
 const MINUTES_PER_MATCH = 90;
 const FALLBACK_POSITION: Position = "Midfielder";

@@ -6,8 +6,8 @@ import { sql } from "drizzle-orm";
 
 import type { Db } from "~/import/api-football/load";
 import { AppError, isAppError } from "~/server/app-error";
+import type { DbOrTx } from "~/server/db/types";
 import { applyCoachPoints } from "./coach-ranking";
-import type { DbOrTx } from "./load-career";
 import {
 	claimFinish,
 	insertLiveRow,

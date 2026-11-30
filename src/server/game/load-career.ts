@@ -9,6 +9,7 @@ import { computeTierAttributes } from "~/engine/tier-strength";
 import type { Db } from "~/import/api-football/load";
 import { AppError, type AppErrorData, appError } from "~/server/app-error";
 import { coach, game, gameCoach, gameCompetition } from "~/server/db/schema";
+import type { DbOrTx } from "~/server/db/types";
 import { loadAttributesInput } from "~/server/engine-input/attributes-input";
 import { assignSeasonGoals, squadMinutes } from "./coach-goals";
 import { seedCoachPoints } from "./coach-ranking";
@@ -27,10 +28,6 @@ import {
 	type WorldCompetition,
 	worldSquads,
 } from "./world";
-
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
-/** The database or a transaction. */
-export type DbOrTx = Db | Tx;
 
 export type CareerCompetition = {
 	tier: number;

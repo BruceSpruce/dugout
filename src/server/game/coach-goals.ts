@@ -27,7 +27,7 @@ import {
 } from "~/engine/season-transition";
 import { PLAYOFF_ROUNDS } from "~/engine/world-calendar";
 import { gameCoachSeason } from "~/server/db/schema";
-import type { DbOrTx } from "./load-career";
+import type { DbOrTx } from "~/server/db/types";
 import { loadSeasonOutcome, type SeasonOutcome } from "./load-transition";
 import {
 	finalTables,

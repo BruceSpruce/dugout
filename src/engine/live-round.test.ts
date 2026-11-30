@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { PlayerAttributes, Position } from "./attributes";
 import { type Knockout, LIVE_MODEL, playLive } from "./live-match";
-import { prepareRound, simulateBackgroundStep } from "./live-round";
+import {
+	type Appearance,
+	prepareRound,
+	simulateBackgroundStep,
+} from "./live-round";
 import { MATCH_MODEL } from "./match";
 import { freshState, type PlayerState, STATE_MODEL } from "./player-state";
 import { createRng } from "./rng";
@@ -624,7 +628,19 @@ describe("wystepy w meczach tla (board-objective p2)", () => {
 	const knockoutsOf = (fixtures: ReturnType<typeof world>["fixtures"]) =>
 		fixtures.map((f) => ({ ...f, fixtureId: f.id, knockout: {} }));
 
-	it("jedenastki obu stron po 90 minut; kartki i kontuzje zgodne ze stanem", () => {
+	const leftEarly = (a: Appearance) => a.red !== "none" || a.injured > 0;
+	/** Full `end` minutes without a red card or an injury, else an exit in 1..end. */
+	const expectMinutes = (a: Appearance, end: number) => {
+		if (!leftEarly(a)) {
+			expect(a.minutes).toBe(end);
+			return;
+		}
+		expect(Number.isInteger(a.minutes)).toBe(true);
+		expect(a.minutes).toBeGreaterThanOrEqual(1);
+		expect(a.minutes).toBeLessThanOrEqual(end);
+	};
+
+	it("jedenastki obu stron, 90 minut bez czerwonej i kontuzji; kartki i kontuzje zgodne ze stanem", () => {
 		const seen = { yellow: 0, red: 0, injured: 0 };
 		for (let seed = 1; seed <= 200; seed++) {
 			const { squads, fixtures } = world();
@@ -644,8 +660,8 @@ describe("wystepy w meczach tla (board-objective p2)", () => {
 							(p) => p?.playerId,
 						),
 					);
-					expect(list.reduce((s, a) => s + a.minutes, 0)).toBe(11 * 90);
 					for (const a of list) {
+						expectMinutes(a, 90);
 						const state = step.states.get(a.playerId);
 						// From a fresh state: the match alone explains the counters.
 						expect(state?.injuredFor).toBe(a.injured);
@@ -678,6 +694,9 @@ describe("wystepy w meczach tla (board-objective p2)", () => {
 
 	it("po dogrywce 120 minut, kartki i kontuzje jak po 90; prepareRound tak samo", () => {
 		let extra = 0;
+		let leftInExtraTime = 0;
+		const withoutMinutes = (list: Appearance[] | undefined) =>
+			list?.map(({ minutes: _minutes, ...a }) => a);
 		for (let seed = 1; seed <= 60; seed++) {
 			const { squads, fixtures } = world();
 			const run = (fx: typeof fixtures) =>
@@ -685,11 +704,18 @@ describe("wystepy w meczach tla (board-objective p2)", () => {
 			const league = run(fixtures);
 			const cup = run(knockoutsOf(fixtures));
 			for (const [i, m] of cup.entries()) {
-				const minutes = m.extraTime ? 120 : 90;
+				const end = m.extraTime ? 120 : 90;
 				for (const side of ["home", "away"] as const) {
-					expect(m.appearances[side]).toEqual(
-						league[i]?.appearances[side].map((a) => ({ ...a, minutes })),
+					const base = league[i]?.appearances[side];
+					expect(withoutMinutes(m.appearances[side])).toEqual(
+						withoutMinutes(base),
 					);
+					// Without extra time the exits are those of the league match.
+					if (!m.extraTime) expect(m.appearances[side]).toEqual(base);
+					for (const a of m.appearances[side]) {
+						expectMinutes(a, end);
+						if (leftEarly(a) && a.minutes > 90) leftInExtraTime++;
+					}
 				}
 				if (m.extraTime) extra++;
 			}
@@ -702,13 +728,137 @@ describe("wystepy w meczach tla (board-objective p2)", () => {
 				createRng(seed),
 			);
 			for (const m of round.background) {
-				for (const list of [m.appearances.home, m.appearances.away]) {
-					expect(list.reduce((s, a) => s + a.minutes, 0)).toBe(
-						11 * (m.extraTime ? 120 : 90),
-					);
+				for (const a of [...m.appearances.home, ...m.appearances.away]) {
+					expectMinutes(a, m.extraTime ? 120 : 90);
 				}
 			}
 		}
 		expect(extra).toBeGreaterThan(0);
+		expect(leftInExtraTime).toBeGreaterThan(0);
+	});
+
+	/** Appearances of 300 seeds of a knockout step with a changed state model, by match length. */
+	const exitsWith = (state: Partial<typeof STATE_MODEL>) => {
+		const model = { ...LIVE_MODEL, state: { ...STATE_MODEL, ...state } };
+		const out: { end: number; a: Appearance }[] = [];
+		const { squads, fixtures } = world();
+		for (let seed = 1; seed <= 300; seed++) {
+			const { matches } = simulateBackgroundStep(
+				squads,
+				new Map(),
+				knockoutsOf(fixtures),
+				createRng(seed),
+				model,
+			);
+			for (const m of matches) {
+				const end = m.extraTime ? 120 : 90;
+				for (const a of [...m.appearances.home, ...m.appearances.away]) {
+					out.push({ end, a });
+				}
+			}
+		}
+		return out;
+	};
+	const mean = (list: number[]) =>
+		list.reduce((s, x) => s + x, 0) / list.length;
+
+	it("kontuzja i czerwona kartka: minuta zejscia rownomiernie po calym meczu (90 i 120)", () => {
+		for (const state of [
+			{ injuryRate: 1, redBase: 0, yellowBase: 0 },
+			{ injuryRate: 0, redBase: 10, yellowBase: 0 },
+		]) {
+			const exits = exitsWith(state).filter((x) => leftEarly(x.a));
+			for (const end of [90, 120]) {
+				const minutes = exits
+					.filter((x) => x.end === end)
+					.map((x) => x.a.minutes);
+				expect(Math.min(...minutes)).toBe(1);
+				expect(Math.max(...minutes)).toBe(end);
+				expect(Math.abs(mean(minutes) - (end + 1) / 2)).toBeLessThan(2);
+			}
+		}
+	});
+
+	it("druga zolta pozniej niz pierwsza; z kontuzja liczy sie wczesniejsze zejscie", () => {
+		const cards = { yellowBase: 10, secondYellowShare: 1, redBase: 0 };
+		const of = (injuryRate: number) =>
+			exitsWith({ ...cards, injuryRate }).filter(
+				(x) => x.a.red === "second-yellow" && x.end === 90,
+			);
+		const dismissed = of(0).map((x) => x.a.minutes);
+		expect(Math.min(...dismissed)).toBeGreaterThanOrEqual(2);
+		expect(Math.max(...dismissed)).toBe(90);
+		expect(mean(dismissed)).toBeGreaterThan(60);
+		const both = of(1).map((x) => x.a.minutes);
+		expect(mean(both)).toBeLessThan(mean(of(0).map((x) => x.a.minutes)) - 10);
+	});
+
+	it("minuty zejsc deterministyczne dla tego samego rng", () => {
+		const { squads, fixtures } = world();
+		let early = 0;
+		for (let seed = 1; seed <= 60; seed++) {
+			const run = () =>
+				simulateBackgroundStep(
+					squads,
+					new Map(),
+					knockoutsOf(fixtures),
+					createRng(seed),
+				).matches.map((m) => m.appearances);
+			const first = run();
+			expect(run()).toEqual(first);
+			early += first
+				.flatMap((s) => [...s.home, ...s.away])
+				.filter(leftEarly).length;
+		}
+		expect(early).toBeGreaterThan(0);
+	});
+
+	it("skracanie minut nie zmienia losowan: wyniki, gole, kartki, stany i seed jak przy pelnych minutach", () => {
+		// Values recorded on the code before the minutes were shortened (HEAD 5ec1c8d).
+		const expected: string[] = [
+			"742770387 | 1:1 p4:5 [25h11,70a40] [5/1/none/0,9/1/none/0,10/0/none/1,22/1/none/0,24/1/second-yellow/0] | 0:2 [70a128,85a121] [91/0/none/5,92/1/none/0,93/1/none/0,97/1/none/0,100/1/none/0,120/1/straight/0,121/1/none/0,128/1/none/0] | 12672 | 10 | 4 | 6 | 6.600000",
+			"241166174 | 1:0 [90h18] [24/1/none/0,26/1/none/1,31/1/second-yellow/1,39/1/none/0] | 2:2 p4:5 [65h106,66a128,81h100,89a115] [90/1/none/0,92/1/none/0,105/0/none/1,112/1/none/0,120/1/none/0,127/0/none/4] | 12672 | 7 | 1 | 7 | 6.600000",
+			"1772813822 | 1:1 p3:4 [33h10,73a24] [4/1/none/0,11/1/none/0,12/1/none/0,24/0/none/1,27/1/none/0,31/0/straight/0,33/1/none/0,39/0/none/2] | 0:0 p12:11 [] [90/0/none/1,91/1/none/0,92/1/none/0,97/1/none/0,105/1/none/0,106/0/straight/0,114/0/none/13,120/1/none/14,121/1/none/0,128/0/none/4] | 12672 | 11 | 6 | 35 | 0.000000",
+		];
+		const actual = [22, 76, 148].map((seed) => {
+			const { squads, fixtures } = world();
+			const first = squads.get(1)?.[0]?.playerId ?? 0;
+			const round = prepareRound(
+				squads,
+				new Map(),
+				knockoutsOf(fixtures),
+				3,
+				null,
+				createRng(seed),
+			);
+			const matches = round.background.map((m) => {
+				const goals = m.goals.map(
+					(g) => `${g.minute}${g.side[0]}${(g.playerId ?? first) - first}`,
+				);
+				const events = [...m.appearances.home, ...m.appearances.away].flatMap(
+					(a) =>
+						a.yellow || leftEarly(a)
+							? [`${a.playerId - first}/${+a.yellow}/${a.red}/${a.injured}`]
+							: [],
+				);
+				const pens = m.penalties
+					? ` p${m.penalties.home}:${m.penalties.away}`
+					: "";
+				return `${m.homeGoals}:${m.awayGoals}${pens} [${goals}] [${events}]`;
+			});
+			const states = [...round.states.values()];
+			const sum = (of: (s: PlayerState) => number) =>
+				states.reduce((n, s) => n + of(s), 0);
+			return [
+				round.seed,
+				...matches,
+				sum((s) => s.fitness),
+				sum((s) => s.yellowCount),
+				sum((s) => s.suspendedFor),
+				sum((s) => s.injuredFor),
+				sum((s) => Math.abs(s.form)).toFixed(6),
+			].join(" | ");
+		});
+		expect(actual).toEqual(expected);
 	});
 });

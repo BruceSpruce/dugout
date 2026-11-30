@@ -9,9 +9,9 @@ import { pointsOfWrite, rankCoaches } from "~/engine/coach-points";
 import { FULL_TIME, playLive } from "~/engine/live-match";
 import { SEASON_END_STEP } from "~/engine/world-calendar";
 import { gameCoachMatch } from "~/server/db/schema";
+import type { DbOrTx } from "~/server/db/types";
 import { loadSeasonMatchModel } from "~/server/engine-input/competition-season";
 import { evaluateSeasonGoals } from "./coach-goals";
-import type { DbOrTx } from "./load-career";
 import {
 	type LiveRowLite,
 	previewFinish,

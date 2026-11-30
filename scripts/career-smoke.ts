@@ -50,12 +50,9 @@ import type { Db } from "../src/import/api-football/load";
 import { careerTierOf } from "../src/import/world/england";
 import { isAppError } from "../src/server/app-error";
 import * as schema from "../src/server/db/schema";
+import type { DbOrTx } from "../src/server/db/types";
 import { MIN_SQUAD_SIZE } from "../src/server/game/leagues";
-import {
-	createCareer,
-	type DbOrTx,
-	loadCareer,
-} from "../src/server/game/load-career";
+import { createCareer, loadCareer } from "../src/server/game/load-career";
 import {
 	loadStartInput,
 	lockLiveRow,

@@ -19,15 +19,11 @@ import {
 	gamePlayerState,
 	gameResult,
 } from "~/server/db/schema";
+import type { DbOrTx } from "~/server/db/types";
 import { loadGameCoachTactics } from "~/server/engine-input/coaches";
 import { loadSeasonMatchModel } from "~/server/engine-input/competition-season";
 import { loadPlayerStates } from "./lineup";
-import {
-	type DbOrTx,
-	loadCareer,
-	loadTotalRounds,
-	loadWorldSquads,
-} from "./load-career";
+import { loadCareer, loadTotalRounds, loadWorldSquads } from "./load-career";
 import { loadSeasonClubs } from "./load-round-screen";
 import { createPlayoffFinals, createPlayoffSemis } from "./load-transition";
 import type {
@@ -41,8 +37,6 @@ import type {
 	SeasonClub,
 	StartInput,
 } from "./match-flow";
-
-export type { DbOrTx } from "./load-career";
 
 const asRow = (r: typeof gameLiveMatch.$inferSelect): LiveMatchRow => ({
 	gameId: r.gameId,

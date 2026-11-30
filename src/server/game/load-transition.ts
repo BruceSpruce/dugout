@@ -11,7 +11,7 @@ import {
 	fixture,
 	gameCompetition,
 } from "~/server/db/schema";
-import type { DbOrTx } from "./load-career";
+import type { DbOrTx } from "~/server/db/types";
 import {
 	type ClubRef,
 	finalMatchOf,
