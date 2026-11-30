@@ -21,18 +21,20 @@ import {
  * - luck: every squad score is multiplied by a random factor in 1 - luck .. 1 + luck.
  * - previousShare: share of last year's place in the expected place (the rest is the squad place).
  * - bonus: one-off points at the end of a season, in stakes (COACH_POINTS.base x tier weight).
+ * - maxPenaltyShare: the penalties of a season take at most this share of the coach's points.
  */
 export const BOARD_GOAL = {
 	minutesShare: 0.3,
 	luck: 0.05,
 	previousShare: 0.5,
 	bonus: {
-		promoted: 10,
-		relegated: -10,
-		met: 5,
-		exceeded: 8,
-		failed: -5,
+		promoted: 5,
+		relegated: -5,
+		met: 2,
+		exceeded: 3,
+		failed: -3,
 	},
+	maxPenaltyShare: 0.5,
 };
 
 /** A rung of a goal ladder. */
@@ -295,8 +297,9 @@ export function evaluateGoal(input: {
 /**
  * The one-off points of a coach at the end of a season, in stakes of the finished season's league
  * tier, without luck: for the goal outcome and for a promotion (direct or by play-off) or a
- * relegation. A negative bonus is cut so that `points` (before the bonuses) never go below zero;
- * the move takes its share first, the goal what is left.
+ * relegation. The negative bonuses together take at most maxPenaltyShare of `points` (before the
+ * bonuses) plus the positive ones, so points never go below zero; the move takes its share first,
+ * the goal what is left.
  */
 export function seasonBonuses(input: {
 	tier: number;
@@ -311,12 +314,14 @@ export function seasonBonuses(input: {
 		input.move === null
 			? 0
 			: stake * (input.move === "relegated" ? bonus.relegated : bonus.promoted);
-	let balance = input.points + Math.max(0, goal) + Math.max(0, move);
+	let budget =
+		BOARD_GOAL.maxPenaltyShare *
+		(input.points + Math.max(0, goal) + Math.max(0, move));
 	const cut = (raw: number) => {
 		if (raw >= 0) return raw;
 		// + 0 turns -0 into 0.
-		const delta = Math.max(raw, -balance) + 0;
-		balance += delta;
+		const delta = Math.max(raw, -budget) + 0;
+		budget += delta;
 		return delta;
 	};
 	const moveDelta = cut(move);

@@ -81,15 +81,15 @@ describe("evaluationsOf", () => {
 			outcome: "exceeded",
 			move: "playoff",
 		});
-		expect(e?.moveDelta).toBeCloseTo(600);
-		expect(e?.goalDelta).toBeCloseTo(480);
+		expect(e?.moveDelta).toBeCloseTo(300);
+		expect(e?.goalDelta).toBeCloseTo(180);
 	});
 
 	it("fails a promotion goal with a lost play-off", () => {
 		const [e] = evaluate([row(4, "promotion", "title")], 10_000, 3);
 		expect(e).toMatchObject({ finalPlace: 4, outcome: "failed", move: null });
 		expect(e?.moveDelta).toBe(0);
-		expect(e?.goalDelta).toBeCloseTo(-300);
+		expect(e?.goalDelta).toBeCloseTo(-180);
 	});
 
 	it("promotes directly from the table", () => {
@@ -99,8 +99,8 @@ describe("evaluationsOf", () => {
 			outcome: "met",
 			move: "promoted",
 		});
-		expect(e?.moveDelta).toBeCloseTo(600);
-		expect(e?.goalDelta).toBeCloseTo(300);
+		expect(e?.moveDelta).toBeCloseTo(300);
+		expect(e?.goalDelta).toBeCloseTo(120);
 	});
 
 	it("penalises a relegation and a failed goal", () => {
@@ -110,13 +110,13 @@ describe("evaluationsOf", () => {
 			outcome: "failed",
 			move: "relegated",
 		});
-		expect(e?.moveDelta).toBeCloseTo(-600);
-		expect(e?.goalDelta).toBeCloseTo(-300);
+		expect(e?.moveDelta).toBeCloseTo(-300);
+		expect(e?.goalDelta).toBeCloseTo(-180);
 	});
 
-	it("cuts the penalties at zero points, the move first", () => {
+	it("takes at most half of the points in penalties, the move first", () => {
 		const [e] = evaluate([row(22, "survival", "midTable")], 100);
-		expect(e?.moveDelta).toBe(-100);
+		expect(e?.moveDelta).toBe(-50);
 		expect(e?.goalDelta).toBe(0);
 	});
 

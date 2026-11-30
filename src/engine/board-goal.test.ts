@@ -391,40 +391,40 @@ describe("seasonBonuses", () => {
 
 	it("pays the stakes of the tier", () => {
 		expect([1, 2, 3, 4, 5].map((t) => bonuses("met", null, 0, t))).toEqual(
-			[1000, 300, 100, 10, 1].map((goalDelta) => ({
+			[400, 120, 40, 4, 0.4].map((goalDelta) => ({
 				goalDelta: expect.closeTo(goalDelta, 9),
 				moveDelta: 0,
 			})),
 		);
 		expect(bonuses("exceeded", "promoted")).toEqual({
-			goalDelta: 1600,
-			moveDelta: 2000,
+			goalDelta: 600,
+			moveDelta: 1000,
 		});
 		expect(bonuses("met", "playoff")).toEqual({
-			goalDelta: 1000,
-			moveDelta: 2000,
+			goalDelta: 400,
+			moveDelta: 1000,
 		});
 		expect(bonuses("failed", "relegated")).toEqual({
-			goalDelta: -1000,
-			moveDelta: -2000,
+			goalDelta: -600,
+			moveDelta: -1000,
 		});
 	});
 
-	it("cuts relegation and failure at zero points, the move first", () => {
+	it("takes at most half of the points in penalties, the move first", () => {
 		expect(bonuses("failed", "relegated", 2500)).toEqual({
-			goalDelta: -500,
-			moveDelta: -2000,
+			goalDelta: -250,
+			moveDelta: -1000,
 		});
 		expect(bonuses("failed", "relegated", 1500)).toEqual({
 			goalDelta: 0,
-			moveDelta: -1500,
+			moveDelta: -750,
 		});
 		expect(bonuses("failed", "relegated", 0)).toEqual({
 			goalDelta: 0,
 			moveDelta: 0,
 		});
 		expect(bonuses("failed", null, 400)).toEqual({
-			goalDelta: -400,
+			goalDelta: -200,
 			moveDelta: 0,
 		});
 	});
