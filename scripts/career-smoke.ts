@@ -1,11 +1,13 @@
 // Career smoke test with timing: creates a career through the same server functions as the
-// routers (src/server/game/*, round-tx.ts), plays the world steps of season 1 (league steps and
+// routers (src/server/game/*, round-tx.ts), checks the goals of every coach (also after the start
+// of season 2), plays the world steps of season 1 (league steps and
 // play-off stages; the user's match with the AI lineup: start, clock to the end, finish; a stage
 // without his match: playStage; his first play-off match is left at 37' instead), and after the
 // final starts season 2 and plays some of its steps. Prints per step ms and queries, matches and
 // player states written; then sum, median and max, consistency checks of the world, of the season
-// transition and of the coach points, and the ranking's top 5 with the human's place. Deletes the
-// career at the end unless --keep.
+// transition, of the appearances (the first step write is also replayed and rolled back) and of the
+// coach points, and the ranking's top 5 with the human's place. Prints ms and queries of the career
+// creation and of the season start. Deletes the career at the end unless --keep.
 //
 // Run:   npm run career:smoke -- [--steps 46] [--season2-steps 3] [--club <club id>] [--seed 1] [--keep]
 // Needs: DATABASE_URL in .env and a loaded career world (4 leagues + pool).
@@ -20,6 +22,11 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
+import {
+	type GoalId,
+	type GoalOutcome,
+	goalFor,
+} from "../src/engine/board-goal";
 import {
 	COACH_POINTS,
 	PLAYOFF_WEIGHT_FACTOR,
@@ -37,6 +44,7 @@ import {
 	stepOfRound,
 	WORLD_STEPS,
 } from "../src/engine/world-calendar";
+import type { Db } from "../src/import/api-football/load";
 import { isAppError } from "../src/server/app-error";
 import * as schema from "../src/server/db/schema";
 import { MIN_SQUAD_SIZE } from "../src/server/game/leagues";
@@ -49,9 +57,14 @@ import {
 	loadStartInput,
 	lockLiveRow,
 	updateLiveProgress,
+	writeRoundFinish,
 } from "../src/server/game/load-match";
 import { loadSeasonOutcome } from "../src/server/game/load-transition";
-import { advanceMatch } from "../src/server/game/match-flow";
+import {
+	advanceMatch,
+	finishRound,
+	type LiveStatus,
+} from "../src/server/game/match-flow";
 import {
 	dropStaleRowOnRoundMoved,
 	exitInTx,
@@ -443,12 +456,181 @@ async function checkTransition(
 	);
 }
 
+/**
+ * The goals of one season: one row per coaching seat, in the league of the seat's club, expected
+ * places 1..N per league, and the goals the league's ladder gives for them (after an evaluated
+ * season before, with it).
+ */
+async function checkGoals(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	seasonNo: number,
+) {
+	const [seats] = await db.execute<{ n: number }>(
+		sql`select count(*)::int as n from dugout_game_coach where game_id = ${gameId}`,
+	);
+	const rows = await db.execute<{
+		club_id: number;
+		league_api_id: number;
+		expected_place: number;
+		goal: GoalId;
+		extra_goal: GoalId;
+		prev_league_api_id: number | null;
+		prev_goal: GoalId | null;
+		prev_outcome: GoalOutcome | null;
+	}>(
+		sql`select h.club_id, s.league_api_id, s.expected_place, s.goal, s.extra_goal,
+				p.league_api_id as prev_league_api_id, p.goal as prev_goal,
+				p.outcome as prev_outcome
+			from dugout_game_coach_season s
+			join dugout_game_coach h on h.id = s.coach_id and h.game_id = s.game_id
+			left join dugout_game_coach_season p on p.game_id = s.game_id
+				and p.season_no = s.season_no - 1 and p.coach_id = s.coach_id
+			where s.game_id = ${gameId} and s.season_no = ${seasonNo}`,
+	);
+	check(
+		seats !== undefined && seats.n > 0 && rows.length === seats.n,
+		`season ${seasonNo} goals: ${rows.length} rows for ${seats?.n ?? "?"} coaching seats`,
+	);
+	const leagueOf = new Map(
+		(await loadMembership(db, gameId, seasonNo)).map((m) => [
+			m.clubId,
+			m.leagueApiId,
+		]),
+	);
+	const elsewhere = rows.filter(
+		(r) => leagueOf.get(r.club_id) !== r.league_api_id,
+	).length;
+	const unordered = LEAGUE_IDS.filter((id) => {
+		const places = rows
+			.filter((r) => r.league_api_id === id)
+			.map((r) => r.expected_place)
+			.sort((a, b) => a - b);
+		return (
+			places.length !== CAREER_LEAGUE_SIZES[id] ||
+			places.some((place, i) => place !== i + 1)
+		);
+	});
+	check(
+		elsewhere === 0 && unordered.length === 0,
+		`season ${seasonNo} goals: ${elsewhere} rows outside the club's league, expected places not 1..N in ${unordered.length > 0 ? unordered.join(", ") : "no league"}`,
+	);
+	const wrong = rows.filter((r) => {
+		const previous =
+			r.prev_league_api_id !== null &&
+			r.prev_goal !== null &&
+			r.prev_outcome !== null
+				? {
+						leagueApiId: r.prev_league_api_id,
+						goal: r.prev_goal,
+						outcome: r.prev_outcome,
+					}
+				: undefined;
+		const expected = goalFor({
+			leagueApiId: r.league_api_id,
+			expectedPlace: r.expected_place,
+			previous,
+		});
+		return r.goal !== expected.goal || r.extra_goal !== expected.extraGoal;
+	}).length;
+	check(
+		wrong === 0,
+		`season ${seasonNo} goals match the ladder of their league: ${wrong} wrong`,
+	);
+}
+
+async function countAppearances(db: DbOrTx, gameId: number): Promise<number> {
+	const [r] = await db.execute<{ n: number }>(
+		sql`select count(*)::int as n from dugout_game_player_match where game_id = ${gameId}`,
+	);
+	return r?.n ?? 0;
+}
+
+/** Rolls a replayed step write back. */
+class Rollback extends Error {}
+
+/**
+ * Writes the step of the finished live row once more, guarded by the current position so that the
+ * inserts run: no new appearances. Rolled back.
+ */
+async function checkRepeatedWrite(db: Db, check: Check, gameId: number) {
+	const [row] = await db
+		.select()
+		.from(schema.gameLiveMatch)
+		.where(eq(schema.gameLiveMatch.gameId, gameId));
+	if (!row) throw new Error("no finished live row to replay");
+	const finish = finishRound({ ...row, status: row.status as LiveStatus });
+	if (!finish.ok) throw new Error(finish.error.code);
+	const career = await loadCareer(db, gameId);
+	if (!career) throw new Error("career not loaded");
+	const now = { seasonNo: career.seasonNo, round: career.step };
+	const before = await countAppearances(db, gameId);
+	let after = -1;
+	try {
+		await db.transaction(async (tx) => {
+			await writeRoundFinish(tx, gameId, { ...finish, from: now, next: now });
+			after = await countAppearances(tx, gameId);
+			throw new Rollback();
+		});
+	} catch (e) {
+		if (!(e instanceof Rollback)) throw e;
+	}
+	check(
+		finish.appearances.length > 0 && after === before,
+		`repeated step write: ${finish.appearances.length} appearances written again, ${before} rows before, ${after} after`,
+	);
+}
+
+/** The appearance ledger against the results of every season of the game. */
+async function checkAppearances(db: DbOrTx, check: Check, gameId: number) {
+	const [sides] = await db.execute<{
+		sides: number;
+		short: number;
+		fewest: number | null;
+		matched: number;
+	}>(
+		sql`select count(*)::int as sides,
+				count(*) filter (where coalesce(a.n, 0) < 11)::int as short,
+				min(coalesce(a.n, 0))::int as fewest,
+				coalesce(sum(a.n), 0)::int as matched
+			from dugout_game_result r
+			join dugout_fixture f on f.id = r.fixture_id
+			cross join lateral (values (f.home_club_id), (f.away_club_id)) as x(club_id)
+			left join (
+				select season_no, fixture_id, club_id, count(*) as n
+				from dugout_game_player_match where game_id = ${gameId}
+				group by season_no, fixture_id, club_id
+			) a on a.season_no = r.season_no and a.fixture_id = r.fixture_id
+				and a.club_id = x.club_id
+			where r.game_id = ${gameId}`,
+	);
+	check(
+		sides !== undefined && sides.sides > 0 && sides.short === 0,
+		`appearances: ${sides?.short ?? "?"} of ${sides?.sides ?? 0} match sides below 11 rows (fewest ${sides?.fewest ?? "-"})`,
+	);
+	const total = await countAppearances(db, gameId);
+	const [duplicates] = await db.execute<{ n: number }>(
+		sql`select count(*)::int as n from (
+				select season_no, fixture_id, player_id from dugout_game_player_match
+				where game_id = ${gameId}
+				group by season_no, fixture_id, player_id
+				having count(*) > 1
+			) x`,
+	);
+	check(
+		duplicates?.n === 0 && sides?.matched === total,
+		`appearances: ${total} rows, ${duplicates?.n ?? "?"} duplicates, ${total - (sides?.matched ?? 0)} outside the clubs of a written match`,
+	);
+}
+
 /** Counts that a repeated startSeason must not change. */
 async function worldCounts(db: DbOrTx, gameId: number): Promise<string> {
 	const [r] = await db.execute<{
 		competitions: number;
 		fixtures: number;
 		rows: number;
+		goals: number;
 		season_no: number;
 		current_round: number;
 	}>(
@@ -458,10 +640,11 @@ async function worldCounts(db: DbOrTx, gameId: number): Promise<string> {
 					join dugout_competition_season cs on cs.id = f.competition_season_id
 					where cs.game_id = ${gameId})::int as fixtures,
 				(select count(*) from dugout_game_competition where game_id = ${gameId})::int as rows,
+				(select count(*) from dugout_game_coach_season where game_id = ${gameId})::int as goals,
 				g.season_no, g.current_round
 			from dugout_game g where g.id = ${gameId}`,
 	);
-	return `season ${r?.season_no}, step ${r?.current_round}, ${r?.competitions} competitions of the game, ${r?.fixtures} fixtures, ${r?.rows} world rows`;
+	return `season ${r?.season_no}, step ${r?.current_round}, ${r?.competitions} competitions of the game, ${r?.fixtures} fixtures, ${r?.rows} world rows, ${r?.goals} goal rows`;
 }
 
 async function main(): Promise<number> {
@@ -500,11 +683,21 @@ async function main(): Promise<number> {
 	const stepSeed = () => Math.floor(rng() * 2 ** 31);
 	let gameId: number | null = null;
 	try {
-		const created = await createCareer(db, {
-			clubId,
-			coachName: "Smoke",
-			rng,
-		});
+		let ok = true;
+		const check: Check = (pass, line) => {
+			if (!pass) ok = false;
+			console.log(`${pass ? "OK  " : "FAIL"} ${line}`);
+		};
+		const timed = async <T>(f: () => Promise<T>) => {
+			const q0 = queries;
+			const t0 = performance.now();
+			const value = await f();
+			return { value, ms: performance.now() - t0, q: queries - q0 };
+		};
+		const creation = await timed(() =>
+			createCareer(db, { clubId, coachName: "Smoke", rng }),
+		);
+		const created = creation.value;
 		if (!created.ok) {
 			console.error(
 				`career:smoke: ${created.error.code} ${JSON.stringify(created.error.params ?? {})}`,
@@ -518,18 +711,10 @@ async function main(): Promise<number> {
 		console.log(
 			`game ${id}: club ${created.clubId}, league ${first.human.leagueApiId} (tier ${first.human.tier}), ${first.competitions.length} competitions`,
 		);
-
-		let ok = true;
-		const check: Check = (pass, line) => {
-			if (!pass) ok = false;
-			console.log(`${pass ? "OK  " : "FAIL"} ${line}`);
-		};
-		const timed = async <T>(f: () => Promise<T>) => {
-			const q0 = queries;
-			const t0 = performance.now();
-			const value = await f();
-			return { value, ms: performance.now() - t0, q: queries - q0 };
-		};
+		console.log(
+			`createCareer: ${creation.ms.toFixed(0)} ms, ${creation.q} queries`,
+		);
+		await checkGoals(db, check, id, 1);
 		const position = async () => {
 			const c = await loadCareer(db, id);
 			if (!c) throw new Error("career not loaded");
@@ -574,6 +759,7 @@ async function main(): Promise<number> {
 		};
 
 		let exited = false;
+		let replayed = false;
 		/** Plays up to `count` world steps from step 1 of season `seasonNo`; returns the position. */
 		const playSteps = async (seasonNo: number, count: number) => {
 			console.log(`--- season ${seasonNo}`);
@@ -651,6 +837,10 @@ async function main(): Promise<number> {
 						);
 					}
 				}
+				if (live && !replayed) {
+					replayed = true;
+					await checkRepeatedWrite(db, check, id);
+				}
 				const summary = finish.value;
 				played += to - from + 1;
 				step = summary.nextRound;
@@ -714,6 +904,7 @@ async function main(): Promise<number> {
 				again === "roundMoved" && once === twice,
 				`repeated startSeason: ${again}, world unchanged (${twice})`,
 			);
+			await checkGoals(db, check, id, 2);
 			const [tired] = await db.execute<{ n: number }>(
 				sql`select count(*)::int as n from dugout_game_player_state
 					where game_id = ${id} and (fitness <> 100 or yellow_count <> 0)`,
@@ -766,6 +957,7 @@ async function main(): Promise<number> {
 			sql`select count(*)::int as n from dugout_game_player_state where game_id = ${id}`,
 		);
 		console.log(`player states of the game: ${states?.n ?? 0}`);
+		await checkAppearances(db, check, id);
 		// Coach points: the ledger, the sums, zero-sum matches, ranks and the human's start.
 		const [ledger] = await db.execute<{ rows: number; results: number }>(
 			sql`select

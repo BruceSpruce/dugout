@@ -24,7 +24,7 @@ import {
 	rankingOf,
 	type SeatRow,
 } from "./ranking";
-import { POOL_TIER, startRanking } from "./world";
+import { POOL_TIER, type StartPlace, startPlaces, startRanking } from "./world";
 
 type RankedSeat = { coachId: number; points: number; rank: number };
 
@@ -40,12 +40,13 @@ const seatValues = (rows: RankedSeat[]): SQL =>
 /**
  * Start points of every seat of a game (startRanking over the competitions of season 1): sets
  * seed_points, points, rank and prev_rank and stamps game.ranking_seeded_at. Called by
- * createCareer, and at the first step write of a career created before the coach points.
+ * createCareer, and at the first step write of a career created before the coach points. Returns
+ * the start place of every club (startPlaces), which the goals of season 1 use too.
  */
 export async function seedCoachPoints(
 	tx: DbOrTx,
 	gameId: number,
-): Promise<void> {
+): Promise<Map<number, StartPlace>> {
 	const seats = await tx.execute<{
 		coach_id: number;
 		club_id: number;
@@ -72,23 +73,22 @@ export async function seedCoachPoints(
 			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 			where gc.game_id = ${gameId} and gc.season_no = 1 and gc.stage = 'league'`,
 	);
-	const ranked = startRanking(
-		seats.map((s) => ({
-			coachId: s.coach_id,
-			clubId: s.club_id,
-			isHuman: s.is_human,
-			clubName: s.club_name,
-			sourceKey: s.source_key,
-		})),
-		fixtures.map((f) => ({
-			competitionSeasonId: f.competition_season_id,
-			tier: f.tier,
-			homeClubId: f.home_club_id,
-			awayClubId: f.away_club_id,
-			homeGoals: f.home_goals,
-			awayGoals: f.away_goals,
-		})),
-	);
+	const seedSeats = seats.map((s) => ({
+		coachId: s.coach_id,
+		clubId: s.club_id,
+		isHuman: s.is_human,
+		clubName: s.club_name,
+		sourceKey: s.source_key,
+	}));
+	const seedFixtures = fixtures.map((f) => ({
+		competitionSeasonId: f.competition_season_id,
+		tier: f.tier,
+		homeClubId: f.home_club_id,
+		awayClubId: f.away_club_id,
+		homeGoals: f.home_goals,
+		awayGoals: f.away_goals,
+	}));
+	const ranked = startRanking(seedSeats, seedFixtures);
 	if (ranked.length > 0) {
 		await tx.execute(
 			sql`update dugout_game_coach h
@@ -100,6 +100,7 @@ export async function seedCoachPoints(
 	await tx.execute(
 		sql`update dugout_game set ranking_seeded_at = now() where id = ${gameId}`,
 	);
+	return startPlaces(seedSeats, seedFixtures);
 }
 
 /**

@@ -1,16 +1,19 @@
 // "Start season N+1": from a finished season (step SEASON_END_STEP) the leagues after promotion
-// and relegation, their competitions and schedules of the game, fresh fitness and card counts, in
-// one transaction guarded by the game's position. newSeasonPlans is pure; the rest is the DB layer.
+// and relegation, their competitions and schedules of the game, fresh fitness and card counts and
+// the coaches' goals, in one transaction guarded by the game's position. newSeasonPlans is pure;
+// the rest is the DB layer.
 
 import { sql } from "drizzle-orm";
 
+import { previousPlacesAfterMoves } from "~/engine/board-goal";
 import { seasonFixtures } from "~/engine/schedule";
 import { type Transition, transitionWorld } from "~/engine/season-transition";
 import { SEASON_END_STEP } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { careerTierOf } from "~/import/world/england";
 import { AppError } from "~/server/app-error";
-import type { DbOrTx } from "./load-career";
+import { assignSeasonGoals, loadSeasonMinutes } from "./coach-goals";
+import { type DbOrTx, loadWorldSquads } from "./load-career";
 import {
 	type GameCompetitionPlan,
 	insertGameCompetitions,
@@ -85,15 +88,14 @@ export async function startSeasonInTx(
 	const next = finished + 1;
 
 	const outcome = await loadSeasonOutcome(tx, gameId, finished);
-	const { leagues } = transitionWorld(
-		transitionInputOf(
-			outcome.results,
-			outcome.fixtures,
-			playoffResultsOf(outcome.playoffs),
-			outcome.clubs,
-			transitionSeed(gameId, finished),
-		),
+	const input = transitionInputOf(
+		outcome.results,
+		outcome.fixtures,
+		playoffResultsOf(outcome.playoffs),
+		outcome.clubs,
+		transitionSeed(gameId, finished),
 	);
+	const { leagues, moves } = transitionWorld(input);
 	const plans = newSeasonPlans(gameId, next, leagues);
 	await insertGameCompetitions(
 		tx,
@@ -106,6 +108,17 @@ export async function startSeasonInTx(
 		sql`update dugout_game_player_state set fitness = 100, yellow_count = 0
 			where game_id = ${gameId}`,
 	);
+	// From the tables and appearances of the finished season, before the position moves on.
+	await assignSeasonGoals(tx, gameId, next, {
+		leagues,
+		previousPlaces: previousPlacesAfterMoves({
+			leagues,
+			tables: input.tables,
+			moves,
+		}),
+		minutes: await loadSeasonMinutes(tx, gameId, finished),
+		squads: await loadWorldSquads(tx, gameId),
+	});
 	const advanced = await tx.execute(
 		sql`update dugout_game set season_no = ${next}, current_round = 1
 			where id = ${gameId} and season_no = ${finished}

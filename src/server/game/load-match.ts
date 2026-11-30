@@ -2,9 +2,7 @@
 
 import { and, eq, inArray, sql } from "drizzle-orm";
 
-import type { PlayerAttributes } from "~/engine/attributes";
 import { EXTRA_TIME_END, FULL_TIME } from "~/engine/live-match";
-import { computeTierAttributes } from "~/engine/tier-strength";
 import {
 	PLAYOFF_ROUNDS,
 	PLAYOFF_STEPS,
@@ -21,16 +19,14 @@ import {
 	gamePlayerState,
 	gameResult,
 } from "~/server/db/schema";
-import { loadAttributesInput } from "~/server/engine-input/attributes-input";
 import { loadGameCoachTactics } from "~/server/engine-input/coaches";
 import { loadSeasonMatchModel } from "~/server/engine-input/competition-season";
 import { loadPlayerStates } from "./lineup";
 import {
 	type DbOrTx,
 	loadCareer,
-	loadSquadSources,
 	loadTotalRounds,
-	loadWorldClubOf,
+	loadWorldSquads,
 } from "./load-career";
 import { loadSeasonClubs } from "./load-round-screen";
 import { createPlayoffFinals, createPlayoffSemis } from "./load-transition";
@@ -149,10 +145,9 @@ export async function lockLiveRowAged(
  * Everything startRound and playStage need except the seed, for the whole world of the game's
  * season: per league its fixtures, rounds and match model, the same for the play-offs once they
  * exist (with the results of their played matches); the squads with attributes from the squad
- * sources of season 1 (computed per competition season from its full stats pool), each player in
- * one club (loadWorldClubOf); the coaching seats' tactics and the game's player states. Null when
- * the game is missing; throws AppError `worldNotLoaded` (params.leagues: comma-separated league
- * api ids) when a league of the season has no fixtures.
+ * sources of season 1 (loadWorldSquads); the coaching seats' tactics and the game's player states.
+ * Null when the game is missing; throws AppError `worldNotLoaded` (params.leagues:
+ * comma-separated league api ids) when a league of the season has no fixtures.
  */
 export async function loadStartInput(
 	db: Db,
@@ -161,24 +156,7 @@ export async function loadStartInput(
 	const career = await loadCareer(db, gameId);
 	if (!career) return null;
 	const { human } = career;
-	const sources = await loadSquadSources(db, gameId);
-	const clubOf = await loadWorldClubOf(db, sources);
-	const squads = new Map<number, PlayerAttributes[]>();
-	for (const s of sources) {
-		const attrs = await loadAttributesInput(db, s.competitionSeasonId);
-		if (!attrs) {
-			// game_competition references the row, so it cannot be missing.
-			throw new Error(
-				`load-match: no competition season ${s.competitionSeasonId}`,
-			);
-		}
-		for (const p of computeTierAttributes(attrs.players, s.tier)) {
-			if (clubOf.get(p.playerId) !== p.clubId) continue;
-			const list = squads.get(p.clubId);
-			if (list) list.push(p);
-			else squads.set(p.clubId, [p]);
-		}
-	}
+	const squads = await loadWorldSquads(db, gameId);
 	const competitions: FlowCompetition[] = [];
 	const missing: number[] = [];
 	for (const c of career.competitions) {

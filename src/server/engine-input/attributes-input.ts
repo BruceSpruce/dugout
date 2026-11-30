@@ -7,8 +7,8 @@ import { sql } from "drizzle-orm";
 import type { Counters, PlayerInput, Position } from "~/engine/attributes";
 import type { FixtureResult } from "~/engine/club-strength";
 import type { Tier } from "~/engine/tier-strength";
-import type { Db } from "~/import/api-football/load";
 import { careerTierOf } from "~/import/world/england";
+import type { DbOrTx } from "~/server/game/load-career";
 
 const MINUTES_PER_MATCH = 90;
 const FALLBACK_POSITION: Position = "Midfielder";
@@ -147,7 +147,7 @@ const snake = (s: string) => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 
 /** Null when there is no competition_season row with this id. */
 export async function loadAttributesInput(
-	db: Db,
+	db: DbOrTx,
 	competitionSeasonId: number,
 ): Promise<AttributesInput | null> {
 	const seasonRows = await db.execute<{ id: number; league_api_id: number }>(
