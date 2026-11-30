@@ -1,20 +1,32 @@
 // DB layer of the board objective: the goals of a season for every coaching seat, written in the
-// transaction that creates the season (createCareer, startSeason). seasonGoalRows is pure; the
-// rules are in ~/engine/board-goal.ts.
+// transaction that creates the season (createCareer, startSeason), and their evaluation with the
+// bonuses, in the transaction of the step write that ends the season. seasonGoalRows and
+// evaluationsOf are pure; the rules are in ~/engine/board-goal.ts.
 
 import { sql } from "drizzle-orm";
 
 import type { PlayerAttributes } from "~/engine/attributes";
 import {
+	evaluateGoal,
 	expectedPlaces,
 	type GoalId,
 	type GoalOutcome,
 	goalFor,
+	seasonBonuses,
 	squadScore,
 } from "~/engine/board-goal";
 import { deriveSeed } from "~/engine/live-match";
+import type { ClubMove } from "~/engine/season-transition";
+import { PLAYOFF_ROUNDS } from "~/engine/world-calendar";
 import { gameCoachSeason } from "~/server/db/schema";
 import type { DbOrTx } from "./load-career";
+import { loadSeasonOutcome, type SeasonOutcome } from "./load-transition";
+import {
+	finalTables,
+	finalWinner,
+	moveOfClub,
+	playoffResultsOf,
+} from "./transition";
 
 /** Key of the squad luck, apart from the league ids and the key of the pool-group draw. */
 const GOAL_KEY = 0x60a1;
@@ -168,4 +180,138 @@ export async function assignSeasonGoals(
 				gameCoachSeason.coachId,
 			],
 		});
+}
+
+/** A season row of a coach as the evaluation reads it, with the club of his seat. */
+export type EvaluationRow = {
+	coachId: number;
+	clubId: number;
+	leagueApiId: number;
+	goal: GoalId;
+	extraGoal: GoalId;
+	/** Null = not evaluated yet. */
+	outcome: GoalOutcome | null;
+};
+
+export type SeasonEvaluation = {
+	coachId: number;
+	/** Place in the league table; play-off matches do not change it. */
+	finalPlace: number;
+	outcome: GoalOutcome;
+	/** Null = the club stays in its league. */
+	move: ClubMove["kind"] | null;
+	goalDelta: number;
+	moveDelta: number;
+};
+
+/**
+ * The evaluation of every row not evaluated yet, from the finished season: the club's place in the
+ * final table of its league (finalTables), its move (moveOfClub, with the winners of the play-off
+ * finals), the goal outcome and the bonuses in stakes of the league's tier. `points` are the points
+ * by coach id before the bonuses (after the season's last matches): a penalty is cut against them.
+ * Throws for a row whose club is not in its league's table, or without a tier or points.
+ */
+export function evaluationsOf(input: {
+	outcome: SeasonOutcome;
+	rows: EvaluationRow[];
+	points: Map<number, number>;
+}): SeasonEvaluation[] {
+	const { fixtures, results, playoffs, clubs, tiers } = input.outcome;
+	const tables = finalTables(results, fixtures, clubs);
+	const playoffWinners = new Set(
+		playoffResultsOf(playoffs)
+			.filter((r) => r.round === PLAYOFF_ROUNDS)
+			.map(finalWinner),
+	);
+	return input.rows
+		.filter((row) => row.outcome === null)
+		.map((row) => {
+			const { coachId, clubId, leagueApiId } = row;
+			const finalPlace = tables
+				.get(leagueApiId)
+				?.find((r) => r.clubId === clubId)?.position;
+			const tier = tiers.get(leagueApiId);
+			const points = input.points.get(coachId);
+			if (finalPlace === undefined || tier === undefined) {
+				throw new Error(
+					`coach-goals: club ${clubId} has no table place in league ${leagueApiId}`,
+				);
+			}
+			if (points === undefined) {
+				throw new Error(`coach-goals: coach ${coachId} has no points`);
+			}
+			const wonPlayoff = playoffWinners.has(clubId);
+			const outcome = evaluateGoal({
+				leagueApiId,
+				goal: row.goal,
+				extraGoal: row.extraGoal,
+				position: finalPlace,
+				wonPlayoff,
+			});
+			const move = moveOfClub(leagueApiId, finalPlace, wonPlayoff);
+			return {
+				coachId,
+				finalPlace,
+				outcome,
+				move,
+				...seasonBonuses({ tier, outcome, move, points }),
+			};
+		});
+}
+
+/**
+ * Evaluates the goals of the finished season `seasonNo` inside the transaction of its last step,
+ * after the results and the match points: one read of the rows not evaluated yet, one of the season
+ * and one update of those rows. `points` as in evaluationsOf. Returns the number of rows evaluated;
+ * 0 (and no further reads) without such rows, so a repeated call changes nothing.
+ */
+export async function evaluateSeasonGoals(
+	tx: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+	points: Map<number, number>,
+): Promise<number> {
+	const rows = await tx.execute<{
+		coach_id: number;
+		club_id: number;
+		league_api_id: number;
+		goal: GoalId;
+		extra_goal: GoalId;
+	}>(
+		sql`select s.coach_id, h.club_id, s.league_api_id, s.goal, s.extra_goal
+			from dugout_game_coach_season s
+			join dugout_game_coach h on h.id = s.coach_id and h.game_id = s.game_id
+			where s.game_id = ${gameId} and s.season_no = ${seasonNo} and s.outcome is null`,
+	);
+	if (rows.length === 0) return 0;
+	const evaluations = evaluationsOf({
+		outcome: await loadSeasonOutcome(tx, gameId, seasonNo),
+		rows: rows.map((r) => ({
+			coachId: r.coach_id,
+			clubId: r.club_id,
+			leagueApiId: r.league_api_id,
+			goal: r.goal,
+			extraGoal: r.extra_goal,
+			outcome: null,
+		})),
+		points,
+	});
+	const values = sql.join(
+		evaluations.map(
+			(e) =>
+				sql`(${e.coachId}::int, ${e.finalPlace}::int, ${e.outcome}::text, ${e.move}::text, ${e.goalDelta}::float8, ${e.moveDelta}::float8)`,
+		),
+		sql`, `,
+	);
+	const updated = await tx.execute(
+		sql`update dugout_game_coach_season s
+			set final_place = v.final_place, outcome = v.outcome, move = v.move,
+				goal_delta = v.goal_delta, move_delta = v.move_delta
+			from (values ${values})
+				as v(coach_id, final_place, outcome, move, goal_delta, move_delta)
+			where s.game_id = ${gameId} and s.season_no = ${seasonNo} and s.coach_id = v.coach_id
+				and s.outcome is null
+			returning s.coach_id`,
+	);
+	return updated.length;
 }

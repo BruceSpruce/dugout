@@ -1,14 +1,16 @@
 // DB layer of the coach points: the start points of a career, in the transaction of a step write
-// the ledger (game_coach_match), the points and the ranking of the seats, and the reads of the
-// ranking views. Thin SQL; the formula is in ~/engine/coach-points.ts, the start ranking in
-// world.ts, the view model in ranking.ts.
+// the ledger (game_coach_match), at the end of a season the goal evaluation (coach-goals.ts), the
+// points and the ranking of the seats, and the reads of the ranking views. Thin SQL; the formula is
+// in ~/engine/coach-points.ts, the start ranking in world.ts, the view model in ranking.ts.
 
 import { type SQL, sql } from "drizzle-orm";
 
 import { pointsOfWrite, rankCoaches } from "~/engine/coach-points";
 import { FULL_TIME, playLive } from "~/engine/live-match";
+import { SEASON_END_STEP } from "~/engine/world-calendar";
 import { gameCoachMatch } from "~/server/db/schema";
 import { loadSeasonMatchModel } from "~/server/engine-input/competition-season";
+import { evaluateSeasonGoals } from "./coach-goals";
 import type { DbOrTx } from "./load-career";
 import {
 	type LiveRowLite,
@@ -192,8 +194,8 @@ export async function previewCoachPoints(
 
 /**
  * The ranking of a game in one query: every seat with its club, tier in the current season, points,
- * points of that season and last match (both from the ledger). Null when the game has no seats
- * (no such game).
+ * points of that season (the ledger and the season's bonuses) and last match (from the ledger).
+ * Null when the game has no seats (no such game).
  */
 export async function loadRanking(
 	db: DbOrTx,
@@ -204,7 +206,9 @@ export async function loadRanking(
 				select id, season_no from dugout_game where id = ${gameId}
 			)
 			select h.id as coach_id, h.name, h.is_human, h.club_id, c.name as club_name, c.code,
-				c.logo_url, h.points, h.rank, h.prev_rank, w.tier, s.season_points,
+				c.logo_url, h.points, h.rank, h.prev_rank, w.tier,
+				coalesce(s.season_points, 0) + coalesce(b.goal_delta + b.move_delta, 0)
+					as season_points,
 				l.delta as last_delta, l.expected as last_expected
 			from g
 			join dugout_game_coach h on h.game_id = g.id
@@ -222,6 +226,9 @@ export async function loadRanking(
 				join dugout_game_coach_match m on m.game_id = g.id and m.season_no = g.season_no
 				group by m.coach_id
 			) s on s.coach_id = h.id
+			-- At most one row per seat (the primary key): zero until the season is evaluated.
+			left join dugout_game_coach_season b
+				on b.game_id = g.id and b.season_no = g.season_no and b.coach_id = h.id
 			-- One index probe per seat: the cost stays flat as the ledger grows with the seasons.
 			left join lateral (
 				select delta, expected
@@ -235,11 +242,41 @@ export async function loadRanking(
 }
 
 /**
+ * Points by coach id from the tables: seed_points + the ledger's sum + the bonuses of every season,
+ * never below zero (the bonuses are cut to that, a sum in another order may miss it by a float's
+ * rounding).
+ */
+async function loadPointSums(
+	tx: DbOrTx,
+	gameId: number,
+): Promise<Map<number, number>> {
+	const sums = await tx.execute<{ coach_id: number; points: number }>(
+		sql`select h.id as coach_id,
+				greatest(0, h.seed_points + coalesce(m.delta, 0) + coalesce(b.delta, 0)) as points
+			from dugout_game_coach h
+			left join (
+				select coach_id, sum(delta) as delta from dugout_game_coach_match
+				where game_id = ${gameId}
+				group by coach_id
+			) m on m.coach_id = h.id
+			left join (
+				select coach_id, sum(goal_delta + move_delta) as delta from dugout_game_coach_season
+				where game_id = ${gameId}
+				group by coach_id
+			) b on b.coach_id = h.id
+			where h.game_id = ${gameId}`,
+	);
+	return new Map(sums.map((s) => [s.coach_id, Number(s.points)]));
+}
+
+/**
  * The coach points of a step write, inside its transaction (after writeRoundFinish): start points
  * when the game has none, the deltas of every match of the write (pointsOfWrite) appended to the
- * ledger (on conflict do nothing), then prev_rank = rank, points = seed_points + the ledger's sum
- * and the new rank of every seat. Models come from the row; a competition without one (older rows)
- * is read from its version. Any error rolls the whole step write back.
+ * ledger (on conflict do nothing), at the write that ends the season the goal evaluation and its
+ * bonuses (cut against the points after those matches), then prev_rank = rank, points =
+ * loadPointSums and the new rank of every seat, once for the matches and the bonuses. Models come
+ * from the row; a competition without one (older rows) is read from its version. Any error rolls
+ * the whole step write back.
  */
 export async function applyCoachPoints(
 	tx: DbOrTx,
@@ -271,21 +308,21 @@ export async function applyCoachPoints(
 			.returning({ coachId: gameCoachMatch.coachId });
 		inserted = added.length;
 	}
-	// A write that added nothing (all conflicts) changes no points: keep the ranks and rank changes.
-	if (inserted === 0) return;
+	const evaluated =
+		finish.next.round === SEASON_END_STEP
+			? await evaluateSeasonGoals(
+					tx,
+					gameId,
+					seasonNo,
+					await loadPointSums(tx, gameId),
+				)
+			: 0;
+	// A write that added nothing (all conflicts) and evaluated nothing changes no points: keep the
+	// ranks and rank changes.
+	if (inserted === 0 && evaluated === 0) return;
 
-	// Summed from the ledger, not incremented: a repeated write cannot count a match twice.
-	const sums = await tx.execute<{ coach_id: number; points: number }>(
-		sql`select h.id as coach_id, h.seed_points + coalesce(m.delta, 0) as points
-			from dugout_game_coach h
-			left join (
-				select coach_id, sum(delta) as delta from dugout_game_coach_match
-				where game_id = ${gameId}
-				group by coach_id
-			) m on m.coach_id = h.id
-			where h.game_id = ${gameId}`,
-	);
-	const pointsOf = new Map(sums.map((s) => [s.coach_id, Number(s.points)]));
+	// Summed from the tables, not incremented: a repeated write cannot count anything twice.
+	const pointsOf = await loadPointSums(tx, gameId);
 	const rows = seats.map((s) => ({
 		coachId: s.coach_id,
 		points: pointsOf.get(s.coach_id) ?? 0,

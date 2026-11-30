@@ -117,7 +117,7 @@ export type RankingSeatRow = {
 	rank: number | null;
 	prev_rank: number | null;
 	tier: number | null;
-	/** Sum of the ledger in the game's current season; null = no match yet. */
+	/** Sum of the ledger and the bonuses in the game's current season; null counts as 0. */
 	season_points: number | null;
 	/** The latest ledger row of the coach (by season, step); null = none. */
 	last_delta: number | null;

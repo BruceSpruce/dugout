@@ -2,12 +2,13 @@
 // routers (src/server/game/*, round-tx.ts), checks the goals of every coach (also after the start
 // of season 2), plays the world steps of season 1 (league steps and
 // play-off stages; the user's match with the AI lineup: start, clock to the end, finish; a stage
-// without his match: playStage; his first play-off match is left at 37' instead), and after the
-// final starts season 2 and plays some of its steps. Prints per step ms and queries, matches and
-// player states written; then sum, median and max, consistency checks of the world, of the season
-// transition, of the appearances (the first step write is also replayed and rolled back) and of the
-// coach points, and the ranking's top 5 with the human's place. Prints ms and queries of the career
-// creation and of the season start. Deletes the career at the end unless --keep.
+// without his match: playStage; his first play-off match is left at 37' instead), checks the
+// evaluation of the goals, the bonuses, points and ranks after the final and prints the outcomes
+// per tier, then starts season 2 and plays some of its steps. Prints per step ms and queries,
+// matches and player states written; then sum, median and max, consistency checks of the world, of
+// the season transition, of the appearances (the first step write is also replayed and rolled back)
+// and of the coach points, and the ranking's top 5 with the human's place. Prints ms and queries of
+// the career creation and of the season start. Deletes the career at the end unless --keep.
 //
 // Run:   npm run career:smoke -- [--steps 46] [--season2-steps 3] [--club <club id>] [--seed 1] [--keep]
 // Needs: DATABASE_URL in .env and a loaded career world (4 leagues + pool).
@@ -23,6 +24,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
 import {
+	evaluateGoal,
 	type GoalId,
 	type GoalOutcome,
 	goalFor,
@@ -45,6 +47,7 @@ import {
 	WORLD_STEPS,
 } from "../src/engine/world-calendar";
 import type { Db } from "../src/import/api-football/load";
+import { careerTierOf } from "../src/import/world/england";
 import { isAppError } from "../src/server/app-error";
 import * as schema from "../src/server/db/schema";
 import { MIN_SQUAD_SIZE } from "../src/server/game/leagues";
@@ -540,6 +543,167 @@ async function checkGoals(
 	);
 }
 
+/**
+ * Every seat's points = seed_points + the ledger + the bonuses (to a float's rounding), that sum
+ * not below zero beyond the same rounding, and no stored points below zero.
+ */
+async function checkPoints(db: DbOrTx, check: Check, gameId: number) {
+	const [sums] = await db.execute<{
+		seats: number;
+		wrong: number;
+		below: number;
+		min: number;
+	}>(
+		sql`select count(*)::int as seats,
+				count(*) filter (where x.raw < -1e-6
+					or abs(h.points - greatest(0, x.raw)) > 1e-6)::int as wrong,
+				count(*) filter (where h.points < 0)::int as below,
+				min(h.points)::float8 as min
+			from dugout_game_coach h
+			left join (
+				select coach_id, sum(delta) as delta from dugout_game_coach_match
+				where game_id = ${gameId} group by coach_id
+			) m on m.coach_id = h.id
+			left join (
+				select coach_id, sum(goal_delta + move_delta) as delta from dugout_game_coach_season
+				where game_id = ${gameId} group by coach_id
+			) b on b.coach_id = h.id
+			cross join lateral (
+				select h.seed_points + coalesce(m.delta, 0) + coalesce(b.delta, 0) as raw
+			) x
+			where h.game_id = ${gameId}`,
+	);
+	check(
+		sums !== undefined && sums.seats > 0 && sums.wrong === 0,
+		`points = seed_points + sum of deltas + bonuses: ${sums?.wrong ?? "?"} wrong of ${sums?.seats ?? 0} seats`,
+	);
+	check(
+		sums?.below === 0,
+		`no coach below zero: ${sums?.below ?? "?"} below, lowest ${Number(sums?.min).toFixed(3)}`,
+	);
+}
+
+/** The ranks of the seats are 1..`expected`. */
+async function checkRanks(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	expected: number,
+) {
+	const [ranks] = await db.execute<{
+		seats: number;
+		distinct_ranks: number;
+		min_rank: number | null;
+		max_rank: number | null;
+	}>(
+		sql`select count(*)::int as seats, count(distinct rank)::int as distinct_ranks,
+				min(rank) as min_rank, max(rank) as max_rank
+			from dugout_game_coach where game_id = ${gameId}`,
+	);
+	check(
+		ranks?.seats === expected &&
+			ranks.distinct_ranks === ranks.seats &&
+			ranks.min_rank === 1 &&
+			ranks.max_rank === ranks.seats,
+		`ranks 1..${expected}: ${ranks?.distinct_ranks ?? 0} distinct of ${ranks?.seats ?? 0} seats, ${ranks?.min_rank ?? "-"}..${ranks?.max_rank ?? "-"}`,
+	);
+}
+
+/**
+ * The evaluation of a finished season against its tables and play-off winners: every row evaluated,
+ * its final place, move and outcome. Prints the outcomes and the bonuses per tier and the world's
+ * points.
+ */
+async function checkEvaluation(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	seasonNo: number,
+	tables: Map<number, number[]>,
+	winners: Map<number, number>,
+) {
+	const rows = await db.execute<{
+		club_id: number;
+		league_api_id: number;
+		goal: GoalId;
+		extra_goal: GoalId;
+		final_place: number | null;
+		outcome: GoalOutcome | null;
+		move: string | null;
+		goal_delta: number;
+		move_delta: number;
+	}>(
+		sql`select h.club_id, s.league_api_id, s.goal, s.extra_goal, s.final_place, s.outcome,
+				s.move, s.goal_delta, s.move_delta
+			from dugout_game_coach_season s
+			join dugout_game_coach h on h.id = s.coach_id and h.game_id = s.game_id
+			where s.game_id = ${gameId} and s.season_no = ${seasonNo}`,
+	);
+	const open = rows.filter(
+		(r) => r.outcome === null || r.final_place === null,
+	).length;
+	check(
+		rows.length > 0 && open === 0,
+		`season ${seasonNo} evaluation: ${open} of ${rows.length} rows without an outcome`,
+	);
+	const wrongMoves: string[] = [];
+	let wrongOutcomes = 0;
+	for (const r of rows) {
+		const rules = CAREER_RULES[r.league_api_id as CareerLeagueId];
+		const table = tables.get(r.league_api_id) ?? [];
+		const place = table.indexOf(r.club_id) + 1;
+		const won = winners.get(r.league_api_id) === r.club_id;
+		const move =
+			place <= rules.promoted
+				? "promoted"
+				: won
+					? "playoff"
+					: place > table.length - rules.relegated
+						? "relegated"
+						: null;
+		if (r.final_place !== place || r.move !== move) {
+			wrongMoves.push(
+				`club ${r.club_id} of ${r.league_api_id}: place ${r.final_place} ${r.move ?? "stayed"}, expected ${place} ${move ?? "stayed"}`,
+			);
+		}
+		const outcome = evaluateGoal({
+			leagueApiId: r.league_api_id,
+			goal: r.goal,
+			extraGoal: r.extra_goal,
+			position: place,
+			wonPlayoff: won,
+		});
+		if (r.outcome !== outcome) wrongOutcomes++;
+	}
+	check(
+		wrongMoves.length === 0,
+		`season ${seasonNo} final places and moves match the tables and play-off winners: ${rows.filter((r) => r.move !== null).length} moves${wrongMoves.length > 0 ? `; wrong: ${wrongMoves.join(", ")}` : ""}`,
+	);
+	check(
+		wrongOutcomes === 0,
+		`season ${seasonNo} outcomes match the goals and places: ${wrongOutcomes} wrong`,
+	);
+	const tiers = [
+		...new Set(rows.map((r) => careerTierOf(r.league_api_id))),
+	].sort((a, b) => a - b);
+	for (const tier of tiers) {
+		const own = rows.filter((r) => careerTierOf(r.league_api_id) === tier);
+		const count = (outcome: GoalOutcome) =>
+			own.filter((r) => r.outcome === outcome).length;
+		const goal = own.reduce((n, r) => n + Number(r.goal_delta), 0);
+		const move = own.reduce((n, r) => n + Number(r.move_delta), 0);
+		console.log(
+			`season ${seasonNo} tier ${tier}: failed ${count("failed")}, met ${count("met")}, exceeded ${count("exceeded")}; bonuses: goal ${goal.toFixed(1)}, move ${move.toFixed(1)}, total ${(goal + move).toFixed(1)}`,
+		);
+	}
+	const [world] = await db.execute<{ points: number }>(
+		sql`select sum(points)::float8 as points from dugout_game_coach where game_id = ${gameId}`,
+	);
+	console.log(
+		`world points after season ${seasonNo}: ${Number(world?.points).toFixed(1)}`,
+	);
+}
+
 async function countAppearances(db: DbOrTx, gameId: number): Promise<number> {
 	const [r] = await db.execute<{ n: number }>(
 		sql`select count(*)::int as n from dugout_game_player_match where game_id = ${gameId}`,
@@ -887,6 +1051,15 @@ async function main(): Promise<number> {
 		if (at.step === SEASON_END_STEP) {
 			const tables = await loadTables(db, id, 1);
 			const winners = await checkPlayoffs(db, check, id, 1, tables);
+			// Before startSeason: the points and ranks as the last step of the season left them.
+			await checkEvaluation(db, check, id, 1, tables, winners);
+			await checkPoints(db, check, id);
+			await checkRanks(
+				db,
+				check,
+				id,
+				LEAGUE_IDS.reduce((n, l) => n + CAREER_LEAGUE_SIZES[l], 0),
+			);
 			const started = await timed(() => startSeason(db, id));
 			console.log(
 				`startSeason: ${started.ms.toFixed(0)} ms, ${started.q} queries, ${started.value.fixtures} fixtures of season ${started.value.seasonNo}`,
@@ -968,20 +1141,7 @@ async function main(): Promise<number> {
 			ledger !== undefined && ledger.rows === 2 * ledger.results,
 			`coach ledger: ${ledger?.rows ?? 0} rows, expected 2 x ${ledger?.results ?? 0} results`,
 		);
-		const [sums] = await db.execute<{ seats: number; wrong: number }>(
-			sql`select count(*)::int as seats,
-					count(*) filter (where abs(h.points - h.seed_points - coalesce(m.delta, 0)) > 1e-6)::int as wrong
-				from dugout_game_coach h
-				left join (
-					select coach_id, sum(delta) as delta from dugout_game_coach_match
-					where game_id = ${id} group by coach_id
-				) m on m.coach_id = h.id
-				where h.game_id = ${id}`,
-		);
-		check(
-			sums?.wrong === 0,
-			`points = seed_points + sum of deltas: ${sums?.wrong ?? "?"} wrong of ${sums?.seats ?? 0} seats`,
-		);
+		await checkPoints(db, check, id);
 		// Every delta = B x tier weight (x the play-off factor) x (score - expected), times the
 		// luck and, near zero, the protection: a loss between nothing and the luck, a gain up to double.
 		const weight = sql.join(
@@ -1025,31 +1185,7 @@ async function main(): Promise<number> {
 			weights?.wrong === 0,
 			`deltas with the weight of their tier, play-offs x ${PLAYOFF_WEIGHT_FACTOR}, within luck and protection (${weights?.playoff ?? 0} play-off rows): ${weights?.wrong ?? "?"} wrong`,
 		);
-		const [negative] = await db.execute<{ n: number; min: number }>(
-			sql`select count(*) filter (where points < 0)::int as n, min(points)::float8 as min
-				from dugout_game_coach where game_id = ${id}`,
-		);
-		check(
-			negative?.n === 0,
-			`no coach below zero: ${negative?.n ?? "?"} below, lowest ${Number(negative?.min).toFixed(3)}`,
-		);
-		const [ranks] = await db.execute<{
-			seats: number;
-			distinct_ranks: number;
-			min_rank: number | null;
-			max_rank: number | null;
-		}>(
-			sql`select count(*)::int as seats, count(distinct rank)::int as distinct_ranks,
-					min(rank) as min_rank, max(rank) as max_rank
-				from dugout_game_coach where game_id = ${id}`,
-		);
-		check(
-			ranks?.seats === worldClubs.size &&
-				ranks.distinct_ranks === ranks.seats &&
-				ranks.min_rank === 1 &&
-				ranks.max_rank === ranks.seats,
-			`ranks 1..${worldClubs.size}: ${ranks?.distinct_ranks ?? 0} distinct of ${ranks?.seats ?? 0} seats, ${ranks?.min_rank ?? "-"}..${ranks?.max_rank ?? "-"}`,
-		);
+		await checkRanks(db, check, id, worldClubs.size);
 		const ranking = await db.execute<{
 			rank: number | null;
 			name: string;
