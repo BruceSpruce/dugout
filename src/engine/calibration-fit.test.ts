@@ -63,6 +63,7 @@ function league() {
 				minutes: k % 2 === 0 ? 2800 - k * 20 : 600 + k * 30,
 				ratingMinutes: 7.8 - c.clubId * 0.02 - (k % 3) * 0.1,
 				clubPlayedMinutes: 18 * 90,
+				heightCm: null,
 				counters: counters(Math.max(0, Math.round(20 - c.clubId) - (k % 4))),
 			});
 			id++;

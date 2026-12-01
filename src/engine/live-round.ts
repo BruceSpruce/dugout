@@ -292,9 +292,12 @@ function playBackground<F extends RoundFixture>(
 /** Shootout takers and keeper of an eleven in slot order. */
 function shootoutSide(side: Elevens["home"]) {
 	const keeper = FORMATIONS[side.tactic.formation].indexOf("GK");
+	const gk = side.picked[keeper];
 	return {
-		takers: side.picked.filter((p) => p !== null),
-		keeper: side.picked[keeper] ?? null,
+		takers: side.picked
+			.filter((p) => p !== null)
+			.map((p) => ({ playerId: p.playerId, penalties: p.values.penalties })),
+		keeper: gk ? { penaltySaving: gk.values.penaltySaving } : null,
 	};
 }
 

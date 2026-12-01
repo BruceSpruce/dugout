@@ -68,6 +68,7 @@ function build(): CalibrationReportInput {
 				minutes: k % 2 === 0 ? 2800 - k * 20 : 600 + k * 30,
 				ratingMinutes: 7.8 - c.clubId * 0.006 - (k % 3) * 0.1,
 				clubPlayedMinutes: 38 * 90,
+				heightCm: null,
 				counters: counters(
 					Math.max(0, Math.round(26 - c.clubId * 0.15) - (k % 4)),
 				),
@@ -371,7 +372,7 @@ describe("league goal range in the report", () => {
 
 	it("fails the goals gate when the simulation is outside real ± 0.2", () => {
 		const r = run(-0.1);
-		expect(goalsLine(r.lines)).toMatch(/2\.8\d\s+3\.08\s+2\.88–3\.28 FAIL$/);
+		expect(goalsLine(r.lines)).toMatch(/2\.[78]\d\s+3\.08\s+2\.88–3\.28 FAIL$/);
 		expect(r.lines[r.lines.length - 1]).toMatch(/^→ FAIL \(.*goalsPerMatch/);
 	}, 15_000);
 
@@ -437,6 +438,7 @@ function promotionWorld(): PromotionReportInput {
 						minutes: 2600 - k * 90,
 						ratingMinutes: c.quality - (k % 3) * 0.05,
 						clubPlayedMinutes: 38 * 90,
+						heightCm: null,
 						counters: counters(Math.round(c.quality * 10) - 55 - (k % 4)),
 					};
 				}),

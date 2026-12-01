@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { flatValues } from "./__fixtures__/attribute-values";
 import type { PlayerAttributes } from "./attributes";
 import {
 	applyLiveOutcome,
@@ -26,6 +27,8 @@ const player = (discipline: number, overall = 60): PlayerAttributes => ({
 	goalkeeping: 0,
 	discipline,
 	overall,
+	values: flatValues(),
+	heightCm: null,
 });
 
 /** Rng returning the given values in order for the 6 draws of one match. */

@@ -55,6 +55,7 @@ function build(nClubs: number, inverted: boolean): AttributesReportInput {
 				minutes: 2500,
 				ratingMinutes: 7.5 - c.clubId * 0.05,
 				clubPlayedMinutes: 38 * 90,
+				heightCm: null,
 				counters: counters(Math.max(0, 25 - c.clubId)),
 			});
 		}

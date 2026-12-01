@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { flatValues } from "~/engine/__fixtures__/attribute-values";
 
 import type { PlayerAttributes, Position } from "~/engine/attributes";
 import { pointsOfWrite } from "~/engine/coach-points";
@@ -71,6 +72,8 @@ const player = (
 		goalkeeping: 50,
 		discipline: 50,
 		overall,
+		values: flatValues(),
+		heightCm: null,
 	};
 };
 

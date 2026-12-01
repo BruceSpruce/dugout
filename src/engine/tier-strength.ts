@@ -1,19 +1,27 @@
-// Strength offset per career tier: player attributes are percentiles within one competition, so a
-// squad is shifted down by the offset of the level its attributes were computed in. The game and
+// Career-wide attribute scale: stat attributes are percentiles within one competition, so a squad is
+// shifted down by the offset of the level they were computed in, then mapped to 1-99.9. The game and
 // every calibration / report path go through computeTierAttributes, so they measure one model.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
+import { drawAround, headingPercentile } from "./attribute-draws";
 import {
-	computeAttributes,
+	aggregateAttributes,
+	type LeaguePercentiles,
+	leaguePercentiles,
 	type PlayerAttributes,
+	type PlayerAttributeValues,
 	type PlayerInput,
+	round1,
+	type StatAttributeId,
 } from "./attributes";
 
 /** Career tier of a squad's source competition: leagues 1-4, then the pool groups (5). */
 export type Tier = 1 | 2 | 3 | 4 | 5;
 
 /**
- * Points taken off overall, attack and defense per source tier; tier 1 is the reference.
+ * Percentile points taken off the skill attributes (all but discipline and injury proneness) and
+ * the class per source tier, before the 1-99.9 scale; tier 1 is the reference. Until S-10 they
+ * were taken off overall, attack and defense.
  *
  * Tuned 2026-11-28 with `calibration:report -- --promotion --source api --seasons 200 --seed 1`
  * (season 2024), with the soft floor below. Promoted clubs relegated again, target 25-35%:
@@ -37,36 +45,97 @@ export const TIER_SOFT_FLOOR = 15;
 
 /**
  * `x - offset` while that stays at or above the floor; lower values map linearly from
- * 0..offset+floor to 0..floor (continuous, order kept up to rounding, never below 0).
+ * 0..offset+floor to 0..floor (continuous, order kept, never below 0). Not rounded.
  */
 function lowered(x: number, offset: number): number {
 	if (offset === 0 || x - offset >= TIER_SOFT_FLOOR) return x - offset;
-	return Math.round((x * TIER_SOFT_FLOOR) / (offset + TIER_SOFT_FLOOR));
+	return (x * TIER_SOFT_FLOOR) / (offset + TIER_SOFT_FLOOR);
+}
+
+/** Percentile 0-100 to the attribute scale 1-99.9, one decimal. */
+export const toScale = (x: number) => round1(1 + x * 0.989);
+
+/** Stat attributes shifted by the tier offset (discipline is not). */
+const SHIFTED_STATS = [
+	"finishing",
+	"shooting",
+	"passing",
+	"keyPassing",
+	"dribbling",
+	"tackling",
+	"interceptions",
+	"duels",
+	"marking",
+	"shotStopping",
+] as const satisfies readonly StatAttributeId[];
+
+/**
+ * The 18 attributes and class of one player: stat skills, heading and class lowered by the tier
+ * offset and scaled; discipline only scaled; drawn attributes around already-shifted anchors
+ * (penalties: finishing; penalty saving and sweeping: shot stopping; pace and stamina: the mean
+ * of the stat skills; injury proneness: 50), not shifted again.
+ */
+function tierValues(
+	p: PlayerInput,
+	pct: LeaguePercentiles,
+	offset: number,
+): PlayerAttributeValues {
+	const skill = (x: number) => toScale(lowered(x, offset));
+	const stats = Object.fromEntries(
+		SHIFTED_STATS.map((id) => [id, skill(pct[id])]),
+	) as Record<(typeof SHIFTED_STATS)[number], number>;
+	const profile =
+		SHIFTED_STATS.reduce((sum, id) => sum + stats[id], 0) /
+		SHIFTED_STATS.length;
+	const draw = (
+		id:
+			| "penalties"
+			| "penaltySaving"
+			| "sweeping"
+			| "pace"
+			| "stamina"
+			| "injuryProneness",
+		anchor: number,
+	) => round1(drawAround(p.playerId, id, anchor));
+	return {
+		...stats,
+		penalties: draw("penalties", stats.finishing),
+		heading: skill(headingPercentile(p.playerId, p.position, p.heightCm)),
+		penaltySaving: draw("penaltySaving", stats.shotStopping),
+		sweeping: draw("sweeping", stats.shotStopping),
+		pace: draw("pace", profile),
+		stamina: draw("stamina", profile),
+		discipline: toScale(pct.discipline),
+		injuryProneness: draw("injuryProneness", 50),
+		class: skill(pct.class),
+	};
 }
 
 /**
- * Copies of the players with overall, attack and defense lowered by the offset of `sourceTier`
- * (soft floor, never below 0); creativity, goalkeeping and discipline stay.
+ * Attributes of one competition's players on the career-wide scale: the single entry point.
+ * The aggregates are aggregateAttributes of the returned (rounded) values.
  */
-export function applyTierOffset(
-	players: PlayerAttributes[],
-	sourceTier: Tier,
-	offsets: Record<Tier, number> = TIER_STRENGTH_OFFSET,
-): PlayerAttributes[] {
-	const offset = offsets[sourceTier];
-	return players.map((p) => ({
-		...p,
-		overall: lowered(p.overall, offset),
-		attack: lowered(p.attack, offset),
-		defense: lowered(p.defense, offset),
-	}));
-}
-
-/** Attributes of one competition's players on the career-wide scale: the single entry point. */
 export function computeTierAttributes(
 	players: PlayerInput[],
 	tier: Tier,
 	offsets: Record<Tier, number> = TIER_STRENGTH_OFFSET,
 ): PlayerAttributes[] {
-	return applyTierOffset(computeAttributes(players), tier, offsets);
+	const offset = offsets[tier];
+	const pct = leaguePercentiles(players);
+	return players.map((p, i) => {
+		const own = pct[i];
+		if (!own)
+			throw new Error(`tier-strength: no percentiles for ${p.playerId}`);
+		const values = tierValues(p, own, offset);
+		return {
+			playerId: p.playerId,
+			name: p.name,
+			clubId: p.clubId,
+			position: p.position,
+			minutes: p.minutes,
+			...aggregateAttributes(values, p.position),
+			values,
+			heightCm: p.heightCm,
+		};
+	});
 }

@@ -55,6 +55,16 @@ const played = new Map([
 ]);
 
 describe("aggregatePlayerRows", () => {
+	it("passes the height through, null when unknown", () => {
+		const [a, b] = aggregatePlayerRows(
+			[],
+			[member({ heightCm: 188 }), member({ playerId: 2 })],
+			played,
+		);
+		expect(a?.heightCm).toBe(188);
+		expect(b?.heightCm).toBeNull();
+	});
+
 	it("sums rows from two clubs, takes the club from squad_member", () => {
 		const [p] = aggregatePlayerRows(
 			[

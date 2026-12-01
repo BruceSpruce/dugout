@@ -16,6 +16,21 @@ export function createRng(seed: number): Rng {
 	};
 }
 
+/** FNV-1a 32-bit hash of a string: a seed for createRng from text keys. */
+export function hashString(text: string): number {
+	let h = 0x811c9dc5;
+	for (let i = 0; i < text.length; i++) {
+		h ^= text.charCodeAt(i);
+		h = Math.imul(h, 0x01000193);
+	}
+	return h >>> 0;
+}
+
+/** Standard normal draw (Box-Muller, two rng() calls); 1 - rng() is in (0, 1]. */
+export function gaussian(rng: Rng): number {
+	return Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng());
+}
+
 /** Poisson draw using Knuth's method. lambda <= 0 gives 0. */
 export function poisson(rng: Rng, lambda: number): number {
 	if (!(lambda > 0)) return 0;

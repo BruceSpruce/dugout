@@ -75,7 +75,7 @@ export function buildAttributesReport(
 		);
 		const lines = [
 			`${club.name} ${input.season}: squad ${squad.length}, strength ${clubStrength(squad).toFixed(1)} (* = best eleven)`,
-			`  ${"player".padEnd(24)} poz  min  ATK KRE OBR BRA DYS OGL`,
+			`  ${"player".padEnd(24)} poz  min   ATK   KRE   OBR   BRA   DYS   OGL`,
 		];
 		for (const p of sorted) {
 			lines.push(
@@ -87,7 +87,7 @@ export function buildAttributesReport(
 					p.discipline,
 					p.overall,
 				]
-					.map((v) => String(v).padStart(3))
+					.map((v) => v.toFixed(1).padStart(5))
 					.join(" ")}`,
 			);
 		}

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { flatValues } from "./__fixtures__/attribute-values";
 import type { PlayerAttributes, Position } from "./attributes";
 import {
 	bestEleven,
@@ -26,6 +27,8 @@ const player = (
 	goalkeeping: 50,
 	discipline: 50,
 	overall,
+	values: flatValues(),
+	heightCm: null,
 });
 
 const many = (position: Position, overalls: number[]) =>

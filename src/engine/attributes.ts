@@ -1,4 +1,6 @@
-// Player attribute model: per-90 metrics shrunk toward a position prior, scaled to 0-100 by percentile.
+// Player attribute model: per-90 metrics shrunk toward a position prior, ranked by percentile within
+// league and position (leaguePercentiles); the 18 attributes on the career-wide 1-99.9 scale are
+// built from them in tier-strength.ts, the aggregates the engine plays on by aggregateAttributes.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
 export type Position = "Goalkeeper" | "Defender" | "Midfielder" | "Attacker";
@@ -37,6 +39,8 @@ export type PlayerInput = {
 	ratingMinutes: number | null;
 	/** Club matches x 90. */
 	clubPlayedMinutes: number;
+	/** Height in cm (dugout_player.height_cm), null when unknown. */
+	heightCm: number | null;
 	counters: Counters;
 };
 
@@ -52,13 +56,61 @@ export type PlayerAttributes = {
 	goalkeeping: number;
 	discipline: number;
 	overall: number;
+	/** The 18 attributes and the hidden class, 1-99.9 with one decimal; the aggregates above come from them. */
+	values: PlayerAttributeValues;
+	/** Height in cm from the input (null: unknown, heading then uses a drawn height). */
+	heightCm: number | null;
 };
 
+/** The 18 player attributes, one scale (1-99.9) in every league. */
+export const ATTRIBUTE_IDS = [
+	"finishing",
+	"shooting",
+	"penalties",
+	"heading",
+	"passing",
+	"keyPassing",
+	"dribbling",
+	"tackling",
+	"interceptions",
+	"duels",
+	"marking",
+	"shotStopping",
+	"penaltySaving",
+	"sweeping",
+	"pace",
+	"stamina",
+	"discipline",
+	"injuryProneness",
+] as const;
+
+export type AttributeId = (typeof ATTRIBUTE_IDS)[number];
+
+/** The 18 attributes plus the hidden class (match rating and share of club minutes). */
+export type PlayerAttributeValues = Record<AttributeId, number> & {
+	class: number;
+};
+
+/** The aggregates the match engine plays on. */
 export type AttributeName =
 	| "attack"
 	| "creativity"
 	| "defense"
 	| "goalkeeping"
+	| "discipline";
+
+/** Attributes computed from season stats (percentile within league and position). */
+export type StatAttributeId =
+	| "finishing"
+	| "shooting"
+	| "passing"
+	| "keyPassing"
+	| "dribbling"
+	| "tackling"
+	| "interceptions"
+	| "duels"
+	| "marking"
+	| "shotStopping"
 	| "discipline";
 
 type MetricId =
@@ -69,18 +121,15 @@ type MetricId =
 	| "assists"
 	| "dribbles"
 	| "passes"
-	| "defActions"
+	| "tackles"
+	| "interceptions"
 	| "duelPct"
 	| "dribblesPast"
 	| "saves"
 	| "conceded"
-	| "penaltySaved"
 	| "discipline";
 
 type MetricSpec = { weight: number; lowerIsBetter?: boolean };
-type OverallWeights = Partial<
-	Record<AttributeName | "rating" | "minutesShare", number>
->;
 
 export type AttributeModel = {
 	/** Minutes of pseudo-observations at the prior (shrinkage strength). */
@@ -95,10 +144,14 @@ export type AttributeModel = {
 	minReferenceMinutes: number;
 	/** Smaller position groups fall back to the league-wide distribution. */
 	minGroupSize: number;
-	metrics: Record<AttributeName, Partial<Record<MetricId, MetricSpec>>>;
-	overall: Record<Position, OverallWeights>;
+	metrics: Record<StatAttributeId, Partial<Record<MetricId, MetricSpec>>>;
+	/** Weights of match rating and minutes share percentiles in the hidden class. */
+	class: { rating: number; minutesShare: number };
 };
 
+// Metric weights within an attribute split today's aggregates linearly (attack = 0.8 finishing +
+// 0.2 shooting, creativity = 0.6 keyPassing + 0.2 dribbling + 0.2 passing); defense now averages
+// tackles and interceptions + blocks separately instead of their sum.
 export const ATTRIBUTE_MODEL: AttributeModel = {
 	minutesK: 900,
 	duelsK: 50,
@@ -107,53 +160,103 @@ export const ATTRIBUTE_MODEL: AttributeModel = {
 	minReferenceMinutes: 450,
 	minGroupSize: 5,
 	metrics: {
-		attack: {
-			goalsNp: { weight: 0.5 },
-			shotsOn: { weight: 0.3 },
-			shots: { weight: 0.2 },
-		},
-		creativity: {
-			passesKey: { weight: 0.35 },
-			assists: { weight: 0.25 },
-			dribbles: { weight: 0.2 },
-			passes: { weight: 0.2 },
-		},
-		defense: {
-			defActions: { weight: 0.4 },
-			duelPct: { weight: 0.4 },
-			dribblesPast: { weight: 0.2, lowerIsBetter: true },
-		},
-		goalkeeping: {
-			saves: { weight: 0.4 },
-			conceded: { weight: 0.5, lowerIsBetter: true },
-			penaltySaved: { weight: 0.1 },
+		finishing: { goalsNp: { weight: 0.625 }, shotsOn: { weight: 0.375 } },
+		shooting: { shots: { weight: 1 } },
+		passing: { passes: { weight: 1 } },
+		keyPassing: { passesKey: { weight: 0.583 }, assists: { weight: 0.417 } },
+		dribbling: { dribbles: { weight: 1 } },
+		tackling: { tackles: { weight: 1 } },
+		interceptions: { interceptions: { weight: 1 } },
+		duels: { duelPct: { weight: 1 } },
+		marking: { dribblesPast: { weight: 1, lowerIsBetter: true } },
+		shotStopping: {
+			saves: { weight: 0.444 },
+			conceded: { weight: 0.556, lowerIsBetter: true },
 		},
 		discipline: { discipline: { weight: 1, lowerIsBetter: true } },
 	},
+	class: { rating: 0.5, minutesShare: 0.5 },
+};
+
+type OverallWeights = Partial<Record<AttributeName | "class", number>>;
+
+export type AggregateModel = {
+	/** Weight of heading in attack and defense (tunable 0.05-0.10). */
+	headingWeight: number;
+	attack: Partial<Record<AttributeId, number>>;
+	creativity: Partial<Record<AttributeId, number>>;
+	defense: Partial<Record<AttributeId, number>>;
+	goalkeeping: Partial<Record<AttributeId, number>>;
+	/** Per position: today's aggregate weights, class in place of rating 0.2 + minutes share 0.2. */
+	overall: Record<Position, OverallWeights>;
+};
+
+export const AGGREGATE_MODEL: AggregateModel = {
+	headingWeight: 0.05,
+	attack: { finishing: 0.8, shooting: 0.2 },
+	creativity: { keyPassing: 0.6, dribbling: 0.2, passing: 0.2 },
+	defense: { tackling: 0.2, interceptions: 0.2, duels: 0.4, marking: 0.2 },
+	goalkeeping: { shotStopping: 0.9, sweeping: 0.1 },
 	overall: {
-		Goalkeeper: { goalkeeping: 0.6, rating: 0.2, minutesShare: 0.2 },
-		Defender: {
-			defense: 0.45,
-			creativity: 0.1,
-			discipline: 0.05,
-			rating: 0.2,
-			minutesShare: 0.2,
-		},
-		Midfielder: {
-			creativity: 0.35,
-			defense: 0.15,
-			attack: 0.1,
-			rating: 0.2,
-			minutesShare: 0.2,
-		},
-		Attacker: {
-			attack: 0.45,
-			creativity: 0.15,
-			rating: 0.2,
-			minutesShare: 0.2,
-		},
+		Goalkeeper: { goalkeeping: 0.6, class: 0.4 },
+		Defender: { defense: 0.45, creativity: 0.1, discipline: 0.05, class: 0.4 },
+		Midfielder: { creativity: 0.35, defense: 0.15, attack: 0.1, class: 0.4 },
+		Attacker: { attack: 0.45, creativity: 0.15, class: 0.4 },
 	},
 };
+
+/** Rounds to one decimal. */
+export const round1 = (x: number) => Math.round(x * 10) / 10;
+
+const weighted = (
+	values: PlayerAttributeValues,
+	weights: Partial<Record<AttributeId, number>>,
+): number => {
+	let sum = 0;
+	let total = 0;
+	for (const [id, w] of Object.entries(weights) as [AttributeId, number][]) {
+		sum += w * values[id];
+		total += w;
+	}
+	return total > 0 ? sum / total : 0;
+};
+
+/**
+ * Aggregates and overall from the 18 attributes and class: the one function behind both the
+ * values computed from stats and the ones read back from a career, so stored = computed.
+ */
+export function aggregateAttributes(
+	values: PlayerAttributeValues,
+	position: Position,
+	model: AggregateModel = AGGREGATE_MODEL,
+): Record<AttributeName | "overall", number> {
+	const h = model.headingWeight;
+	const agg: Record<AttributeName, number> = {
+		attack: (1 - h) * weighted(values, model.attack) + h * values.heading,
+		creativity: weighted(values, model.creativity),
+		defense: (1 - h) * weighted(values, model.defense) + h * values.heading,
+		goalkeeping: weighted(values, model.goalkeeping),
+		discipline: values.discipline,
+	};
+	const signals = { ...agg, class: values.class };
+	let sum = 0;
+	let total = 0;
+	for (const [key, w] of Object.entries(model.overall[position]) as [
+		keyof typeof signals,
+		number,
+	][]) {
+		sum += w * signals[key];
+		total += w;
+	}
+	return {
+		attack: round1(agg.attack),
+		creativity: round1(agg.creativity),
+		defense: round1(agg.defense),
+		goalkeeping: round1(agg.goalkeeping),
+		discipline: round1(agg.discipline),
+		overall: round1(total > 0 ? sum / total : 0),
+	};
+}
 
 // raw = metric value (null: no data -> prior), n = observation weight used for shrinkage
 type Obs = { raw: number | null; n: number };
@@ -171,8 +274,8 @@ const METRICS: Record<MetricId, (p: PlayerInput) => Obs> = {
 	assists: (p) => per90(p, p.counters.assists),
 	dribbles: (p) => per90(p, p.counters.dribblesSuccess),
 	passes: (p) => per90(p, p.counters.passesTotal),
-	defActions: (p) =>
-		per90(p, p.counters.tackles + p.counters.interceptions + p.counters.blocks),
+	tackles: (p) => per90(p, p.counters.tackles),
+	interceptions: (p) => per90(p, p.counters.interceptions + p.counters.blocks),
 	duelPct: (p) => ({
 		raw: p.counters.duels > 0 ? p.counters.duelsWon / p.counters.duels : null,
 		n: p.counters.duels,
@@ -180,7 +283,6 @@ const METRICS: Record<MetricId, (p: PlayerInput) => Obs> = {
 	dribblesPast: (p) => per90(p, p.counters.dribblesPast),
 	saves: (p) => per90(p, p.counters.saves),
 	conceded: (p) => per90(p, p.counters.goalsConceded),
-	penaltySaved: (p) => per90(p, p.counters.penaltySaved),
 	discipline: (p) =>
 		per90(
 			p,
@@ -256,18 +358,23 @@ const score = (s: Scale, o: Obs, lowerIsBetter: boolean) => {
 	return lowerIsBetter ? 100 - pct : pct;
 };
 
-const clamp = (x: number) => Math.max(0, Math.min(100, Math.round(x)));
-
 type Context = {
 	metrics: Map<MetricId, Scale>;
 	rating: Scale;
 	share: number[];
 };
 
-export function computeAttributes(
+/** Stat attributes and class of one player as continuous percentiles 0-100 in league and position. */
+export type LeaguePercentiles = Record<StatAttributeId | "class", number>;
+
+/**
+ * Percentiles 0-100 (continuous) of the stat attributes and class, one per input player in input
+ * order: per-90 metrics shrunk toward a position prior, ranked within the league and position.
+ */
+export function leaguePercentiles(
 	players: PlayerInput[],
 	model: AttributeModel = ATTRIBUTE_MODEL,
-): PlayerAttributes[] {
+): LeaguePercentiles[] {
 	const refAll = players.filter((p) => p.minutes >= model.minReferenceMinutes);
 	const leagueRef = refAll.length > 0 ? refAll : players;
 	const contexts = new Map<Position, Context>();
@@ -308,9 +415,9 @@ export function computeAttributes(
 
 	return players.map((p) => {
 		const ctx = contextFor(p.position);
-		const attr = {} as Record<AttributeName, number>;
+		const out = {} as LeaguePercentiles;
 		for (const [name, specs] of Object.entries(model.metrics) as [
-			AttributeName,
+			StatAttributeId,
 			Partial<Record<MetricId, MetricSpec>>,
 		][]) {
 			let sum = 0;
@@ -324,31 +431,13 @@ export function computeAttributes(
 				sum += spec.weight * score(scale, METRICS[id](p), !!spec.lowerIsBetter);
 				weights += spec.weight;
 			}
-			attr[name] = weights > 0 ? sum / weights : 0;
+			out[name] = weights > 0 ? sum / weights : 0;
 		}
-		const signals = {
-			...attr,
-			rating: score(ctx.rating, RATING(p), false),
-			minutesShare: percentileRank(ctx.share, minutesShare(p)),
-		};
-		let sum = 0;
-		let weights = 0;
-		for (const [key, w] of Object.entries(model.overall[p.position])) {
-			sum += w * signals[key as keyof typeof signals];
-			weights += w;
-		}
-		return {
-			playerId: p.playerId,
-			name: p.name,
-			clubId: p.clubId,
-			position: p.position,
-			minutes: p.minutes,
-			attack: clamp(attr.attack),
-			creativity: clamp(attr.creativity),
-			defense: clamp(attr.defense),
-			goalkeeping: clamp(attr.goalkeeping),
-			discipline: clamp(attr.discipline),
-			overall: clamp(weights > 0 ? sum / weights : 0),
-		};
+		const c = model.class;
+		out.class =
+			(c.rating * score(ctx.rating, RATING(p), false) +
+				c.minutesShare * percentileRank(ctx.share, minutesShare(p))) /
+			(c.rating + c.minutesShare);
+		return out;
 	});
 }

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { flatValues } from "./__fixtures__/attribute-values";
 import type { PlayerAttributes, Position } from "./attributes";
 import {
 	DRAW_PCT_RANGE,
@@ -52,6 +53,8 @@ const player = (
 	goalkeeping: position === "Goalkeeper" ? 70 : 0,
 	discipline: 50,
 	overall,
+	values: flatValues(),
+	heightCm: null,
 });
 
 /**

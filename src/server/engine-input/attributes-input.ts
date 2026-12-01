@@ -53,12 +53,14 @@ export type StatsRowInput = {
 	counters: Counters;
 };
 
-/** One squad_member row joined with the player name. */
+/** One squad_member row joined with the player name and height. */
 export type SquadRowInput = {
 	playerId: number;
 	name: string;
 	clubId: number;
 	position: string | null;
+	/** dugout_player.height_cm; absent or null = unknown. */
+	heightCm?: number | null;
 };
 
 const zeroCounters = (): Counters =>
@@ -122,6 +124,7 @@ export function aggregatePlayerRows(
 			ratingMinutes: ratingMinutes > 0 ? ratingSum / ratingMinutes : null,
 			clubPlayedMinutes:
 				(clubPlayedMatches.get(m.clubId) ?? 0) * MINUTES_PER_MATCH,
+			heightCm: m.heightCm ?? null,
 			counters,
 		};
 	});
@@ -170,8 +173,9 @@ export async function loadAttributesInput(
 		name: string;
 		club_id: number;
 		position: string | null;
+		height_cm: number | null;
 	}>(
-		sql`select m.player_id, p.name, m.club_id, m.position
+		sql`select m.player_id, p.name, m.club_id, m.position, p.height_cm
 			from dugout_squad_member m join dugout_player p on p.id = m.player_id
 			where m.competition_season_id = ${id}`,
 	);
@@ -227,6 +231,7 @@ export async function loadAttributesInput(
 		name: r.name,
 		clubId: r.club_id,
 		position: r.position,
+		heightCm: r.height_cm,
 	}));
 
 	return {

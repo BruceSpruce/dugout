@@ -10,13 +10,13 @@ import { createRng, type Rng } from "./rng";
 
 /** Eleven takers, ids from `from`: attackers, midfielders, defenders and a goalkeeper. */
 const eleven = (from: number): Taker[] =>
-	[20, 72, 45, 66, 22, 55, 18, 50, 25, 60, 5].map((attack, i) => ({
+	[20, 72, 45, 66, 22, 55, 18, 50, 25, 60, 5].map((penalties, i) => ({
 		playerId: from + i,
-		attack,
+		penalties,
 	}));
 const HOME = eleven(100);
 const AWAY = eleven(200);
-const KEEPER = { goalkeeping: 60 };
+const KEEPER = { penaltySaving: 60 };
 
 /** Goal ("x") or miss ("o") per kick, in kicking order: rng below / above every probability. */
 const scripted = (kicks: string): Rng => {
@@ -54,7 +54,7 @@ describe("penaltyShootout", () => {
 		expect(suddenDeath).toBeGreaterThan(0);
 	});
 
-	it("strzelaja na zmiane od gospodarza, najlepsi atakujacy najpierw", () => {
+	it("strzelaja na zmiane od gospodarza, najlepsi wykonawcy karnych najpierw", () => {
 		const s = play("xxxxxxxxxxxo");
 		expect(s.kicks.map((k) => k.side).join(",")).toBe(
 			Array.from({ length: 12 }, (_, i) => (i % 2 ? "away" : "home")).join(","),
@@ -88,7 +88,7 @@ describe("penaltyShootout", () => {
 	});
 
 	it("po ostatnim strzelcu znowu pierwszy", () => {
-		const one: Taker[] = [{ playerId: 1, attack: 50 }];
+		const one: Taker[] = [{ playerId: 1, penalties: 50 }];
 		const s = penaltyShootout(scripted("xoxoxo"), one, AWAY, KEEPER, KEEPER);
 		expect(
 			s.kicks.filter((k) => k.side === "home").map((k) => k.playerId),
@@ -96,20 +96,45 @@ describe("penaltyShootout", () => {
 	});
 
 	it("lepszy strzelec i slabszy bramkarz zwiekszaja szanse; pusta bramka liczy sie jak 0", () => {
-		const taker = { playerId: 1, attack: 50 };
-		expect(penaltyProbability(taker, { goalkeeping: 50 })).toBeCloseTo(
+		const taker = { playerId: 1, penalties: 50 };
+		expect(penaltyProbability(taker, { penaltySaving: 50 })).toBeCloseTo(
 			PENALTY_MODEL.base,
 			12,
 		);
 		expect(
-			penaltyProbability({ ...taker, attack: 80 }, { goalkeeping: 50 }),
+			penaltyProbability({ ...taker, penalties: 80 }, { penaltySaving: 50 }),
 		).toBeGreaterThan(PENALTY_MODEL.base);
-		expect(penaltyProbability(taker, { goalkeeping: 80 })).toBeLessThan(
+		expect(penaltyProbability(taker, { penaltySaving: 80 })).toBeLessThan(
 			PENALTY_MODEL.base,
 		);
 		expect(penaltyProbability(taker, null)).toBe(
-			penaltyProbability(taker, { goalkeeping: 0 }),
+			penaltyProbability(taker, { penaltySaving: 0 }),
 		);
+	});
+
+	it("skala 1-99.9: Rzuty karne i Obrona karnych z jedna cyfra po przecinku", () => {
+		const p = (penalties: number, penaltySaving: number) =>
+			penaltyProbability({ playerId: 1, penalties }, { penaltySaving });
+		expect(p(60.5, 50)).toBeGreaterThan(p(60.4, 50));
+		expect(p(50, 60.5)).toBeLessThan(p(50, 60.4));
+		expect(p(50.5, 50)).toBeCloseTo(
+			PENALTY_MODEL.base + (PENALTY_MODEL.attackWeight * 0.5) / 100,
+			12,
+		);
+		expect(p(99.9, 1)).toBeLessThanOrEqual(PENALTY_MODEL.max);
+		expect(p(1, 99.9)).toBeGreaterThanOrEqual(PENALTY_MODEL.min);
+	});
+
+	it("kolejnosc strzelcow po Rzutach karnych z ulamkami", () => {
+		const takers: Taker[] = [
+			{ playerId: 1, penalties: 70.1 },
+			{ playerId: 2, penalties: 70.2 },
+			{ playerId: 3, penalties: 69.9 },
+		];
+		const s = penaltyShootout(scripted("xoxoxo"), takers, AWAY, KEEPER, KEEPER);
+		expect(
+			s.kicks.filter((k) => k.side === "home").map((k) => k.playerId),
+		).toEqual([2, 1, 3]);
 	});
 
 	it("strona bez strzelca to blad", () => {

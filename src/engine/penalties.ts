@@ -4,9 +4,10 @@
 
 import type { Rng } from "./rng";
 
-export type Taker = { playerId: number; attack: number };
+/** A kicker with the Penalties attribute (1-99.9). */
+export type Taker = { playerId: number; penalties: number };
 /** Null = nobody in goal (empty goalkeeper slot). */
-export type Keeper = { goalkeeping: number } | null;
+export type Keeper = { penaltySaving: number } | null;
 
 export type ShootoutSide = "home" | "away";
 
@@ -25,11 +26,11 @@ export type Shootout = {
 export type PenaltyModel = {
 	/** Kicks per side before sudden death. */
 	kicks: number;
-	/** Chance to score for an attack 50 taker against a goalkeeping 50 keeper. */
+	/** Chance to score for a penalties 50 taker against a penalty saving 50 keeper. */
 	base: number;
-	/** Change of the chance per 100 points of the taker's attack above 50. */
+	/** Change of the chance per 100 points of the taker's penalties above 50. */
 	attackWeight: number;
-	/** Change of the chance per 100 points of the keeper's goalkeeping above 50 (subtracted). */
+	/** Change of the chance per 100 points of the keeper's penalty saving above 50 (subtracted). */
 	keeperWeight: number;
 	min: number;
 	max: number;
@@ -52,14 +53,16 @@ export function penaltyProbability(
 ): number {
 	const p =
 		model.base +
-		(model.attackWeight * (taker.attack - 50)) / 100 -
-		(model.keeperWeight * ((keeper?.goalkeeping ?? 0) - 50)) / 100;
+		(model.attackWeight * (taker.penalties - 50)) / 100 -
+		(model.keeperWeight * ((keeper?.penaltySaving ?? 0) - 50)) / 100;
 	return Math.min(model.max, Math.max(model.min, p));
 }
 
-/** Kicking order: the best attackers first (ties by playerId); after the last one, the first again. */
+/** Kicking order: the best penalty takers first (ties by playerId); after the last one, the first again. */
 const kickingOrder = (takers: Taker[]): Taker[] =>
-	[...takers].sort((a, b) => b.attack - a.attack || a.playerId - b.playerId);
+	[...takers].sort(
+		(a, b) => b.penalties - a.penalties || a.playerId - b.playerId,
+	);
 
 /**
  * A shootout: home kicks first, the sides alternate, one rng() call per kick. It ends when a side

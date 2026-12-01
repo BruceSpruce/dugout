@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { flatValues } from "./__fixtures__/attribute-values";
 
 import type { PlayerAttributes, Position } from "./attributes";
 import {
@@ -37,6 +38,8 @@ const player = (
 	goalkeeping: overall,
 	discipline: overall,
 	overall,
+	values: flatValues(overall),
+	heightCm: null,
 });
 
 /** A 1-4-4-2 eleven of overall 60 (ids 1..11) and `bench` midfielders of overall 40 (ids 12..). */

@@ -2,7 +2,7 @@
 // (substitute height for API players without one). Pure module: no DB, no framework.
 
 import type { Position } from "./attributes";
-import { createRng } from "./rng";
+import { createRng, gaussian, hashString } from "./rng";
 
 /**
  * Fitted once (2026-12-01) to API players with a height (dugout_player.height_cm), position = the one with the
@@ -30,16 +30,6 @@ export const HEIGHT_MODEL: Record<
 	Attacker: { mean: 180.9, sd: 6.6, min: 156, max: 210 },
 };
 
-/** FNV-1a 32-bit hash of a string. */
-function hashString(text: string): number {
-	let h = 0x811c9dc5;
-	for (let i = 0; i < text.length; i++) {
-		h ^= text.charCodeAt(i);
-		h = Math.imul(h, 0x01000193);
-	}
-	return h >>> 0;
-}
-
 /**
  * Deterministic height in cm (integer within [min, max] of the position) from a string seed.
  * Uses its own RNG, so callers' random streams are untouched.
@@ -47,8 +37,7 @@ function hashString(text: string): number {
 export function drawHeight(position: Position, seed: string): number {
 	const m = HEIGHT_MODEL[position];
 	const rng = createRng(hashString(`height|${position}|${seed}`));
-	// Box-Muller; 1 - rng() is in (0, 1].
-	const z = Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng());
+	const z = gaussian(rng);
 	const cm = Math.round(m.mean + z * m.sd);
 	return Math.min(m.max, Math.max(m.min, cm));
 }

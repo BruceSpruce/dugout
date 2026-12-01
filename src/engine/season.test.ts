@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { flatValues } from "./__fixtures__/attribute-values";
 import type { PlayerAttributes, Position } from "./attributes";
 import { bestEleven, lineupStrength } from "./club-strength";
 import { MATCH_MODEL, simulateMatchRatings } from "./match";
@@ -46,6 +47,8 @@ const player = (
 	goalkeeping: 50,
 	discipline: 50,
 	overall,
+	values: flatValues(),
+	heightCm: null,
 });
 
 /** Full 1-4-4-2 squad at `overall` plus a bench of 7 at `reserve` (1 GK, 2 DEF, 2 MID, 2 ATT). */

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { flatValues } from "./__fixtures__/attribute-values";
 import type { PlayerAttributes, Position } from "./attributes";
 import { type Knockout, LIVE_MODEL, playLive } from "./live-match";
 import {
@@ -29,6 +30,8 @@ const player = (
 	goalkeeping: 50,
 	discipline: 50,
 	overall,
+	values: flatValues(),
+	heightCm: null,
 });
 
 /** 22 players: 2 GK, 7 DEF, 8 MID, 5 ATT; starters at `base`, the rest lower. */

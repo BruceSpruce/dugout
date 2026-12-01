@@ -1011,13 +1011,14 @@ class Replay {
 			s.slots.flatMap((slot) => {
 				const p =
 					slot.playerId === null ? undefined : this.players.get(slot.playerId);
-				return p ? [p] : [];
+				return p
+					? [{ playerId: p.playerId, penalties: p.values.penalties }]
+					: [];
 			});
 		const keeper = (s: SideState) => {
 			const id = s.slots.find((slot) => slot.role === "GK")?.playerId;
-			return (
-				(id === null || id === undefined ? null : this.players.get(id)) ?? null
-			);
+			const p = id === null || id === undefined ? null : this.players.get(id);
+			return p ? { penaltySaving: p.values.penaltySaving } : null;
 		};
 		const shootout = penaltyShootout(
 			streamOf(this.seed, STREAM_PENS),

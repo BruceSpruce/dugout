@@ -1,28 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { computeAttributes, type PlayerAttributes } from "./attributes";
+import { leaguePercentiles } from "./attributes";
 import {
-	applyTierOffset,
 	computeTierAttributes,
 	TIER_SOFT_FLOOR,
 	TIER_STRENGTH_OFFSET,
 	type Tier,
+	toScale,
 } from "./tier-strength";
 
 const TIERS: Tier[] = [1, 2, 3, 4, 5];
-
-const player = (playerId: number, value: number): PlayerAttributes => ({
-	playerId,
-	name: `Player ${playerId}`,
-	clubId: 1,
-	position: "Midfielder",
-	minutes: 900,
-	attack: value,
-	creativity: value,
-	defense: value,
-	goalkeeping: value,
-	discipline: value,
-	overall: value,
-});
 
 describe("TIER_STRENGTH_OFFSET", () => {
 	it("leaves tier 1 unchanged", () => {
@@ -39,63 +25,12 @@ describe("TIER_STRENGTH_OFFSET", () => {
 	});
 });
 
-describe("applyTierOffset", () => {
-	it("lowers overall, attack and defense only", () => {
-		const input = [player(1, 80)];
-		const [p] = applyTierOffset(input, 3);
-		const low = 80 - TIER_STRENGTH_OFFSET[3];
-		expect(p).toEqual({
-			...player(1, 80),
-			overall: low,
-			attack: low,
-			defense: low,
-		});
-		expect(input).toEqual([player(1, 80)]);
-	});
-
-	it("returns the same values for tier 1", () => {
-		expect(applyTierOffset([player(1, 80)], 1)).toEqual([player(1, 80)]);
-	});
-
-	const offsets: Record<Tier, number> = { 1: 0, 2: 10, 3: 20, 4: 30, 5: 45 };
-	const lowered = (value: number, tier: Tier) =>
-		applyTierOffset([player(1, value)], tier, offsets)[0];
-
-	it("subtracts the offset down to the soft floor", () => {
-		// Tier 5, offset 45: 60 is exactly on the floor.
-		expect(lowered(61, 5)?.overall).toBe(16);
-		expect(lowered(60, 5)?.overall).toBe(TIER_SOFT_FLOOR);
-	});
-
-	it("squeezes the values under the floor into 0..floor", () => {
-		for (const [value, expected] of [
-			[59, 15],
-			[40, 10],
-			[20, 5],
-			[4, 1],
-			[0, 0],
-		] as const) {
-			const p = lowered(value, 5);
-			expect(p?.overall).toBe(expected);
-			expect(p?.attack).toBe(expected);
-			expect(p?.defense).toBe(expected);
-		}
-	});
-
-	it("keeps the order and the 0..100 range on the whole scale", () => {
-		for (const tier of TIERS) {
-			const values = Array.from(
-				{ length: 101 },
-				(_, x) => lowered(x, tier)?.overall ?? -1,
-			);
-			expect(values[0]).toBe(0);
-			expect(values).toEqual([...values].sort((a, b) => a - b));
-			expect(values[100]).toBe(100 - offsets[tier]);
-		}
-	});
-
-	it("does not touch low values of tier 1", () => {
-		expect(lowered(3, 1)?.overall).toBe(3);
+describe("toScale", () => {
+	it("maps percentiles 0-100 linearly to 1-99.9 with one decimal", () => {
+		expect(toScale(0)).toBe(1);
+		expect(toScale(100)).toBe(99.9);
+		expect(toScale(25)).toBe(25.7);
+		expect(toScale(33.33)).toBe(34);
 	});
 });
 
@@ -108,6 +43,7 @@ describe("computeTierAttributes", () => {
 		minutes: 900 + i * 100,
 		ratingMinutes: 6 + i * 0.1,
 		clubPlayedMinutes: 38 * 90,
+		heightCm: 175 + i,
 		counters: {
 			goals: i,
 			penaltyScored: 0,
@@ -133,11 +69,78 @@ describe("computeTierAttributes", () => {
 		},
 	}));
 
-	it("is computeAttributes followed by applyTierOffset", () => {
+	const pct = leaguePercentiles(input);
+	const SKILLS = [
+		"finishing",
+		"shooting",
+		"passing",
+		"keyPassing",
+		"dribbling",
+		"tackling",
+		"interceptions",
+		"duels",
+		"marking",
+		"shotStopping",
+		"class",
+	] as const;
+	const offsets: Record<Tier, number> = { 1: 0, 2: 10, 3: 20, 4: 30, 5: 45 };
+
+	it("tier 1 is the league percentile on the 1-99.9 scale", () => {
+		for (const [i, r] of computeTierAttributes(input, 1).entries()) {
+			for (const id of SKILLS) {
+				expect(r.values[id]).toBe(toScale(pct[i]?.[id] ?? Number.NaN));
+			}
+			expect(r.values.discipline).toBe(toScale(pct[i]?.discipline ?? 0));
+		}
+	});
+
+	it("subtracts the offset down to the soft floor, squeezes values under it into 0..floor", () => {
 		for (const tier of TIERS) {
-			expect(computeTierAttributes(input, tier)).toEqual(
-				applyTierOffset(computeAttributes(input), tier),
-			);
+			const offset = offsets[tier];
+			for (const [i, r] of computeTierAttributes(
+				input,
+				tier,
+				offsets,
+			).entries()) {
+				for (const id of SKILLS) {
+					const x = pct[i]?.[id] ?? Number.NaN;
+					const lowered =
+						offset === 0 || x - offset >= TIER_SOFT_FLOOR
+							? x - offset
+							: (x * TIER_SOFT_FLOOR) / (offset + TIER_SOFT_FLOOR);
+					expect(lowered).toBeGreaterThanOrEqual(0);
+					expect(r.values[id]).toBe(toScale(lowered));
+				}
+			}
+		}
+	});
+
+	it("keeps the order of every shifted attribute and never leaves the scale", () => {
+		const t1 = computeTierAttributes(input, 1, offsets);
+		for (const tier of TIERS) {
+			const t = computeTierAttributes(input, tier, offsets);
+			for (const id of SKILLS) {
+				const order = t1
+					.map((r, i) => ({ a: r.values[id], b: t[i]?.values[id] ?? -1 }))
+					.sort((x, y) => x.a - y.a);
+				for (const [k, o] of order.entries()) {
+					expect(o.b).toBeGreaterThanOrEqual(1);
+					expect(o.b).toBeLessThanOrEqual(o.a);
+					if (k > 0) {
+						expect(o.b).toBeGreaterThanOrEqual(order[k - 1]?.b ?? 0);
+					}
+				}
+			}
+		}
+	});
+
+	it("does not shift discipline or injury proneness", () => {
+		const t1 = computeTierAttributes(input, 1);
+		for (const tier of TIERS) {
+			for (const [i, r] of computeTierAttributes(input, tier).entries()) {
+				expect(r.values.discipline).toBe(t1[i]?.values.discipline);
+				expect(r.values.injuryProneness).toBe(t1[i]?.values.injuryProneness);
+			}
 		}
 	});
 });

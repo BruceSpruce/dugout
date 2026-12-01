@@ -1,11 +1,8 @@
 import { describe, expect, it } from "vitest";
-import {
-	computeAttributes,
-	type PlayerAttributes,
-	type PlayerInput,
-} from "~/engine/attributes";
+import type { PlayerAttributes, PlayerInput } from "~/engine/attributes";
 import { clubStrength, spearman } from "~/engine/club-strength";
 import { FORMATIONS } from "~/engine/tactics";
+import { computeTierAttributes } from "~/engine/tier-strength";
 import {
 	clubBases,
 	generateCoach,
@@ -167,11 +164,12 @@ describe("generated strength follows the table", () => {
 						minutes: p.stats.minutes,
 						ratingMinutes: p.stats.rating,
 						clubPlayedMinutes: clubMatches * 90,
+						heightCm: p.heightCm,
 						counters: p.stats.counters,
 					});
 				}
 			});
-			const attrs = computeAttributes(inputs);
+			const attrs = computeTierAttributes(inputs, 1);
 			const byClub = new Map<number, PlayerAttributes[]>();
 			for (const a of attrs) {
 				byClub.set(a.clubId, [...(byClub.get(a.clubId) ?? []), a]);

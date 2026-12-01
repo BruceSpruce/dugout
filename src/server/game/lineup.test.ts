@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { flatValues } from "~/engine/__fixtures__/attribute-values";
 
 import type { PlayerAttributes, Position } from "~/engine/attributes";
 import { freshState } from "~/engine/player-state";
@@ -26,6 +27,8 @@ const player = (
 	goalkeeping: overall,
 	discipline: overall,
 	overall,
+	values: flatValues(overall),
+	heightCm: null,
 });
 
 // 2 GK, 7 DEF, 7 MID, 5 ATT = 21 players, ids 1..21.
