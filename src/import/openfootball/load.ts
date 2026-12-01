@@ -17,6 +17,7 @@ import {
 	loadSeasonVersions,
 	pickImportTarget,
 } from "~/server/engine-input/competition-season";
+import { GENERATED_PARAMS, resolveGeneratedParams } from "./generated-params";
 import { matchClubsByFixtures } from "./match-clubs";
 import type { NormalizedOpenSeason } from "./normalize";
 
@@ -149,6 +150,20 @@ export async function loadOpenSeason(
 			throw new Error(
 				`competition_season ${leagueApiId}/${season} not written`,
 			);
+
+		// The upsert keeps stored model params and sets them only on INSERT: fill remaining nulls
+		// from the constants (fitted values win).
+		const params = GENERATED_PARAMS[leagueApiId];
+		if (params) {
+			const resolved = resolveGeneratedParams(leagueApiId, undefined);
+			await tx
+				.update(competitionSeason)
+				.set({
+					strengthBeta: sql`coalesce(${competitionSeason.strengthBeta}, ${resolved.strengthBeta})`,
+					logBaseGoals: sql`coalesce(${competitionSeason.logBaseGoals}, ${resolved.logBaseGoals})`,
+				})
+				.where(eq(competitionSeason.id, competitionSeasonId));
+		}
 
 		const clubRes = await upsert(
 			tx,

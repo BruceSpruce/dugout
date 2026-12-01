@@ -3,7 +3,7 @@
 // league). Idempotent. A league already loaded from API-Football (PL) is only matched.
 // Makes no network calls.
 //
-// Run:   npm run open:load [-- --league en.1]   (default: all 8 leagues)
+// Run:   npm run open:load [-- --league en.1]   (default: all 10 leagues)
 // Needs: DATABASE_URL in .env.
 // Exit:  0 loaded, 1 error.
 

@@ -18,21 +18,24 @@ The game is available in English and Polish (switch in the top-right corner).
 
 - Node.js 20.6+ and npm
 - Docker (for the local PostgreSQL 18 database)
-- An [API-Football](https://www.api-football.com/) key (the free plan is enough; it allows 100 requests per day)
+- Optional: an [API-Football](https://www.api-football.com/) key for real squads (the free plan is enough; it allows 100 requests per day). Without it the game runs on generated squads.
 
 ## Setup
 
 ```bash
-cp .env.example .env              # set API_FOOTBALL_KEY; DATABASE_URL works with the script below
+cp .env.example .env              # API_FOOTBALL_KEY is optional; DATABASE_URL works with the script below
 ./start-database.sh               # starts the dugout-postgres container (answer y to generate a password)
 npm install
 npm run db:migrate
 npm run import:season -- --league 39 --season 2024   # optional: real squads for one league (needs your API key);
                                                      # repeat daily until it exits with code 0, then continue
-npm run open:load                 # clubs and fixtures of 8 leagues from openfootball, no API key needed
+npm run open:load                 # clubs and fixtures of 10 leagues from openfootball, no API key needed
 npm run squads:generate           # coaches for all clubs and generated squads for clubs without real ones
+npm run pool:generate             # non-league pool clubs of the career world (after open:load)
 npm run dev                       # http://localhost:3000
 ```
+
+Start without an API key: `npm run db:migrate`, `npm run open:load`, `npm run squads:generate`, `npm run pool:generate`, `npm run dev`. `open:load` must run before `pool:generate`. The career world is four English tiers (Premier League, Championship, League One, League Two) from openfootball, with generated squads, plus the generated pool below them.
 
 If you already have a database, back it up (`pg_dump`) before `db:migrate`.
 
@@ -57,7 +60,8 @@ You can also run it by hand: `npm run daily:fetch`.
 | --------------------------------------------------------- | ------------------------------------------------------------------ |
 | `npm run dev`                                             | Development server                                                 |
 | `npm run build` / `npm start`                             | Production build and server                                        |
-| `npm run open:load`                                       | Load clubs and fixtures of 8 leagues from openfootball             |
+| `npm run open:load`                                       | Load clubs and fixtures of 10 leagues from openfootball            |
+| `npm run pool:generate`                                   | Generate the non-league pool clubs (run after `open:load`)         |
 | `npm run squads:generate`                                 | Generate coaches and synthetic squads (clubs without a real squad) |
 | `npm run import:season -- --league <id> --season <year>`  | Download, load and check one league season                         |
 | `npm run import:fetch` / `import:load` / `import:report`  | The same import, stage by stage                                    |
@@ -80,7 +84,7 @@ Next.js 15 (App Router), tRPC 11, Drizzle ORM, PostgreSQL 18, Tailwind CSS 4, ne
 
 ## Data
 
-Clubs and fixtures of 8 leagues for 2024/25 come from [openfootball](https://github.com/openfootball/football.json) (CC0, public domain) and are included in `data/openfootball`. Player data and squads come from API-Football and are **not** included in this repository. Everyone downloads them with their own key into the local `.data/` folder and database, under API-Football's terms of use. The test fixtures in `src/import/api-football/__fixtures__/` are invented and only mimic the shape of API responses.
+Clubs and fixtures of 10 leagues for 2024/25 come from [openfootball](https://github.com/openfootball/football.json) (CC0, public domain) and are included in `data/openfootball`. Player data and squads come from API-Football and are **not** included in this repository. Everyone downloads them with their own key into the local `.data/` folder and database, under API-Football's terms of use. The test fixtures in `src/import/api-football/__fixtures__/` are invented and only mimic the shape of API responses.
 
 This is a fan project, not affiliated with any league, club or data provider.
 
