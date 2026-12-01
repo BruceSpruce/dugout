@@ -115,6 +115,7 @@ export async function loadPoolGroup(
 					name: g.name,
 					birthDate: g.birthDate,
 					nationality: g.nationality,
+					heightCm: g.heightCm,
 				})),
 				["sourceKey"],
 				{ keep: ["apiId"] },

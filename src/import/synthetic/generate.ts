@@ -3,6 +3,7 @@
 // Premier League 2024/25 player stats (players >= 900 minutes), see SQUAD_MODEL.
 
 import type { Counters, Position } from "~/engine/attributes";
+import { drawHeight } from "~/engine/height";
 import { createRng, type Rng } from "~/engine/rng";
 import { FORMATIONS, type FormationId } from "~/engine/tactics";
 import { COUNTRIES, type Country, NAME_POOLS } from "./names";
@@ -17,6 +18,8 @@ export type GeneratedPlayer = {
 	birthDate: string;
 	nationality: Country;
 	position: Position;
+	/** cm, drawn from drawHeight(position, sourceKey), outside the squad RNG stream. */
+	heightCm: number;
 	stats: { minutes: number; rating: number | null; counters: Counters };
 };
 
@@ -635,14 +638,16 @@ export function generateSquad(
 						) * 1000,
 					) / 1000
 				: null;
+		const sourceKey = `gen:${clubKey}:${season}:${idx + 1}`;
 		return {
-			sourceKey: `gen:${clubKey}:${season}:${idx + 1}`,
+			sourceKey,
 			firstName,
 			lastName,
 			name: `${firstName.charAt(0)}. ${lastName}`,
 			birthDate: birthDate(rng, season, 17, 35),
 			nationality,
 			position: d.position,
+			heightCm: drawHeight(d.position, sourceKey),
 			stats: { minutes, rating, counters },
 		};
 	});

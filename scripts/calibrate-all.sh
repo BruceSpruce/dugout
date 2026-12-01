@@ -9,6 +9,7 @@
 #                                                  the gate needs SEASONS >= 100
 #        FIT=1 bash scripts/calibrate-all.sh       also fits and saves strengthBeta/logBaseGoals per version
 #                                                  (--fit) before the report; works with SOURCE=api too
+#        MARK_READY=0 SOURCE=api bash ...           measurement only: skips --mark-ready, ready_at untouched
 # Needs: DATABASE_URL in .env, leagues loaded (import:season for PL, open:load, squads:generate;
 #        SOURCE=api also api:link-clubs and import:load per league).
 set -u
@@ -18,6 +19,7 @@ cd "$(dirname "$0")/.." || exit 1
 SEASONS="${SEASONS:-100}"
 SOURCE="${SOURCE:-generated}"
 FIT="${FIT:-}"
+MARK_READY="${MARK_READY:-1}"
 if [[ "$SOURCE" != "generated" && "$SOURCE" != "api" ]]; then
 	echo "SOURCE must be generated or api" >&2
 	exit 1
@@ -37,7 +39,8 @@ for entry in $LEAGUES; do
 		calSource=(--source api)
 		attrSource=(--source api)
 	elif [[ "$SOURCE" == "api" ]]; then
-		calSource=(--source api --mark-ready)
+		calSource=(--source api)
+		if [[ "$MARK_READY" != "0" ]]; then calSource+=(--mark-ready); fi
 		attrSource=(--source api)
 	elif [[ " $REAL_SQUADS " == *" $id "* ]]; then
 		# PL has only its api version; --fit needs an explicit source (ready_at stays untouched).

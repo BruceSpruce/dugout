@@ -217,6 +217,7 @@ export async function loadSynthetic(
 					name: g.name,
 					birthDate: g.birthDate,
 					nationality: g.nationality,
+					heightCm: g.heightCm,
 				})),
 				["sourceKey"],
 				{ keep: ["apiId"] },
