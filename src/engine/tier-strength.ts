@@ -28,6 +28,11 @@ export type Tier = 1 | 2 | 3 | 4 | 5;
  * 1↔2 32.8% (offset 0 gave 0.7%), 2↔3 25.2% (0.0%), 3↔4 27.9% (7.8%), 4↔5 27.3% (0.0%);
  * seeds 2 and 3 stay inside the target, as do 1000 seasons of seed 1 (32.7/27.0/28.4/28.6%).
  * Leagues 39-42 without promoted clubs keep passing their calibration gates (no refit).
+ *
+ * Re-measured 2026-12-01 after S-10 (offset per attribute, soft floor per attribute, then refit
+ * FIT=1 of every league): 1↔2 25.5%, 2↔3 21.8%, 3↔4 25.8%, 4↔5 38.3%. The floor now acts on each
+ * attribute, so weak lower-tier attributes lose less than the full offset. Outside the target at
+ * 2↔3 and 4↔5; accepted by the owner, values kept (context: absolute-player-attributes).
  */
 export const TIER_STRENGTH_OFFSET: Record<Tier, number> = {
 	1: 0,
