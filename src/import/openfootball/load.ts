@@ -152,9 +152,9 @@ export async function loadOpenSeason(
 			);
 
 		// The upsert keeps stored model params and sets them only on INSERT: fill remaining nulls
-		// from the constants (fitted values win).
+		// of the generated version from the constants (fitted values win; never an api version).
 		const params = GENERATED_PARAMS[leagueApiId];
-		if (params) {
+		if (params && target.squadSource === "generated") {
 			const resolved = resolveGeneratedParams(leagueApiId, undefined);
 			await tx
 				.update(competitionSeason)
