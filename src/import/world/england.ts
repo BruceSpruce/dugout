@@ -2,29 +2,7 @@
 // and two non-league pool groups with generated clubs. Pure config: no DB, no framework.
 
 import type { Tier } from "../../engine/tier-strength";
-import { OPEN_SEASON, type OpenLeague } from "../openfootball/leagues";
-
-/**
- * Leagues that exist in the database only through API-Football (no openfootball file). Kept out of
- * OPEN_LEAGUES, which drives open:load, api:link-clubs and the league order. Shape matches OpenLeague
- * (squads:generate reads country, leagueApiId, code).
- */
-export const API_ONLY_LEAGUES: OpenLeague[] = [
-	{
-		code: "api.41",
-		name: "League One",
-		leagueApiId: 41,
-		country: "England",
-		timeZone: "Europe/London",
-	},
-	{
-		code: "api.42",
-		name: "League Two",
-		leagueApiId: 42,
-		country: "England",
-		timeZone: "Europe/London",
-	},
-];
+import { OPEN_SEASON } from "../openfootball/leagues";
 
 /** Career tiers 1-4: API-Football league id per tier. */
 export const CAREER_TIERS: { tier: 1 | 2 | 3 | 4; leagueApiId: number }[] = [

@@ -24,8 +24,8 @@ const league = (code: string) => {
 };
 
 describe("OPEN_LEAGUES", () => {
-	it("has 8 leagues with names from league-queue", () => {
-		expect(OPEN_LEAGUES).toHaveLength(8);
+	it("has 10 leagues with names from league-queue", () => {
+		expect(OPEN_LEAGUES).toHaveLength(10);
 		expect(league("en.1").name).toBe("Premier League");
 		expect(league("pt.1").leagueApiId).toBe(94);
 	});
@@ -35,6 +35,8 @@ describe("normalizeOpenSeason on real files", () => {
 	const cases: [string, number, number, number, number][] = [
 		["en.1", 20, 38, 380, 0],
 		["en.2", 24, 46, 552, 5],
+		["en.3", 24, 46, 552, 0],
+		["en.4", 24, 46, 552, 0],
 		["es.1", 20, 38, 380, 0],
 		["it.1", 20, 38, 380, 0],
 		["de.1", 18, 34, 306, 0],

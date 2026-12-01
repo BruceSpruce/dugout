@@ -22,6 +22,18 @@ const BASE: Omit<OpenLeague, "name">[] = [
 		timeZone: "Europe/London",
 	},
 	{
+		code: "en.3",
+		leagueApiId: 41,
+		country: "England",
+		timeZone: "Europe/London",
+	},
+	{
+		code: "en.4",
+		leagueApiId: 42,
+		country: "England",
+		timeZone: "Europe/London",
+	},
+	{
 		code: "es.1",
 		leagueApiId: 140,
 		country: "Spain",
