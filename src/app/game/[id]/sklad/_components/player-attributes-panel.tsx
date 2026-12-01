@@ -127,7 +127,10 @@ export function PlayerAttributesPanel({
 											key={id}
 										>
 											<span>{t(id)}</span>
-											<span className="h-2 overflow-hidden rounded bg-black/40">
+											<span
+												aria-hidden="true"
+												className="h-2 overflow-hidden rounded bg-black/40"
+											>
 												<span
 													className="block h-full rounded bg-green-400"
 													style={{

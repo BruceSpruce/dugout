@@ -30,7 +30,7 @@ export const STORED_VALUE_IDS = [...ATTRIBUTE_IDS, "class"] as const;
 
 type StoredValueId = (typeof STORED_VALUE_IDS)[number];
 
-/** Rows per insert statement (21 columns: ~10k parameters, far below the 65k limit). */
+/** Rows per insert statement (24 columns: ~12k parameters, far below the 65k limit). */
 const INSERT_CHUNK = 500;
 
 /** The competitions the squads of a game come from (squadSourcesOf over its season 1). */

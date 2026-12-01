@@ -372,7 +372,7 @@ describe("league goal range in the report", () => {
 
 	it("fails the goals gate when the simulation is outside real ± 0.2", () => {
 		const r = run(-0.1);
-		expect(goalsLine(r.lines)).toMatch(/2\.[78]\d\s+3\.08\s+2\.88–3\.28 FAIL$/);
+		expect(goalsLine(r.lines)).toMatch(/2\.7\d\s+3\.08\s+2\.88–3\.28 FAIL$/);
 		expect(r.lines[r.lines.length - 1]).toMatch(/^→ FAIL \(.*goalsPerMatch/);
 	}, 15_000);
 
