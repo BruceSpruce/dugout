@@ -22,6 +22,7 @@ import {
 	uniqueIndex,
 } from "drizzle-orm/pg-core";
 
+import type { Position } from "~/engine/attributes";
 import type { GoalId, GoalOutcome } from "~/engine/board-goal";
 import type { LiveChange, LiveSetup } from "~/engine/live-match";
 import type { RedCard } from "~/engine/player-state";
@@ -489,6 +490,50 @@ export const gamePlayerState = createTable(
 	(t) => [
 		primaryKey({ columns: [t.gameId, t.playerId] }),
 		index("game_player_state_player_idx").on(t.playerId),
+	],
+);
+
+// The 18 attributes and hidden class of every player of a career's world, written when the career is
+// created (src/server/game/player-attributes.ts); the game reads squads from here. 1-99.9, one
+// decimal. club_id = the player's one club of the world, the same in every season of the game.
+export const gamePlayerAttributes = createTable(
+	"game_player_attributes",
+	{
+		gameId: integer("game_id")
+			.notNull()
+			.references(() => game.id, { onDelete: "cascade" }),
+		playerId: integer("player_id")
+			.notNull()
+			.references(() => player.id),
+		clubId: integer("club_id")
+			.notNull()
+			.references(() => club.id),
+		position: text().$type<Position>().notNull(),
+		// Minutes of the source season (input of the attributes).
+		minutes: integer().notNull(),
+		finishing: real().notNull(),
+		shooting: real().notNull(),
+		penalties: real().notNull(),
+		heading: real().notNull(),
+		passing: real().notNull(),
+		keyPassing: real("key_passing").notNull(),
+		dribbling: real().notNull(),
+		tackling: real().notNull(),
+		interceptions: real().notNull(),
+		duels: real().notNull(),
+		marking: real().notNull(),
+		shotStopping: real("shot_stopping").notNull(),
+		penaltySaving: real("penalty_saving").notNull(),
+		sweeping: real().notNull(),
+		pace: real().notNull(),
+		stamina: real().notNull(),
+		discipline: real().notNull(),
+		injuryProneness: real("injury_proneness").notNull(),
+		class: real().notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.gameId, t.playerId] }),
+		index("game_player_attributes_game_club_idx").on(t.gameId, t.clubId),
 	],
 );
 

@@ -66,6 +66,11 @@ import {
 	type LiveStatus,
 } from "../src/server/game/match-flow";
 import {
+	compareWorldAttributes,
+	computeWorldAttributes,
+	loadGameSquads,
+} from "../src/server/game/player-attributes";
+import {
 	dropStaleRowOnRoundMoved,
 	exitInTx,
 	type FinishSummary,
@@ -1123,6 +1128,17 @@ async function main(): Promise<number> {
 			short.length === 0,
 			`world clubs with >= ${MIN_SQUAD_SIZE} players: ${worldClubs.size - short.length}/${worldClubs.size}${short.length > 0 ? ` (short: ${short.join(", ")})` : ""}`,
 		);
+		// Attributes stored at the creation = recomputed now from the season stats.
+		const stored = [...(await loadGameSquads(db, id)).values()].flat();
+		const recomputed = await computeWorldAttributes(db, id);
+		const cmp = compareWorldAttributes(stored, recomputed);
+		check(
+			stored.length === recomputed.length &&
+				cmp.onlyStored === 0 &&
+				cmp.onlyComputed === 0 &&
+				cmp.differing === 0,
+			`stored attributes = recomputed: ${stored.length} stored, ${recomputed.length} recomputed, ${cmp.onlyStored} only stored, ${cmp.onlyComputed} only recomputed, ${cmp.differing} differ${cmp.example ? ` (${cmp.example})` : ""}`,
+		);
 		const [states] = await db.execute<{ n: number }>(
 			sql`select count(*)::int as n from dugout_game_player_state where game_id = ${id}`,
 		);
@@ -1211,13 +1227,14 @@ async function main(): Promise<number> {
 			console.log(rankLine(human));
 		}
 		if (!keep) {
-			// One delete cascades to the game's competitions, fixtures, results and states.
+			// One delete cascades to the game's competitions, fixtures, results, states and attributes.
 			await db.delete(schema.game).where(eq(schema.game.id, id));
 			gameId = null;
 			const [left] = await db.execute<{ n: number }>(
 				sql`select ((select count(*) from dugout_competition_season where game_id = ${id})
 						+ (select count(*) from dugout_fixture where source_key like ${`game:${id}:%`})
-						+ (select count(*) from dugout_game_result where game_id = ${id}))::int as n`,
+						+ (select count(*) from dugout_game_result where game_id = ${id})
+						+ (select count(*) from dugout_game_player_attributes where game_id = ${id}))::int as n`,
 			);
 			check(
 				left?.n === 0,

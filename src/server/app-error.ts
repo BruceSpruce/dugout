@@ -27,6 +27,7 @@ export const APP_ERROR_CODES = [
 	"clubNotInWorld",
 	"competitionNotInWorld",
 	"worldSquadTooSmall",
+	"careerAttributesMissing",
 	// match flow
 	"matchInProgress",
 	"matchNotLive",

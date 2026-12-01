@@ -1,0 +1,326 @@
+// Attributes of a career's world (dugout_game_player_attributes): computed once when the career is
+// created (snapshotWorldAttributes: squad sources of season 1, one club per player, each source at
+// its tier) and read back by the game (loadGameSquads), the aggregates rebuilt by
+// aggregateAttributes. `playerFromRow` / `attributeRow` are pure; the rest is thin SQL.
+
+import { and, eq, sql } from "drizzle-orm";
+
+import {
+	ATTRIBUTE_IDS,
+	aggregateAttributes,
+	type PlayerAttributes,
+	type PlayerAttributeValues,
+	type Position,
+	round1,
+} from "~/engine/attributes";
+import { computeTierAttributes } from "~/engine/tier-strength";
+import { AppError } from "~/server/app-error";
+import { gamePlayerAttributes, player } from "~/server/db/schema";
+import type { DbOrTx } from "~/server/db/types";
+import { loadAttributesInput } from "~/server/engine-input/attributes-input";
+import {
+	POOL_TIER,
+	type SquadSourceCompetition,
+	squadSourcesOf,
+	worldSquads,
+} from "./world";
+
+/** The 18 attributes and class, in the order of the stored columns. */
+export const STORED_VALUE_IDS = [...ATTRIBUTE_IDS, "class"] as const;
+
+type StoredValueId = (typeof STORED_VALUE_IDS)[number];
+
+/** Rows per insert statement (21 columns: ~10k parameters, far below the 65k limit). */
+const INSERT_CHUNK = 500;
+
+/** The competitions the squads of a game come from (squadSourcesOf over its season 1). */
+export async function loadSquadSources(
+	db: DbOrTx,
+	gameId: number,
+): Promise<SquadSourceCompetition[]> {
+	const rows = await db.execute<{
+		season_no: number;
+		stage: string;
+		owner_game_id: number | null;
+		competition_season_id: number;
+		league_api_id: number;
+	}>(
+		sql`select gc.season_no, gc.stage, cs.game_id as owner_game_id, gc.competition_season_id,
+				cs.league_api_id
+			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
+			where gc.game_id = ${gameId} and gc.season_no = 1`,
+	);
+	return squadSourcesOf(
+		rows.map((r) => ({
+			seasonNo: r.season_no,
+			stage: r.stage,
+			ownerGameId: r.owner_game_id,
+			competitionSeasonId: r.competition_season_id,
+			leagueApiId: r.league_api_id,
+		})),
+	);
+}
+
+/**
+ * One club per player of the career's world (worldSquads over every squad row of the squad source
+ * competitions: minutes and minute-weighted rating of that competition season, its tier); the same
+ * in every season of the game. Throws with the club's name when a world club keeps fewer than 11
+ * players.
+ */
+export async function loadWorldClubOf(
+	db: DbOrTx,
+	sources: SquadSourceCompetition[],
+): Promise<Map<number, number>> {
+	if (sources.length === 0) return new Map();
+	const tierOf = new Map(sources.map((s) => [s.competitionSeasonId, s.tier]));
+	const ids = sql.join(
+		sources.map((s) => sql`${s.competitionSeasonId}`),
+		sql`, `,
+	);
+	const rows = await db.execute<{
+		competition_season_id: number;
+		player_id: number;
+		club_id: number;
+		minutes: number;
+		rating: number | null;
+	}>(
+		sql`select m.competition_season_id, m.player_id, m.club_id,
+				coalesce(sum(s.minutes), 0)::int as minutes,
+				(sum(s.rating * s.minutes) filter (where s.rating is not null and s.minutes > 0)
+					/ nullif(sum(s.minutes) filter (where s.rating is not null and s.minutes > 0), 0))::float8
+					as rating
+			from dugout_squad_member m
+			left join dugout_player_season_stats s
+				on s.competition_season_id = m.competition_season_id and s.player_id = m.player_id
+			where m.competition_season_id in (${ids})
+			group by m.competition_season_id, m.player_id, m.club_id`,
+	);
+	const clubs = await db.execute<{ club_id: number; name: string }>(
+		sql`select c.id as club_id, c.name from dugout_club c
+			where c.id in (
+				select home_club_id from dugout_fixture where competition_season_id in (${ids})
+				union
+				select away_club_id from dugout_fixture where competition_season_id in (${ids})
+			)`,
+	);
+	return worldSquads(
+		rows.map((r) => ({
+			playerId: r.player_id,
+			clubId: r.club_id,
+			tier: tierOf.get(r.competition_season_id) ?? POOL_TIER,
+			minutes: Number(r.minutes),
+			rating: r.rating === null ? null : Number(r.rating),
+		})),
+		clubs.map((c) => ({ clubId: c.club_id, name: c.name })),
+	);
+}
+
+/**
+ * Attributes of every player of the career's world, computed from the season stats: each squad
+ * source competition at its tier (computeTierAttributes), each player in his one club
+ * (loadWorldClubOf, with its `worldSquadTooSmall`), once (the first source by tier keeps him).
+ * What snapshotWorldAttributes stores and career:smoke recomputes.
+ */
+export async function computeWorldAttributes(
+	db: DbOrTx,
+	gameId: number,
+): Promise<PlayerAttributes[]> {
+	const sources = await loadSquadSources(db, gameId);
+	const clubOf = await loadWorldClubOf(db, sources);
+	const seen = new Set<number>();
+	const out: PlayerAttributes[] = [];
+	for (const s of sources) {
+		const attrs = await loadAttributesInput(db, s.competitionSeasonId);
+		if (!attrs) {
+			// game_competition references the row, so it cannot be missing.
+			throw new Error(
+				`player-attributes: no competition season ${s.competitionSeasonId}`,
+			);
+		}
+		for (const p of computeTierAttributes(attrs.players, s.tier)) {
+			if (clubOf.get(p.playerId) !== p.clubId || seen.has(p.playerId)) continue;
+			seen.add(p.playerId);
+			out.push(p);
+		}
+	}
+	return out;
+}
+
+export type GamePlayerAttributesRow = typeof gamePlayerAttributes.$inferInsert;
+
+/** The stored row of one player (aggregates and name are not stored: rebuilt on read). */
+export function attributeRow(
+	gameId: number,
+	p: PlayerAttributes,
+): GamePlayerAttributesRow {
+	const row: GamePlayerAttributesRow = {
+		gameId,
+		playerId: p.playerId,
+		clubId: p.clubId,
+		position: p.position,
+		minutes: p.minutes,
+		...p.values,
+	};
+	return row;
+}
+
+/** A stored row as read back, joined with the player's name and height. */
+export type StoredAttributesRow = {
+	playerId: number;
+	name: string;
+	clubId: number;
+	position: Position;
+	minutes: number;
+	heightCm: number | null;
+} & Record<StoredValueId, number>;
+
+/**
+ * PlayerAttributes of a stored row. The columns are float4: every value is rounded back to one
+ * decimal, which gives exactly the double the engine computed (its values are round1 results), so
+ * the aggregates equal the ones computeTierAttributes returned.
+ */
+export function playerFromRow(row: StoredAttributesRow): PlayerAttributes {
+	const values = Object.fromEntries(
+		STORED_VALUE_IDS.map((id) => [id, round1(Number(row[id]))]),
+	) as PlayerAttributeValues;
+	return {
+		playerId: row.playerId,
+		name: row.name,
+		clubId: row.clubId,
+		position: row.position,
+		minutes: row.minutes,
+		...aggregateAttributes(values, row.position),
+		values,
+		heightCm: row.heightCm,
+	};
+}
+
+/** Squad order: overall descending, then player id. */
+export const bySquadOrder = (a: PlayerAttributes, b: PlayerAttributes) =>
+	b.overall - a.overall || a.playerId - b.playerId;
+
+/**
+ * Computes the world's attributes (computeWorldAttributes) and stores them for the game, in
+ * chunks; returns the number of rows written. Run once, in the career's creating transaction.
+ */
+export async function snapshotWorldAttributes(
+	tx: DbOrTx,
+	gameId: number,
+): Promise<number> {
+	const players = await computeWorldAttributes(tx, gameId);
+	const rows = players.map((p) => attributeRow(gameId, p));
+	for (let i = 0; i < rows.length; i += INSERT_CHUNK) {
+		await tx
+			.insert(gamePlayerAttributes)
+			.values(rows.slice(i, i + INSERT_CHUNK));
+	}
+	return rows.length;
+}
+
+/**
+ * Squads of a game from its stored attributes, by club (of one club with `clubId`), each in
+ * bySquadOrder. AppError `careerAttributesMissing` when the game has no stored attributes (a
+ * career created before they were stored); an unknown club just has no squad.
+ */
+export async function loadGameSquads(
+	db: DbOrTx,
+	gameId: number,
+	clubId?: number,
+): Promise<Map<number, PlayerAttributes[]>> {
+	const t = gamePlayerAttributes;
+	const valueColumns = Object.fromEntries(
+		STORED_VALUE_IDS.map((id) => [id, t[id]]),
+	) as { [K in StoredValueId]: (typeof t)[K] };
+	const rows: StoredAttributesRow[] = await db
+		.select({
+			playerId: t.playerId,
+			name: player.name,
+			clubId: t.clubId,
+			position: t.position,
+			minutes: t.minutes,
+			heightCm: player.heightCm,
+			...valueColumns,
+		})
+		.from(t)
+		.innerJoin(player, eq(player.id, t.playerId))
+		.where(
+			clubId === undefined
+				? eq(t.gameId, gameId)
+				: and(eq(t.gameId, gameId), eq(t.clubId, clubId)),
+		);
+	if (rows.length === 0) {
+		const any =
+			clubId === undefined
+				? []
+				: await db
+						.select({ playerId: t.playerId })
+						.from(t)
+						.where(eq(t.gameId, gameId))
+						.limit(1);
+		if (any.length === 0) {
+			throw new AppError("careerAttributesMissing", { gameId });
+		}
+	}
+	const squads = new Map<number, PlayerAttributes[]>();
+	for (const r of rows) {
+		const p = playerFromRow(r);
+		const list = squads.get(p.clubId);
+		if (list) list.push(p);
+		else squads.set(p.clubId, [p]);
+	}
+	for (const list of squads.values()) list.sort(bySquadOrder);
+	return squads;
+}
+
+/** Fields of a player compared between stored and recomputed attributes. */
+const COMPARED = [
+	"clubId",
+	"position",
+	"minutes",
+	...STORED_VALUE_IDS,
+	"attack",
+	"creativity",
+	"defense",
+	"goalkeeping",
+	"overall",
+] as const;
+
+/**
+ * Stored against recomputed attributes of a world: players only stored / only recomputed, and
+ * players with a field that differs (the 19 values, club, position, minutes, aggregates; the
+ * discipline aggregate is the discipline value), with
+ * the first difference as an example.
+ */
+export function compareWorldAttributes(
+	stored: PlayerAttributes[],
+	computed: PlayerAttributes[],
+): {
+	onlyStored: number;
+	onlyComputed: number;
+	differing: number;
+	example: string | null;
+} {
+	const byId = new Map(computed.map((p) => [p.playerId, p]));
+	const field = (p: PlayerAttributes, f: (typeof COMPARED)[number]) =>
+		f in p.values
+			? p.values[f as StoredValueId]
+			: p[f as keyof PlayerAttributes];
+	let onlyStored = 0;
+	let differing = 0;
+	let example: string | null = null;
+	for (const s of stored) {
+		const c = byId.get(s.playerId);
+		if (!c) {
+			onlyStored++;
+			continue;
+		}
+		byId.delete(s.playerId);
+		const diff = COMPARED.find((f) => field(s, f) !== field(c, f));
+		if (diff !== undefined) {
+			differing++;
+			example ??= `player ${s.playerId} ${diff}: stored ${String(field(s, diff))}, computed ${String(field(c, diff))}`;
+		}
+	}
+	return { onlyStored, onlyComputed: byId.size, differing, example };
+}

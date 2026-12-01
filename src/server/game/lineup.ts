@@ -1,6 +1,6 @@
 // Lineup logic for the squad screen: `validateLineup`, `aiProposal` and the availability helpers
-// are pure; `loadClubSquad` / `loadPlayerStates` are the thin DB layer (attributes of the human's
-// club from its squad source of season 1, stored player state of the game).
+// are pure; `loadClubSquad` / `loadPlayerStates` are the thin DB layer (stored attributes of the
+// human's club, stored player state of the game).
 
 import { sql } from "drizzle-orm";
 
@@ -17,11 +17,10 @@ import {
 	type FormationId,
 	type Style,
 } from "~/engine/tactics";
-import { computeTierAttributes } from "~/engine/tier-strength";
 import type { Db } from "~/import/api-football/load";
 import { type AppErrorData, appError } from "~/server/app-error";
-import { loadAttributesInput } from "~/server/engine-input/attributes-input";
-import { loadCareer, loadSquadSources, loadWorldClubOf } from "./load-career";
+import { loadCareer } from "./load-career";
+import { loadGameSquads } from "./player-attributes";
 
 export const FORMATION_IDS = Object.keys(FORMATIONS) as [
 	FormationId,
@@ -263,7 +262,12 @@ export async function loadPlayerStates(
 	);
 }
 
-/** Null when the game does not exist or the human's club has no squad source. */
+/**
+ * The human's club squad from the career's stored attributes (loadGameSquads: the players the
+ * world gave the club in season 1, so it stays complete after a promotion or relegation). Null
+ * when the game does not exist or the club has no stored players; AppError
+ * `careerAttributesMissing` when the game has no stored attributes.
+ */
 export async function loadClubSquad(
 	db: Db,
 	gameId: number,
@@ -275,28 +279,8 @@ export async function loadClubSquad(
 	const career = await loadCareer(db, gameId);
 	if (!career) return null;
 	const { clubId } = career.human;
-	const sources = await loadSquadSources(db, gameId);
-	// Each player belongs to one club of the world (the same rule as the round start).
-	const clubOf = await loadWorldClubOf(db, sources);
-	// Only the sources with the club's players (the league it played in season 1), so the squad
-	// stays complete after a promotion or relegation.
-	const own = await db.execute<{ competition_season_id: number }>(
-		sql`select distinct competition_season_id from dugout_squad_member
-			where club_id = ${clubId}`,
-	);
-	const ownIds = new Set(own.map((r) => r.competition_season_id));
-	const ownSources = sources.filter((s) => ownIds.has(s.competitionSeasonId));
-	if (ownSources.length === 0) return null;
-	const squad: PlayerAttributes[] = [];
-	for (const s of ownSources) {
-		const input = await loadAttributesInput(db, s.competitionSeasonId);
-		if (!input) return null;
-		squad.push(
-			...computeTierAttributes(input.players, s.tier).filter(
-				(p) => p.clubId === clubId && clubOf.get(p.playerId) === clubId,
-			),
-		);
-	}
+	const squad = (await loadGameSquads(db, gameId, clubId)).get(clubId);
+	if (!squad || squad.length === 0) return null;
 	return {
 		game: { clubId, currentRound: career.step },
 		squad,

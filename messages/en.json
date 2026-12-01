@@ -103,6 +103,7 @@
 		"clubNotInWorld": "This club does not play in the career world leagues (tiers 1–4).",
 		"competitionNotInWorld": "This competition is not part of this career's world.",
 		"worldSquadTooSmall": "Club {club} has only {players} players after assigning players to the world's clubs (needs {min}) — fix that league's import.",
+		"careerAttributesMissing": "This career has no stored player attributes (it was created with an older version of the game) — start a new career.",
 		"noMatchToFinish": "There is no match to finish (no match is live or it has not ended yet).",
 		"matchInProgress": "A match is already in progress.",
 		"matchNotLive": "No match is in progress.",

@@ -5,16 +5,15 @@
 import { inArray, sql } from "drizzle-orm";
 
 import type { PlayerAttributes } from "~/engine/attributes";
-import { computeTierAttributes } from "~/engine/tier-strength";
 import type { Db } from "~/import/api-football/load";
 import { AppError, type AppErrorData, appError } from "~/server/app-error";
 import { coach, game, gameCoach, gameCompetition } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
-import { loadAttributesInput } from "~/server/engine-input/attributes-input";
 import { assignSeasonGoals, squadMinutes } from "./coach-goals";
 import { seedCoachPoints } from "./coach-ranking";
 import { loadLeagueAggregates } from "./leagues";
 import { loadSeasonClubs } from "./load-round-screen";
+import { loadGameSquads, snapshotWorldAttributes } from "./player-attributes";
 import {
 	buildWorld,
 	type CareerStage,
@@ -22,11 +21,8 @@ import {
 	coachSeats,
 	POOL_TIER,
 	pickRandomClub,
-	type SquadSourceCompetition,
 	START_TIER,
-	squadSourcesOf,
 	type WorldCompetition,
-	worldSquads,
 } from "./world";
 
 export type CareerCompetition = {
@@ -137,117 +133,16 @@ export async function loadTotalRounds(
 	return rows[0]?.total_rounds ?? null;
 }
 
-/** The competitions the squads of a game come from (squadSourcesOf over its season 1). */
-export async function loadSquadSources(
-	db: DbOrTx,
-	gameId: number,
-): Promise<SquadSourceCompetition[]> {
-	const rows = await db.execute<{
-		season_no: number;
-		stage: string;
-		owner_game_id: number | null;
-		competition_season_id: number;
-		league_api_id: number;
-	}>(
-		sql`select gc.season_no, gc.stage, cs.game_id as owner_game_id, gc.competition_season_id,
-				cs.league_api_id
-			from dugout_game_competition gc
-			join dugout_competition_season cs on cs.id = gc.competition_season_id
-			where gc.game_id = ${gameId} and gc.season_no = 1`,
-	);
-	return squadSourcesOf(
-		rows.map((r) => ({
-			seasonNo: r.season_no,
-			stage: r.stage,
-			ownerGameId: r.owner_game_id,
-			competitionSeasonId: r.competition_season_id,
-			leagueApiId: r.league_api_id,
-		})),
-	);
-}
-
 /**
- * One club per player of the career's world (worldSquads over every squad row of the squad source
- * competitions: minutes and minute-weighted rating of that competition season, its tier); the same
- * in every season of the game. Throws with the club's name when a world club keeps fewer than 11
- * players.
- */
-export async function loadWorldClubOf(
-	db: DbOrTx,
-	sources: SquadSourceCompetition[],
-): Promise<Map<number, number>> {
-	if (sources.length === 0) return new Map();
-	const tierOf = new Map(sources.map((s) => [s.competitionSeasonId, s.tier]));
-	const ids = sql.join(
-		sources.map((s) => sql`${s.competitionSeasonId}`),
-		sql`, `,
-	);
-	const rows = await db.execute<{
-		competition_season_id: number;
-		player_id: number;
-		club_id: number;
-		minutes: number;
-		rating: number | null;
-	}>(
-		sql`select m.competition_season_id, m.player_id, m.club_id,
-				coalesce(sum(s.minutes), 0)::int as minutes,
-				(sum(s.rating * s.minutes) filter (where s.rating is not null and s.minutes > 0)
-					/ nullif(sum(s.minutes) filter (where s.rating is not null and s.minutes > 0), 0))::float8
-					as rating
-			from dugout_squad_member m
-			left join dugout_player_season_stats s
-				on s.competition_season_id = m.competition_season_id and s.player_id = m.player_id
-			where m.competition_season_id in (${ids})
-			group by m.competition_season_id, m.player_id, m.club_id`,
-	);
-	const clubs = await db.execute<{ club_id: number; name: string }>(
-		sql`select c.id as club_id, c.name from dugout_club c
-			where c.id in (
-				select home_club_id from dugout_fixture where competition_season_id in (${ids})
-				union
-				select away_club_id from dugout_fixture where competition_season_id in (${ids})
-			)`,
-	);
-	return worldSquads(
-		rows.map((r) => ({
-			playerId: r.player_id,
-			clubId: r.club_id,
-			tier: tierOf.get(r.competition_season_id) ?? POOL_TIER,
-			minutes: Number(r.minutes),
-			rating: r.rating === null ? null : Number(r.rating),
-		})),
-		clubs.map((c) => ({ clubId: c.club_id, name: c.name })),
-	);
-}
-
-/**
- * Squad of every club of the career's world with its attributes on the career-wide scale
- * (computeTierAttributes per squad source competition, at its tier), each player in one club
- * (loadWorldClubOf, with its `worldSquadTooSmall`); the same in every season of the game.
+ * Squad of every club of the career's world with its attributes on the career-wide scale, as
+ * stored when the career was created (loadGameSquads: one club per player, overall descending);
+ * the same in every season of the game. AppError `careerAttributesMissing` without stored rows.
  */
 export async function loadWorldSquads(
 	db: DbOrTx,
 	gameId: number,
 ): Promise<Map<number, PlayerAttributes[]>> {
-	const sources = await loadSquadSources(db, gameId);
-	const clubOf = await loadWorldClubOf(db, sources);
-	const squads = new Map<number, PlayerAttributes[]>();
-	for (const s of sources) {
-		const attrs = await loadAttributesInput(db, s.competitionSeasonId);
-		if (!attrs) {
-			// game_competition references the row, so it cannot be missing.
-			throw new Error(
-				`load-career: no competition season ${s.competitionSeasonId}`,
-			);
-		}
-		for (const p of computeTierAttributes(attrs.players, s.tier)) {
-			if (clubOf.get(p.playerId) !== p.clubId) continue;
-			const list = squads.get(p.clubId);
-			if (list) list.push(p);
-			else squads.set(p.clubId, [p]);
-		}
-	}
-	return squads;
+	return loadGameSquads(db, gameId);
 }
 
 export type CareerListItem = {
@@ -373,7 +268,8 @@ export async function loadWorldClubs(
 /**
  * Creates a career in one transaction: the game, the world of season 1 (game_competition), a
  * coaching seat for every club of the world, the human's at `clubId` (a club of tiers 1-4) or at a
- * random League Two club, the seats' start points and ranking and their goals of season 1.
+ * random League Two club, the attributes of the world's players (dugout_game_player_attributes),
+ * the seats' start points and ranking and their goals of season 1.
  * `clubNotInWorld` for a club outside tiers 1-4, `worldSquadTooSmall` when a club of the world
  * keeps fewer than 11 players after the world's player assignment.
  */
@@ -428,8 +324,10 @@ export async function createCareer(
 			await tx
 				.insert(gameCoach)
 				.values(seats.map((s) => ({ gameId: created.id, ...s })));
-			// Every club of the world keeps >= 11 players after the world's player assignment, or
-			// the career would fail at its first start; worldSquadTooSmall rolls the creation back.
+			// The world's attributes, stored once. Every club of the world keeps >= 11 players after
+			// the world's player assignment, or the career would fail at its first start;
+			// worldSquadTooSmall rolls the creation back.
+			await snapshotWorldAttributes(tx, created.id);
 			const squads = await loadWorldSquads(tx, created.id);
 			const places = await seedCoachPoints(tx, created.id);
 			await assignSeasonGoals(tx, created.id, 1, {
