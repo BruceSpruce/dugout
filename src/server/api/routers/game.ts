@@ -1,6 +1,11 @@
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import {
+	ATTRIBUTE_IDS,
+	type AttributeId,
+	type PlayerAttributeValues,
+} from "~/engine/attributes";
 import { bestElevenFor, teamRatings } from "~/engine/tactics";
 import { LOCALE_COOKIE, resolveLocale } from "~/i18n/locale";
 import {
@@ -80,6 +85,15 @@ function defaultCoachName(headers: Headers): string {
 		.find(([k]) => k === LOCALE_COOKIE)?.[1];
 	const locale = resolveLocale(cookie, headers.get("accept-language"));
 	return (locale === "pl" ? pl : en).career.defaultCoachName;
+}
+
+/** The 18 attributes without the hidden class. */
+function visibleValues(
+	values: PlayerAttributeValues,
+): Record<AttributeId, number> {
+	return Object.fromEntries(
+		ATTRIBUTE_IDS.map((id) => [id, values[id]]),
+	) as Record<AttributeId, number>;
 }
 
 export const gameRouter = createTRPCRouter({
@@ -354,9 +368,16 @@ export const gameRouter = createTRPCRouter({
 			);
 			return {
 				// Base attributes plus `status` (kickoff fitness, injury / ban matches, availability).
-				squad: [...round.withStatus].sort(
-					(a, b) => (order.get(a.playerId) ?? 0) - (order.get(b.playerId) ?? 0),
-				),
+				// `values` carries the 18 attributes only: the class stays hidden from the client.
+				squad: [...round.withStatus]
+					.sort(
+						(a, b) =>
+							(order.get(a.playerId) ?? 0) - (order.get(b.playerId) ?? 0),
+					)
+					.map(({ values, ...p }) => ({
+						...p,
+						values: visibleValues(values),
+					})),
 				saved: saved ?? null,
 				proposal: aiProposal(round.available, "4-4-2"),
 			};

@@ -170,6 +170,36 @@
 			"bench": "bench"
 		}
 	},
+	"attributes": {
+		"title": "Attributes: {name}",
+		"close": "Close",
+		"show": "Show attributes: {name}",
+		"group": {
+			"attack": "Attack",
+			"creativity": "Creativity",
+			"defense": "Defence",
+			"goalkeeping": "Goalkeeping",
+			"physical": "Physical & character"
+		},
+		"finishing": "Finishing",
+		"shooting": "Shooting",
+		"penalties": "Penalties",
+		"heading": "Heading",
+		"passing": "Passing",
+		"keyPassing": "Key passing",
+		"dribbling": "Dribbling",
+		"tackling": "Tackling",
+		"interceptions": "Interceptions",
+		"duels": "Duels",
+		"marking": "Marking",
+		"shotStopping": "Shot stopping",
+		"penaltySaving": "Penalty saving",
+		"sweeping": "Sweeping",
+		"pace": "Pace",
+		"stamina": "Stamina",
+		"discipline": "Discipline",
+		"injuryProneness": "Injury proneness"
+	},
 	"labels": {
 		"style": {
 			"attacking": "attacking",

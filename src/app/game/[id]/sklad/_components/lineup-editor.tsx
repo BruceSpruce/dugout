@@ -3,7 +3,11 @@
 import { useFormatter, useTranslations } from "next-intl";
 import { useMemo, useRef, useState } from "react";
 
-import type { PlayerAttributes, Position } from "~/engine/attributes";
+import type {
+	AttributeId,
+	PlayerAttributes,
+	Position,
+} from "~/engine/attributes";
 import {
 	FORMATIONS,
 	type FormationId,
@@ -16,6 +20,7 @@ import {
 import { errorText } from "~/i18n/error-text";
 import { isStyle, POSITION_IDS, STYLE_IDS } from "~/i18n/labels";
 import { api } from "~/trpc/react";
+import { PlayerAttributesPanel } from "./player-attributes-panel";
 
 type PlayerStatus = {
 	fitness: number;
@@ -26,7 +31,11 @@ type PlayerStatus = {
 	effectiveOverall: number;
 };
 
-type SquadPlayer = PlayerAttributes & { status: PlayerStatus };
+/** The server sends the 18 attributes only; the hidden class never reaches the client. */
+type SquadPlayer = Omit<PlayerAttributes, "values"> & {
+	values: Record<AttributeId, number>;
+	status: PlayerStatus;
+};
 
 type Lineup = {
 	formation: string;
@@ -142,9 +151,11 @@ export function LineupEditor({
 		padBench(initial.bench),
 	);
 	const [busy, setBusy] = useState(false);
+	const [detailId, setDetailId] = useState<number | null>(null);
 	const t = useTranslations();
 	const tLineup = useTranslations("lineup");
 	const tl = useTranslations("labels");
+	const tAttr = useTranslations("attributes");
 	const format = useFormatter();
 	/** Rating with one decimal in the player's language. */
 	const fmt = (x: number) =>
@@ -166,9 +177,13 @@ export function LineupEditor({
 		[squad],
 	);
 
+	const detail = detailId === null ? undefined : byId.get(detailId);
+
 	const slots: Slot[] = FORMATIONS[formation].map((role, i) => ({
 		role,
-		player: byId.get(starters[i] ?? -1) ?? null,
+		// teamRatings reads only the aggregates, which the client copy has; `values` is trimmed.
+		player:
+			(byId.get(starters[i] ?? -1) as PlayerAttributes | undefined) ?? null,
 	}));
 	const ratings = teamRatings(slots, { formation, style });
 
@@ -480,31 +495,44 @@ export function LineupEditor({
 												: "border-t border-white/10"
 										} ${p.status.available ? "" : "text-red-300/80"}`}
 										key={p.playerId}
+										onClick={() => setDetailId(p.playerId)}
 									>
 										<td className="py-1 pr-2">
 											{tl(`position.${p.position}`)}
 										</td>
-										<td className="py-1 pr-2">{p.name}</td>
+										<td className="py-1 pr-2">
+											<button
+												aria-label={tAttr("show", { name: p.name })}
+												className="text-left hover:underline"
+												onClick={(e) => {
+													e.stopPropagation();
+													setDetailId(p.playerId);
+												}}
+												type="button"
+											>
+												{p.name}
+											</button>
+										</td>
 										<td className="py-1 pr-2 text-right tabular-nums">
 											{p.minutes}
 										</td>
 										<td className="py-1 pr-2 text-right tabular-nums">
-											{p.attack}
+											{fmt(p.attack)}
 										</td>
 										<td className="py-1 pr-2 text-right tabular-nums">
-											{p.creativity}
+											{fmt(p.creativity)}
 										</td>
 										<td className="py-1 pr-2 text-right tabular-nums">
-											{p.defense}
+											{fmt(p.defense)}
 										</td>
 										<td className="py-1 pr-2 text-right tabular-nums">
-											{p.goalkeeping}
+											{fmt(p.goalkeeping)}
 										</td>
 										<td className="py-1 pr-2 text-right tabular-nums">
-											{p.discipline}
+											{fmt(p.discipline)}
 										</td>
 										<td className="py-1 pr-2 text-right font-bold tabular-nums">
-											{p.overall}
+											{fmt(p.overall)}
 										</td>
 										<td className="py-1 pr-2 text-right tabular-nums">
 											{Math.round(p.status.fitness)}%
@@ -527,6 +555,14 @@ export function LineupEditor({
 					</table>
 				</div>
 			</section>
+			{detail ? (
+				<PlayerAttributesPanel
+					name={detail.name}
+					onClose={() => setDetailId(null)}
+					position={detail.position}
+					values={detail.values}
+				/>
+			) : null}
 		</div>
 	);
 }

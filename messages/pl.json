@@ -170,6 +170,36 @@
 			"bench": "ławka"
 		}
 	},
+	"attributes": {
+		"title": "Atrybuty: {name}",
+		"close": "Zamknij",
+		"show": "Pokaż atrybuty: {name}",
+		"group": {
+			"attack": "Atak",
+			"creativity": "Kreacja",
+			"defense": "Obrona",
+			"goalkeeping": "Bramkarz",
+			"physical": "Fizyczne i charakter"
+		},
+		"finishing": "Wykończenie",
+		"shooting": "Strzał",
+		"penalties": "Rzuty karne",
+		"heading": "Gra głową",
+		"passing": "Podanie",
+		"keyPassing": "Kluczowe podanie",
+		"dribbling": "Drybling",
+		"tackling": "Odbiór",
+		"interceptions": "Przechwyt",
+		"duels": "Pojedynki",
+		"marking": "Krycie",
+		"shotStopping": "Obrona strzałów",
+		"penaltySaving": "Obrona karnych",
+		"sweeping": "Wyjścia",
+		"pace": "Szybkość",
+		"stamina": "Wytrzymałość",
+		"discipline": "Dyscyplina",
+		"injuryProneness": "Podatność na kontuzje"
+	},
 	"labels": {
 		"style": {
 			"attacking": "ofensywny",
