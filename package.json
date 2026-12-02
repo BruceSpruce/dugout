@@ -16,6 +16,7 @@
 		"check:write": "biome check --write .",
 		"daily:fetch": "tsx --env-file=.env scripts/daily-fetch.ts",
 		"daily:install": "bash scripts/systemd/install.sh",
+		"data:import": "tsx --env-file=.env scripts/data-import.ts",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "drizzle-kit migrate",
 		"db:push": "drizzle-kit push",
