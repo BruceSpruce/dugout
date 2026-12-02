@@ -681,11 +681,13 @@ describe("wystepy (board-objective p2)", () => {
 			if (!r.ok) throw new Error(r.error.code);
 			const own = r.appearances.filter((a) => a.fixtureId === row.fixtureId);
 			expect(own).toEqual(
-				full.outcome?.players.map(({ state: _state, stats: _stats, ...p }) => ({
-					...p,
-					fixtureId: row.fixtureId,
-					step: row.round,
-				})),
+				full.outcome?.players.map(
+					({ state: _state, stats: _stats, rating: _rating, ...p }) => ({
+						...p,
+						fixtureId: row.fixtureId,
+						step: row.round,
+					}),
+				),
 			);
 			for (const clubId of [OWN, 2]) {
 				expect(minutesOf(own.filter((a) => a.clubId === clubId))).toBe(11 * 90);

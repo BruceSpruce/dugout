@@ -28,6 +28,7 @@ import {
 	type StatCounters,
 	statsOf,
 } from "./match-events";
+import { matchRating } from "./match-rating";
 import { penaltyShootout, type Shootout } from "./penalties";
 import {
 	applyLiveOutcome,
@@ -303,6 +304,8 @@ export type LivePlayerOutcome = {
 	injured: number;
 	state: PlayerState;
 	stats: PlayerMatchStats;
+	/** Match rating (3.0-10.0, one decimal), null below 10 minutes of the 90. */
+	rating: number | null;
 };
 
 export type LiveOutcome = {
@@ -342,6 +345,11 @@ export type LiveResult = {
 		away: PlayerMatchStats;
 		players: Record<number, PlayerMatchStats>;
 	};
+	/**
+	 * Rating so far of every player who has been on the pitch (also after he left it); null below 10
+	 * minutes of the 90. The result of the match counts only when `finished`.
+	 */
+	ratings: Record<number, number | null>;
 	outcome?: LiveOutcome;
 };
 
@@ -1112,14 +1120,48 @@ class Replay {
 		return { home: statsOf(sums.home), away: statsOf(sums.away), players };
 	}
 
-	outcome(stats: LiveResult["stats"]): LiveOutcome {
-		const result = (side: Side) => {
-			// A match decided on penalties counts as a draw for the form.
-			if (this.shootout) return "draw";
-			const own = this.score[side];
-			const other = this.score[side === "home" ? "away" : "home"];
-			return own > other ? "win" : own === other ? "draw" : "loss";
-		};
+	private result(side: Side): "win" | "draw" | "loss" {
+		// A match decided on penalties counts as a draw for the form.
+		if (this.shootout) return "draw";
+		const own = this.score[side];
+		const other = this.score[side === "home" ? "away" : "home"];
+		return own > other ? "win" : own === other ? "draw" : "loss";
+	}
+
+	/** Ratings at the replayed minute, from the counters and the goals of the timeline. */
+	playerRatings(stats: LiveResult["stats"]): LiveResult["ratings"] {
+		const finished = this.minute >= this.end;
+		const goals: Record<Side, number[]> = { home: [], away: [] };
+		for (const e of this.events) {
+			if (e.kind === "goal" && e.side) goals[e.side].push(e.minute);
+		}
+		const ratings: LiveResult["ratings"] = {};
+		for (const [playerId, { entry, exit }] of this.logs) {
+			const player = this.players.get(playerId);
+			const own = stats.players[playerId];
+			if (!player || !own) continue;
+			const side: Side =
+				this.clubOf.get(playerId) === this.setup.home.clubId ? "home" : "away";
+			const last = exit ?? this.minute;
+			// The goals of a minute come before its cards, injuries and substitutions.
+			const conceded = goals[side === "home" ? "away" : "home"].filter(
+				(m) => m > entry && m <= last,
+			).length;
+			ratings[playerId] = matchRating({
+				stats: own,
+				position: player.position,
+				regularMinutes: Math.min(last, FULL_TIME) - entry,
+				result: finished ? this.result(side) : null,
+				conceded,
+			});
+		}
+		return ratings;
+	}
+
+	outcome(
+		stats: LiveResult["stats"],
+		ratings: LiveResult["ratings"],
+	): LiveOutcome {
 		const players: LivePlayerOutcome[] = [];
 		const played: number[] = [];
 		for (const team of [this.setup.home, this.setup.away]) {
@@ -1151,8 +1193,9 @@ class Replay {
 					yellow: log.yellow,
 					red: log.red,
 					injured: log.injured,
-					state: updateForm(after, result(side), this.model.state),
+					state: updateForm(after, this.result(side), this.model.state),
 					stats: stats.players[p.playerId] ?? statsOf(newCounters()),
+					rating: ratings[p.playerId] ?? null,
 				});
 				played.push(p.playerId);
 			}
@@ -1213,6 +1256,7 @@ export function playLive(
 	const away = r.sideView(r.away, minute, lambda.away);
 	const finished = minute >= r.end;
 	const stats = r.matchStats();
+	const ratings = r.playerRatings(stats);
 	return {
 		minute,
 		events: r.events,
@@ -1222,7 +1266,8 @@ export function playLive(
 		sides: { home, away },
 		finished,
 		stats,
-		...(finished ? { outcome: r.outcome(stats) } : {}),
+		ratings,
+		...(finished ? { outcome: r.outcome(stats, ratings) } : {}),
 	};
 }
 

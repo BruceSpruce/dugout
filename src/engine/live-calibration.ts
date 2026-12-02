@@ -1,13 +1,15 @@
 // Live-match calibration: live matches with the AI coach on both sides on real squads, against the
-// kickoff (batch) score and the PRD ranges.
+// kickoff (batch) score and the PRD ranges; player statistics and ratings against PL data.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
-import type { PlayerAttributes, PlayerInput } from "./attributes";
+import type { PlayerAttributes, PlayerInput, Position } from "./attributes";
 import {
 	DRAW_PCT_RANGE,
 	GOALS_RANGE,
 	HOME_WIN_PCT_RANGE,
+	leagueRange,
 } from "./calibration-report";
+import type { FixtureResult } from "./club-strength";
 import {
 	aiLiveTeam,
 	deriveSeed,
@@ -16,8 +18,10 @@ import {
 	playLive,
 } from "./live-match";
 import { simulateMatchRatings } from "./match";
+import { MATCH_STAT_KEYS, type MatchStatKey } from "./match-events";
+import { RATING_MODEL } from "./match-rating";
 import { createRng } from "./rng";
-import type { SeasonFixture } from "./season";
+import { leagueStats, type SeasonFixture } from "./season";
 import {
 	DEFAULT_TACTIC,
 	FORMATIONS,
@@ -29,14 +33,149 @@ import { computeTierAttributes, type Tier } from "./tier-strength";
 export type LiveCalibrationInput = {
 	/** Label printed in the header, e.g. "39/2024". */
 	season: string;
+	/** The gates of statistics and ratings apply only to GATED_LEAGUE; missing = not gated. */
+	leagueApiId?: number;
 	/** Career tier of the league (strength offset); missing = 1. */
 	tier?: Tier;
 	players: PlayerInput[];
 	clubs: { clubId: number; name: string }[];
 	fixtures: SeasonFixture[];
+	/** Real results of the league: the goals gate is the real value ± LIVE_GOALS_TOLERANCE. */
+	results?: FixtureResult[];
 	/** Tactic per club id (coach formations); missing = DEFAULT_TACTIC. */
 	tactics?: Map<number, Tactic>;
 };
+
+/** Goals gate around the real league value (decision of 2026-12-02); calibration:report keeps ± 0.2. */
+const LIVE_GOALS_TOLERANCE = 0.6;
+
+/** League whose real data the targets below come from. */
+const GATED_LEAGUE = 39;
+
+/** Per match, both sides (PL 2024). */
+const STAT_TARGETS = {
+	shots: 19.6,
+	shotsOn: 9.7,
+	passes: 926,
+	keyPasses: 21,
+	tackles: 37,
+	interceptions: 16.5,
+	blocks: 7.6,
+	duels: 207,
+	dribbles: 34.6,
+	dribblesOk: 16.9,
+	fouls: 23.2,
+	saves: 6.3,
+	assists: 2.3,
+} satisfies Partial<Record<MatchStatKey, number>>;
+const STAT_TOLERANCE = 0.25;
+
+const RATING_MEAN_RANGE = [6.7, 7.0] as const;
+const RATING_SD_RANGE = [0.4, 0.6] as const;
+/** % of ratings below 6.0 must be below this. */
+const RATING_LOW_PCT_MAX = 5;
+/** Largest difference between the mean ratings of two positions. */
+const RATING_POSITION_SPREAD_MAX = 0.15;
+/** Season mean per player (players with SEASON_MINUTES or more). */
+const RATING_SEASON_SD_RANGE = [0.12, 0.3] as const;
+const SEASON_MINUTES = 900;
+
+const POSITIONS: readonly Position[] = [
+	"Goalkeeper",
+	"Defender",
+	"Midfielder",
+	"Attacker",
+];
+
+type Spread = { n: number; mean: number; sd: number };
+
+/** Ratings of the players with at least RATING_MODEL.minMinutes minutes. */
+export type RatingStats = {
+	all: Spread;
+	/** Percentiles 5, 50, 95. */
+	percentiles: [number, number, number];
+	lowPct: number;
+	positions: Record<Position, Spread>;
+	/** Largest difference between the means of two positions. */
+	positionSpread: number;
+	/** Best rating of a match: mean, and % of matches where it is the top of the scale. */
+	bestMean: number;
+	bestAtMaxPct: number;
+	/** Season means of the players: sd averaged over the complete seasons; NaN without one. */
+	seasons: number;
+	seasonSd: number;
+};
+
+function spreadOf(values: number[]): Spread {
+	const n = values.length;
+	const mean = values.reduce((s, v) => s + v, 0) / n;
+	const sd = Math.sqrt(values.reduce((s, v) => s + (v - mean) ** 2, 0) / n);
+	return { n, mean, sd };
+}
+
+/** Collects the ratings match by match; every `seasonMatches` matches make one season. */
+function ratingCollector(seasonMatches: number) {
+	const all: number[] = [];
+	const byPosition: Record<Position, number[]> = {
+		Goalkeeper: [],
+		Defender: [],
+		Midfielder: [],
+		Attacker: [],
+	};
+	const best: number[] = [];
+	const seasonSds: number[] = [];
+	let season = new Map<number, { minutes: number; ratings: number[] }>();
+	let played = 0;
+	return {
+		match(
+			players: { playerId: number; minutes: number; rating: number | null }[],
+			positionOf: Map<number, Position>,
+		) {
+			let top = 0;
+			for (const { playerId, minutes, rating } of players) {
+				const s = season.get(playerId) ?? { minutes: 0, ratings: [] };
+				season.set(playerId, s);
+				s.minutes += minutes;
+				if (rating === null) continue;
+				s.ratings.push(rating);
+				all.push(rating);
+				const position = positionOf.get(playerId);
+				if (position) byPosition[position].push(rating);
+				top = Math.max(top, rating);
+			}
+			best.push(top);
+			if (++played % seasonMatches === 0) {
+				const means = [...season.values()]
+					.filter((s) => s.minutes >= SEASON_MINUTES && s.ratings.length > 0)
+					.map((s) => spreadOf(s.ratings).mean);
+				seasonSds.push(spreadOf(means).sd);
+				season = new Map();
+			}
+		},
+		result(): RatingStats {
+			const sorted = [...all].sort((a, b) => a - b);
+			const at = (p: number) =>
+				sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] ??
+				Number.NaN;
+			const positions = {} as Record<Position, Spread>;
+			for (const p of POSITIONS) positions[p] = spreadOf(byPosition[p]);
+			const means = POSITIONS.map((p) => positions[p].mean);
+			return {
+				all: spreadOf(all),
+				percentiles: [at(0.05), at(0.5), at(0.95)],
+				lowPct: (all.filter((r) => r < 6).length / all.length) * 100,
+				positions,
+				positionSpread: Math.max(...means) - Math.min(...means),
+				bestMean: spreadOf(best).mean,
+				bestAtMaxPct:
+					(best.filter((r) => r >= RATING_MODEL.max).length / best.length) *
+					100,
+				seasons: seasonSds.length,
+				seasonSd: spreadOf(seasonSds).mean,
+			};
+		},
+	};
+}
 
 export type LiveStats = {
 	matches: number;
@@ -48,6 +187,9 @@ export type LiveStats = {
 	yellowsPerMatch: number;
 	redsPerMatch: number;
 	injuriesPerMatch: number;
+	/** Per match, both sides. */
+	stats: Record<MatchStatKey, number>;
+	ratings: RatingStats;
 	/** The same matches scored once at kickoff by simulateMatchRatings (the batch model). */
 	kickoff: { goalsPerMatch: number; homeWinPct: number; drawPct: number };
 };
@@ -72,6 +214,15 @@ export function liveStats(
 		injuries: 0,
 	};
 	const k = { goals: 0, home: 0, draw: 0 };
+	const sums = Object.fromEntries(
+		MATCH_STAT_KEYS.map((key) => [key, 0]),
+	) as Record<MatchStatKey, number>;
+	const ratings = ratingCollector(Math.max(1, fixtures.length));
+	const positionOf = new Map(
+		[...squads.values()].flatMap((squad) =>
+			squad.map((p) => [p.playerId, p.position] as const),
+		),
+	);
 	const kickoffRng = createRng(deriveSeed(seed, 0xbeef));
 	const teams = new Map(
 		[...squads].map(([clubId, squad]) => [
@@ -107,6 +258,10 @@ export function liveStats(
 			if (e.kind === "red" || e.kind === "second-yellow") counts.reds++;
 			if (e.kind === "injury") counts.injuries++;
 		}
+		for (const key of MATCH_STAT_KEYS) {
+			sums[key] += r.stats.home[key] + r.stats.away[key];
+		}
+		ratings.match(r.outcome?.players ?? [], positionOf);
 		const slots = (t: typeof home) =>
 			FORMATIONS[t.tactic.formation].map((role, j) => ({
 				role,
@@ -133,6 +288,10 @@ export function liveStats(
 		yellowsPerMatch: per(counts.yellows),
 		redsPerMatch: per(counts.reds),
 		injuriesPerMatch: per(counts.injuries),
+		stats: Object.fromEntries(
+			MATCH_STAT_KEYS.map((key) => [key, per(sums[key])]),
+		) as Record<MatchStatKey, number>,
+		ratings: ratings.result(),
 		kickoff: {
 			goalsPerMatch: per(k.goals),
 			homeWinPct: per(k.home) * 100,
@@ -191,6 +350,30 @@ export function buildLiveCalibrationReport(
 		d = 2,
 	) =>
 		`${label.padEnd(18)} ${f(live, d).padStart(7)} ${(Number.isNaN(kickoff) ? "—" : f(kickoff, d)).padStart(8)} ${range.padStart(9)} ${pf}`;
+	const gated = input.leagueApiId === GATED_LEAGUE;
+	/** A metric with a target: a gate for GATED_LEAGUE, information for the others. */
+	const target = (
+		name: string,
+		label: string,
+		value: number,
+		range: string,
+		ok: boolean,
+		d = 2,
+	) =>
+		row(
+			label,
+			value,
+			Number.NaN,
+			gated ? range : "",
+			gated && !Number.isNaN(value) ? gate(name, ok) : "info",
+			d,
+		);
+	const band = ([lo, hi]: readonly [number, number]) => `${lo}–${hi}`;
+	const rating = s.ratings;
+	const real = input.results?.length
+		? leagueStats(input.results, input.clubs).goalsPerMatch
+		: null;
+	const goalsRange = leagueRange(real, LIVE_GOALS_TOLERANCE, GOALS_RANGE);
 	const lines = [
 		`kalibracja live ${input.season}: meczów ${s.matches}, seed ${seed}, ${Math.round(elapsed)} ms, AI po obu stronach, freshState`,
 		`${"metryka".padEnd(18)} ${"live".padStart(7)} ${"kickoff".padStart(8)} ${"PRD".padStart(9)} wynik`,
@@ -198,8 +381,8 @@ export function buildLiveCalibrationReport(
 			"gole/mecz",
 			s.goalsPerMatch,
 			s.kickoff.goalsPerMatch,
-			`${GOALS_RANGE[0]}–${GOALS_RANGE[1]}`,
-			gate("goalsPerMatch", inRange(s.goalsPerMatch, GOALS_RANGE)),
+			band(goalsRange),
+			gate("goalsPerMatch", inRange(s.goalsPerMatch, goalsRange)),
 		),
 		row(
 			"wygrane gosp. %",
@@ -222,6 +405,61 @@ export function buildLiveCalibrationReport(
 		row("żółte/mecz", s.yellowsPerMatch, Number.NaN, "", "info", 2),
 		row("czerwone/mecz", s.redsPerMatch, Number.NaN, "", "info", 3),
 		row("kontuzje/mecz", s.injuriesPerMatch, Number.NaN, "", "info", 2),
+		`statystyki na mecz (obie drużyny), cel = PL 2024 ±${STAT_TOLERANCE * 100}%:`,
+		...MATCH_STAT_KEYS.map((key) => {
+			const value = s.stats[key];
+			const goal = (STAT_TARGETS as Partial<Record<MatchStatKey, number>>)[key];
+			return goal === undefined
+				? row(key, value, Number.NaN, "", "info")
+				: target(
+						key,
+						key,
+						value,
+						String(goal),
+						Math.abs(value / goal - 1) <= STAT_TOLERANCE,
+					);
+		}),
+		`oceny (≥ ${RATING_MODEL.minMinutes} min z 90): ${rating.all.n}, pct 5/50/95 ${rating.percentiles.map((v) => f(v, 1)).join("/")}`,
+		target(
+			"ratingMean",
+			"średnia",
+			rating.all.mean,
+			band(RATING_MEAN_RANGE),
+			inRange(rating.all.mean, RATING_MEAN_RANGE),
+		),
+		target(
+			"ratingSd",
+			"sd",
+			rating.all.sd,
+			band(RATING_SD_RANGE),
+			inRange(rating.all.sd, RATING_SD_RANGE),
+		),
+		target(
+			"ratingLowPct",
+			"poniżej 6.0 %",
+			rating.lowPct,
+			`<${RATING_LOW_PCT_MAX}`,
+			rating.lowPct < RATING_LOW_PCT_MAX,
+		),
+		target(
+			"ratingPositionSpread",
+			"różnica pozycji",
+			rating.positionSpread,
+			`≤${RATING_POSITION_SPREAD_MAX}`,
+			rating.positionSpread <= RATING_POSITION_SPREAD_MAX,
+		),
+		target(
+			"ratingSeasonSd",
+			"sd śr. sezonu",
+			rating.seasonSd,
+			band(RATING_SEASON_SD_RANGE),
+			inRange(rating.seasonSd, RATING_SEASON_SD_RANGE),
+		),
+		...POSITIONS.map(
+			(p) =>
+				`  ${p.padEnd(16)} ${f(rating.positions[p].mean).padStart(7)} sd ${f(rating.positions[p].sd)}`,
+		),
+		`najwyższa ocena meczu: średnio ${f(rating.bestMean)}, równa ${RATING_MODEL.max} w ${f(rating.bestAtMaxPct, 1)}% meczów; pełnych sezonów ${rating.seasons}, średnie graczy ≥ ${SEASON_MINUTES} min`,
 		`LIVE_MODEL: zmęczenie ${model.fatiguePer90}/90 (×${1 + model.fatigueLowFitness} przy kondycji 0), zmiany AI od ${model.aiSubFrom}' co ≥${model.aiSubGap} min, maks. ${model.aiFatigueSubs} (+kontuzje, limit ${model.maxSubs}), ławka ${model.benchSize}`,
 		failed.length === 0 ? "→ PASS" : `→ FAIL (${failed.join(", ")})`,
 	];

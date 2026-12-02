@@ -60,7 +60,7 @@ async function main(): Promise<number> {
 			return 1;
 		}
 		const report = buildLiveCalibrationReport(
-			{ season: `${league}/${season}`, ...input },
+			{ season: `${league}/${season}`, leagueApiId: league, ...input },
 			{ matches, seed, model: { ...LIVE_MODEL, match: input.model } },
 		);
 		for (const line of report.lines) console.log(line);
