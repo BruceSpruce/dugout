@@ -51,4 +51,4 @@ Vitest (@vitest.config.ts), Node environment. Tests sit next to the code as `src
 
 ## Commits
 
-Conventional Commits, as in `git log`: `chore:`, `chore(deps):`, `feat:`, `fix:`. Branch: `main`. No remote configured.
+Conventional Commits, as in `git log`: `chore:`, `chore(deps):`, `feat:`, `fix:`. Branch: `main`. Remote: `origin` (public GitHub repo). Push `main` after every finished change whose four gates pass: plain `git push origin main`, never `--force` or `--mirror`, and only after checking that no key, `.env`, `.data/` or `context/` content is in the outgoing commits. Known problems and deferred findings are tracked as GitHub issues (`gh issue`); a commit that fixes one says `Fixes #N`. Issues are public: no keys, local paths or quotes from `context/`.
