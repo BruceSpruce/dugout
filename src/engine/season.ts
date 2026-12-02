@@ -3,6 +3,7 @@
 
 import type { PlayerAttributes } from "./attributes";
 import { type FixtureResult, leagueTable } from "./club-strength";
+import { applyRatingOffset } from "./coach-effect";
 import {
 	MATCH_MODEL,
 	type MatchModel,
@@ -81,6 +82,11 @@ export type SeasonOptions = {
 	stateModel?: StateModel;
 	/** Player state between rounds (cards, injuries, fitness, form). Default true; false = S-10 behaviour. */
 	consequences?: boolean;
+	/**
+	 * Shift of attack and defense per club id (coach effect, coachRatingOffset); missing = 0.
+	 * Uses no rng.
+	 */
+	ratingOffsets?: Map<number, number>;
 };
 
 export type SeasonStateStats = {
@@ -290,6 +296,13 @@ export function simulateSeasonDetailed(
 				fitnessCount++;
 			}
 			prepared = { ratings: club.ratings, lineup: club.lineup };
+		}
+		const offset = opts.ratingOffsets?.get(clubId) ?? 0;
+		if (offset !== 0) {
+			prepared = {
+				...prepared,
+				ratings: applyRatingOffset(prepared.ratings, offset),
+			};
 		}
 		cache.set(clubId, prepared);
 		return prepared;

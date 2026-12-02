@@ -92,6 +92,11 @@ export type LiveTeam = {
 	/** One entry per slot of FORMATIONS[tactic.formation], in slot order; null = empty slot. */
 	eleven: (PlayerAttributes | null)[];
 	bench: PlayerAttributes[];
+	/**
+	 * Shift of attack and defense for the whole match (coach effect, coachRatingOffset), added
+	 * after teamRatings, so red cards do not shrink it; missing (rows stored before it) = 0.
+	 */
+	ratingOffset?: number;
 };
 
 /**
@@ -144,6 +149,14 @@ export function endMinuteOf(
 		: FULL_TIME;
 }
 
+/** Ratings shifted by the team's ratingOffset (missing = 0). */
+function shifted(r: Ratings, team: LiveTeam): Ratings {
+	const offset = team.ratingOffset ?? 0;
+	return offset === 0
+		? r
+		: { attack: r.attack + offset, defense: r.defense + offset };
+}
+
 /**
  * Ratings of both elevens at kickoff (minute 0: value = overall, no fatigue), from the setup's
  * elevens and tactics; no RNG. The Replay constructor uses it too, so they cannot diverge.
@@ -153,12 +166,15 @@ export function kickoffRatings(setup: LiveSetup): {
 	away: Ratings;
 } {
 	const of = (team: LiveTeam): Ratings =>
-		teamRatings(
-			FORMATIONS[team.tactic.formation].map((role, i) => ({
-				role,
-				player: team.eleven[i] ?? null,
-			})),
-			team.tactic,
+		shifted(
+			teamRatings(
+				FORMATIONS[team.tactic.formation].map((role, i) => ({
+					role,
+					player: team.eleven[i] ?? null,
+				})),
+				team.tactic,
+			),
+			team,
 		);
 	return { home: of(setup.home), away: of(setup.away) };
 }
@@ -681,7 +697,7 @@ class Replay {
 	}
 
 	ratings(s: SideState, minute: number): Ratings {
-		return teamRatings(this.slotsAt(s, minute), s.tactic);
+		return shifted(teamRatings(this.slotsAt(s, minute), s.tactic), s.team);
 	}
 
 	lambdas(minute: number): { home: number; away: number } {

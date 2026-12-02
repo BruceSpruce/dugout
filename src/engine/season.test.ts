@@ -237,6 +237,30 @@ describe("simulateSeason / simulateSeasons", () => {
 		expect(mean(3)).toBeGreaterThan(mean(4));
 	});
 
+	it("ratingOffsets: +1 scores more and concedes less, missing or 0 changes nothing", () => {
+		const input = fourClubs();
+		const total = (m: Map<number, number[]>, id: number) =>
+			(m.get(id) ?? []).reduce((a, x) => a + x, 0);
+		for (const consequences of [true, false]) {
+			const base = simulateSeasons(input, 200, 11, { consequences });
+			const zero = simulateSeasons(input, 200, 11, {
+				consequences,
+				ratingOffsets: new Map([[3, 0]]),
+			});
+			expect(zero).toEqual(base);
+			const boosted = simulateSeasons(input, 200, 11, {
+				consequences,
+				ratingOffsets: new Map([[3, 1]]),
+			});
+			expect(total(boosted.goalsFor, 3)).toBeGreaterThan(
+				total(base.goalsFor, 3),
+			);
+			expect(total(boosted.goalsAgainst, 3)).toBeLessThan(
+				total(base.goalsAgainst, 3),
+			);
+		}
+	});
+
 	it("simulates a 20-club season (380 matches) in under 1000 ms", () => {
 		const ids = Array.from({ length: 20 }, (_, i) => i + 1);
 		const clubs = ids.map((id) => ({ clubId: id, name: `C${id}` }));

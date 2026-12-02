@@ -4,6 +4,7 @@
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
 import type { PlayerAttributes } from "./attributes";
+import { applyRatingOffset } from "./coach-effect";
 import {
 	aiLiveTeam,
 	deriveSeed,
@@ -54,6 +55,11 @@ export type RoundOptions = {
 	tactics?: Map<number, Tactic>;
 	/** Rounds in the season (yellow-card ban cutoffs); default 38. */
 	totalRounds?: number;
+	/**
+	 * Shift of attack and defense per club id (coach effect, coachRatingOffset), in background
+	 * matches and both sides of the user's match (written to the live setup); missing = 0.
+	 */
+	ratingOffsets?: Map<number, number>;
 };
 
 /**
@@ -91,7 +97,7 @@ export type BackgroundMatch<F extends SeasonFixture = SeasonFixture> = {
 	extraTime: boolean;
 	/** Shootout score; missing = no shootout. */
 	penalties?: { home: number; away: number };
-	/** Ratings of both elevens at kickoff (before the match; for the coach points). */
+	/** Ratings of both elevens at kickoff (before the match, coach effect included; for the coach points). */
 	ratings: { home: Ratings; away: Ratings };
 	/** Both elevens in lineup order (empty slots dropped) with their cards and injuries. */
 	appearances: { home: Appearance[]; away: Appearance[] };
@@ -199,6 +205,7 @@ function playBackground<F extends RoundFixture>(
 	model: LiveModel,
 	tacticOf: (clubId: number) => Tactic,
 	defaultTotalRounds: number,
+	offsetOf: (clubId: number) => number,
 ): {
 	match: BackgroundMatch<F>;
 	elevens: Elevens;
@@ -217,10 +224,19 @@ function playBackground<F extends RoundFixture>(
 			model.state,
 		);
 	});
-	const [home, away] = sides as [
+	const [rawHome, rawAway] = sides as [
 		ReturnType<typeof prepareClubRound>,
 		ReturnType<typeof prepareClubRound>,
 	];
+	// Coach effect: kickoff ratings shifted for the 90 minutes, the extra time and the coach points.
+	const home = {
+		...rawHome,
+		ratings: applyRatingOffset(rawHome.ratings, offsetOf(f.homeClubId)),
+	};
+	const away = {
+		...rawAway,
+		ratings: applyRatingOffset(rawAway.ratings, offsetOf(f.awayClubId)),
+	};
 	const base = f.model ?? model.match;
 	const matchModel = f.knockout?.neutral ? neutralModel(base) : base;
 	const { homeGoals, awayGoals } = simulateMatchRatings(
@@ -455,6 +471,8 @@ export function prepareRound<F extends RoundFixture>(
 ): PreparedRound<F> {
 	const tacticOf = (clubId: number): Tactic =>
 		options.tactics?.get(clubId) ?? DEFAULT_TACTIC;
+	const offsetOf = (clubId: number): number =>
+		options.ratingOffsets?.get(clubId) ?? 0;
 	const totalRounds = options.totalRounds ?? 38;
 	const own = fixtures.find(
 		(f) => f.homeClubId === ownClubId || f.awayClubId === ownClubId,
@@ -482,14 +500,17 @@ export function prepareRound<F extends RoundFixture>(
 					() => [],
 					model.state,
 				);
-				return clubId === ownClubId && ownLineup
-					? userTeam(clubId, club.available, ownLineup)
-					: aiLiveTeam(
-							clubId,
-							club.available,
-							tacticOf(clubId),
-							model.benchSize,
-						);
+				const team =
+					clubId === ownClubId && ownLineup
+						? userTeam(clubId, club.available, ownLineup)
+						: aiLiveTeam(
+								clubId,
+								club.available,
+								tacticOf(clubId),
+								model.benchSize,
+							);
+				const offset = offsetOf(clubId);
+				return offset !== 0 ? { ...team, ratingOffset: offset } : team;
 			});
 			const [home, away] = teams as [LiveTeam, LiveTeam];
 			const pre: Record<number, PlayerState> = {};
@@ -525,6 +546,7 @@ export function prepareRound<F extends RoundFixture>(
 			model,
 			tacticOf,
 			totalRounds,
+			offsetOf,
 		);
 		background.push(played.match);
 		elevens.push(played.elevens);
@@ -555,6 +577,8 @@ export function simulateBackgroundStep<F extends RoundFixture>(
 ): { states: Map<number, PlayerState>; matches: BackgroundMatch<F>[] } {
 	const tacticOf = (clubId: number): Tactic =>
 		options.tactics?.get(clubId) ?? DEFAULT_TACTIC;
+	const offsetOf = (clubId: number): number =>
+		options.ratingOffsets?.get(clubId) ?? 0;
 	const totalRounds = options.totalRounds ?? 38;
 	const next = new Map(states);
 	const originals = new Map<number, PlayerAttributes>();
@@ -571,6 +595,7 @@ export function simulateBackgroundStep<F extends RoundFixture>(
 			model,
 			tacticOf,
 			totalRounds,
+			offsetOf,
 		);
 		matches.push(played.match);
 		elevens.push(played.elevens);

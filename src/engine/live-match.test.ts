@@ -16,6 +16,7 @@ import {
 	endMinuteOf,
 	injuryAutoSubs,
 	type Knockout,
+	kickoffRatings,
 	LIVE_MODEL,
 	type LiveChange,
 	type LiveEvent,
@@ -248,6 +249,72 @@ describe("model meczu z setupu (real-squad-calibration p4)", () => {
 			600,
 		);
 		expect(high - low).toBeGreaterThan(0.15);
+	});
+});
+
+describe("przesuniecie ocen trenera (coach-strength-effect p1)", () => {
+	const shiftedSetup = (home: number, away: number): LiveSetup =>
+		setupOf({ ...H, ratingOffset: home }, { ...A, ratingOffset: away });
+
+	it("oceny startowe przesuniete o offset z setupu, brak pola = 0", () => {
+		const base = kickoffRatings(setupOf(H, A));
+		const r = kickoffRatings(shiftedSetup(1, -0.5));
+		expect(r.home.attack).toBeCloseTo(base.home.attack + 1, 12);
+		expect(r.home.defense).toBeCloseTo(base.home.defense + 1, 12);
+		expect(r.away.attack).toBeCloseTo(base.away.attack - 0.5, 12);
+		expect(r.away.defense).toBeCloseTo(base.away.defense - 0.5, 12);
+		expect(kickoffRatings(shiftedSetup(0, 0))).toEqual(base);
+	});
+
+	it("λ startowe i po zmianie liczone z ocen przesunietych o offset", () => {
+		const setup = shiftedSetup(1, -1);
+		const lambdaOf = (
+			r: ReturnType<typeof playLive>,
+			home: LiveTeam,
+			away: LiveTeam,
+		) => {
+			// QUIET: no fatigue, so a slot's value is the player's overall.
+			const players = new Map(
+				[...home.eleven, ...home.bench, ...away.eleven, ...away.bench].flatMap(
+					(p) => (p ? [[p.playerId, p] as const] : []),
+				),
+			);
+			const ratingsOf = (
+				slots: typeof r.onPitch.home,
+				team: LiveTeam,
+				offset: number,
+			) => {
+				const t = teamRatings(
+					slots.map((x) => ({
+						role: x.role,
+						player:
+							x.playerId === null ? null : (players.get(x.playerId) ?? null),
+					})),
+					team.tactic,
+				);
+				return { attack: t.attack + offset, defense: t.defense + offset };
+			};
+			return expectedGoalsRatings(
+				ratingsOf(r.onPitch.home, home, 1),
+				ratingsOf(r.onPitch.away, away, -1),
+			);
+		};
+		const start = playLive(setup, 4, [], 0, QUIET);
+		const l0 = lambdaOf(start, H, A);
+		expect(start.sides.home.lambda).toBeCloseTo(l0.home, 12);
+		expect(start.sides.away.lambda).toBeCloseTo(l0.away, 12);
+		const plain = playLive(setupOf(H, A), 4, [], 0, QUIET);
+		expect(start.sides.home.lambda).toBeGreaterThan(plain.sides.home.lambda);
+		expect(start.sides.away.lambda).toBeLessThan(plain.sides.away.lambda);
+
+		const change = sub(30, starter(H, 9), benchAt(H, 0));
+		const after = playLive(setup, 4, [change], 30, QUIET);
+		expect(after.onPitch.home.some((x) => x.playerId === benchAt(H, 0))).toBe(
+			true,
+		);
+		const l1 = lambdaOf(after, H, A);
+		expect(after.sides.home.lambda).toBeCloseTo(l1.home, 12);
+		expect(after.sides.away.lambda).toBeCloseTo(l1.away, 12);
 	});
 });
 

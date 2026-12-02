@@ -94,6 +94,75 @@ describe("prepareRound", () => {
 		expect(Number.isInteger(round.seed)).toBe(true);
 	});
 
+	it("mecze tla jak w batchu takze z przesunieciami ocen trenerow (ta sama mapa)", () => {
+		const offsets = new Map([
+			[1, 1],
+			[2, -1],
+			[3, 0.5],
+			[4, -0.25],
+			[5, -0.6],
+			[6, 0.8],
+		]);
+		let differs = 0;
+		for (const seed of [77, 1234, 5, 9]) {
+			const { squads, fixtures } = world();
+			const round = prepareRound(
+				squads,
+				new Map(),
+				fixtures,
+				3,
+				null,
+				createRng(seed),
+				undefined,
+				{ ratingOffsets: offsets },
+			);
+			const background = fixtures.filter((f) => f.homeClubId !== 3);
+			const batch = simulateSeason(background, squads, createRng(seed), {
+				ratingOffsets: offsets,
+			});
+			expect(
+				round.background.map((b) => [b.fixture.id, b.homeGoals, b.awayGoals]),
+			).toEqual(
+				batch.map((r, i) => [background[i]?.id, r.homeGoals, r.awayGoals]),
+			);
+			const plain = prepareRound(
+				squads,
+				new Map(),
+				fixtures,
+				3,
+				null,
+				createRng(seed),
+			);
+			round.background.forEach((b, i) => {
+				const p = plain.background[i];
+				const off = (id: number) => offsets.get(id) ?? 0;
+				expect(b.ratings.home.attack).toBeCloseTo(
+					(p?.ratings.home.attack ?? 0) + off(b.fixture.homeClubId),
+					12,
+				);
+				expect(b.ratings.away.defense).toBeCloseTo(
+					(p?.ratings.away.defense ?? 0) + off(b.fixture.awayClubId),
+					12,
+				);
+			});
+			// Both sides of the user's match carry their offset in the setup.
+			expect(round.setup.home.ratingOffset).toBe(0.5);
+			expect(round.setup.away.ratingOffset).toBe(-0.25);
+			expect(plain.setup.home.ratingOffset).toBeUndefined();
+			if (
+				round.background.some(
+					(b, i) =>
+						b.homeGoals !== plain.background[i]?.homeGoals ||
+						b.awayGoals !== plain.background[i]?.awayGoals,
+				)
+			) {
+				differs++;
+			}
+		}
+		// Sanity: the offsets matter at all (otherwise the equivalence above proves nothing).
+		expect(differs).toBeGreaterThan(0);
+	});
+
 	it("strzelcy tla nie zmieniaja losowania: wyniki, minuty, stan i seed jak przed zapisem strzelcow", () => {
 		// Values recorded on the code before scorers were drawn (2026-11-19).
 		const expected = [
@@ -448,6 +517,61 @@ describe("swiat: model, kolejka i totalRounds per mecz (career-world-l2 p3)", ()
 			expect(step.states.get(ownPlayer)).toEqual(injured);
 			expect(step.states.has(squads.get(4)?.[0]?.playerId ?? -1)).toBe(false);
 			expect(states.size).toBe(1);
+		}
+	});
+
+	it("simulateBackgroundStep = tlo prepareRound takze z przesunieciami ocen (ta sama mapa)", () => {
+		const options = {
+			ratingOffsets: new Map([
+				[1, -1],
+				[2, 1],
+				[5, 0.7],
+				[6, -0.3],
+				[3, 0.4],
+			]),
+		};
+		for (const seed of [1, 9, 77]) {
+			const { squads, fixtures } = world();
+			const round = prepareRound(
+				squads,
+				new Map(),
+				fixtures,
+				3,
+				null,
+				createRng(seed),
+				undefined,
+				options,
+			);
+			const step = simulateBackgroundStep(
+				squads,
+				new Map(),
+				fixtures.filter((f) => f.id !== 32),
+				createRng(seed),
+				undefined,
+				options,
+			);
+			expect(
+				step.matches.map((m) => [
+					m.fixture.id,
+					m.homeGoals,
+					m.awayGoals,
+					m.goals,
+					m.ratings,
+				]),
+			).toEqual(
+				round.background.map((m) => [
+					m.fixture.id,
+					m.homeGoals,
+					m.awayGoals,
+					m.goals,
+					m.ratings,
+				]),
+			);
+			for (const c of [1, 2, 5, 6]) {
+				for (const id of ids(squads.get(c))) {
+					expect(step.states.get(id)).toEqual(round.states.get(id));
+				}
+			}
 		}
 	});
 
