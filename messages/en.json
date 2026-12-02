@@ -252,7 +252,8 @@
 			"seasonEnd": "season over"
 		},
 		"newGame": "New career",
-		"coach": "Coach: {name} · {formation}"
+		"coach": "Coach: {name} · {formation}",
+		"data": "Data: download real squads"
 	},
 	"career": {
 		"defaultCoachName": "You",
@@ -515,5 +516,80 @@
 			"column": "Objective",
 			"none": "–"
 		}
+	},
+	"data": {
+		"back": "← Home",
+		"title": "Data: real squads",
+		"intro": "Download the real squads of the 2024/25 season from API-Football with your own key. Downloaded squads concern new careers only; existing careers do not change.",
+		"responsibility": "You are responsible for how you use the downloaded data.",
+		"terms": "API-Football terms",
+		"keyTitle": "API-Football key",
+		"keySaved": "Key: saved",
+		"keyNone": "Key: none",
+		"keyLabel": "API key",
+		"keySave": "Save key",
+		"keyRemove": "Remove key",
+		"keyFeedback": {
+			"saved": "Key saved.",
+			"removed": "Key removed.",
+			"format": "Wrong key format: 20–128 characters, letters, digits, “-” and “_” only."
+		},
+		"keyStorage": "The key is stored as plain text in the local database.",
+		"quota": "Daily limit: {used}/{limit}",
+		"quotaAsOf": "{quota}, as of {time}",
+		"quotaUnknown": "Daily limit: unknown",
+		"quotaCheck": "Check limit",
+		"leaguesTitle": "Leagues, season 2024/25",
+		"noKeyHint": "No key: without one you can only finish a league whose files are all on disk already.",
+		"action": {
+			"download": "Download",
+			"resume": "Resume",
+			"retry": "Try again"
+		},
+		"actionLabel": "{action}: {league}",
+		"state": {
+			"none": "Not downloaded",
+			"starting": "Starting…",
+			"running": "In progress",
+			"interrupted": "Interrupted",
+			"waiting": "Waiting to be resumed",
+			"failed": "Error",
+			"calibrationFailed": "Did not pass calibration",
+			"ready": "Ready — new careers play real squads"
+		},
+		"stateWithStage": "{state} · {stage}",
+		"stage": {
+			"fetch": "downloading files",
+			"link": "linking clubs",
+			"load": "saving squads",
+			"coaches": "coaches",
+			"calibrate": "calibration"
+		},
+		"files": "{done}/{total}",
+		"progressLabel": "Downloaded files: {league}",
+		"error": {
+			"apiKeyMissing": "There is no API-Football key — save one and try again.",
+			"apiKeyInvalid": "API-Football rejected the key.",
+			"quotaExhausted": "The daily request limit is used up — resume tomorrow.",
+			"quotaBusy": "The daily download is using the limit now — resume later.",
+			"rateLimited": "Too many requests per minute — resume in a moment.",
+			"apiPlan": "The API-Football plan does not allow this request.",
+			"apiHttp": "API-Football answered with an error.",
+			"network": "No connection to API-Football.",
+			"incompleteData": "The downloaded data is incomplete.",
+			"linkFailed": "Could not link the clubs to the API-Football data.",
+			"loadFailed": "Could not save the squads in the database.",
+			"calibrationFailed": "The downloaded squads did not pass calibration.",
+			"apiVersionInUse": "An existing career uses the downloaded squads of this league, so they cannot be changed.",
+			"versionReady": "Real squads of this league are already in place.",
+			"lockLost": "The database connection was lost.",
+			"interrupted": "The download was interrupted.",
+			"workerStart": "Could not start the download process.",
+			"internal": "Unexpected error."
+		},
+		"calibrationReason": "Reason: {detail}",
+		"playsGenerated": "New careers play generated squads.",
+		"playsDownloaded": "The league has no generated squads, so new careers play the downloaded ones.",
+		"inUse": "An existing career uses the downloaded squads, so they cannot be downloaded again."
 	}
 }

@@ -252,7 +252,8 @@
 			"seasonEnd": "koniec sezonu"
 		},
 		"newGame": "Nowa kariera",
-		"coach": "Trener: {name} · {formation}"
+		"coach": "Trener: {name} · {formation}",
+		"data": "Dane: pobierz prawdziwe kadry"
 	},
 	"career": {
 		"defaultCoachName": "Ty",
@@ -515,5 +516,80 @@
 			"column": "Cel",
 			"none": "–"
 		}
+	},
+	"data": {
+		"back": "← Strona główna",
+		"title": "Dane: prawdziwe kadry",
+		"intro": "Pobierz prawdziwe kadry sezonu 2024/25 z API-Football własnym kluczem. Pobrane kadry dotyczą tylko nowych karier — trwających nie zmieniają.",
+		"responsibility": "Za sposób użycia pobranych danych odpowiadasz Ty.",
+		"terms": "Regulamin API-Football",
+		"keyTitle": "Klucz API-Football",
+		"keySaved": "Klucz: zapisany",
+		"keyNone": "Klucz: brak",
+		"keyLabel": "Klucz API",
+		"keySave": "Zapisz klucz",
+		"keyRemove": "Usuń klucz",
+		"keyFeedback": {
+			"saved": "Zapisano klucz.",
+			"removed": "Usunięto klucz.",
+			"format": "Zły format klucza: 20–128 znaków, tylko litery, cyfry, „-” i „_”."
+		},
+		"keyStorage": "Klucz jest zapisany jawnym tekstem w lokalnej bazie danych.",
+		"quota": "Limit dnia: {used}/{limit}",
+		"quotaAsOf": "{quota}, stan z {time}",
+		"quotaUnknown": "Limit dnia: nieznany",
+		"quotaCheck": "Sprawdź limit",
+		"leaguesTitle": "Ligi, sezon 2024/25",
+		"noKeyHint": "Brak klucza: bez niego można tylko dokończyć ligę, której wszystkie pliki są już na dysku.",
+		"action": {
+			"download": "Pobierz",
+			"resume": "Wznów",
+			"retry": "Spróbuj ponownie"
+		},
+		"actionLabel": "{action}: {league}",
+		"state": {
+			"none": "Niepobrane",
+			"starting": "Uruchamianie…",
+			"running": "W toku",
+			"interrupted": "Przerwane",
+			"waiting": "Czeka na wznowienie",
+			"failed": "Błąd",
+			"calibrationFailed": "Nie przeszło kalibracji",
+			"ready": "Gotowe — nowe kariery grają prawdziwymi kadrami"
+		},
+		"stateWithStage": "{state} · {stage}",
+		"stage": {
+			"fetch": "pobieranie plików",
+			"link": "łączenie klubów",
+			"load": "zapis kadr",
+			"coaches": "trenerzy",
+			"calibrate": "kalibracja"
+		},
+		"files": "{done}/{total}",
+		"progressLabel": "Pobrane pliki: {league}",
+		"error": {
+			"apiKeyMissing": "Brak klucza API-Football — zapisz go i spróbuj ponownie.",
+			"apiKeyInvalid": "API-Football odrzuciło klucz.",
+			"quotaExhausted": "Dzienny limit zapytań jest wyczerpany — wznów jutro.",
+			"quotaBusy": "Limitu używa teraz codzienny pobór — wznów później.",
+			"rateLimited": "Za dużo zapytań na minutę — wznów za chwilę.",
+			"apiPlan": "Plan API-Football nie pozwala na to zapytanie.",
+			"apiHttp": "API-Football odpowiedziało błędem.",
+			"network": "Brak połączenia z API-Football.",
+			"incompleteData": "Pobrane dane są niekompletne.",
+			"linkFailed": "Nie udało się połączyć klubów z danymi API-Football.",
+			"loadFailed": "Nie udało się zapisać kadr w bazie.",
+			"calibrationFailed": "Pobrane kadry nie przeszły kalibracji.",
+			"apiVersionInUse": "Z pobranych kadr tej ligi korzysta trwająca kariera — nie można ich zmienić.",
+			"versionReady": "Prawdziwe kadry tej ligi są już gotowe.",
+			"lockLost": "Zerwane połączenie z bazą danych.",
+			"interrupted": "Pobieranie zostało przerwane.",
+			"workerStart": "Nie udało się uruchomić procesu pobierania.",
+			"internal": "Nieoczekiwany błąd."
+		},
+		"calibrationReason": "Powód: {detail}",
+		"playsGenerated": "Nowe kariery grają kadrami generowanymi.",
+		"playsDownloaded": "Liga nie ma kadr generowanych, więc nowe kariery grają kadrami pobranymi.",
+		"inUse": "Z pobranych kadr korzysta trwająca kariera, więc nie można ich pobrać ponownie."
 	}
 }

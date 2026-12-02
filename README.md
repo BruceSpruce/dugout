@@ -39,9 +39,17 @@ Start without an API key: `npm run db:migrate`, `npm run open:load`, `npm run sq
 
 If you already have a database, back it up (`pg_dump`) before `db:migrate`.
 
-A league is playable only when its clubs have squads. Run the optional `import:season` for a league with real squads (it needs your own API key and may take several days of free quota) **before** `open:load`. `open:load` then links those clubs to the openfootball names and adds the other leagues. A league first created by `open:load` cannot get real squads from the API later (coming in a later version); it gets generated squads from `squads:generate` (run it after `open:load`) and is playable with those.
+A league is playable only when its clubs have squads. Run the optional `import:season` for a league with real squads (it needs your own API key and may take several days of free quota) **before** `open:load`. `open:load` then links those clubs to the openfootball names and adds the other leagues. A league first created by `open:load` gets generated squads from `squads:generate` (run it after `open:load`) and is playable with those; the four English leagues can get real squads later, in the app (below).
 
 A full league season needs more requests than the free daily quota. `import:season` stops with exit code 2 when the budget runs out. Run it again the next day and it continues where it stopped.
+
+### Real squads in the app (optional)
+
+The "Data" screen (`/dane`, linked from the home page) downloads the real 2024/25 squads of the Premier League, Championship, League One and League Two. Save your own API-Football key there, then click Download next to a league. A background process downloads the files, links the clubs, loads the squads and calibrates the match engine; you can close the app meanwhile. When the daily limit runs out or the process is interrupted, click Resume (for the limit: the next day).
+
+Downloaded squads concern new careers only, and only after the league passes calibration; otherwise new careers keep the generated squads (a league without generated squads plays the downloaded ones). Squads already used by a career are never changed.
+
+The key is stored as plain text in the local database (`dugout_data_source`), so it is also in every `pg_dump` of it. The app does not use `API_FOOTBALL_KEY` from `.env`; the daily timer and the import commands still do. Without a click the app makes no network requests to API-Football.
 
 ### Daily download (optional, Linux)
 
@@ -52,7 +60,7 @@ npm run daily:install                       # installs and starts the timer
 journalctl --user -u dugout-daily-fetch     # logs
 ```
 
-You can also run it by hand: `npm run daily:fetch`.
+You can also run it by hand: `npm run daily:fetch`. It uses the key from `.env` and shares a database lock with the app, so they do not download at the same time: while the app downloads, it waits up to 25 minutes and then exits with code 75; while it runs, a download started in the app stops and can be resumed later.
 
 ## Commands
 
@@ -65,6 +73,7 @@ You can also run it by hand: `npm run daily:fetch`.
 | `npm run squads:generate`                                 | Generate coaches and synthetic squads (clubs without a real squad) |
 | `npm run import:season -- --league <id> --season <year>`  | Download, load and check one league season                         |
 | `npm run import:fetch` / `import:load` / `import:report`  | The same import, stage by stage                                    |
+| `npm run data:import -- --league <id>`                    | Run again a download started on the Data screen (39, 40, 41 or 42) |
 | `npm run calibration:report -- --league 39 --season 2024` | Simulated seasons compared with real league statistics             |
 | `npm run attributes:report -- --league 39 --season 2024`  | Player attributes and club strength                                |
 | `npm run db:generate` then `npm run db:migrate`           | Schema changes (SQL migrations in `drizzle/`)                      |
@@ -84,7 +93,7 @@ Next.js 15 (App Router), tRPC 11, Drizzle ORM, PostgreSQL 18, Tailwind CSS 4, ne
 
 ## Data
 
-Clubs and fixtures of 10 leagues for 2024/25 come from [openfootball](https://github.com/openfootball/football.json) (CC0, public domain) and are included in `data/openfootball`. Player data and squads come from API-Football and are **not** included in this repository. Everyone downloads them with their own key into the local `.data/` folder and database, under API-Football's terms of use. The test fixtures in `src/import/api-football/__fixtures__/` are invented and only mimic the shape of API responses.
+Clubs and fixtures of 10 leagues for 2024/25 come from [openfootball](https://github.com/openfootball/football.json) (CC0, public domain) and are included in `data/openfootball`. Player data and squads come from API-Football and are **not** included in this repository. Everyone downloads them with their own key (on the Data screen or with the import commands) into the local `.data/` folder and database, under [API-Football's terms of use](https://www.api-football.com/terms), and is responsible for how they use the data. The test fixtures in `src/import/api-football/__fixtures__/` are invented and only mimic the shape of API responses.
 
 This is a fan project, not affiliated with any league, club or data provider.
 
