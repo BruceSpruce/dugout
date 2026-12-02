@@ -4,11 +4,19 @@
 import { and, eq, sql } from "drizzle-orm";
 
 import type { Db } from "~/import/api-football/load";
+import {
+	isLockHeld,
+	START_LOCK,
+	WORKER_LOCK,
+} from "~/import/api-football/locks";
 import type { Quota } from "~/import/api-football/quota";
+import type { ImportErrorCode, ImportStage } from "~/import/data-import/errors";
 import type { ImportEntry, ImportPatch } from "~/import/data-import/run";
 import { OPEN_SEASON } from "~/import/openfootball/leagues";
 import { CAREER_TIERS } from "~/import/world/england";
+import { AppError, type AppErrorCode } from "~/server/app-error";
 import { dataImport, dataSource } from "~/server/db/schema";
+import type { DbOrTx } from "~/server/db/types";
 
 /** A queued job without a live process counts as starting for this long. */
 export const START_GRACE_MS = 30_000;
@@ -62,6 +70,12 @@ function assertImportEntry(e: ImportEntry): void {
 		throw new Error(`Not an import league season: ${e.league}/${e.season}`);
 }
 
+const careerLeagues = () =>
+	sql.join(
+		CAREER_TIERS.map((t) => sql`${t.leagueApiId}`),
+		sql`, `,
+	);
+
 const ownRow = (e: ImportEntry) =>
 	and(eq(dataImport.leagueApiId, e.league), eq(dataImport.season, e.season));
 
@@ -103,23 +117,20 @@ export async function readApiKey(db: Db): Promise<string | null> {
 	return rows[0]?.key ?? null;
 }
 
-export async function hasApiKey(db: Db): Promise<boolean> {
-	const rows = await db
-		.select({ has: sql<boolean>`${dataSource.apiKey} is not null` })
-		.from(dataSource);
-	return rows[0]?.has === true;
-}
+// The quota belongs to the key: a changed or removed key has none.
+const NO_QUOTA = { limitDay: null, usedToday: null, checkedAt: null };
 
 /** An error of this call carries the key in its message: never pass it on. */
 export async function saveApiKey(db: Db, apiKey: string): Promise<void> {
+	const set = { apiKey, ...NO_QUOTA };
 	await db
 		.insert(dataSource)
-		.values({ id: 1, apiKey })
-		.onConflictDoUpdate({ target: dataSource.id, set: { apiKey } });
+		.values({ id: 1, ...set })
+		.onConflictDoUpdate({ target: dataSource.id, set });
 }
 
 export async function clearApiKey(db: Db): Promise<void> {
-	await db.update(dataSource).set({ apiKey: null });
+	await db.update(dataSource).set({ apiKey: null, ...NO_QUOTA });
 }
 
 export async function saveQuota(db: Db, quota: Quota): Promise<void> {
@@ -158,10 +169,7 @@ export async function claimImport(
 ): Promise<boolean> {
 	assertImportEntry(entry);
 	const own = sql`(league_api_id = ${entry.league} and season = ${entry.season})`;
-	const leagues = sql.join(
-		CAREER_TIERS.map((t) => sql`${t.leagueApiId}`),
-		sql`, `,
-	);
+	const leagues = careerLeagues();
 	const rows = await db.execute<{ own: boolean }>(
 		sql`update dugout_data_import set
 				status = case when ${own} then 'running' else 'failed' end,
@@ -179,21 +187,170 @@ export async function claimImport(
 }
 
 /**
- * The worker lock is taken by another process: a still queued own row will not be picked up. The
- * running job's own row is `running`, so a second start of the same league leaves it alone.
+ * A still queued own row will not be picked up: the worker lock is taken by another process, or the
+ * process did not start (`workerStart`). The running job's own row is `running`, so a second start
+ * of the same league leaves it alone.
  */
 export async function dropQueuedImport(
 	db: Db,
 	entry: ImportEntry,
+	error: ImportErrorCode = "interrupted",
 ): Promise<void> {
 	assertImportEntry(entry);
 	await db
 		.update(dataImport)
 		.set({
 			status: "failed",
-			error: "interrupted",
+			error,
 			detail: null,
 			updatedAt: sql`now()`,
 		})
 		.where(and(ownRow(entry), eq(dataImport.status, "queued")));
+}
+
+export type LeagueOverview = {
+	leagueApiId: number;
+	state: ImportState;
+	stage: ImportStage | null;
+	filesDone: number;
+	filesTotal: number | null;
+	error: ImportErrorCode | null;
+	detail: string | null;
+	/** A career plays the api version. */
+	inUse: boolean;
+	hasGenerated: boolean;
+};
+
+export type DataOverview = {
+	hasKey: boolean;
+	quota: (Quota & { checkedAt: Date }) | null;
+	leagues: LeagueOverview[];
+	/** A job runs or is starting: no other one can start. */
+	busy: boolean;
+};
+
+/** Everything the data screen shows. The key itself is not selected. */
+export async function loadDataOverview(db: DbOrTx): Promise<DataOverview> {
+	// The process takes the lock before it changes its row and frees it after the last change, so the
+	// lock is read on both sides of the rows; the rows are read before `ready_at`, set before `done`.
+	const aliveBefore = await isLockHeld(db, WORKER_LOCK);
+	const [source] = await db
+		.select({
+			hasKey: sql<boolean>`${dataSource.apiKey} is not null`,
+			limitDay: dataSource.limitDay,
+			usedToday: dataSource.usedToday,
+			checkedAt: dataSource.checkedAt,
+		})
+		.from(dataSource);
+	const jobs = await db
+		.select()
+		.from(dataImport)
+		.where(eq(dataImport.season, OPEN_SEASON));
+	const versions = await db.execute<{
+		league_api_id: number;
+		squad_source: string;
+		ready: boolean;
+		in_use: boolean;
+	}>(
+		sql`select cs.league_api_id, cs.squad_source, cs.ready_at is not null as ready,
+				exists (select 1 from dugout_game_competition gc
+					where gc.competition_season_id = cs.id) as in_use
+			from dugout_competition_season cs
+			where cs.season = ${OPEN_SEASON} and cs.league_api_id in (${careerLeagues()})
+				and cs.game_id is null`,
+	);
+	const workerAlive = aliveBefore || (await isLockHeld(db, WORKER_LOCK));
+	const now = new Date();
+
+	const leagues = CAREER_TIERS.map(({ leagueApiId }): LeagueOverview => {
+		const job = jobs.find((j) => j.leagueApiId === leagueApiId) ?? null;
+		const own = versions.filter((v) => v.league_api_id === leagueApiId);
+		const apiVersion = own.find((v) => v.squad_source === "api");
+		return {
+			leagueApiId,
+			state: importState(job, {
+				workerAlive,
+				ready: apiVersion?.ready === true,
+				now,
+			}),
+			stage: (job?.stage ?? null) as ImportStage | null,
+			filesDone: job?.filesDone ?? 0,
+			filesTotal: job?.filesTotal ?? null,
+			error: (job?.error ?? null) as ImportErrorCode | null,
+			detail: job?.detail ?? null,
+			inUse: apiVersion?.in_use === true,
+			hasGenerated: own.some((v) => v.squad_source === "generated"),
+		};
+	});
+	return {
+		hasKey: source?.hasKey === true,
+		quota:
+			source &&
+			source.limitDay !== null &&
+			source.usedToday !== null &&
+			source.checkedAt !== null
+				? {
+						limitDay: source.limitDay,
+						usedToday: source.usedToday,
+						checkedAt: source.checkedAt,
+					}
+				: null,
+		leagues,
+		busy: workerAlive || leagues.some((l) => l.state === "starting"),
+	};
+}
+
+/** Why a job of this league cannot start now (the key apart); null = it can. */
+export function startRefusal(
+	league: Pick<LeagueOverview, "state" | "inUse"> | undefined,
+	busy: boolean,
+): AppErrorCode | null {
+	if (!league) return "dataLeagueUnknown";
+	if (league.state === "ready") return "dataLeagueReady";
+	if (league.inUse) return "dataVersionInUse";
+	// No retry: the same files give the same result.
+	if (league.state === "calibrationFailed") return "dataCalibrationFailed";
+	return busy ? "dataImportBusy" : null;
+}
+
+/**
+ * Checks and queues a job in one transaction, one caller at a time; throws AppError when it cannot
+ * start. `filesComplete` is asked only without a key. The caller launches the process afterwards.
+ */
+export async function queueImport(
+	db: Db,
+	entry: ImportEntry,
+	filesComplete: () => Promise<boolean>,
+): Promise<void> {
+	await db.transaction(async (tx) => {
+		await tx.execute(
+			sql`select pg_advisory_xact_lock(${START_LOCK.toString()}::bigint)`,
+		);
+		const overview = await loadDataOverview(tx);
+		const refusal = startRefusal(
+			overview.leagues.find((l) => l.leagueApiId === entry.league),
+			overview.busy,
+		);
+		if (refusal) throw new AppError(refusal);
+		if (!overview.hasKey && !(await filesComplete()))
+			throw new AppError("dataKeyMissing");
+		const set = {
+			status: "queued",
+			stage: null,
+			filesDone: 0,
+			filesTotal: null,
+			ready: null,
+			error: null,
+			detail: null,
+			// Not now(): that is the start of the transaction, before the wait for the lock.
+			updatedAt: sql`clock_timestamp()`,
+		};
+		await tx
+			.insert(dataImport)
+			.values({ leagueApiId: entry.league, season: entry.season, ...set })
+			.onConflictDoUpdate({
+				target: [dataImport.leagueApiId, dataImport.season],
+				set,
+			});
+	});
 }

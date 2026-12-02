@@ -133,7 +133,17 @@
 		"subsLimit": "The limit of {max} substitutions has been used.",
 		"changeNotCurrentMinute": "A change must happen in the current minute.",
 		"playStageFailed": "Could not play the play-off stage.",
-		"startSeasonFailed": "Could not start the new season."
+		"startSeasonFailed": "Could not start the new season.",
+		"dataKeyMissing": "There is no API-Football key — save one first.",
+		"dataKeySaveFailed": "Could not save the key change.",
+		"dataKeyInvalid": "API-Football rejected this key.",
+		"dataQuotaFailed": "Could not check the daily limit.",
+		"dataLeagueUnknown": "Squads of this league cannot be downloaded.",
+		"dataLeagueReady": "Real squads of this league are already in place.",
+		"dataVersionInUse": "An existing career uses the downloaded squads of this league, so they cannot be changed.",
+		"dataCalibrationFailed": "The downloaded squads of this league did not pass calibration; downloading them again gives the same result.",
+		"dataImportBusy": "Squads are already being downloaded — wait until that finishes.",
+		"dataStartFailed": "Could not start the download."
 	},
 	"lineup": {
 		"absence": {

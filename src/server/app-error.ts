@@ -49,6 +49,17 @@ export const APP_ERROR_CODES = [
 	"playerUnavailable",
 	"unavailableInjury",
 	"unavailableSuspension",
+	// data import
+	"dataKeyMissing",
+	"dataKeySaveFailed",
+	"dataKeyInvalid",
+	"dataQuotaFailed",
+	"dataLeagueUnknown",
+	"dataLeagueReady",
+	"dataVersionInUse",
+	"dataCalibrationFailed",
+	"dataImportBusy",
+	"dataStartFailed",
 ] as const;
 
 export type AppErrorCode = (typeof APP_ERROR_CODES)[number];

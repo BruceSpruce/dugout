@@ -133,7 +133,17 @@
 		"subsLimit": "Wykorzystano limit {max} zmian.",
 		"changeNotCurrentMinute": "Zmiana musi nastąpić w bieżącej minucie.",
 		"playStageFailed": "Nie udało się rozegrać etapu baraży.",
-		"startSeasonFailed": "Nie udało się rozpocząć nowego sezonu."
+		"startSeasonFailed": "Nie udało się rozpocząć nowego sezonu.",
+		"dataKeyMissing": "Brak klucza API-Football — najpierw go zapisz.",
+		"dataKeySaveFailed": "Nie udało się zapisać zmiany klucza.",
+		"dataKeyInvalid": "API-Football odrzuciło ten klucz.",
+		"dataQuotaFailed": "Nie udało się sprawdzić limitu dziennego.",
+		"dataLeagueUnknown": "Kadr tej ligi nie można pobrać.",
+		"dataLeagueReady": "Prawdziwe kadry tej ligi są już gotowe.",
+		"dataVersionInUse": "Z pobranych kadr tej ligi korzysta trwająca kariera — nie można ich zmienić.",
+		"dataCalibrationFailed": "Pobrane kadry tej ligi nie przeszły kalibracji — ponowne pobranie da ten sam wynik.",
+		"dataImportBusy": "Trwa już pobieranie kadr — poczekaj, aż się skończy.",
+		"dataStartFailed": "Nie udało się uruchomić pobierania."
 	},
 	"lineup": {
 		"absence": {

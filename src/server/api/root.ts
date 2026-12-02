@@ -1,3 +1,4 @@
+import { dataRouter } from "~/server/api/routers/data";
 import { gameRouter } from "~/server/api/routers/game";
 import { matchRouter } from "~/server/api/routers/match";
 import {
@@ -14,6 +15,7 @@ import {
  * type-check against an empty router record.
  */
 export const appRouter = createTRPCRouter({
+	data: dataRouter,
 	game: gameRouter,
 	match: matchRouter,
 	health: publicProcedure.query(() => ({ ok: true as const })),

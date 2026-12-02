@@ -11,6 +11,8 @@ import type { Db } from "./load";
 export const API_LOCK = 0x44470001n;
 /** Held by the import process for its whole run; a free lock means the process is gone. */
 export const WORKER_LOCK = 0x44470002n;
+/** Transaction-scoped (pg_advisory_xact_lock): serializes the app's checks before starting a job. */
+export const START_LOCK = 0x44470003n;
 
 export class LockLostError extends Error {
 	override readonly name = "LockLostError";
@@ -54,7 +56,10 @@ export async function assertHeld(
 }
 
 /** Whether any session holds the lock; takes nothing. */
-export async function isLockHeld(db: Db, key: bigint): Promise<boolean> {
+export async function isLockHeld(
+	db: Pick<Db, "execute">,
+	key: bigint,
+): Promise<boolean> {
 	const rows = await db.execute(
 		sql`select 1 from pg_locks
 			where locktype = 'advisory' and granted

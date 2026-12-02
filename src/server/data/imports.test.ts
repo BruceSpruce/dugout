@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { importState, isImportEntry } from "./imports";
+import {
+	type ImportState,
+	importState,
+	isImportEntry,
+	startRefusal,
+} from "./imports";
 
 const now = new Date("2026-12-02T12:00:00Z");
 const row = (status: string, ageMs = 0) => ({
@@ -66,5 +71,29 @@ describe("isImportEntry", () => {
 		expect(isImportEntry({ league: 42, season: 2023 })).toBe(false);
 		for (const league of [78, 900001, Number.NaN])
 			expect(isImportEntry({ league, season: 2024 })).toBe(false);
+	});
+});
+
+describe("startRefusal", () => {
+	const refusal = (
+		state: ImportState,
+		over: { inUse?: boolean; busy?: boolean } = {},
+	) => startRefusal({ state, inUse: over.inUse ?? false }, over.busy ?? false);
+
+	it("lets a new, interrupted, waiting or failed job start", () => {
+		for (const state of ["none", "interrupted", "waiting", "failed"] as const)
+			expect(refusal(state)).toBeNull();
+	});
+
+	it("refuses anything while a job runs or starts", () => {
+		for (const state of ["none", "starting", "running", "failed"] as const)
+			expect(refusal(state, { busy: true })).toBe("dataImportBusy");
+	});
+
+	it("refuses a ready, used, calibration-failed or unknown league", () => {
+		expect(refusal("ready")).toBe("dataLeagueReady");
+		expect(refusal("failed", { inUse: true })).toBe("dataVersionInUse");
+		expect(refusal("calibrationFailed")).toBe("dataCalibrationFailed");
+		expect(startRefusal(undefined, false)).toBe("dataLeagueUnknown");
 	});
 });
