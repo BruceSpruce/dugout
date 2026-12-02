@@ -318,8 +318,8 @@ describe("przesuniecie ocen trenera (coach-strength-effect p1)", () => {
 	});
 });
 
-describe("zgodnosc z batchem bez punktow zmiany (1.3)", () => {
-	it("3000 meczow: srednia goli i % gospodarzy w ±3% od simulateMatchRatings", () => {
+describe("zgodnosc z siatka bez punktow zmiany (1.3)", () => {
+	it("3000 meczow: srednia goli i % gospodarzy w ±3% od siatki wynikow", () => {
 		const N = 3000;
 		let goals = 0;
 		let homeWins = 0;
@@ -339,7 +339,7 @@ describe("zgodnosc z batchem bez punktow zmiany (1.3)", () => {
 			);
 			expect(
 				r.events.every((e) =>
-					["goal", "half-time", "full-time"].includes(e.kind),
+					["goal", "shot", "error", "half-time", "full-time"].includes(e.kind),
 				),
 			).toBe(true);
 			goals += r.score.home + r.score.away;
@@ -582,7 +582,7 @@ describe("reguly zmian (1.6)", () => {
 	});
 });
 
-describe("przerzedzanie: zmiana λ zmienia gole po zmianie", () => {
+describe("zmiana λ zmienia gole po zmianie", () => {
 	it("styl defensywny od 1' daje mniej goli gospodarzy, ofensywny wiecej (3000 meczow)", () => {
 		const N = 3000;
 		const setup = setupOf(H, A, "home");
@@ -609,9 +609,46 @@ describe("przerzedzanie: zmiana λ zmienia gole po zmianie", () => {
 		expect(defensive).toBeLessThan(base * 0.95);
 		expect(attacking).toBeGreaterThan(base * 1.05);
 	}, 30_000);
+
+	it("zmiana od 45': pierwsza polowa bez zmian, oslabienie i wzmocnienie symetrycznie (5000 meczow)", () => {
+		const N = 5000;
+		const setup = setupOf(H, A, "home");
+		const change = (style: "attacking" | "defensive"): LiveChange[] => [
+			{
+				minute: 45,
+				by: "player",
+				kind: "tactic",
+				formation: H.tactic.formation,
+				style,
+			},
+		];
+		const goals = { base: 0, defensive: 0, attacking: 0 };
+		for (let i = 0; i < N; i++) {
+			const seed = deriveSeed(19, i);
+			const base = playLive(setup, seed, [], 90, QUIET);
+			const own = (r: LiveResult) =>
+				r.events.filter(
+					(e) => e.kind === "goal" && e.side === "home" && e.minute > 45,
+				).length;
+			const firstHalf = (r: LiveResult) =>
+				r.events.filter((e) => e.minute <= 45 && e.kind !== "tactic");
+			goals.base += own(base);
+			for (const style of ["defensive", "attacking"] as const) {
+				const r = playLive(setup, seed, change(style), 90, QUIET);
+				expect(firstHalf(r)).toEqual(firstHalf(base));
+				goals[style] += own(r);
+			}
+		}
+		const weaker = goals.defensive / goals.base;
+		const stronger = goals.attacking / goals.base;
+		// styleShift 2 x strengthBeta 0.055: λ x 1.116 or / 1.116.
+		expect(weaker).toBeLessThan(0.95);
+		expect(stronger).toBeGreaterThan(1.05);
+		expect(Math.abs(weaker * stronger - 1)).toBeLessThan(0.05);
+	}, 60_000);
 });
 
-describe("przerzedzanie: zmiana neutralna dla λ (1.9)", () => {
+describe("zmiana neutralna dla λ (1.9)", () => {
 	it("20000 meczow: % remisow rozni sie o mniej niz 0,7 pp", () => {
 		const N = 20000;
 		const homeBase = teamOf(LEAGUE.squads, 10);
@@ -865,8 +902,7 @@ describe("przejecie meczu przez AI (exit-and-resume, faza 1)", () => {
 });
 
 describe("pin meczow 90 minut (season-transition p1)", () => {
-	// Results of the engine from before extra time and penalties. Regenerate only after an intended
-	// change of the 90-minute match: UPDATE_LIVE_PIN=1 npx vitest run src/engine/live-match.test.ts
+	// Regenerate only after an intended change of the 90-minute match: UPDATE_LIVE_PIN=1 npx vitest run src/engine/live-match.test.ts
 	const PIN_URL = new URL(
 		"./__fixtures__/live-match-pin.json",
 		import.meta.url,
@@ -939,6 +975,7 @@ describe("pin meczow 90 minut (season-transition p1)", () => {
 				p.state.yellowCount,
 				p.state.suspendedFor,
 				p.state.injuredFor,
+				p.stats,
 			]),
 			played: outcome.played,
 		};

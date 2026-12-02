@@ -222,7 +222,7 @@ export function buildLiveCalibrationReport(
 		row("żółte/mecz", s.yellowsPerMatch, Number.NaN, "", "info", 2),
 		row("czerwone/mecz", s.redsPerMatch, Number.NaN, "", "info", 3),
 		row("kontuzje/mecz", s.injuriesPerMatch, Number.NaN, "", "info", 2),
-		`LIVE_MODEL: zmęczenie ${model.fatiguePer90}/90 (×${1 + model.fatigueLowFitness} przy kondycji 0), zmiany AI od ${model.aiSubFrom}' co ≥${model.aiSubGap} min, maks. ${model.aiFatigueSubs} (+kontuzje, limit ${model.maxSubs}), ławka ${model.benchSize}, extraCap ${model.extraCap}`,
+		`LIVE_MODEL: zmęczenie ${model.fatiguePer90}/90 (×${1 + model.fatigueLowFitness} przy kondycji 0), zmiany AI od ${model.aiSubFrom}' co ≥${model.aiSubGap} min, maks. ${model.aiFatigueSubs} (+kontuzje, limit ${model.maxSubs}), ławka ${model.benchSize}`,
 		failed.length === 0 ? "→ PASS" : `→ FAIL (${failed.join(", ")})`,
 	];
 	return { lines, exitCode: failed.length === 0 ? 0 : 3 };

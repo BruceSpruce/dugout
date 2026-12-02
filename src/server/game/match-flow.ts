@@ -712,10 +712,16 @@ export type PlayedResult = {
 	awayGoals: number;
 };
 
+/** Event kinds the feed shows; shots and mistakes are not in the view yet. */
+type ViewEventKind = Exclude<LiveEventKind, "shot" | "error">;
+
+const isViewKind = (kind: LiveEventKind): kind is ViewEventKind =>
+	kind !== "shot" && kind !== "error";
+
 export type MatchViewEvent = {
 	minute: number;
 	side: Side | null;
-	kind: LiveEventKind;
+	kind: ViewEventKind;
 	playerId: number | null;
 	playerName: string | null;
 	inPlayerId?: number;
@@ -999,24 +1005,30 @@ export function matchView(
 		home: side("home"),
 		away: side("away"),
 		events: live.events
-			.map((e) => ({
-				minute: e.minute,
-				side: e.side,
-				kind: e.kind,
-				playerId: e.playerId,
-				playerName: nameOf(e.playerId),
-				...(e.inPlayerId !== undefined
-					? {
-							inPlayerId: e.inPlayerId,
-							inPlayerName: nameOf(e.inPlayerId) ?? `#${e.inPlayerId}`,
-						}
-					: {}),
-				...(e.by ? { by: e.by } : {}),
-				...(e.formation ? { formation: e.formation } : {}),
-				...(e.style ? { style: e.style } : {}),
-				...(e.scored !== undefined ? { scored: e.scored } : {}),
-				...(e.penalties ? { penalties: e.penalties } : {}),
-			}))
+			.flatMap((e) =>
+				isViewKind(e.kind)
+					? [
+							{
+								minute: e.minute,
+								side: e.side,
+								kind: e.kind,
+								playerId: e.playerId,
+								playerName: nameOf(e.playerId),
+								...(e.inPlayerId !== undefined
+									? {
+											inPlayerId: e.inPlayerId,
+											inPlayerName: nameOf(e.inPlayerId) ?? `#${e.inPlayerId}`,
+										}
+									: {}),
+								...(e.by ? { by: e.by } : {}),
+								...(e.formation ? { formation: e.formation } : {}),
+								...(e.style ? { style: e.style } : {}),
+								...(e.scored !== undefined ? { scored: e.scored } : {}),
+								...(e.penalties ? { penalties: e.penalties } : {}),
+							},
+						]
+					: [],
+			)
 			.reverse(),
 		others,
 		table,

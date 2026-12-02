@@ -681,7 +681,7 @@ describe("wystepy (board-objective p2)", () => {
 			if (!r.ok) throw new Error(r.error.code);
 			const own = r.appearances.filter((a) => a.fixtureId === row.fixtureId);
 			expect(own).toEqual(
-				full.outcome?.players.map(({ state: _state, ...p }) => ({
+				full.outcome?.players.map(({ state: _state, stats: _stats, ...p }) => ({
 					...p,
 					fixtureId: row.fixtureId,
 					step: row.round,

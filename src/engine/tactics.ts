@@ -72,7 +72,7 @@ export const TACTICS_MODEL: TacticsModel = {
 
 export type Slot = { role: Role; player: PlayerAttributes | null };
 
-const OUT_OF_POSITION_FACTOR = 0.8;
+export const OUT_OF_POSITION_FACTOR = 0.8;
 const ELEVEN = 11;
 
 /** Overall of the slot's player; x 0.8 outside the role's position, 0 for an empty slot. */
@@ -169,6 +169,63 @@ const STYLE_SIGN: Record<Style, number> = {
 	defensive: -1,
 };
 
+/** The part of the ratings that depends on the tactic alone. */
+export type TacticShift = { attack: number; defense: number; style: number };
+
+/** Formation shift (from the formation's full role list, independent of fill) and style shift. */
+export function tacticShift(
+	tactic: Tactic,
+	model: TacticsModel = TACTICS_MODEL,
+): TacticShift {
+	const weightSum = (formation: FormationId, key: "attack" | "defense") =>
+		FORMATIONS[formation].reduce((s, r) => s + model.roleWeights[r][key], 0);
+	const formationShift = (key: "attack" | "defense") =>
+		model.formationScale *
+		(weightSum(tactic.formation, key) -
+			weightSum(DEFAULT_TACTIC.formation, key));
+	return {
+		attack: formationShift("attack"),
+		defense: formationShift("defense"),
+		style: STYLE_SIGN[tactic.style] * model.styleShift,
+	};
+}
+
+/** teamRatings from the filled slots' roles and effective overalls (`value` per slot index). */
+export function ratingsFromValues(
+	filled: readonly { role: Role }[],
+	values: ArrayLike<number>,
+	shift: TacticShift,
+	model: TacticsModel = TACTICS_MODEL,
+): { attack: number; defense: number } {
+	let attack = 0;
+	let defense = 0;
+	let attackWeights = 0;
+	let defenseWeights = 0;
+	for (let i = 0; i < filled.length; i++) {
+		const slot = filled[i];
+		if (!slot) continue;
+		const w = model.roleWeights[slot.role];
+		const v = values[i] ?? 0;
+		attack += w.attack * v;
+		defense += w.defense * v;
+		attackWeights += w.attack;
+		defenseWeights += w.defense;
+	}
+	const factor = filled.length / ELEVEN;
+	return {
+		attack:
+			((attackWeights > 0 ? attack / attackWeights : 0) +
+				shift.attack +
+				shift.style) *
+			factor,
+		defense:
+			((defenseWeights > 0 ? defense / defenseWeights : 0) +
+				shift.defense -
+				shift.style) *
+			factor,
+	};
+}
+
 /**
  * Attack and defense of an eleven: quality is the role-weighted mean of effective overalls
  * over filled slots, plus the formation shift (from the formation's full role list, independent
@@ -180,28 +237,10 @@ export function teamRatings(
 	model: TacticsModel = TACTICS_MODEL,
 ): { attack: number; defense: number } {
 	const filled = slots.filter((s) => s.player);
-	const weightedMean = (key: "attack" | "defense") => {
-		let sum = 0;
-		let weights = 0;
-		for (const s of filled) {
-			const w = model.roleWeights[s.role][key];
-			sum += w * effectiveSlotOverall(s);
-			weights += w;
-		}
-		return weights > 0 ? sum / weights : 0;
-	};
-	const weightSum = (formation: FormationId, key: "attack" | "defense") =>
-		FORMATIONS[formation].reduce((s, r) => s + model.roleWeights[r][key], 0);
-	const formationShift = (key: "attack" | "defense") =>
-		model.formationScale *
-		(weightSum(tactic.formation, key) -
-			weightSum(DEFAULT_TACTIC.formation, key));
-	const style = STYLE_SIGN[tactic.style] * model.styleShift;
-	const factor = filled.length / ELEVEN;
-	return {
-		attack:
-			(weightedMean("attack") + formationShift("attack") + style) * factor,
-		defense:
-			(weightedMean("defense") + formationShift("defense") - style) * factor,
-	};
+	return ratingsFromValues(
+		filled,
+		filled.map(effectiveSlotOverall),
+		tacticShift(tactic, model),
+		model,
+	);
 }

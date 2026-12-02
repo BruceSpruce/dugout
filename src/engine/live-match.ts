@@ -1,19 +1,33 @@
 // Live match minute by minute: a deterministic replay of (setup, seed, changes) up to a minute,
-// with an AI coach, in-match fatigue, player events and goals thinned against the kickoff score.
+// with an AI coach, in-match fatigue, player events and every minute played action by action
+// (match-events.ts): goals, shots and player statistics come from there.
 // A knockout match that is level after 90' goes on to extra time and, if still level, penalties.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
 import type { PlayerAttributes } from "./attributes";
 import {
-	EXTRA_TIME_SHARE,
 	expectedGoalsRatings,
-	extraTimeModel,
 	MATCH_MODEL,
 	type MatchModel,
 	neutralModel,
 	type Ratings,
-	simulateMatchRatings,
 } from "./match";
+import {
+	addCounters,
+	bookedFoul,
+	type EventSide,
+	type EventSlot,
+	eventSide,
+	MATCH_EVENT_MODEL,
+	type MatchEventModel,
+	newCounters,
+	type PlayerMatchStats,
+	playMinute,
+	refreshSkills,
+	type ShotOutcome,
+	type StatCounters,
+	statsOf,
+} from "./match-events";
 import { penaltyShootout, type Shootout } from "./penalties";
 import {
 	applyLiveOutcome,
@@ -26,17 +40,21 @@ import {
 	type StateModel,
 	updateForm,
 } from "./player-state";
-import { createRng, poisson, type Rng } from "./rng";
+import { createRng, type Rng } from "./rng";
 import {
 	bestElevenFor,
 	effectiveSlotOverall,
 	FORMATIONS,
 	type FormationId,
+	OUT_OF_POSITION_FACTOR,
+	ROLE_POSITION,
 	type Role,
-	type Slot,
+	ratingsFromValues,
 	type Style,
 	TACTICS_MODEL,
 	type Tactic,
+	type TacticShift,
+	tacticShift,
 	teamRatings,
 } from "./tactics";
 
@@ -57,9 +75,8 @@ export type LiveModel = {
 	maxSubs: number;
 	/** Bench size of an AI lineup. */
 	benchSize: number;
-	/** λ(m) is capped at extraCap x λ₀; extra goal candidates run at (extraCap - 1) x λ₀. */
-	extraCap: number;
 	match: MatchModel;
+	events: MatchEventModel;
 	state: StateModel;
 };
 
@@ -79,8 +96,8 @@ export const LIVE_MODEL: LiveModel = {
 	aiSubMargin: 1,
 	maxSubs: 5,
 	benchSize: 9,
-	extraCap: 2,
 	match: MATCH_MODEL,
+	events: MATCH_EVENT_MODEL,
 	state: STATE_MODEL,
 };
 
@@ -220,6 +237,10 @@ export type LiveChangeError = {
 
 export type LiveEventKind =
 	| "goal"
+	/** Shot that is not a goal (an in-match penalty has `penalty`). */
+	| "shot"
+	/** Mistake of `playerId` that leads to the goal that follows; `side` is his side. */
+	| "error"
 	| "yellow"
 	| "second-yellow"
 	| "red"
@@ -243,10 +264,16 @@ export type LiveEvent = {
 	side: Side | null;
 	kind: LiveEventKind;
 	/**
-	 * Scorer, carded or injured player, player going off (sub), penalty taker; null for the period
-	 * markers, tactic and shootoutEnd.
+	 * Scorer, shooter, carded or injured player, player going off (sub), penalty taker; null for the
+	 * period markers, tactic and shootoutEnd.
 	 */
 	playerId: number | null;
+	/** goal: the assisting player, null without an assist. */
+	assistPlayerId?: number | null;
+	/** goal, shot: from an in-match penalty (kind "penalty" is a kick of the shootout). */
+	penalty?: boolean;
+	/** shot */
+	outcome?: ShotOutcome;
 	/** Player coming on (sub). */
 	inPlayerId?: number;
 	/** Who made the substitution. */
@@ -275,6 +302,7 @@ export type LivePlayerOutcome = {
 	/** Injury length in matches, 0 = none. */
 	injured: number;
 	state: PlayerState;
+	stats: PlayerMatchStats;
 };
 
 export type LiveOutcome = {
@@ -308,26 +336,31 @@ export type LiveResult = {
 	subsLeft: { home: number; away: number };
 	sides: { home: LiveSideView; away: LiveSideView };
 	finished: boolean;
+	/** Sums per side and the statistics so far of every player who has been on the pitch. */
+	stats: {
+		home: PlayerMatchStats;
+		away: PlayerMatchStats;
+		players: Record<number, PlayerMatchStats>;
+	};
 	outcome?: LiveOutcome;
 };
 
 export const FULL_TIME = 90;
 export const EXTRA_TIME_END = 120;
+/** Players of a side. */
+const FORMATION_SIZE = 11;
 const HALF_TIME = 45;
 const EXTRA_TIME_HALF = 105;
 
 // --- rng sub-streams ---------------------------------------------------------------------
 
-const STREAM_SCORE = 1;
-const STREAM_GOALS = 2;
-const STREAM_EXTRA = 3;
+// Stream keys 1-3 and 5-7 belonged to the goals drawn before the match; not reused.
 const STREAM_PLAYER = 4;
-// Extra time and penalties draw only from their own streams: minutes 1..90 do not change.
-const STREAM_SCORE_ET = 5;
-const STREAM_GOALS_ET = 6;
-const STREAM_EXTRA_ET = 7;
+// Player events of extra time and penalties draw only from their own streams: minutes 1..90 do not change.
 const STREAM_PLAYER_ET = 8;
 const STREAM_PENS = 9;
+/** One stream per minute: what happens in a minute never shifts the draws of another one. */
+const STREAM_MINUTE = 10;
 
 function mix(h: number, x: number): number {
 	let v = Math.imul(h ^ (x >>> 0), 0x9e3779b1);
@@ -348,8 +381,6 @@ export function deriveSeed(seed: number, ...keys: number[]): number {
 
 const streamOf = (seed: number, ...keys: number[]): Rng =>
 	createRng(deriveSeed(seed, ...keys));
-
-const sideKey = (side: Side) => (side === "home" ? 0 : 1);
 
 /** Minute uniform in (from, end]. */
 const minuteAfter = (from: number, u: number, end: number = FULL_TIME) =>
@@ -407,18 +438,24 @@ type SideState = {
 	aiFatigueSubs: number;
 	lastAiSub: number;
 	vacancies: number[];
-	lambda0: number;
+	/** Ratings part of the tactic. */
+	shift: TacticShift;
+	/** The players on the pitch prepared for playMinute; null after a change of the lineup. */
+	pitch: Pitch | null;
 	/** Best bench player per role; bench players are fresh, so it changes only with the bench. */
 	bestCache: Map<Role, { id: number; value: number } | null>;
 };
 
-type GoalCandidate = {
-	minute: number;
-	/** Keep (initial goal) or accept (extra) uniform. */
-	u: number;
-	/** Scorer uniform. */
-	w: number;
-	extra: boolean;
+/** The filled slots of a side in slot order, with the values of the current minute. */
+type Pitch = {
+	side: EventSide;
+	/** Position factor of the slot (1 in position, 0.8 outside). */
+	factor: Float64Array;
+	/** In-match fatigue per minute played and minute of entry. */
+	rate: Float64Array;
+	entry: Float64Array;
+	/** effectiveSlotOverall of the current value. */
+	value: Float64Array;
 };
 
 class Replay {
@@ -426,13 +463,16 @@ class Replay {
 	readonly clubOf = new Map<number, number>();
 	readonly timelines = new Map<number, Timeline>();
 	readonly logs = new Map<number, PlayerLog>();
+	/** Statistics of every player who has been on the pitch. */
+	readonly stats = new Map<number, StatCounters>();
 	readonly events: LiveEvent[] = [];
 	/** Minutes with at least one drawn player event (skips quiet minutes). */
 	private readonly eventMinutes = new Set<number>();
 	readonly score = { home: 0, away: 0 };
 	readonly home: SideState;
 	readonly away: SideState;
-	readonly goals: { home: GoalCandidate[]; away: GoalCandidate[] };
+	/** Stream of the minute being replayed. */
+	private rng: Rng;
 	/** setup.matchModel ?? model.match; without home advantage on a neutral pitch. */
 	readonly match: MatchModel;
 	/** Minute being replayed (0 = kickoff). */
@@ -449,6 +489,7 @@ class Replay {
 	) {
 		const match = setup.matchModel ?? model.match;
 		this.match = setup.knockout?.neutral ? neutralModel(match) : match;
+		this.rng = streamOf(seed, STREAM_MINUTE, 0);
 		for (const team of [setup.home, setup.away]) {
 			for (const p of [...team.eleven, ...team.bench]) {
 				if (!p) continue;
@@ -462,35 +503,6 @@ class Replay {
 			for (const slot of s.slots) {
 				if (slot.playerId !== null) this.enter(slot.playerId, 0);
 			}
-		}
-		const { home: r0home, away: r0away } = kickoffRatings(setup);
-		const lambda0 = expectedGoalsRatings(r0home, r0away, this.match);
-		this.home.lambda0 = lambda0.home;
-		this.away.lambda0 = lambda0.away;
-		const kickoff = simulateMatchRatings(
-			r0home,
-			r0away,
-			streamOf(seed, STREAM_SCORE),
-			this.match,
-		);
-		this.goals = {
-			home: this.candidates("home", kickoff.homeGoals, lambda0.home),
-			away: this.candidates("away", kickoff.awayGoals, lambda0.away),
-		};
-		if (setup.knockout) {
-			// Extra time, drawn like the 90 minutes with λ x 30/90; used only if the match gets there.
-			const extra = simulateMatchRatings(
-				r0home,
-				r0away,
-				streamOf(seed, STREAM_SCORE_ET),
-				extraTimeModel(this.match),
-			);
-			this.goals.home.push(
-				...this.extraTimeCandidates("home", extra.homeGoals, lambda0.home),
-			);
-			this.goals.away.push(
-				...this.extraTimeCandidates("away", extra.awayGoals, lambda0.away),
-			);
 		}
 	}
 
@@ -510,59 +522,10 @@ class Replay {
 			aiFatigueSubs: 0,
 			lastAiSub: Number.NEGATIVE_INFINITY,
 			vacancies: [],
-			lambda0: 0,
+			shift: tacticShift(team.tactic),
+			pitch: null,
 			bestCache: new Map(),
 		};
-	}
-
-	/** Kickoff goals (minute, keep uniform, scorer uniform) plus extra candidates, from the side's streams. */
-	private candidates(side: Side, n: number, lambda0: number): GoalCandidate[] {
-		return this.drawCandidates(
-			n,
-			Math.max(0, this.model.extraCap - 1) * lambda0,
-			streamOf(this.seed, STREAM_GOALS, sideKey(side)),
-			streamOf(this.seed, STREAM_EXTRA, sideKey(side)),
-			0,
-			FULL_TIME,
-		);
-	}
-
-	/** The same for the goals of extra time, in (90, 120]; `lambda0` is the 90-minute one. */
-	private extraTimeCandidates(
-		side: Side,
-		n: number,
-		lambda0: number,
-	): GoalCandidate[] {
-		return this.drawCandidates(
-			n,
-			Math.max(0, this.model.extraCap - 1) * lambda0 * EXTRA_TIME_SHARE,
-			streamOf(this.seed, STREAM_GOALS_ET, sideKey(side)),
-			streamOf(this.seed, STREAM_EXTRA_ET, sideKey(side)),
-			FULL_TIME,
-			EXTRA_TIME_END,
-		);
-	}
-
-	/** `n` goals from `g` and Poisson(`extraRate`) extra candidates from `e`, in (from, to]. */
-	private drawCandidates(
-		n: number,
-		extraRate: number,
-		g: Rng,
-		e: Rng,
-		from: number,
-		to: number,
-	): GoalCandidate[] {
-		const out: GoalCandidate[] = [];
-		for (let i = 0; i < n; i++) {
-			const minute = minuteAfter(from, g(), to);
-			out.push({ minute, u: g(), w: g(), extra: false });
-		}
-		const extras = poisson(e, extraRate);
-		for (let i = 0; i < extras; i++) {
-			const minute = minuteAfter(from, e(), to);
-			out.push({ minute, u: e(), w: e(), extra: true });
-		}
-		return out.sort((a, b) => a.minute - b.minute);
 	}
 
 	/**
@@ -604,6 +567,7 @@ class Replay {
 			red: "none",
 			injured: 0,
 		});
+		this.stats.set(playerId, newCounters());
 	}
 
 	/**
@@ -658,18 +622,25 @@ class Replay {
 		return (this.setup.states[playerId] ?? freshState()).fitness;
 	}
 
+	/** Points lost over 90 minutes on the pitch. */
+	private fatigueRate(playerId: number): number {
+		return (
+			this.model.fatiguePer90 *
+			(1 +
+				(this.model.fatigueLowFitness * (100 - this.fitnessOf(playerId))) / 100)
+		);
+	}
+
 	/** Pre-match overall minus subtractive fatigue for the minutes played by `minute`. */
 	value(playerId: number, minute: number): number {
 		const p = this.players.get(playerId);
 		if (!p) return 0;
 		const entry = this.logs.get(playerId)?.entry ?? minute;
 		const played = Math.max(0, minute - entry);
-		const rate =
-			this.model.fatiguePer90 *
-			(1 +
-				(this.model.fatigueLowFitness * (100 - this.fitnessOf(playerId))) /
-					100);
-		return Math.max(0, p.overall - (rate * played) / FULL_TIME);
+		return Math.max(
+			0,
+			p.overall - (this.fatigueRate(playerId) * played) / FULL_TIME,
+		);
 	}
 
 	/** effectiveSlotOverall of the player's current value in a slot of `role`, without copying. */
@@ -682,22 +653,51 @@ class Replay {
 		return (v * effectiveSlotOverall({ role, player: p })) / p.overall;
 	}
 
-	private slotsAt(s: SideState, minute: number): Slot[] {
-		return s.slots.map((slot) => {
-			const p =
-				slot.playerId === null ? undefined : this.players.get(slot.playerId);
-			return {
-				role: slot.role,
-				player:
-					p && slot.playerId !== null
-						? { ...p, overall: this.value(slot.playerId, minute) }
-						: null,
-			};
-		});
+	/** The players on the pitch, prepared again after a change of the lineup. */
+	private pitchOf(s: SideState): Pitch {
+		if (s.pitch) return s.pitch;
+		const slots: EventSlot[] = [];
+		const factor = new Float64Array(FORMATION_SIZE);
+		const rate = new Float64Array(FORMATION_SIZE);
+		const entry = new Float64Array(FORMATION_SIZE);
+		for (const slot of s.slots) {
+			if (slot.playerId === null) continue;
+			const player = this.players.get(slot.playerId);
+			const stats = this.stats.get(slot.playerId);
+			if (!player || !stats) continue;
+			const i = slots.length;
+			factor[i] =
+				ROLE_POSITION[slot.role] === player.position
+					? 1
+					: OUT_OF_POSITION_FACTOR;
+			rate[i] = this.fatigueRate(slot.playerId);
+			entry[i] = this.logs.get(slot.playerId)?.entry ?? 0;
+			slots.push({ role: slot.role, player, stats });
+		}
+		s.pitch = {
+			side: eventSide(slots, this.model.events),
+			factor,
+			rate,
+			entry,
+			value: new Float64Array(FORMATION_SIZE),
+		};
+		return s.pitch;
 	}
 
+	/** Values and conditions of the side at `minute` and its ratings, without copying players. */
 	ratings(s: SideState, minute: number): Ratings {
-		return shifted(teamRatings(this.slotsAt(s, minute), s.tactic), s.team);
+		const { side, factor, rate, entry, value } = this.pitchOf(s);
+		for (let i = 0; i < side.slots.length; i++) {
+			const { player } = side.slots[i] as EventSlot;
+			const { overall } = player;
+			const played = Math.max(0, minute - (entry[i] as number));
+			const v =
+				Math.max(0, overall - ((rate[i] as number) * played) / FULL_TIME) *
+				(factor[i] as number);
+			value[i] = v;
+			side.condition[i] = overall > 0 ? v / overall : 0;
+		}
+		return shifted(ratingsFromValues(side.slots, value, s.shift), s.team);
 	}
 
 	lambdas(minute: number): { home: number; away: number } {
@@ -716,53 +716,31 @@ class Replay {
 		this.events.push(e);
 	}
 
-	private scorer(s: SideState, w: number): number | null {
-		const weighted: [number, number][] = [];
-		let total = 0;
-		for (const slot of s.slots) {
-			if (slot.playerId === null) continue;
-			const p = this.players.get(slot.playerId);
-			if (!p) continue;
-			const weight = scorerWeight(p.attack, slot.role);
-			if (weight <= 0) continue;
-			weighted.push([slot.playerId, weight]);
-			total += weight;
+	private playMinuteAt(minute: number) {
+		this.rng = streamOf(this.seed, STREAM_MINUTE, minute);
+		const lambda = this.lambdas(minute);
+		const home = this.pitchOf(this.home).side;
+		const away = this.pitchOf(this.away).side;
+		refreshSkills(home);
+		refreshSkills(away);
+		const events = playMinute(
+			this.rng,
+			{ side: home, lambda: lambda.home, goals: this.score.home },
+			{ side: away, lambda: lambda.away, goals: this.score.away },
+			this.model.events,
+		);
+		for (const e of events) {
+			if (e.kind === "goal") this.score[e.side]++;
+			this.push({ minute, ...e });
 		}
-		if (total <= 0) {
-			return s.slots.find((x) => x.playerId !== null)?.playerId ?? null;
-		}
-		let pick = w * total;
-		for (const [id, weight] of weighted) {
-			if (pick < weight) return id;
-			pick -= weight;
-		}
-		return weighted[weighted.length - 1]?.[0] ?? null;
 	}
 
-	private goalsAt(minute: number) {
-		const due = (s: Side) => this.goals[s].some((g) => g.minute === minute);
-		if (!due("home") && !due("away")) return;
-		const lambda = this.lambdas(minute);
-		for (const side of ["home", "away"] as const) {
-			const s = this.sideOf(side);
-			const l0 = s.lambda0;
-			const l = Math.min(lambda[side], this.model.extraCap * l0);
-			for (const g of this.goals[side]) {
-				if (g.minute !== minute) continue;
-				const scored = g.extra
-					? this.model.extraCap > 1 &&
-						g.u < (l - l0) / ((this.model.extraCap - 1) * l0)
-					: g.u < Math.min(1, l / l0);
-				if (!scored) continue;
-				this.score[side]++;
-				this.push({
-					minute,
-					side,
-					kind: "goal",
-					playerId: this.scorer(s, g.w),
-				});
-			}
-		}
+	/** Statistics of a card: the card and the foul behind it. */
+	private booked(s: SideState, playerId: number, card: "yellow" | "red") {
+		const stats = this.stats.get(playerId);
+		if (!stats) return;
+		const other = s.side === "home" ? this.away : this.home;
+		bookedFoul(this.rng, stats, this.pitchOf(other).side, card);
 	}
 
 	/** Leaves the pitch (red, injury, sub): the slot is emptied, logs record the exit minute. */
@@ -770,6 +748,7 @@ class Replay {
 		for (const slot of s.slots) {
 			if (slot.playerId === playerId) slot.playerId = null;
 		}
+		s.pitch = null;
 		const log = this.logs.get(playerId);
 		if (log) log.exit = minute;
 	}
@@ -785,10 +764,12 @@ class Replay {
 				if (!t || !log) continue;
 				if (t.yellow === minute) {
 					log.yellow = true;
+					this.booked(s, id, "yellow");
 					this.push({ minute, side: s.side, kind: "yellow", playerId: id });
 				}
 				if (t.secondYellow === minute) {
 					log.red = "second-yellow";
+					this.booked(s, id, "red");
 					this.push({
 						minute,
 						side: s.side,
@@ -800,6 +781,7 @@ class Replay {
 				}
 				if (t.red === minute) {
 					log.red = "straight";
+					this.booked(s, id, "red");
 					this.push({ minute, side: s.side, kind: "red", playerId: id });
 					this.leave(s, id, minute);
 					continue;
@@ -859,6 +841,7 @@ class Replay {
 		if (!slot) return;
 		if (slot.playerId === outId) this.leave(s, outId, minute);
 		slot.playerId = inId;
+		s.pitch = null;
 		s.bench = s.bench.filter((id) => id !== inId);
 		s.bestCache.clear();
 		s.vacancies = s.vacancies.filter((id) => id !== outId);
@@ -974,6 +957,8 @@ class Replay {
 				}));
 			}
 			s.tactic = { formation: change.formation, style: change.style };
+			s.shift = tacticShift(s.tactic);
+			s.pitch = null;
 			this.push({
 				minute,
 				side,
@@ -1079,7 +1064,7 @@ class Replay {
 		for (const c of byMinute(0)) this.apply(c, 0);
 		for (let m = 1; m <= Math.min(upto, this.end); m++) {
 			this.minute = m;
-			this.goalsAt(m);
+			this.playMinuteAt(m);
 			if (m === FULL_TIME) this.end = endMinuteOf(this.setup, this.score);
 			this.playerEventsAt(m);
 			for (const c of byMinute(m)) this.apply(c, m);
@@ -1116,7 +1101,18 @@ class Replay {
 		};
 	}
 
-	outcome(): LiveOutcome {
+	matchStats(): LiveResult["stats"] {
+		const sums = { home: newCounters(), away: newCounters() };
+		const players: Record<number, PlayerMatchStats> = {};
+		for (const [playerId, counters] of this.stats) {
+			const home = this.clubOf.get(playerId) === this.setup.home.clubId;
+			addCounters(home ? sums.home : sums.away, counters);
+			players[playerId] = statsOf(counters);
+		}
+		return { home: statsOf(sums.home), away: statsOf(sums.away), players };
+	}
+
+	outcome(stats: LiveResult["stats"]): LiveOutcome {
 		const result = (side: Side) => {
 			// A match decided on penalties counts as a draw for the form.
 			if (this.shootout) return "draw";
@@ -1156,6 +1152,7 @@ class Replay {
 					red: log.red,
 					injured: log.injured,
 					state: updateForm(after, result(side), this.model.state),
+					stats: stats.players[p.playerId] ?? statsOf(newCounters()),
 				});
 				played.push(p.playerId);
 			}
@@ -1200,7 +1197,7 @@ function replay(
  * The live match at the end of minute `uptoMinute` (0 = before kickoff, endMinuteOf = full time:
  * 90, or 120 for a knockout match level after 90'; later minutes are cut to it). Pure: the same
  * setup, seed and changes always give the same timeline, and a change at minute m never alters
- * events up to m (separate rng sub-streams per side and player).
+ * events up to m (separate rng sub-streams per minute and player).
  */
 export function playLive(
 	setup: LiveSetup,
@@ -1215,6 +1212,7 @@ export function playLive(
 	const home = r.sideView(r.home, minute, lambda.home);
 	const away = r.sideView(r.away, minute, lambda.away);
 	const finished = minute >= r.end;
+	const stats = r.matchStats();
 	return {
 		minute,
 		events: r.events,
@@ -1223,7 +1221,8 @@ export function playLive(
 		subsLeft: { home: home.subsLeft, away: away.subsLeft },
 		sides: { home, away },
 		finished,
-		...(finished ? { outcome: r.outcome() } : {}),
+		stats,
+		...(finished ? { outcome: r.outcome(stats) } : {}),
 	};
 }
 
@@ -1324,7 +1323,7 @@ function bestForVacancy(
 	return r.bestVacancySlot(s, minute)?.id ?? null;
 }
 
-/** Weight of a player in a role for scoring a goal (live match and background matches alike). */
+/** Weight of a player in a role for scoring a goal in a background match. */
 export function scorerWeight(attack: number, role: Role): number {
 	return (attack + 1) * TACTICS_MODEL.roleWeights[role].attack;
 }
