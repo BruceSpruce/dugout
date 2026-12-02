@@ -9,7 +9,12 @@ import type { Ratings } from "./match";
  * Size of the coach effect.
  * - maxRating: largest shift of attack and defense (rating points), reached by a coach with the
  *   start points of a tier champion (seedPoints position 1) or more; a coach with 0 points gets
- *   -maxRating. To be measured with the calibration report (coach-strength-effect, phase 2).
+ *   -maxRating.
+ *
+ * Measured 2026-12-02 with `calibration:report -- --league <id> --season 2024 --coach-effect
+ * --seasons 100 --seed 1` (api squads, offsets from the career start points): 39, 40, 41 and 42
+ * pass every gate at maxRating 1 (also at 0.5 and 0.25). Largest change vs. no effect: points
+ * std +1.0 (PL 18.0 -> 19.0), +0.7, +1.5 (L1 18.5 -> 20.0), +0.6 (L2 11.7 -> 12.3), gate +-3.
  */
 export const COACH_EFFECT = {
 	maxRating: 1,

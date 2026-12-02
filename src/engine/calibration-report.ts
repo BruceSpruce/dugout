@@ -9,6 +9,8 @@ import {
 	leagueTable,
 	spearman,
 } from "./club-strength";
+import { COACH_EFFECT, coachRatingOffset } from "./coach-effect";
+import { seedPoints } from "./coach-points";
 import { deriveSeed } from "./live-match";
 import type { MatchModel } from "./match";
 import type { StateModel } from "./player-state";
@@ -92,7 +94,32 @@ export type CalibrationReportOptions = {
 	now?: () => number;
 	model?: MatchModel;
 	stateModel?: StateModel;
+	/** Coach effect at career-start points (coachRatingOffsets); needs `input.tier`. */
+	coachEffect?: boolean;
 };
+
+/**
+ * Rating shift per club of a league as at career start: the coach of the club at `position` in
+ * the final table gets seedPoints of that place, mapped by coachRatingOffset.
+ */
+export function coachRatingOffsets(
+	table: { clubId: number; position: number }[],
+	tier: Tier,
+): Map<number, number> {
+	return new Map(
+		table.map((row) => [
+			row.clubId,
+			coachRatingOffset({
+				points: seedPoints({
+					tier,
+					position: row.position,
+					clubs: table.length,
+				}),
+				tier,
+			}),
+		]),
+	);
+}
 
 export type CalibrationReport = { lines: string[]; exitCode: 0 | 1 | 3 };
 
@@ -181,10 +208,24 @@ export function buildCalibrationReport(
 	const seed = opts.seed ?? 1;
 	const now = opts.now ?? (() => performance.now());
 	const model = opts.model ?? input.model;
+	if (opts.coachEffect && input.tier === undefined) {
+		return {
+			lines: [
+				`--coach-effect needs the league tier — ${input.season} has none`,
+			],
+			exitCode: 1,
+		};
+	}
+	const realTable = leagueTable(input.results, input.clubs);
+	const ratingOffsets =
+		opts.coachEffect && input.tier !== undefined
+			? coachRatingOffsets(realTable, input.tier)
+			: undefined;
 	const modelOpts = {
 		...(model ? { model } : {}),
 		...(opts.stateModel ? { stateModel: opts.stateModel } : {}),
 		...(input.tactics ? { tactics: input.tactics } : {}),
+		...(ratingOffsets ? { ratingOffsets } : {}),
 	};
 
 	let lineupClub =
@@ -217,7 +258,6 @@ export function buildCalibrationReport(
 		real.yellowsPerMatch = yellows / input.results.length;
 		real.redsPerMatch = reds / input.results.length;
 	}
-	const realTable = leagueTable(input.results, input.clubs);
 	const {
 		goals: goalsRange,
 		homeWin: homeWinRange,
@@ -252,6 +292,11 @@ export function buildCalibrationReport(
 
 	const lines = [
 		`kalibracja ${input.season}: sezonów ${seasons}, seed ${seed}, ${Math.round(elapsed)} ms (${f(seasons > 0 ? elapsed / seasons : 0, 1)} ms/sezon), kluby ${input.clubs.length}`,
+		...(ratingOffsets
+			? [
+					`efekt trenera (poziom ${input.tier}, punkty startu kariery): przesunięcia ${f(Math.min(...ratingOffsets.values()), 3)}…${f(Math.max(...ratingOffsets.values()), 3)}, maxRating ${COACH_EFFECT.maxRating}`,
+				]
+			: []),
 		`${"metryka".padEnd(18)} ${"sim".padStart(7)} ${"real".padStart(7)} ${"zakres".padStart(11)} wynik`,
 		row(
 			"gole/mecz",

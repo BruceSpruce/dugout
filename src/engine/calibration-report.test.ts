@@ -5,6 +5,7 @@ import {
 	buildCalibrationReport,
 	buildPromotionReport,
 	type CalibrationReportInput,
+	coachRatingOffsets,
 	GOALS_RANGE,
 	leagueRange,
 	POINTS_STD_RANGE,
@@ -12,6 +13,7 @@ import {
 	type PromotionReportInput,
 	pointsStdRange,
 } from "./calibration-report";
+import { COACH_EFFECT } from "./coach-effect";
 import type { MatchModel } from "./match";
 import { STATE_MODEL, type StateModel } from "./player-state";
 import { doubleRoundRobin } from "./schedule";
@@ -339,6 +341,51 @@ describe("buildCalibrationReport", () => {
 		});
 		expect(b.lines).toEqual(a.lines);
 		expect(c.lines).not.toEqual(a.lines);
+	});
+});
+
+describe("coachRatingOffsets", () => {
+	it("maps every club by its table place: champion +max, last -max(1 - 2/n)", () => {
+		const n = 24;
+		const table = Array.from({ length: n }, (_, i) => ({
+			clubId: 100 + i,
+			position: i + 1,
+		}));
+		const offsets = coachRatingOffsets(table, 3);
+		const max = COACH_EFFECT.maxRating;
+		expect(offsets.size).toBe(n);
+		expect(offsets.get(100)).toBeCloseTo(max, 10);
+		expect(offsets.get(100 + n - 1)).toBeCloseTo(-max * (1 - 2 / n), 10);
+		// max x (n + 2 - 2p) / n for every place.
+		for (const { clubId, position } of table) {
+			expect(offsets.get(clubId)).toBeCloseTo(
+				(max * (n + 2 - 2 * position)) / n,
+				10,
+			);
+		}
+	});
+});
+
+describe("--coach-effect in the report", () => {
+	const opts = { seasons: 3, seed: 1, now: fixedNow, club: "Club 1" };
+
+	it("needs the league tier", () => {
+		const r = buildCalibrationReport(build(), { ...opts, coachEffect: true });
+		expect(r.exitCode).toBe(1);
+		expect(r.lines[0]).toContain("--coach-effect needs the league tier");
+	});
+
+	it("prints the offset range and changes the simulation", () => {
+		const input = { ...build(), tier: 1 as const };
+		const off = buildCalibrationReport(input, opts);
+		const on = buildCalibrationReport(input, { ...opts, coachEffect: true });
+		const n = N_CLUBS;
+		const max = COACH_EFFECT.maxRating;
+		expect(on.lines[1]).toBe(
+			`efekt trenera (poziom 1, punkty startu kariery): przesunięcia ${(-max * (1 - 2 / n)).toFixed(3)}…${max.toFixed(3)}, maxRating ${max}`,
+		);
+		expect(off.lines.some((l) => l.startsWith("efekt trenera"))).toBe(false);
+		expect(on.lines.slice(2)).not.toEqual(off.lines.slice(1));
 	});
 });
 

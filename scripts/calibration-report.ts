@@ -1,6 +1,6 @@
 // Calibration report: simulated seasons vs. the real league and PRD ranges for one imported (league, season). Read-only unless --fit or --mark-ready.
 //
-// Run:   npm run calibration:report -- --league 39 --season 2024 [--source generated|api [--fit] [--mark-ready]] [--seasons 100] [--seed 1] [--club <name|apiId>]
+// Run:   npm run calibration:report -- --league 39 --season 2024 [--source generated|api [--fit] [--mark-ready]] [--seasons 100] [--seed 1] [--club <name|apiId>] [--coach-effect]
 // Needs: DATABASE_URL in .env.
 // --fit (with --source, needs league results): fits strengthBeta and logBaseGoals of the version to the
 //         real goals per match and points spread (30 seasons, seed 2), saves them (also when not
@@ -8,6 +8,8 @@
 //         players is skipped and keeps its parameters.
 // --mark-ready (with --source api): sets ready_at of the api version on PASS with every club >= 11
 //         players (new games then use real squads), clears it otherwise and prints why.
+// --coach-effect (read-only, not with --fit/--mark-ready): every simulation with the coach effect,
+//         each club's coach at the career-start points of its place in the real final table.
 // Promotion mode (read-only):
 //        npm run calibration:report -- --promotion [--season 2024] [--source generated|api] [--seasons 200] [--seed 1]
 //        per tier boundary of the career world the share of promoted clubs relegated again (the real
@@ -48,7 +50,7 @@ import {
 } from "../src/server/game/world";
 
 const USAGE =
-	"Usage: npm run calibration:report -- --league 39 --season 2024 [--source generated|api [--fit] [--mark-ready]] [--seasons 100] [--seed 1] [--club <name|apiId>]\n       npm run calibration:report -- --promotion [--season 2024] [--source generated|api] [--seasons 200] [--seed 1]";
+	"Usage: npm run calibration:report -- --league 39 --season 2024 [--source generated|api [--fit] [--mark-ready]] [--seasons 100] [--seed 1] [--club <name|apiId>] [--coach-effect]\n       npm run calibration:report -- --promotion [--season 2024] [--source generated|api] [--seasons 200] [--seed 1]";
 
 function arg(name: string, fallback?: string): string | undefined {
 	const i = process.argv.indexOf(`--${name}`);
@@ -124,10 +126,23 @@ async function main(): Promise<number> {
 	const club = arg("club");
 	const markReady = process.argv.includes("--mark-ready");
 	const fit = process.argv.includes("--fit");
+	const coachEffect = process.argv.includes("--coach-effect");
+	if (coachEffect && (fit || markReady)) {
+		console.error(
+			"--coach-effect only measures and writes nothing — drop --fit and --mark-ready",
+		);
+		return 1;
+	}
 	if (process.argv.includes("--promotion")) {
-		if (fit || markReady || club !== undefined || arg("league") !== undefined) {
+		if (
+			fit ||
+			markReady ||
+			coachEffect ||
+			club !== undefined ||
+			arg("league") !== undefined
+		) {
 			console.error(
-				"--promotion measures the whole career world and writes nothing — drop --league, --club, --fit and --mark-ready",
+				"--promotion measures the whole career world and writes nothing — drop --league, --club, --fit, --mark-ready and --coach-effect",
 			);
 			return 1;
 		}
@@ -218,6 +233,7 @@ async function main(): Promise<number> {
 				seasons,
 				seed,
 				club,
+				coachEffect,
 			});
 			const out = report.exitCode === 1 ? console.error : console.log;
 			for (const line of report.lines) out(line);
