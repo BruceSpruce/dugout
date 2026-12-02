@@ -37,6 +37,11 @@ export const DETAIL_MAX = 300;
 // Shortest key fragment removed from the end of a text that was cut before it got here.
 const MIN_FRAGMENT = 4;
 
+/** A career started on the api version while it was being calibrated. */
+export class ApiVersionInUseError extends Error {
+	override readonly name = "ApiVersionInUseError";
+}
+
 type Classified = { code: ImportErrorCode; status: "waiting" | "failed" };
 
 const failed = (code: ImportErrorCode): Classified => ({
@@ -68,6 +73,7 @@ export function classifyImportError(
 	stage?: ImportStage,
 ): Classified {
 	if (e instanceof LockLostError) return failed("lockLost");
+	if (e instanceof ApiVersionInUseError) return failed("apiVersionInUse");
 	if (e instanceof BudgetExhaustedError) return waiting("quotaExhausted");
 	if (e instanceof ApiPlanError) {
 		if (hasErrorKey(e.errorsText, "token")) return failed("apiKeyInvalid");
@@ -106,7 +112,8 @@ export function redact(text: string, key: string | null | undefined): string {
 }
 
 function rawDetail(e: unknown): string | null {
-	if (e instanceof LockLostError) return null;
+	if (e instanceof LockLostError || e instanceof ApiVersionInUseError)
+		return null;
 	if (e instanceof IncompleteDataError) return e.missing.join(", ");
 	if (e instanceof ApiPlanError) return e.errorsText;
 	if (e instanceof ApiHttpError) return `HTTP ${e.status} ${e.path}`;

@@ -30,6 +30,8 @@ export type CalibrateVersionOptions = {
 	seed: number;
 	club?: string;
 	coachEffect?: boolean;
+	/** Called right before every write; throws to keep the version as it is. */
+	beforeWrite?: () => Promise<void>;
 };
 
 export type CalibrationFit = {
@@ -77,6 +79,7 @@ export async function calibrateVersion(
 			shortSquads: short,
 			minSquad: MIN_SQUAD_SIZE,
 		});
+		await opts.beforeWrite?.();
 		await setSeasonReady(db, id, decision.ready);
 		return { kind: "shortSquads", short, decision };
 	}
@@ -86,10 +89,14 @@ export async function calibrateVersion(
 		const { season: fitSeason, target } = calibrationFitInput(reportInput);
 		if (!target) {
 			// No fit means no gate: a stale ready_at must not survive it.
-			if (markReady) await setSeasonReady(db, id, false);
+			if (markReady) {
+				await opts.beforeWrite?.();
+				await setSeasonReady(db, id, false);
+			}
 			return { kind: "noResults" };
 		}
 		const result = fitMatchModel(fitSeason, target);
+		await opts.beforeWrite?.();
 		await saveSeasonMatchModel(db, id, {
 			strengthBeta: result.model.strengthBeta,
 			logBaseGoals: result.model.logBaseGoals,
@@ -122,6 +129,7 @@ export async function calibrateVersion(
 		shortSquads: short,
 		minSquad: MIN_SQUAD_SIZE,
 	});
+	await opts.beforeWrite?.();
 	await setSeasonReady(db, id, decision.ready);
 	return { ...base, decision };
 }

@@ -209,9 +209,11 @@ export async function fetchSeason(
 	});
 	const fixtures = await ensure("fixtures.json", "/fixtures", common);
 	// Page 1s already on disk tell the page counts up front, so a resumed total does not jump.
-	for (const teamId of teamList) {
-		const stored = await readJson(join(root, teamPageFile(teamId, 1)));
-		if (stored) notePages(teamId, stored);
+	if (options.onProgress) {
+		for (const teamId of teamList) {
+			const stored = await readJson(join(root, teamPageFile(teamId, 1)));
+			if (stored) notePages(teamId, stored);
+		}
 	}
 	reporting = true;
 	await report();

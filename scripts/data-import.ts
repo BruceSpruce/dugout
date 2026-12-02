@@ -36,7 +36,10 @@ import {
 	parseQuota,
 	type Quota,
 } from "../src/import/api-football/quota";
-import { errorDetail } from "../src/import/data-import/errors";
+import {
+	ApiVersionInUseError,
+	errorDetail,
+} from "../src/import/data-import/errors";
 import {
 	type ImportDeps,
 	type ImportEntry,
@@ -205,6 +208,12 @@ function buildDeps(
 				markReady: true,
 				seasons: CALIBRATION_SEASONS,
 				seed: CALIBRATION_SEED,
+				// The calibration takes long enough for a career to start on the version.
+				beforeWrite: async () => {
+					await held(lock, WORKER_LOCK);
+					if (await apiVersionInUse(db, e.league, e.season))
+						throw new ApiVersionInUseError();
+				},
 			});
 		},
 	};

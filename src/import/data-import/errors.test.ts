@@ -8,7 +8,12 @@ import {
 } from "../api-football/client";
 import { IncompleteDataError } from "../api-football/load";
 import { LockLostError, WORKER_LOCK } from "../api-football/locks";
-import { classifyImportError, errorDetail, redact } from "./errors";
+import {
+	ApiVersionInUseError,
+	classifyImportError,
+	errorDetail,
+	redact,
+} from "./errors";
 
 const KEY = "abcdef0123456789abcdef0123456789";
 const plan = (errors: unknown) =>
@@ -60,6 +65,12 @@ describe("classifyImportError", () => {
 		expect(classifyImportError(plan({ plan: 'no "token" here' })).code).toBe(
 			"apiPlan",
 		);
+	});
+
+	it("keeps a version that a career took during calibration", () => {
+		const e = new ApiVersionInUseError();
+		expect(classifyImportError(e, "calibrate").code).toBe("apiVersionInUse");
+		expect(errorDetail(e, KEY)).toBeNull();
 	});
 
 	it("blames the stage for an unrecognised error", () => {
