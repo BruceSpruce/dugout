@@ -21,28 +21,23 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
-import { fitMatchModel } from "../src/engine/calibration-fit";
 import {
-	buildCalibrationReport,
 	buildPromotionReport,
-	calibrationFitInput,
 	type PromotionLeague,
 } from "../src/engine/calibration-report";
 import type { CareerLeagueId } from "../src/engine/season-transition";
 import { POOL_SEASON } from "../src/import/world/england";
 import * as schema from "../src/server/db/schema";
 import {
+	calibrateVersion,
+	type ReadyDecision,
+} from "../src/server/engine-input/calibrate-version";
+import {
 	findCompetitionSeason,
 	isSquadSource,
-	loadSeasonMatchModel,
-	loadShortSquads,
-	readyDecision,
 	type SquadSource,
-	saveSeasonMatchModel,
-	setSeasonReady,
 } from "../src/server/engine-input/competition-season";
 import { loadSeasonInput } from "../src/server/engine-input/season-input";
-import { MIN_SQUAD_SIZE } from "../src/server/game/leagues";
 import {
 	POOL_TIER,
 	WORLD_LEAGUES,
@@ -191,61 +186,57 @@ async function main(): Promise<number> {
 	try {
 		const db = drizzle(conn, { schema });
 		const id = await findCompetitionSeason(db, league, season, source);
-		const input = id === undefined ? null : await loadSeasonInput(db, id);
-		if (!input) {
-			console.error("Season not loaded — run npm run import:season first");
+		const notLoaded = "Season not loaded — run npm run import:season first";
+		if (id === undefined) {
+			console.error(notLoaded);
 			return 1;
 		}
-		// A version with an empty squad cannot be simulated meaningfully: refuse it before the run.
-		const short =
-			id === undefined ? [] : await loadShortSquads(db, id, MIN_SQUAD_SIZE);
-		let exitCode: number;
-		if ((markReady || fit) && short.length > 0) {
-			exitCode = 3;
-			console.log(
-				`kalibracja ${league}/${season} (${source}) pominięta: ${short.length} klub(y) bez grywalnej kadry`,
-			);
-			console.log("→ FAIL (kadry)");
-		} else {
-			const reportInput = { season: `${league}/${season}`, ...input };
-			if (fit && id !== undefined) {
-				const { season: fitSeason, target } = calibrationFitInput(reportInput);
-				if (!target) {
-					console.error(
-						`--fit needs league results — ${league}/${season} has none`,
-					);
-					// No fit means no gate: a stale ready_at must not survive it.
-					if (markReady) await setSeasonReady(db, id, false);
-					return 1;
-				}
-				const fitted = fitMatchModel(fitSeason, target);
-				await saveSeasonMatchModel(db, id, {
-					strengthBeta: fitted.model.strengthBeta,
-					logBaseGoals: fitted.model.logBaseGoals,
-				});
-				// The report runs on the model as stored.
-				reportInput.model = await loadSeasonMatchModel(db, id);
-				console.log(
-					`model ${league}/${season} ${source}: strengthBeta ${reportInput.model.strengthBeta.toFixed(4)} logBaseGoals ${reportInput.model.logBaseGoals.toFixed(4)} (iteracji ${fitted.iterations}, zbieżne ${fitted.converged ? "tak" : "nie"})`,
-				);
-			}
-			const report = buildCalibrationReport(reportInput, {
-				seasons,
-				seed,
-				club,
-				coachEffect,
-			});
-			const out = report.exitCode === 1 ? console.error : console.log;
-			for (const line of report.lines) out(line);
-			exitCode = report.exitCode;
-		}
-		if (!markReady || id === undefined || exitCode === 1) return exitCode;
-		const decision = readyDecision({
-			exitCode,
-			shortSquads: short,
-			minSquad: MIN_SQUAD_SIZE,
+		const result = await calibrateVersion(db, {
+			competitionSeasonId: id,
+			league,
+			season,
+			source,
+			fit,
+			markReady,
+			seasons,
+			seed,
+			club,
+			coachEffect,
 		});
-		await setSeasonReady(db, id, decision.ready);
+		let exitCode: number;
+		let decision: ReadyDecision | undefined;
+		switch (result.kind) {
+			case "notLoaded":
+				console.error(notLoaded);
+				return 1;
+			case "noResults":
+				console.error(
+					`--fit needs league results — ${league}/${season} has none`,
+				);
+				return 1;
+			case "shortSquads":
+				exitCode = 3;
+				decision = result.decision;
+				console.log(
+					`kalibracja ${league}/${season} (${source}) pominięta: ${result.short.length} klub(y) bez grywalnej kadry`,
+				);
+				console.log("→ FAIL (kadry)");
+				break;
+			case "report": {
+				exitCode = result.exitCode;
+				decision = result.decision;
+				if (result.fitted) {
+					const m = result.fitted;
+					console.log(
+						`model ${league}/${season} ${source}: strengthBeta ${m.strengthBeta.toFixed(4)} logBaseGoals ${m.logBaseGoals.toFixed(4)} (iteracji ${m.iterations}, zbieżne ${m.converged ? "tak" : "nie"})`,
+					);
+				}
+				const out = exitCode === 1 ? console.error : console.log;
+				for (const line of result.lines) out(line);
+				break;
+			}
+		}
+		if (!decision) return exitCode;
 		console.log(
 			decision.ready
 				? `ready_at ${league}/${season} api: ustawione (nowe gry na prawdziwych kadrach)`

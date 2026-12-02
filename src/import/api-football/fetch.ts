@@ -17,6 +17,10 @@ export type FetchSeasonOptions = {
 	// Per-match lineups (/fixtures/players) for players beyond maxPage. Off by default: squads
 	// from pages 1..maxPage are enough, and the fallback costs up to one request per match.
 	fixtureFallback?: boolean;
+	// Called after every file that is on disk (found or fetched). `total` is an estimate: 2 + the
+	// /players pages per team (paging.total capped by maxPage, 1 while page 1 is unknown); never
+	// below `done`. Not called before teams.json, fixtures.json and the stored page 1s are read.
+	onProgress?: (p: { done: number; total: number }) => Promise<void> | void;
 };
 
 export type FetchSeasonResult = {
@@ -152,22 +156,43 @@ export async function fetchSeason(
 	let fallbackTeams = 0;
 	const missingAfter: string[] = [];
 
+	// Progress: files on disk so far and /players pages per team (maxPage-capped) once known.
+	let done = 0;
+	let reporting = false;
+	let teamList: number[] = [];
+	const pageCount = new Map<number, number>();
+	const notePages = (teamId: number, first: ApiResult) =>
+		pageCount.set(teamId, Math.min(first.paging?.total ?? 1, maxPage));
+	async function report(): Promise<void> {
+		if (!options.onProgress || !reporting) return;
+		let total = 2;
+		for (const id of teamList) total += pageCount.get(id) ?? 1;
+		await options.onProgress({ done, total: Math.max(total, done) });
+	}
+
 	// Returns the stored/fetched body, or null when the budget ran out (file listed as missing).
 	async function ensure(
 		file: string,
 		path: string,
 		params: Record<string, string | number>,
+		onBody?: (body: ApiResult) => void,
 	): Promise<ApiResult | null> {
 		const target = join(root, file);
 		const existing = await readJson(target);
 		if (existing) {
 			skipped++;
+			done++;
+			onBody?.(existing);
+			await report();
 			return existing;
 		}
 		try {
 			const body = await client.get(path, params);
 			requested++;
 			await writeAtomic(target, body);
+			done++;
+			onBody?.(body);
+			await report();
 			return body;
 		} catch (e) {
 			if (e instanceof BudgetExhaustedError) {
@@ -179,17 +204,28 @@ export async function fetchSeason(
 	}
 
 	const common = { league, season };
-	const teams = await ensure("teams.json", "/teams", common);
+	const teams = await ensure("teams.json", "/teams", common, (body) => {
+		teamList = teamIds(body);
+	});
 	const fixtures = await ensure("fixtures.json", "/fixtures", common);
+	// Page 1s already on disk tell the page counts up front, so a resumed total does not jump.
+	for (const teamId of teamList) {
+		const stored = await readJson(join(root, teamPageFile(teamId, 1)));
+		if (stored) notePages(teamId, stored);
+	}
+	reporting = true;
+	await report();
 
 	// Without teams.json the team list is unknown: nothing more to list or fetch.
 	if (teams) {
 		for (const teamId of teamIds(teams)) {
 			const params = { team: teamId, ...common };
-			const first = await ensure(teamPageFile(teamId, 1), "/players", {
-				...params,
-				page: 1,
-			});
+			const first = await ensure(
+				teamPageFile(teamId, 1),
+				"/players",
+				{ ...params, page: 1 },
+				(body) => notePages(teamId, body),
+			);
 			// The page count is only known once page 1 exists (paging.total).
 			if (!first) continue;
 			const total = first.paging?.total ?? 1;

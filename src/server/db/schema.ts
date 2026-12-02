@@ -605,3 +605,53 @@ export const gameLiveMatch = createTable(
 	},
 	(t) => [index("game_live_match_fixture_idx").on(t.fixtureId)],
 );
+
+// In-app data import (S-09). Single row (id = 1): the player's own API-Football key (plain text,
+// goes into pg_dump) and the last known daily limit.
+export const dataSource = createTable(
+	"data_source",
+	{
+		id: smallint().primaryKey().default(1),
+		apiKey: text("api_key"),
+		limitDay: integer("limit_day"),
+		usedToday: integer("used_today"),
+		checkedAt: timestamp("checked_at", { withTimezone: true }),
+	},
+	(t) => [check("data_source_single_ck", sql`${t.id} = 1`)],
+);
+
+// One import job per (league, season), run by a detached process (scripts/data-import.ts).
+// `error` is a code, `detail` is redacted text (<= 300 chars), never the key.
+export const dataImport = createTable(
+	"data_import",
+	{
+		leagueApiId: integer("league_api_id").notNull(),
+		season: integer().notNull(),
+		// queued | running | waiting | done | failed
+		status: text().notNull(),
+		// fetch | link | load | coaches | calibrate
+		stage: text(),
+		filesDone: integer("files_done").notNull().default(0),
+		filesTotal: integer("files_total"),
+		ready: boolean(),
+		error: text(),
+		detail: text(),
+		createdAt: timestamp("created_at", { withTimezone: true })
+			.notNull()
+			.defaultNow(),
+		updatedAt: timestamp("updated_at", { withTimezone: true })
+			.notNull()
+			.defaultNow(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.leagueApiId, t.season] }),
+		check(
+			"data_import_status_ck",
+			sql`${t.status} in ('queued', 'running', 'waiting', 'done', 'failed')`,
+		),
+		check(
+			"data_import_stage_ck",
+			sql`${t.stage} is null or ${t.stage} in ('fetch', 'link', 'load', 'coaches', 'calibrate')`,
+		),
+	],
+);

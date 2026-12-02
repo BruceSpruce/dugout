@@ -13,6 +13,7 @@ import {
 	createClient,
 } from "../src/import/api-football/client";
 import { fetchSeason } from "../src/import/api-football/fetch";
+import { parseQuota } from "../src/import/api-football/quota";
 
 type Json = Record<string, unknown>;
 
@@ -54,11 +55,11 @@ async function main(): Promise<number> {
 	const status = await client.get("/status");
 	const resp = status.response as Json | undefined;
 	const sub = resp?.subscription as Json | undefined;
-	const req = resp?.requests as Json | undefined;
+	const quota = parseQuota(status);
 	console.log(
-		`1. plan=${sub?.plan} requests today=${req?.current}/${req?.limit_day} budget=${maxRequests}`,
+		`1. plan=${sub?.plan} requests today=${quota?.usedToday}/${quota?.limitDay} budget=${maxRequests}`,
 	);
-	const left = Number(req?.limit_day) - Number(req?.current);
+	const left = quota ? quota.limitDay - quota.usedToday : Number.NaN;
 	if (Number.isFinite(left) && left < maxRequests) {
 		console.log(
 			`   WARNING: only ${left} requests left today, below budget ${maxRequests}`,

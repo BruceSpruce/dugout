@@ -2,7 +2,10 @@
 // scripts/league-queue.json in order with today's Free quota: finishes the current league, then
 // starts the next. Leagues with `load: true` are loaded into the DB and reported once complete.
 //
-// Run:   npm run daily:fetch [-- --max-requests 95]
+// Run:   npm run daily:fetch [-- --max-requests 95] [--lock-wait-min 25]
+// Lock:  holds the API-Football advisory lock (shared with the app's data import) while it runs; when
+//        the app holds it, waits (every 30 s, up to --lock-wait-min) and then exits 75 without
+//        touching the state files. Without a reachable database it runs without the lock.
 // State: .data/api-football/daily-state.json; one-line status: .data/api-football/daily-status.txt
 //        (shown by the Claude Code SessionStart hook); history: .data/api-football/daily.log
 // A `load: true` league created by `npm run open:load` is fetched but not loaded until its clubs are
@@ -25,15 +28,22 @@ import {
 } from "../src/import/api-football/daily";
 import { fetchSeason } from "../src/import/api-football/fetch";
 import { isApiLoadBlocked } from "../src/import/api-football/load";
+import {
+	API_LOCK,
+	openLockClient,
+	tryLock,
+	unlock,
+} from "../src/import/api-football/locks";
+import { dailyBudget, parseQuota } from "../src/import/api-football/quota";
 import * as schema from "../src/server/db/schema";
 
 const DATA_DIR = join(".data", "api-football");
 const STATE_FILE = join(DATA_DIR, "daily-state.json");
 const STATUS_FILE = join(DATA_DIR, "daily-status.txt");
 const LOG_FILE = join(DATA_DIR, "daily.log");
-const MARGIN = 5;
-
-type Json = Record<string, unknown>;
+const EX_TEMPFAIL = 75;
+const LOCK_RETRY_MS = 30_000;
+const DB_WAIT_MS = 15_000;
 
 function arg(name: string, fallback?: string): string | undefined {
 	const i = process.argv.indexOf(`--${name}`);
@@ -90,12 +100,70 @@ async function loadBlocked(e: QueueEntry): Promise<string | null> {
 	}
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+type Held = { conn: ReturnType<typeof openLockClient> } | "busy" | null;
+
+/** Takes API_LOCK, waiting up to `waitMs`. Null = no database (run without the lock). */
+async function acquireApiLock(waitMs: number): Promise<Held> {
+	const url = process.env.DATABASE_URL;
+	if (!url) return null;
+	spawnSync("docker", ["start", "dugout-postgres"], { stdio: "ignore" });
+	const conn = openLockClient(url);
+	try {
+		const upBy = Date.now() + DB_WAIT_MS;
+		for (;;) {
+			try {
+				await conn`select 1`;
+				break;
+			} catch (e) {
+				if (Date.now() >= upBy) throw e;
+				await sleep(1000);
+			}
+		}
+		const giveUp = Date.now() + waitMs;
+		while (!(await tryLock(conn, API_LOCK))) {
+			if (Date.now() + LOCK_RETRY_MS > giveUp) {
+				await conn.end();
+				return "busy";
+			}
+			await sleep(LOCK_RETRY_MS);
+		}
+		return { conn };
+	} catch {
+		await conn.end().catch(() => {});
+		return null; // DB down: behave as before, without the lock
+	}
+}
+
 async function main(): Promise<number> {
 	const apiKey = process.env.API_FOOTBALL_KEY;
 	if (!apiKey) {
 		console.error("Missing API_FOOTBALL_KEY (add it to .env).");
 		return 1;
 	}
+	const waitMin = Number(arg("lock-wait-min", "25"));
+	const held = await acquireApiLock(
+		(Number.isFinite(waitMin) ? waitMin : 25) * 60_000,
+	);
+	if (held === "busy") {
+		console.error(
+			"daily-fetch: API-Football lock is held by the app's data import — try again later.",
+		);
+		return EX_TEMPFAIL;
+	}
+	try {
+		return await run(apiKey);
+	} finally {
+		// Release before the process ends: closing the connection drops the lock as well.
+		if (held) {
+			await unlock(held.conn, API_LOCK).catch(() => {});
+			await held.conn.end().catch(() => {});
+		}
+	}
+}
+
+async function run(apiKey: string): Promise<number> {
 	const queue = JSON.parse(
 		await readFile(join("scripts", "league-queue.json"), "utf8"),
 	) as QueueEntry[];
@@ -104,17 +172,10 @@ async function main(): Promise<number> {
 	// /status is free; its counter can lag, so keep a margin.
 	const probe = createClient({ apiKey, maxRequests: 0 });
 	const status = await probe.get("/status");
-	const req = (status.response as Json | undefined)?.requests as
-		| Json
-		| undefined;
-	const left = Number(req?.limit_day) - Number(req?.current) - MARGIN;
-	const cap = Number(arg("max-requests", "95"));
-	const maxRequests = Math.max(
-		0,
-		Math.min(cap, Number.isFinite(left) ? left : cap),
-	);
+	const quota = parseQuota(status);
+	const maxRequests = dailyBudget(quota, Number(arg("max-requests", "95")));
 	console.log(
-		`daily-fetch: requests today=${req?.current}/${req?.limit_day} budget=${maxRequests}`,
+		`daily-fetch: requests today=${quota?.usedToday}/${quota?.limitDay} budget=${maxRequests}`,
 	);
 
 	const client = createClient({ apiKey, maxRequests, minIntervalMs: 6500 });

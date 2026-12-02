@@ -480,3 +480,82 @@ describe("fetchSeason fallback for teams above maxPage", () => {
 		);
 	});
 });
+
+describe("fetchSeason onProgress", () => {
+	const body = (
+		paging: { current: number; total: number },
+		response: unknown,
+	) => JSON.stringify({ errors: [], paging, response });
+
+	it("counts files and caps each team's pages at maxPage (paging.total 4 and 5)", async () => {
+		const { fetchImpl } = fakeApi({
+			teams: [
+				[40, 4],
+				[33, 5],
+			],
+		});
+		const client = createClient({ apiKey: "k", fetchImpl, maxRequests: 50 });
+		const events: Array<{ done: number; total: number }> = [];
+		await fetchSeason({
+			...base,
+			dataDir: dir,
+			client,
+			onProgress: (p) => {
+				events.push({ ...p });
+			},
+		});
+		// teams + fixtures + 3 pages per team
+		const last = events.at(-1);
+		expect(last).toEqual({ done: 8, total: 8 });
+		expect(events.every((e) => e.total >= e.done)).toBe(true);
+		expect(events.map((e) => e.done)).toEqual([2, 3, 4, 5, 6, 7, 8]);
+	});
+
+	it("keeps total steady on resume: stored page 1s are read before the first report", async () => {
+		await mkdir(join(root(), "players"), { recursive: true });
+		await writeFile(
+			join(root(), "teams.json"),
+			body({ current: 1, total: 1 }, [
+				{ team: { id: 40 } },
+				{ team: { id: 33 } },
+			]),
+		);
+		await writeFile(
+			join(root(), "fixtures.json"),
+			body({ current: 1, total: 1 }, []),
+		);
+		for (const id of [40, 33]) {
+			await writeFile(
+				join(root(), teamPageFile(id, 1)),
+				body({ current: 1, total: 5 }, []),
+			);
+		}
+		const { calls, fetchImpl } = fakeApi({
+			teams: [
+				[40, 5],
+				[33, 5],
+			],
+		});
+		const client = createClient({ apiKey: "k", fetchImpl, maxRequests: 50 });
+		const events: Array<{ done: number; total: number }> = [];
+		await fetchSeason({
+			...base,
+			dataDir: dir,
+			client,
+			onProgress: (p) => {
+				events.push({ ...p });
+			},
+		});
+		expect(events[0]).toEqual({ done: 2, total: 8 });
+		expect(new Set(events.map((e) => e.total))).toEqual(new Set([8]));
+		expect(events.at(-1)).toEqual({ done: 8, total: 8 });
+		expect(calls.length).toBe(4);
+	});
+
+	it("does not change behaviour without the option", async () => {
+		const { calls, fetchImpl } = fakeApi();
+		const client = createClient({ apiKey: "k", fetchImpl, maxRequests: 50 });
+		const result = await fetchSeason({ ...base, dataDir: dir, client });
+		expect(result.requested).toBe(calls.length);
+	});
+});

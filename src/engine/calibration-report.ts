@@ -121,7 +121,12 @@ export function coachRatingOffsets(
 	);
 }
 
-export type CalibrationReport = { lines: string[]; exitCode: 0 | 1 | 3 };
+export type CalibrationReport = {
+	lines: string[];
+	exitCode: 0 | 1 | 3;
+	// Ids of the gates behind the "→ FAIL (…)" line; empty on pass and on exit 1.
+	failed: string[];
+};
 
 const TOP_ROWS = 6;
 const DEFAULT_CLUB_RANK = 10;
@@ -214,6 +219,7 @@ export function buildCalibrationReport(
 				`--coach-effect needs the league tier — ${input.season} has none`,
 			],
 			exitCode: 1,
+			failed: [],
 		};
 	}
 	const realTable = leagueTable(input.results, input.clubs);
@@ -231,7 +237,11 @@ export function buildCalibrationReport(
 	let lineupClub =
 		opts.club !== undefined ? findClub(input, opts.club) : undefined;
 	if (opts.club !== undefined && !lineupClub) {
-		return { lines: [`Unknown club: ${opts.club}`], exitCode: 1 };
+		return {
+			lines: [`Unknown club: ${opts.club}`],
+			exitCode: 1,
+			failed: [],
+		};
 	}
 
 	const squads = squadsOf(input);
@@ -431,7 +441,7 @@ export function buildCalibrationReport(
 	}
 
 	lines.push(failed.length === 0 ? "→ PASS" : `→ FAIL (${failed.join(", ")})`);
-	return { lines, exitCode: failed.length === 0 ? 0 : 3 };
+	return { lines, exitCode: failed.length === 0 ? 0 : 3, failed };
 }
 
 /** Target share of promoted clubs going straight back down, per cent (inclusive). */
@@ -715,5 +725,5 @@ export function buildPromotionReport(
 		...leagueLines,
 		failed.length === 0 ? "→ PASS" : `→ FAIL (${failed.join(", ")})`,
 	];
-	return { lines, exitCode: failed.length === 0 ? 0 : 3, boundaries };
+	return { lines, exitCode: failed.length === 0 ? 0 : 3, failed, boundaries };
 }
