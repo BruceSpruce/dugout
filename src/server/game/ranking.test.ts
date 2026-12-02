@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { PLAYOFF_WEIGHT_FACTOR, pointsOfWrite } from "~/engine/coach-points";
+import { COACH_EFFECT, coachRatingOffset } from "~/engine/coach-effect";
 import {
+	COACH_POINTS,
+	matchWeight,
+	PLAYOFF_WEIGHT_FACTOR,
+	pointsOfWrite,
+} from "~/engine/coach-points";
+import {
+	coachEffectOf,
+	coachOffsetsOf,
 	type PointsFinish,
 	pointsInputOf,
 	type RankingSeatRow,
@@ -151,5 +159,67 @@ describe("rankingOf / rankingSummary", () => {
 		]);
 		expect(ranking).toEqual({ rows: [], lastMatch: null });
 		expect(rankingSummary(ranking)).toBeNull();
+	});
+});
+
+describe("coach effect (coach-strength-effect p3)", () => {
+	it("rankingOf: coachEffect = coachRatingOffset of the row's points and tier (null tier = pool)", () => {
+		const ranking = rankingOf([
+			seat(1, { points: 1e6, tier: 1 }),
+			seat(2, { points: 100, tier: 3 }),
+			seat(3, { points: 0, tier: null, is_human: true }),
+		]);
+		expect(ranking.rows.map((r) => r.coachEffect)).toEqual([
+			coachRatingOffset({ points: 1e6, tier: 1 }),
+			coachRatingOffset({ points: 100, tier: 3 }),
+			coachRatingOffset({ points: 0, tier: 5 }),
+		]);
+		expect(ranking.rows[0]?.coachEffect).toBe(COACH_EFFECT.maxRating);
+		expect(ranking.rows[2]?.coachEffect).toBe(-COACH_EFFECT.maxRating);
+	});
+
+	const seatRow = (
+		clubId: number,
+		points: number,
+		tier: number | null,
+		seeded = true,
+	) => ({
+		coach_id: 100 + clubId,
+		club_id: clubId,
+		points,
+		competition_season_id: tier === null ? null : 1000 + tier,
+		tier,
+		seeded,
+	});
+
+	it("coachOffsetsOf: an entry per seat with a league tier, none for a club outside the season's leagues", () => {
+		const half = (tier: number) =>
+			0.5 * COACH_POINTS.seedScale * matchWeight(tier);
+		const offsets = coachOffsetsOf([
+			seatRow(1, half(1), 1),
+			seatRow(2, 4 * half(2), 2),
+			seatRow(3, 0, 4),
+			seatRow(4, 500, null),
+		]);
+		expect(offsets).toBeDefined();
+		expect(offsets?.get(1)).toBeCloseTo(0);
+		expect(offsets?.get(2)).toBe(COACH_EFFECT.maxRating);
+		expect(offsets?.get(3)).toBe(-COACH_EFFECT.maxRating);
+		expect(offsets?.has(4)).toBe(false);
+		expect(offsets?.size).toBe(3);
+	});
+
+	it("a career without start points: no map, effect 0", () => {
+		expect(
+			coachOffsetsOf([seatRow(1, 0, 1, false), seatRow(2, 0, 4, false)]),
+		).toBeUndefined();
+		expect(coachOffsetsOf([])).toBeUndefined();
+		expect(coachEffectOf({ points: 0, tier: 4, seeded: false })).toBe(0);
+		expect(coachEffectOf({ points: 0, tier: 4, seeded: true })).toBe(
+			-COACH_EFFECT.maxRating,
+		);
+		expect(coachEffectOf({ points: 300, tier: 2, seeded: true })).toBe(
+			coachRatingOffset({ points: 300, tier: 2 }),
+		);
 	});
 });

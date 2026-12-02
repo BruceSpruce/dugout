@@ -2,6 +2,7 @@
 // screen, match preview) and the input of pointsOfWrite shared by the step write and the preview.
 // The SQL layer is coach-ranking.ts.
 
+import { coachRatingOffset } from "~/engine/coach-effect";
 import { type PointsMatch, pointsOfWrite } from "~/engine/coach-points";
 import { deriveSeed } from "~/engine/live-match";
 import type { MatchModel } from "~/engine/match";
@@ -19,6 +20,41 @@ export type SeatRow = {
 	/** Play-off competition of the club's league in the season; missing or null = none. */
 	playoff_competition_season_id?: number | null;
 };
+
+/**
+ * Rating shift per club id for the matches of a step (coachRatingOffset of each seat's points and
+ * its club's league tier in the season). A seat whose club plays in none of the season's leagues
+ * gets no entry (0). Undefined in a career without start points (`seeded` false: every seat holds
+ * 0 until the first step write), so nobody is shifted.
+ */
+export function coachOffsetsOf(
+	seats: (SeatRow & { seeded: boolean })[],
+): Map<number, number> | undefined {
+	if (!seats[0]?.seeded) return undefined;
+	const offsets = new Map<number, number>();
+	for (const s of seats) {
+		if (s.tier === null) continue;
+		offsets.set(
+			s.club_id,
+			coachRatingOffset({ points: Number(s.points), tier: s.tier }),
+		);
+	}
+	return offsets;
+}
+
+/**
+ * Rating shift of one coach to show: coachRatingOffset of his points and tier, 0 in a career
+ * without start points. Unrounded (the UI rounds).
+ */
+export function coachEffectOf(seat: {
+	points: number;
+	tier: number;
+	seeded: boolean;
+}): number {
+	return seat.seeded
+		? coachRatingOffset({ points: Number(seat.points), tier: seat.tier })
+		: 0;
+}
 
 /** The part of a RoundFinish the points are computed from. */
 export type PointsFinish = Pick<RoundFinish, "matches" | "models" | "ownModel">;
@@ -142,6 +178,8 @@ export type RankingRow = {
 	seasonPoints: number;
 	/** Delta of the coach's last match; null before the first one. */
 	lastDelta: number | null;
+	/** Rating shift of his team (coachRatingOffset of points and tier), unrounded. */
+	coachEffect: number;
 };
 
 /** The user's last match in the ledger. */
@@ -174,6 +212,10 @@ export function rankingOf(seats: RankingSeatRow[]): Ranking {
 							points: Number(s.points),
 							seasonPoints: Number(s.season_points ?? 0),
 							lastDelta: s.last_delta === null ? null : Number(s.last_delta),
+							coachEffect: coachRatingOffset({
+								points: Number(s.points),
+								tier: s.tier ?? POOL_TIER,
+							}),
 						},
 					],
 		)

@@ -43,6 +43,10 @@ export type Career = {
 		competitionSeasonId: number;
 		leagueApiId: number;
 		tier: number;
+		/** Coach points of the human seat (0 in a career without start points). */
+		points: number;
+		/** Whether the game has its start points (dugout_game.ranking_seeded_at set). */
+		seeded: boolean;
 	};
 	/** The leagues of the current season (no play-offs), by tier then competition season id. */
 	competitions: CareerCompetition[];
@@ -66,12 +70,15 @@ export async function loadCareer(
 		coach_id: number | null;
 		club_id: number | null;
 		coach_name: string | null;
+		points: number | null;
+		seeded: boolean;
 		tier: number;
 		competition_season_id: number;
 		league_api_id: number;
 		is_human_league: boolean;
 	}>(
 		sql`select g.season_no, g.current_round, h.id as coach_id, h.club_id, h.name as coach_name,
+				h.points, g.ranking_seeded_at is not null as seeded,
 				gc.stage, gc.tier, gc.competition_season_id, cs.league_api_id,
 				exists (
 					select 1 from dugout_fixture f
@@ -115,6 +122,8 @@ export async function loadCareer(
 			competitionSeasonId: own.competition_season_id,
 			leagueApiId: own.league_api_id,
 			tier: own.tier,
+			points: Number(first.points ?? 0),
+			seeded: first.seeded,
 		},
 		competitions: ofStage("league"),
 		playoffs: ofStage("playoff"),

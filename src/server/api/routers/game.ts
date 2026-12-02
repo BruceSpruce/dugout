@@ -380,6 +380,9 @@ export const gameRouter = createTRPCRouter({
 					})),
 				saved: saved ?? null,
 				proposal: aiProposal(round.available, "4-4-2"),
+				// Rating shift of the user's coach (attack and defense), unrounded; 0 before the
+				// career has its start points.
+				coachEffect: data.coachEffect,
 			};
 		}),
 

@@ -240,6 +240,11 @@ export type StartInput = {
 	seed: number;
 	/** Coach tactic per AI club id; missing = DEFAULT_TACTIC. */
 	tactics?: Map<number, Tactic>;
+	/**
+	 * Coach effect: attack and defense shift per club id (user's club included), from the coach
+	 * points at the start of the row; missing = 0.
+	 */
+	ratingOffsets?: Map<number, number>;
 };
 
 type EngineFixture = FlowFixture & RoundFixture;
@@ -490,6 +495,7 @@ export function startRound(
 	const model = { ...LIVE_MODEL, match: ownCompetition.matchModel };
 	const options = {
 		tactics: input.tactics,
+		ratingOffsets: input.ratingOffsets,
 		totalRounds: ownCompetition.totalRounds,
 	};
 	const matches: StoredBackgroundMatch[] = [];
@@ -564,7 +570,11 @@ function startPlayoffRound(
 		lineup.lineup,
 		createRng(input.seed),
 		{ ...LIVE_MODEL, match: ownModel },
-		{ tactics: input.tactics, totalRounds: PLAYOFF_ROUNDS },
+		{
+			tactics: input.tactics,
+			ratingOffsets: input.ratingOffsets,
+			totalRounds: PLAYOFF_ROUNDS,
+		},
 	);
 
 	return {
@@ -1286,7 +1296,11 @@ export function playStage(
 		stage.fixtures,
 		createRng(input.seed),
 		LIVE_MODEL,
-		{ tactics: input.tactics, totalRounds: PLAYOFF_ROUNDS },
+		{
+			tactics: input.tactics,
+			ratingOffsets: input.ratingOffsets,
+			totalRounds: PLAYOFF_ROUNDS,
+		},
 	);
 	const stored = storedStep(input.step, played.matches);
 	const { matches } = stored;

@@ -1005,6 +1005,68 @@ describe("krok swiata (career-world-l2 p3)", () => {
 		expect(r.matches.slice(1).some((m) => "ratings" in m)).toBe(false);
 	});
 
+	it("efekt trenera (coach-strength-effect p3): przesuniecia z wejscia w setupie i w ocenach zapisanych przy meczach", () => {
+		const { input } = twoLeagues();
+		// Non-zero for every club: the user +0.5, his rival -0.75, the rest by club id.
+		const offsets = new Map(
+			[...input.squads.keys()].map((c) => [
+				c,
+				c === OWN ? 0.5 : c === 2 ? -0.75 : (c % 5) / 10 - 0.2 || 0.05,
+			]),
+		);
+		const plain = started(input);
+		const row = started({ ...input, ratingOffsets: offsets });
+		expect(row.setup.home.ratingOffset).toBe(0.5);
+		expect(row.setup.away.ratingOffset).toBe(-0.75);
+		expect(plain.setup.home.ratingOffset).toBeUndefined();
+		const plainKickoff = kickoffRatings(plain.setup);
+		const kickoff = kickoffRatings(row.setup);
+		expect(kickoff.home.attack).toBeCloseTo(plainKickoff.home.attack + 0.5);
+		expect(kickoff.away.defense).toBeCloseTo(plainKickoff.away.defense - 0.75);
+		// Step 1 is played from the same states: its stored ratings move by exactly the offset.
+		const step1 = row.background.matches.filter((m) => m.step === 1);
+		expect(step1.length).toBeGreaterThan(0);
+		for (const m of step1) {
+			const before = plain.background.matches.find(
+				(x) => x.fixtureId === m.fixtureId,
+			);
+			const home = offsets.get(m.homeClubId) ?? 0;
+			const away = offsets.get(m.awayClubId) ?? 0;
+			expect(m.ratings?.home.attack).toBeCloseTo(
+				(before?.ratings?.home.attack ?? Number.NaN) + home,
+			);
+			expect(m.ratings?.home.defense).toBeCloseTo(
+				(before?.ratings?.home.defense ?? Number.NaN) + home,
+			);
+			expect(m.ratings?.away.attack).toBeCloseTo(
+				(before?.ratings?.away.attack ?? Number.NaN) + away,
+			);
+			expect(m.ratings?.away.defense).toBeCloseTo(
+				(before?.ratings?.away.defense ?? Number.NaN) + away,
+			);
+		}
+		// The coach points read the user's ratings after the shift, from the stored setup.
+		const stored = JSON.parse(
+			JSON.stringify(atMinute(row, 90)),
+		) as LiveMatchRow;
+		const r = finishRound(stored);
+		if (!r.ok) throw new Error(r.error.code);
+		expect(r.matches[0]?.ratings).toEqual(kickoffRatings(stored.setup));
+		expect(r.matches[0]?.ratings).toEqual(kickoff);
+		// A row stored before the coach points (no ratings, no models): the user's from the setup.
+		const { models: _models, ...background } = stored.background;
+		const oldRow: LiveMatchRow = {
+			...stored,
+			background: {
+				...background,
+				matches: background.matches.map(({ ratings: _x, ...m }) => m),
+			},
+		};
+		const fromOld = finishRound(oldRow);
+		if (!fromOld.ok) throw new Error(fromOld.error.code);
+		expect(fromOld.matches[0]?.ratings).toEqual(kickoff);
+	});
+
 	it("deterministyczny, a dla jednego kroku bez pauzy zgodny z dawnym przebiegiem jednej ligi", () => {
 		const { input } = twoLeagues();
 		expect(started(input)).toEqual(started(input));
@@ -1375,6 +1437,47 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 		expect(playStage(data)).toEqual(r);
 		const final = playStage(input(49, { clubId: 9 }));
 		expect(final.ok && final.models?.[PO]?.homeAdvantage).toBe(0);
+	});
+
+	it("efekt trenera (coach-strength-effect p3): barazy z przesunieciami w meczu gracza i w tle playStage", () => {
+		const offsets = new Map([
+			[1, 0.5],
+			[2, -0.5],
+			[3, 0.3],
+			[4, -0.3],
+			[21, 0.25],
+			[22, -0.25],
+			[23, 0.1],
+			[24, -0.1],
+		]);
+		const row = started(input(47, { ratingOffsets: offsets }));
+		expect(row.setup.home.ratingOffset).toBe(0.5);
+		expect(row.setup.away.ratingOffset).toBe(-0.5);
+		const plainRow = started(input(47));
+		for (const m of row.background.matches) {
+			const before = plainRow.background.matches.find(
+				(x) => x.fixtureId === m.fixtureId,
+			);
+			expect(m.ratings?.home.attack).toBeCloseTo(
+				(before?.ratings?.home.attack ?? Number.NaN) +
+					(offsets.get(m.homeClubId) ?? 0),
+			);
+		}
+		const shiftedStage = playStage(
+			input(48, { clubId: 9, ratingOffsets: offsets }),
+		);
+		const plainStage = playStage(input(48, { clubId: 9 }));
+		if (!shiftedStage.ok || !plainStage.ok) throw new Error("playStage");
+		expect(shiftedStage.matches).toHaveLength(4);
+		for (const m of shiftedStage.matches) {
+			const before = plainStage.matches.find(
+				(x) => x.fixtureId === m.fixtureId,
+			);
+			expect(m.ratings?.away.defense).toBeCloseTo(
+				(before?.ratings?.away.defense ?? Number.NaN) +
+					(offsets.get(m.awayClubId) ?? 0),
+			);
+		}
 	});
 
 	it("playStage: inna pozycja niz widziana przez gracza -> roundMoved", () => {

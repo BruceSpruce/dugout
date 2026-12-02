@@ -21,6 +21,7 @@ import type { Db } from "~/import/api-football/load";
 import { type AppErrorData, appError } from "~/server/app-error";
 import { loadCareer } from "./load-career";
 import { loadGameSquads } from "./player-attributes";
+import { coachEffectOf } from "./ranking";
 
 export const FORMATION_IDS = Object.keys(FORMATIONS) as [
 	FormationId,
@@ -275,6 +276,8 @@ export async function loadClubSquad(
 	game: { clubId: number; currentRound: number };
 	squad: PlayerAttributes[];
 	states: Map<number, PlayerState>;
+	/** Rating shift of the user's coach (coachEffectOf), unrounded. */
+	coachEffect: number;
 } | null> {
 	const career = await loadCareer(db, gameId);
 	if (!career) return null;
@@ -285,5 +288,6 @@ export async function loadClubSquad(
 		game: { clubId, currentRound: career.step },
 		squad,
 		states: await loadPlayerStates(db, gameId),
+		coachEffect: coachEffectOf(career.human),
 	};
 }

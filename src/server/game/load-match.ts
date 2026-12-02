@@ -22,6 +22,7 @@ import {
 import type { DbOrTx } from "~/server/db/types";
 import { loadGameCoachTactics } from "~/server/engine-input/coaches";
 import { loadSeasonMatchModel } from "~/server/engine-input/competition-season";
+import { loadSeats } from "./coach-ranking";
 import { loadPlayerStates } from "./lineup";
 import { loadCareer, loadTotalRounds, loadWorldSquads } from "./load-career";
 import { loadSeasonClubs } from "./load-round-screen";
@@ -37,6 +38,7 @@ import type {
 	SeasonClub,
 	StartInput,
 } from "./match-flow";
+import { coachOffsetsOf } from "./ranking";
 
 const asRow = (r: typeof gameLiveMatch.$inferSelect): LiveMatchRow => ({
 	gameId: r.gameId,
@@ -139,7 +141,8 @@ export async function lockLiveRowAged(
  * Everything startRound and playStage need except the seed, for the whole world of the game's
  * season: per league its fixtures, rounds and match model, the same for the play-offs once they
  * exist (with the results of their played matches); the squads with attributes from the squad
- * sources of season 1 (loadWorldSquads); the coaching seats' tactics and the game's player states.
+ * sources of season 1 (loadWorldSquads); the coaching seats' tactics and rating shifts (coach
+ * points and the club's league tier in the season, coachOffsetsOf) and the game's player states.
  * Null when the game is missing; throws AppError `worldNotLoaded` (params.leagues:
  * comma-separated league api ids) when a league of the season has no fixtures.
  */
@@ -248,6 +251,9 @@ export async function loadStartInput(
 		lineup: saved ?? null,
 		existing: (existing?.status as LiveStatus | undefined) ?? null,
 		tactics: await loadGameCoachTactics(db, gameId),
+		ratingOffsets: coachOffsetsOf([
+			...(await loadSeats(db, gameId, career.seasonNo)),
+		]),
 	};
 }
 

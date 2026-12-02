@@ -110,7 +110,7 @@ export async function seedCoachPoints(
  * play-off competition of that league (null before it exists), and whether the game has its start
  * points.
  */
-async function loadSeats(tx: DbOrTx, gameId: number, seasonNo: number) {
+export async function loadSeats(tx: DbOrTx, gameId: number, seasonNo: number) {
 	return tx.execute<{
 		coach_id: number;
 		club_id: number;
