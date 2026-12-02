@@ -13,6 +13,16 @@ export function deltaFormat(delta: number) {
 	} as const;
 }
 
+/** Format options of the coach effect: signed, always one decimal (the effect is at most +-1). */
+export const effectFormat = {
+	minimumFractionDigits: 1,
+	maximumFractionDigits: 1,
+	signDisplay: "exceptZero",
+} as const;
+
+/** Colour of an effect: same rule as a delta (shown zero is neutral). */
+export const effectClass = (effect: number): string => deltaClass(effect);
+
 /** Colour of a delta by what is shown: a delta displayed as zero is neutral. */
 export function deltaClass(delta: number): string {
 	if (Math.round(Math.abs(delta) * 10) === 0) return "text-green-100";

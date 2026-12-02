@@ -5,7 +5,13 @@ import { useFormatter, useTranslations } from "next-intl";
 
 import type { RankingRow } from "~/server/game/ranking";
 import { ClubBadge } from "./club-badge";
-import { deltaClass, deltaFormat, roundPoints } from "./points-format";
+import {
+	deltaClass,
+	deltaFormat,
+	effectClass,
+	effectFormat,
+	roundPoints,
+} from "./points-format";
 
 /** Tiers of the career world in the order of the ranking tabs. */
 export const TIER_KEYS = ["1", "2", "3", "4", "5"] as const;
@@ -67,6 +73,9 @@ export function CoachRankingTable({
 							<th className={headRight}>{t("col.season")}</th>
 						) : null}
 						<th className={headRight}>{t("col.points")}</th>
+						<th className={headRight} title={t("coachEffectHint")}>
+							{t("col.coachEffect")}
+						</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -115,6 +124,11 @@ export function CoachRankingTable({
 									<td className={right}>{points(r.seasonPoints)}</td>
 								) : null}
 								<td className={`${right} font-bold`}>{points(r.points)}</td>
+								<td className={right}>
+									<span className={effectClass(r.coachEffect)}>
+										{format.number(r.coachEffect, effectFormat)}
+									</span>
+								</td>
 							</tr>
 						);
 					})}

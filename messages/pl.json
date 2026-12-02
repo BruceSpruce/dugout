@@ -145,6 +145,8 @@
 		"style": "Styl gry",
 		"aiProposal": "Propozycja AI",
 		"ratings": "Atak / Obrona",
+		"coachEffect": "Trener",
+		"coachEffectHint": "Punkty trenera przesuwają atak i obronę drużyny w meczu (najwyżej ±1)",
 		"slotAria": "Miejsce {role} {index}",
 		"bench": "Ławka",
 		"benchAria": "Ławka {n}",
@@ -324,8 +326,10 @@
 			"tier": "Poziom",
 			"lastMatch": "Ostatni mecz",
 			"season": "W sezonie",
-			"points": "Punkty"
+			"points": "Punkty",
+			"coachEffect": "Efekt"
 		},
+		"coachEffectHint": "Punkty trenera przesuwają atak i obronę drużyny w meczu (najwyżej ±1)",
 		"up": "▲{places, number}",
 		"down": "▼{places, number}",
 		"noChange": "–",

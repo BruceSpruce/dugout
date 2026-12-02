@@ -20,6 +20,7 @@ import {
 import { errorText } from "~/i18n/error-text";
 import { isStyle, POSITION_IDS, STYLE_IDS } from "~/i18n/labels";
 import { api } from "~/trpc/react";
+import { effectClass, effectFormat } from "../../_components/points-format";
 import { PlayerAttributesPanel } from "./player-attributes-panel";
 
 type PlayerStatus = {
@@ -128,11 +129,14 @@ const selectClass =
 
 export function LineupEditor({
 	gameId,
+	coachEffect,
 	squad,
 	saved,
 	proposal,
 }: {
 	gameId: number;
+	/** Shift of attack and defence by the coach's points (rating points, unrounded). */
+	coachEffect: number;
 	squad: SquadPlayer[];
 	saved: Lineup | null;
 	proposal: Lineup;
@@ -369,6 +373,14 @@ export function LineupEditor({
 					<div className="text-green-200">{tLineup("ratings")}</div>
 					<div className="text-xl font-bold tabular-nums">
 						{fmt(ratings.attack)} / {fmt(ratings.defense)}
+					</div>
+					<div className="text-green-200" title={tLineup("coachEffectHint")}>
+						{tLineup("coachEffect")}:{" "}
+						<span
+							className={`font-bold tabular-nums ${effectClass(coachEffect)}`}
+						>
+							{format.number(coachEffect, effectFormat)}
+						</span>
 					</div>
 				</div>
 			</section>

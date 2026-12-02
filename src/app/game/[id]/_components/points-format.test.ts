@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { deltaClass, deltaFormat, roundPoints } from "./points-format";
+import {
+	deltaClass,
+	deltaFormat,
+	effectClass,
+	effectFormat,
+	roundPoints,
+} from "./points-format";
 
 const shown = (delta: number) =>
 	new Intl.NumberFormat("en", deltaFormat(delta)).format(delta);
@@ -29,5 +35,25 @@ describe("roundPoints", () => {
 	it("keeps one decimal and drops the negative zero", () => {
 		expect(roundPoints(12.66)).toBe(12.7);
 		expect(Object.is(roundPoints(-0.02), 0)).toBe(true);
+	});
+});
+
+describe("effectFormat", () => {
+	const effect = (locale: string, x: number) =>
+		new Intl.NumberFormat(locale, effectFormat).format(x);
+
+	it("signs the effect with one decimal in the locale's format", () => {
+		expect(effect("en", 0.4)).toBe("+0.4");
+		expect(effect("en", -1)).toBe("-1.0");
+		expect(effect("pl", 0.4)).toBe("+0,4");
+		expect(effect("pl", -1)).toBe("-1,0");
+	});
+
+	it("shows an effect rounding to zero without a sign, in neutral colour", () => {
+		expect(effect("en", 0)).toBe("0.0");
+		expect(effect("pl", -0.04)).toBe("0,0");
+		expect(effectClass(-0.04)).toBe(effectClass(0));
+		expect(effectClass(0.4)).toContain("green-400");
+		expect(effectClass(-0.4)).toContain("red");
 	});
 });

@@ -42,6 +42,7 @@ export default async function LineupPage({
 				<h1 className="mt-2 text-3xl font-extrabold">{t("title")}</h1>
 			</div>
 			<LineupEditor
+				coachEffect={data.coachEffect}
 				gameId={gameId}
 				proposal={data.proposal}
 				saved={data.saved}

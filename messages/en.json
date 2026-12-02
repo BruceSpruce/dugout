@@ -145,6 +145,8 @@
 		"style": "Style",
 		"aiProposal": "AI pick",
 		"ratings": "Attack / Defence",
+		"coachEffect": "Coach",
+		"coachEffectHint": "The coach's points shift the team's attack and defence in a match (at most ±1)",
 		"slotAria": "Slot {role} {index}",
 		"bench": "Bench",
 		"benchAria": "Bench {n}",
@@ -324,8 +326,10 @@
 			"tier": "Level",
 			"lastMatch": "Last match",
 			"season": "This season",
-			"points": "Points"
+			"points": "Points",
+			"coachEffect": "Effect"
 		},
+		"coachEffectHint": "The coach's points shift the team's attack and defence in a match (at most ±1)",
 		"up": "▲{places, number}",
 		"down": "▼{places, number}",
 		"noChange": "–",
