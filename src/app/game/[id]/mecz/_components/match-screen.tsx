@@ -778,10 +778,10 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 				) : null}
 			</section>
 
-			<nav className="flex gap-1 border-b border-white/20">
+			<nav className="flex gap-1 overflow-x-auto border-b border-white/20">
 				{TABS.map((id) => (
 					<button
-						className={`px-4 py-2 text-sm font-semibold ${
+						className={`shrink-0 px-4 py-2 text-sm font-semibold whitespace-nowrap ${
 							tab === id
 								? "border-b-2 border-green-400 text-white"
 								: "text-green-200 hover:text-white"
