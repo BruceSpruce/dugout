@@ -52,7 +52,6 @@ import {
 	type Role,
 	ratingsFromValues,
 	type Style,
-	TACTICS_MODEL,
 	type Tactic,
 	type TacticShift,
 	tacticShift,
@@ -1366,30 +1365,4 @@ function bestForVacancy(
 	minute: number,
 ): number | null {
 	return r.bestVacancySlot(s, minute)?.id ?? null;
-}
-
-/** Weight of a player in a role for scoring a goal in a background match. */
-export function scorerWeight(attack: number, role: Role): number {
-	return (attack + 1) * TACTICS_MODEL.roleWeights[role].attack;
-}
-
-/**
- * Score of a finished background-style match spread over minutes (from, end] (sorted; default
- * 1..90), from `rng`.
- */
-export function goalMinutes(
-	homeGoals: number,
-	awayGoals: number,
-	rng: Rng,
-	from = 0,
-	end: number = FULL_TIME,
-): { minute: number; side: Side }[] {
-	const out: { minute: number; side: Side }[] = [];
-	for (let i = 0; i < homeGoals; i++) {
-		out.push({ minute: minuteAfter(from, rng(), end), side: "home" });
-	}
-	for (let i = 0; i < awayGoals; i++) {
-		out.push({ minute: minuteAfter(from, rng(), end), side: "away" });
-	}
-	return out.sort((a, b) => a.minute - b.minute);
 }

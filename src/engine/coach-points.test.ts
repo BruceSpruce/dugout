@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { flatValues } from "./__fixtures__/attribute-values";
+import type { PlayerAttributes, Position } from "./attributes";
 import {
 	COACH_POINTS,
 	expectedScore,
@@ -12,7 +14,16 @@ import {
 	seedPoints,
 	settleDelta,
 } from "./coach-points";
-import { MATCH_MODEL } from "./match";
+import {
+	aiLiveTeam,
+	deriveSeed,
+	kickoffRatings,
+	type LiveSetup,
+	type LiveTeam,
+	playLive,
+} from "./live-match";
+import { MATCH_MODEL, outcomeProbabilities } from "./match";
+import { DEFAULT_TACTIC } from "./tactics";
 
 const eq = { attack: 70, defense: 70 };
 const strong = { attack: 82, defense: 82 };
@@ -401,4 +412,75 @@ describe("play-offs (season-transition p1)", () => {
 			);
 		}
 	});
+});
+
+describe("siatka punktow trenerow vs silnik zdarzen (match-simulation p3)", () => {
+	let nextId = 1;
+	const player = (
+		clubId: number,
+		position: Position,
+		overall: number,
+	): PlayerAttributes => ({
+		playerId: nextId++,
+		name: `P${nextId}`,
+		clubId,
+		position,
+		minutes: 2000,
+		attack: position === "Attacker" ? 70 : position === "Midfielder" ? 50 : 20,
+		creativity: 50,
+		defense: 50,
+		goalkeeping: position === "Goalkeeper" ? 70 : 0,
+		discipline: 50,
+		overall,
+		values: flatValues(),
+		heightCm: null,
+	});
+	/** PL-like squad: starters around `base`, a bench of 9 seven points lower. */
+	const team = (clubId: number, base: number): LiveTeam => {
+		const spec: [Position, number, number, number][] = [
+			["Goalkeeper", 1, 1, -2],
+			["Defender", 4, 3, -2],
+			["Midfielder", 4, 3, 0],
+			["Attacker", 2, 2, 4],
+		];
+		return aiLiveTeam(
+			clubId,
+			spec.flatMap(([pos, starters, bench, offset]) => [
+				...Array.from({ length: starters }, () =>
+					player(clubId, pos, base + offset),
+				),
+				...Array.from({ length: bench }, () =>
+					player(clubId, pos, base + offset - 7),
+				),
+			]),
+			DEFAULT_TACTIC,
+		);
+	};
+
+	// Three of the pairs of the full sweep (-20..+20 in steps of 5, 20000 matches each, in the
+	// change's measure/phase3-drawrho.ts): the home side weaker, equal, stronger. ~20 s.
+	it("W/D/L z outcomeProbabilities w 2,5 pp od 20000 meczow silnika (roznica sily -15, 0, +15)", () => {
+		const N = 20_000;
+		for (const [k, d] of [-15, 0, 15].entries()) {
+			const setup: LiveSetup = {
+				round: 1,
+				userSide: null,
+				home: team(2 * k + 1, 66 + d / 2),
+				away: team(2 * k + 2, 66 - d / 2),
+				states: {},
+			};
+			let win = 0;
+			let draw = 0;
+			for (let i = 0; i < N; i++) {
+				const { score } = playLive(setup, deriveSeed(9, k, i), [], 90);
+				if (score.home > score.away) win++;
+				else if (score.home === score.away) draw++;
+			}
+			const r = kickoffRatings(setup);
+			const p = outcomeProbabilities(r.home, r.away, MATCH_MODEL);
+			expect(Math.abs(win / N - p.home)).toBeLessThan(0.025);
+			expect(Math.abs(draw / N - p.draw)).toBeLessThan(0.025);
+			expect(Math.abs((N - win - draw) / N - p.away)).toBeLessThan(0.025);
+		}
+	}, 120_000);
 });

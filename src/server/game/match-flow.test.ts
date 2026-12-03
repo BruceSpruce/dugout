@@ -41,15 +41,21 @@ import {
 	transitionInputOf,
 } from "./transition";
 
-/** A background match: `end` minutes, fewer only with a red card or an injury. */
+/**
+ * One side of a background match (event engine): the eleven and the substitutes who came on, each
+ * 1..`end` minutes, together at most 11 x `end`, exactly that without a red card or an injury.
+ */
 const expectBackgroundMinutes = (list: RoundAppearance[], end = 90) => {
+	expect(list.length).toBeGreaterThanOrEqual(11);
+	expect(list.length).toBeLessThanOrEqual(11 + 5);
 	for (const a of list) {
-		if (a.red === "none" && a.injured === 0) {
-			expect(a.minutes).toBe(end);
-			continue;
-		}
 		expect(a.minutes).toBeGreaterThanOrEqual(1);
 		expect(a.minutes).toBeLessThanOrEqual(end);
+	}
+	const total = list.reduce((n, a) => n + a.minutes, 0);
+	expect(total).toBeLessThanOrEqual(11 * end);
+	if (list.every((a) => a.red === "none" && a.injured === 0)) {
+		expect(total).toBe(11 * end);
 	}
 };
 
@@ -624,7 +630,7 @@ describe("wystepy (board-objective p2)", () => {
 	const minutesOf = (list: { minutes: number }[]) =>
 		list.reduce((s, a) => s + a.minutes, 0);
 
-	it("tlo: 11 wierszy na klub w meczu, krotsze minuty tylko po czerwonej i kontuzji, kartki i kontuzje zgodne ze stanem", () => {
+	it("tlo: jedenastka i zmiennicy klubu w meczu, minuty do 11 x 90, kartki i kontuzje zgodne ze stanem", () => {
 		const w = world();
 		const row = atMinute(started(baseInput(w)), 90);
 		const stored = JSON.parse(JSON.stringify(row)) as LiveMatchRow;
@@ -633,10 +639,9 @@ describe("wystepy (board-objective p2)", () => {
 		const states = new Map(r.states.map((s) => [s.playerId, s.state]));
 		for (const m of row.background.matches) {
 			const rows = r.appearances.filter((a) => a.fixtureId === m.fixtureId);
-			expect(rows).toHaveLength(22);
 			for (const clubId of [m.homeClubId, m.awayClubId]) {
 				const side = rows.filter((a) => a.clubId === clubId);
-				expect(side).toHaveLength(11);
+				// The eleven and the substitutes who came on (issue #8).
 				expectBackgroundMinutes(side);
 				const squad = (w.squads.get(clubId) ?? []).map((p) => p.playerId);
 				for (const a of side) {
@@ -746,10 +751,11 @@ describe("wystepy (board-objective p2)", () => {
 			),
 		];
 		expect([300, 301, 400, 401].map(steps)).toEqual([[1], [1], [2], [2]]);
-		// Club 21 played twice: two rows per starter, one per match.
+		// Club 21 played twice: its eleven and substitutes in each match.
 		const club = r.appearances.filter((a) => a.clubId === 21);
-		expect(club).toHaveLength(22);
-		expectBackgroundMinutes(club);
+		for (const fixtureId of [300, 400]) {
+			expectBackgroundMinutes(club.filter((a) => a.fixtureId === fixtureId));
+		}
 		expect(new Set(r.appearances.map((a) => a.fixtureId))).toEqual(
 			new Set(r.results.map((x) => x.fixtureId)),
 		);
@@ -1421,7 +1427,6 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 		expect(r.ownModel).toBeUndefined();
 		for (const x of r.matches) {
 			const rows = r.appearances.filter((a) => a.fixtureId === x.fixtureId);
-			expect(rows).toHaveLength(22);
 			expect(rows.every((a) => a.step === 48)).toBe(true);
 			for (const clubId of [x.homeClubId, x.awayClubId]) {
 				const side = rows.filter((a) => a.clubId === clubId);

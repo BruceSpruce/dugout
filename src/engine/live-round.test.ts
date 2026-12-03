@@ -163,13 +163,15 @@ describe("prepareRound", () => {
 		expect(differs).toBeGreaterThan(0);
 	});
 
-	it("strzelcy tla nie zmieniaja losowania: wyniki, minuty, stan i seed jak przed zapisem strzelcow", () => {
-		// Values recorded on the code before scorers were drawn (2026-11-19).
+	it("losowanie kolejki: jedno rng() na mecz tla, potem seed meczu gracza; wartosci zapisane", () => {
+		// Values recorded on the event engine (match-simulation p3, 2026-12-03).
 		const expected = [
-			{ seed: 77, live: 1880066949, bg: ["1:0 72h", "1:0 60h"], y: 15 },
-			{ seed: 1234, live: 2081496080, bg: ["0:0 ", "1:1 15a,24h"], y: 11 },
+			{ seed: 77, live: 1494663071, bg: ["1:0 11h", "1:0 12h"], y: 18 },
+			{ seed: 1234, live: 1938868537, bg: ["0:1 50a", "0:1 67a"], y: 25 },
 		];
 		for (const e of expected) {
+			// Player event streams are keyed by player id: the pinned world has fixed ids.
+			nextId = 100_000;
 			const { squads, fixtures } = world();
 			const r = prepareRound(
 				squads,
@@ -179,6 +181,11 @@ describe("prepareRound", () => {
 				null,
 				createRng(e.seed),
 			);
+			// Two background matches take one draw each; the third draw is the live seed.
+			const draws = createRng(e.seed);
+			draws();
+			draws();
+			expect(r.seed).toBe(Math.floor(draws() * 2 ** 31));
 			expect(r.seed).toBe(e.live);
 			expect(
 				r.background.map(
@@ -187,7 +194,6 @@ describe("prepareRound", () => {
 				),
 			).toEqual(e.bg);
 			const st = [...r.states.values()];
-			expect(st.reduce((a, s) => a + s.fitness, 0)).toBe(12672);
 			expect(
 				st.reduce(
 					(a, s) => a + s.yellowCount + s.suspendedFor + s.injuredFor,
@@ -197,7 +203,8 @@ describe("prepareRound", () => {
 		}
 	});
 
-	it("strzelec gola w tle z wyjsciowej jedenastki strzelajacej strony, deterministycznie", () => {
+	it("strzelec i asystent gola w tle z zawodnikow strony na boisku, deterministycznie", () => {
+		let goals = 0;
 		for (const seed of [1, 2, 3, 77, 1234]) {
 			const { squads, fixtures } = world();
 			const r = prepareRound(
@@ -221,24 +228,38 @@ describe("prepareRound", () => {
 			);
 			for (const b of r.background) {
 				for (const g of b.goals) {
+					goals++;
+					// Scorer and assistant come from the players the scoring side had on the pitch.
+					const played = b.appearances[g.side].map((a) => a.playerId);
+					expect(played).toContain(g.playerId);
+					if (g.assistPlayerId !== null) {
+						expect(played).toContain(g.assistPlayerId);
+						expect(g.assistPlayerId).not.toBe(g.playerId);
+					}
+					if (g.penalty) expect(g.assistPlayerId).toBeNull();
 					const club =
 						g.side === "home" ? b.fixture.homeClubId : b.fixture.awayClubId;
-					const eleven = pickBestEleven(
-						squads.get(club) ?? [],
-						3,
-						DEFAULT_TACTIC,
-					)
-						.filter((p) => p !== null)
-						.map((p) => p.playerId);
-					expect(eleven).toContain(g.playerId);
-					// Goalkeepers never score (role weight 0).
-					const gk = squads
+					const position = squads
 						.get(club)
 						?.find((p) => p.playerId === g.playerId)?.position;
-					expect(gk).not.toBe("Goalkeeper");
+					// Goalkeepers never score from open play (shot role weight 0).
+					if (!g.penalty) expect(position).not.toBe("Goalkeeper");
+				}
+				// The players' goals and assists add up to the score.
+				for (const side of ["home", "away"] as const) {
+					const sum = (key: "goals" | "assists") =>
+						b.appearances[side].reduce((n, a) => n + a.stats[key], 0);
+					expect(sum("goals")).toBe(
+						side === "home" ? b.homeGoals : b.awayGoals,
+					);
+					expect(sum("assists")).toBe(
+						b.goals.filter((g) => g.side === side && g.assistPlayerId !== null)
+							.length,
+					);
 				}
 			}
 		}
+		expect(goals).toBeGreaterThan(0);
 	});
 
 	it("stan po kolejce: cale kadry grajacych klubow, takze spoza skladu", () => {
@@ -270,10 +291,15 @@ describe("prepareRound", () => {
 		expect(round.states.get(idle.playerId)).toEqual(injured);
 		const playing = [1, 2, 3, 4, 5, 6].flatMap((c) => ids(squads.get(c)));
 		for (const id of playing) expect(round.states.has(id)).toBe(true);
-		// Background lineups played: their state moved on (fitness cost of a match).
+		// Background lineups played: their state moved on (fitness cost of their minutes).
 		const bgStarter = squads.get(5)?.[0];
-		expect(round.states.get(bgStarter?.playerId ?? 0)?.fitness).toBe(
-			100 - STATE_MODEL.fitnessCost,
+		const minutes = round.background
+			.flatMap((b) => [...b.appearances.home, ...b.appearances.away])
+			.find((a) => a.playerId === bgStarter?.playerId)?.minutes;
+		expect(minutes).toBeGreaterThan(0);
+		expect(round.states.get(bgStarter?.playerId ?? 0)?.fitness).toBeCloseTo(
+			100 - (STATE_MODEL.fitnessCost * (minutes ?? 0)) / 90,
+			10,
 		);
 		// The input map is not mutated.
 		expect(states.get(reserveOwn.playerId)).toEqual(injured);
@@ -372,24 +398,27 @@ describe("prepareRound", () => {
 		expect(round.setup.away.tactic).toEqual(ownTactic);
 		expect(round.setup.totalRounds).toBe(34);
 
-		// Background: club 1 plays 5-3-2, so its best bench defender plays and the 4th midfielder does not.
+		// Background: club 1 plays 5-3-2, so its best bench defender starts and the 4th midfielder
+		// does not. The appearances list the eleven first (every starter plays), then substitutes.
 		const club1 = squads.get(1) ?? [];
 		const defenders = club1.filter((p) => p.position === "Defender");
 		const midfielders = club1.filter((p) => p.position === "Midfielder");
 		const fifthDef = defenders[4];
 		const fourthMid = midfielders[3];
 		if (!fifthDef || !fourthMid) throw new Error();
-		expect(round.states.get(fifthDef.playerId)?.fitness).toBe(
-			100 - STATE_MODEL.fitnessCost,
+		const match12 = round.background.find((b) => b.fixture.homeClubId === 1);
+		const starters = (list: { playerId: number }[] | undefined) =>
+			(list ?? []).slice(0, 11).map((a) => a.playerId);
+		expect(starters(match12?.appearances.home)).toContain(fifthDef.playerId);
+		expect(starters(match12?.appearances.home)).not.toContain(
+			fourthMid.playerId,
 		);
-		expect(round.states.get(fourthMid.playerId)?.fitness).toBe(100);
-		// Club 2 has no entry: DEFAULT_TACTIC (4-4-2), its 4th midfielder plays.
+		expect(round.states.get(fifthDef.playerId)?.fitness).toBeLessThan(100);
+		// Club 2 has no entry: DEFAULT_TACTIC (4-4-2), its 4th midfielder starts.
 		const club2Mid = (squads.get(2) ?? []).filter(
 			(p) => p.position === "Midfielder",
 		)[3];
-		expect(round.states.get(club2Mid?.playerId ?? 0)?.fitness).toBe(
-			100 - STATE_MODEL.fitnessCost,
-		);
+		expect(starters(match12?.appearances.away)).toContain(club2Mid?.playerId);
 		// Without a map the AI rival plays DEFAULT_TACTIC and the setup has no totalRounds.
 		const plain = prepareRound(
 			squads,
@@ -628,7 +657,7 @@ describe("mecz pucharowy w tle (season-transition p1)", () => {
 		};
 	};
 
-	it("90 minut jak w lidze; remis to dogrywka (i ewentualnie karne) z wlasnego strumienia", () => {
+	it("90 minut jak w lidze; remis to dogrywka (i ewentualnie karne) meczem na zywo", () => {
 		let extra = 0;
 		let shootouts = 0;
 		for (let seed = 1; seed <= 300; seed++) {
@@ -654,7 +683,6 @@ describe("mecz pucharowy w tle (season-transition p1)", () => {
 					shootouts++;
 					expect(m.penalties.home).not.toBe(m.penalties.away);
 				}
-				// Only the form depends on the final result.
 				const result =
 					m.penalties || m.homeGoals === m.awayGoals
 						? 0
@@ -663,17 +691,32 @@ describe("mecz pucharowy w tle (season-transition p1)", () => {
 					[m.fixture.homeClubId, result],
 					[m.fixture.awayClubId, 0 - result],
 				] as const) {
-					for (const id of ids(squads.get(clubId))) {
-						const a = league.states.get(id);
-						const b = cup.states.get(id);
-						expect({ ...b, form: 0 }).toEqual({ ...a, form: 0 });
+					// Without extra time the cup match is the league match, states included.
+					if (!m.extraTime) {
+						for (const id of ids(squads.get(clubId))) {
+							expect(cup.states.get(id)).toEqual(league.states.get(id));
+						}
 					}
 					const starter = squads.get(clubId)?.[0]?.playerId ?? 0;
 					const form = cup.states.get(starter)?.form ?? 0;
 					// Fresh states: the club's first player starts.
 					expect(Math.sign(form)).toBe(sign);
 				}
-				if (m.extraTime) extra++;
+				if (m.extraTime) {
+					extra++;
+					// Extra time costs fitness like the user's match: 120 minutes x fitnessCost / 90.
+					for (const a of [...m.appearances.home, ...m.appearances.away]) {
+						expect(cup.states.get(a.playerId)?.fitness).toBeCloseTo(
+							100 - (STATE_MODEL.fitnessCost * a.minutes) / 90,
+							10,
+						);
+					}
+					expect(
+						[...m.appearances.home, ...m.appearances.away].some(
+							(a) => a.minutes > 90,
+						),
+					).toBe(true);
+				}
 			}
 		}
 		expect(extra).toBeGreaterThan(0);
@@ -756,19 +799,16 @@ describe("wystepy w meczach tla (board-objective p2)", () => {
 		fixtures.map((f) => ({ ...f, fixtureId: f.id, knockout: {} }));
 
 	const leftEarly = (a: Appearance) => a.red !== "none" || a.injured > 0;
-	/** Full `end` minutes without a red card or an injury, else an exit in 1..end. */
+	/** Every appearance lasts 1..end minutes. */
 	const expectMinutes = (a: Appearance, end: number) => {
-		if (!leftEarly(a)) {
-			expect(a.minutes).toBe(end);
-			return;
-		}
 		expect(Number.isInteger(a.minutes)).toBe(true);
 		expect(a.minutes).toBeGreaterThanOrEqual(1);
 		expect(a.minutes).toBeLessThanOrEqual(end);
 	};
+	const total = (list: Appearance[]) => list.reduce((n, a) => n + a.minutes, 0);
 
-	it("jedenastki obu stron, 90 minut bez czerwonej i kontuzji; kartki i kontuzje zgodne ze stanem", () => {
-		const seen = { yellow: 0, red: 0, injured: 0 };
+	it("jedenastka i zmiennicy obu stron; minuty strony do 11 x 90, kartki i kontuzje zgodne ze stanem", () => {
+		const seen = { yellow: 0, red: 0, injured: 0, subs: 0, full: 0 };
 		for (let seed = 1; seed <= 200; seed++) {
 			const { squads, fixtures } = world();
 			const step = simulateBackgroundStep(
@@ -782,11 +822,20 @@ describe("wystepy w meczach tla (board-objective p2)", () => {
 					const clubId =
 						side === "home" ? m.fixture.homeClubId : m.fixture.awayClubId;
 					const list = m.appearances[side];
-					expect(list.map((a) => a.playerId)).toEqual(
+					// The eleven first (every starter plays), then the substitutes who came on.
+					expect(list.slice(0, 11).map((a) => a.playerId)).toEqual(
 						pickBestEleven(squads.get(clubId) ?? [], 3, DEFAULT_TACTIC).map(
 							(p) => p?.playerId,
 						),
 					);
+					expect(list.length).toBeLessThanOrEqual(11 + LIVE_MODEL.maxSubs);
+					seen.subs += list.length - 11;
+					// 11 x 90 minutes, less only after a red card or an injury not replaced.
+					expect(total(list)).toBeLessThanOrEqual(11 * 90);
+					if (!list.some(leftEarly)) {
+						expect(total(list)).toBe(11 * 90);
+						seen.full++;
+					}
 					for (const a of list) {
 						expectMinutes(a, 90);
 						const state = step.states.get(a.playerId);
@@ -796,15 +845,21 @@ describe("wystepy w meczach tla (board-objective p2)", () => {
 							a.yellow && a.red !== "second-yellow" ? 1 : 0,
 						);
 						expect((state?.suspendedFor ?? 0) > 0).toBe(a.red !== "none");
+						expect(state?.fitness).toBeCloseTo(
+							100 - (STATE_MODEL.fitnessCost * a.minutes) / 90,
+							10,
+						);
+						expect(m.playerRatings).toHaveProperty(String(a.playerId));
 						if (a.yellow) seen.yellow++;
 						if (a.red !== "none") seen.red++;
 						if (a.injured > 0) seen.injured++;
 					}
 				}
-				// Nobody outside the elevens has anything from the match.
+				// Nobody outside the appearances has anything from the match.
 				const played = new Set(
 					[...m.appearances.home, ...m.appearances.away].map((a) => a.playerId),
 				);
+				expect(Object.keys(m.playerRatings)).toHaveLength(played.size);
 				for (const clubId of [m.fixture.homeClubId, m.fixture.awayClubId]) {
 					for (const id of ids(squads.get(clubId))) {
 						if (!played.has(id)) {
@@ -817,13 +872,41 @@ describe("wystepy w meczach tla (board-objective p2)", () => {
 		expect(seen.yellow).toBeGreaterThan(0);
 		expect(seen.red).toBeGreaterThan(0);
 		expect(seen.injured).toBeGreaterThan(0);
+		expect(seen.subs).toBeGreaterThan(0);
+		expect(seen.full).toBeGreaterThan(0);
 	});
 
-	it("po dogrywce 120 minut, kartki i kontuzje jak po 90; prepareRound tak samo", () => {
+	it("po meczu z zmiana za kontuzje zmiennik gra reszte meczu (issue #8)", () => {
+		let found = 0;
+		for (let seed = 1; seed <= 100; seed++) {
+			const { squads, fixtures } = world();
+			const step = simulateBackgroundStep(
+				squads,
+				new Map(),
+				fixtures,
+				createRng(seed),
+			);
+			for (const m of step.matches) {
+				for (const side of ["home", "away"] as const) {
+					const list = m.appearances[side];
+					const injured = list.slice(0, 11).filter((a) => a.injured > 0);
+					if (injured.length !== 1 || list.filter(leftEarly).length !== 1) {
+						continue;
+					}
+					// One injured starter, no red card: a substitute fills his slot, 11 x 90 in total.
+					if (list.length > 11) {
+						found++;
+						expect(total(list)).toBe(11 * 90);
+					}
+				}
+			}
+		}
+		expect(found).toBeGreaterThan(0);
+	});
+
+	it("po dogrywce do 120 minut; bez dogrywki wystepy jak w lidze; prepareRound tak samo", () => {
 		let extra = 0;
 		let leftInExtraTime = 0;
-		const withoutMinutes = (list: Appearance[] | undefined) =>
-			list?.map(({ minutes: _minutes, ...a }) => a);
 		for (let seed = 1; seed <= 60; seed++) {
 			const { squads, fixtures } = world();
 			const run = (fx: typeof fixtures) =>
@@ -834,11 +917,9 @@ describe("wystepy w meczach tla (board-objective p2)", () => {
 				const end = m.extraTime ? 120 : 90;
 				for (const side of ["home", "away"] as const) {
 					const base = league[i]?.appearances[side];
-					expect(withoutMinutes(m.appearances[side])).toEqual(
-						withoutMinutes(base),
-					);
-					// Without extra time the exits are those of the league match.
+					// Without extra time the appearances are those of the league match.
 					if (!m.extraTime) expect(m.appearances[side]).toEqual(base);
+					expect(total(m.appearances[side])).toBeLessThanOrEqual(11 * end);
 					for (const a of m.appearances[side]) {
 						expectMinutes(a, end);
 						if (leftEarly(a) && a.minutes > 90) leftInExtraTime++;
@@ -864,22 +945,32 @@ describe("wystepy w meczach tla (board-objective p2)", () => {
 		expect(leftInExtraTime).toBeGreaterThan(0);
 	});
 
-	/** Appearances of 300 seeds of a knockout step with a changed state model, by match length. */
-	const exitsWith = (state: Partial<typeof STATE_MODEL>) => {
-		const model = { ...LIVE_MODEL, state: { ...STATE_MODEL, ...state } };
+	/**
+	 * Starters' appearances of 300 seeds of a step with a changed state model and no fatigue
+	 * substitutions (a starter taken off early never shows his event), by match length.
+	 */
+	const exitsWith = (state: Partial<typeof STATE_MODEL>, knockout: boolean) => {
+		const model = {
+			...LIVE_MODEL,
+			aiFatigueSubs: 0,
+			state: { ...STATE_MODEL, ...state },
+		};
 		const out: { end: number; a: Appearance }[] = [];
 		const { squads, fixtures } = world();
 		for (let seed = 1; seed <= 300; seed++) {
 			const { matches } = simulateBackgroundStep(
 				squads,
 				new Map(),
-				knockoutsOf(fixtures),
+				knockout ? knockoutsOf(fixtures) : fixtures,
 				createRng(seed),
 				model,
 			);
 			for (const m of matches) {
 				const end = m.extraTime ? 120 : 90;
-				for (const a of [...m.appearances.home, ...m.appearances.away]) {
+				for (const a of [
+					...m.appearances.home.slice(0, 11),
+					...m.appearances.away.slice(0, 11),
+				]) {
 					out.push({ end, a });
 				}
 			}
@@ -889,35 +980,47 @@ describe("wystepy w meczach tla (board-objective p2)", () => {
 	const mean = (list: number[]) =>
 		list.reduce((s, x) => s + x, 0) / list.length;
 
-	it("kontuzja i czerwona kartka: minuta zejscia rownomiernie po calym meczu (90 i 120)", () => {
-		for (const state of [
-			{ injuryRate: 1, redBase: 0, yellowBase: 0 },
-			{ injuryRate: 0, redBase: 10, yellowBase: 0 },
-		]) {
-			const exits = exitsWith(state).filter((x) => leftEarly(x.a));
-			for (const end of [90, 120]) {
-				const minutes = exits
-					.filter((x) => x.end === end)
-					.map((x) => x.a.minutes);
-				expect(Math.min(...minutes)).toBe(1);
-				expect(Math.max(...minutes)).toBe(end);
-				expect(Math.abs(mean(minutes) - (end + 1) / 2)).toBeLessThan(2);
-			}
+	it("kontuzja i czerwona kartka: minuta zejscia jak w meczu gracza (90 rownomiernie, takze w dogrywce)", () => {
+		for (const [state, moderate] of [
+			[
+				{ injuryRate: 1, redBase: 0, yellowBase: 0 },
+				{ injuryRate: 0.5, redBase: 0, yellowBase: 0 },
+			],
+			[
+				{ injuryRate: 0, redBase: 10, yellowBase: 0 },
+				{ injuryRate: 0, redBase: 0.3, yellowBase: 0 },
+			],
+		] as const) {
+			// A starter leaves at the minute of his event, drawn uniformly over the 90 minutes.
+			const in90 = exitsWith(state, false)
+				.filter((x) => leftEarly(x.a))
+				.map((x) => x.a.minutes);
+			expect(Math.min(...in90)).toBe(1);
+			expect(Math.max(...in90)).toBe(90);
+			expect(Math.abs(mean(in90) - 45.5)).toBeLessThan(2);
+			// Extra time draws events of its own: some starters still on the pitch leave in it.
+			// Moderate rates there: a shootout needs a player left on the pitch.
+			const in120 = exitsWith(moderate, true)
+				.filter((x) => leftEarly(x.a) && x.end === 120)
+				.map((x) => x.a.minutes);
+			expect(Math.min(...in120)).toBe(1);
+			expect(in120.every((m) => m <= 120)).toBe(true);
+			expect(in120.some((m) => m > 90)).toBe(true);
 		}
 	});
 
 	it("druga zolta pozniej niz pierwsza; z kontuzja liczy sie wczesniejsze zejscie", () => {
 		const cards = { yellowBase: 10, secondYellowShare: 1, redBase: 0 };
 		const of = (injuryRate: number) =>
-			exitsWith({ ...cards, injuryRate }).filter(
-				(x) => x.a.red === "second-yellow" && x.end === 90,
+			exitsWith({ ...cards, injuryRate }, false).filter(
+				(x) => x.a.red === "second-yellow",
 			);
 		const dismissed = of(0).map((x) => x.a.minutes);
 		expect(Math.min(...dismissed)).toBeGreaterThanOrEqual(2);
 		expect(Math.max(...dismissed)).toBe(90);
 		expect(mean(dismissed)).toBeGreaterThan(60);
 		const both = of(1).map((x) => x.a.minutes);
-		expect(mean(both)).toBeLessThan(mean(of(0).map((x) => x.a.minutes)) - 10);
+		expect(mean(both)).toBeLessThan(mean(dismissed) - 10);
 	});
 
 	it("minuty zejsc deterministyczne dla tego samego rng", () => {
@@ -940,14 +1043,16 @@ describe("wystepy w meczach tla (board-objective p2)", () => {
 		expect(early).toBeGreaterThan(0);
 	});
 
-	it("skracanie minut nie zmienia losowan: wyniki, gole, kartki, stany i seed jak przy pelnych minutach", () => {
-		// Values recorded on the code before the minutes were shortened (HEAD 5ec1c8d).
+	it("kolejka pucharowa w tle zapisana: wyniki, gole, kartki, stany i seed", () => {
+		// Values recorded on the event engine (match-simulation p3, 2026-12-03).
 		const expected: string[] = [
-			"742770387 | 1:1 p4:5 [25h11,70a40] [5/1/none/0,9/1/none/0,10/0/none/1,22/1/none/0,24/1/second-yellow/0] | 0:2 [70a128,85a121] [91/0/none/5,92/1/none/0,93/1/none/0,97/1/none/0,100/1/none/0,120/1/straight/0,121/1/none/0,128/1/none/0] | 12672 | 10 | 4 | 6 | 6.600000",
-			"241166174 | 1:0 [90h18] [24/1/none/0,26/1/none/1,31/1/second-yellow/1,39/1/none/0] | 2:2 p4:5 [65h106,66a128,81h100,89a115] [90/1/none/0,92/1/none/0,105/0/none/1,112/1/none/0,120/1/none/0,127/0/none/4] | 12672 | 7 | 1 | 7 | 6.600000",
-			"1772813822 | 1:1 p3:4 [33h10,73a24] [4/1/none/0,11/1/none/0,12/1/none/0,24/0/none/1,27/1/none/0,31/0/straight/0,33/1/none/0,39/0/none/2] | 0:0 p12:11 [] [90/0/none/1,91/1/none/0,92/1/none/0,97/1/none/0,105/1/none/0,106/0/straight/0,114/0/none/13,120/1/none/14,121/1/none/0,128/0/none/4] | 12672 | 11 | 6 | 35 | 0.000000",
+			"483570220 | 1:0 [70h12] [2/1/none/0,17/1/none/0,1/1/none/0,22/1/none/0,25/0/none/1,31/0/none/24,40/1/none/0] | 1:0 [105h107] [88/1/none/0,90/0/none/3,91/1/none/0,92/1/none/0,105/1/none/0,89/1/none/0,107/1/none/0,119/1/none/0,116/1/none/0] | 12584 | 13 | 0 | 28 | 17.700000",
+			"1741154427 | 1:3 [13a40,49a39,53h11,85a33] [10/1/none/0,17/1/none/0,13/1/none/0,25/1/none/0,40/0/none/1,35/1/none/0] | 1:0 [61h93] [90/1/none/0,106/1/none/0,112/0/none/24,114/1/none/0,128/1/none/0] | 12672 | 9 | 0 | 25 | 17.400000",
+			"1308206673 | 1:2 [33a39,34h9,37a39] [10/1/none/0,12/0/none/6,24/0/none/4,31/0/none/1,33/1/none/6,40/0/none/4] | 1:0 [51h106] [105/1/none/0,113/1/none/0,114/1/none/0] | 12672 | 5 | 0 | 21 | 17.700000",
 		];
 		const actual = [22, 76, 148].map((seed) => {
+			// Player event streams are keyed by player id: the pinned world has fixed ids.
+			nextId = 100_000;
 			const { squads, fixtures } = world();
 			const first = squads.get(1)?.[0]?.playerId ?? 0;
 			const round = prepareRound(

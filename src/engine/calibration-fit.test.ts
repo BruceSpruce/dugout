@@ -96,12 +96,16 @@ function league() {
 }
 
 const SEASONS = 5;
-const opts = { seasons: SEASONS, seed: 2 };
+// Fit logic on the fast analytic match; the event engine is the default.
+const opts = { seasons: SEASONS, seed: 2, engine: "analytic" as const };
 const input = league();
 
 /** A reachable target: what a known model produces with the fit's own seasons and seed. */
 function targetOf(model: MatchModel) {
-	const { stats } = simulateSeasons(input, SEASONS, 2, { model });
+	const { stats } = simulateSeasons(input, SEASONS, 2, {
+		model,
+		engine: "analytic",
+	});
 	return { goalsPerMatch: stats.goalsPerMatch, pointsStd: stats.pointsStd };
 }
 

@@ -198,6 +198,8 @@ describe("simulateSeason / simulateSeasons", () => {
 		// Club 2 has no squad: lineupStrength([]) is 0, so club 1 outscores it clearly.
 		expect(lineupStrength([])).toBe(0);
 		expect(sum((r) => r.homeGoals)).toBeGreaterThan(sum((r) => r.awayGoals));
+		// Event engine: an empty eleven still plays the match, it just never scores.
+		expect(sum((r) => r.awayGoals)).toBe(0);
 	});
 
 	it("calls a club's picker once per round it plays, with that round number", () => {
@@ -394,23 +396,20 @@ describe("player state in the season", () => {
 		const input = roundsOf2();
 		const squad1 = input.squads.get(1) ?? [];
 		const seen: { round: number; ids: number[] }[] = [];
-		const picker: LineupPicker = (squad, round) => {
-			seen.push({ round, ids: squad.map((p) => p.playerId) });
-			return padded(bestEleven(squad));
-		};
 		const lineups: { round: number; ids: number[] }[] = [];
-		const spy: LineupPicker = (squad, round, tactic) => {
-			const l = picker(squad, round, tactic);
+		const spy: LineupPicker = (squad, round) => {
+			seen.push({ round, ids: squad.map((p) => p.playerId) });
+			const l = padded(bestEleven(squad));
 			lineups.push({
 				round,
 				ids: l.flatMap((p) => (p ? [p.playerId] : [])),
 			});
 			return l;
 		};
-		// Everybody is banned after the first match (yellow certain, 3-match straight red certain-ish).
+		// Nearly everybody is sent off in the first match (straight red near certain, a 3-match ban).
 		const stateModel = {
 			...STATE_MODEL,
-			yellowBase: 1,
+			yellowBase: 0,
 			redBase: 1,
 			secondYellowShare: 0,
 			disciplineSlope: 0,
@@ -420,19 +419,25 @@ describe("player state in the season", () => {
 			pickers: new Map([[1, spy]]),
 			stateModel,
 		});
-		// Round 1: full squad offered; later rounds: the 11 red-carded players are out for 3 matches.
+		// Round 1: full squad offered; the players sent off in it are out for rounds 2-4.
 		const first = seen[0];
 		expect(first?.ids).toHaveLength(squad1.length);
-		const banned = new Set(lineups[0]?.ids);
-		expect(banned.size).toBe(11);
+		const banned = new Set(
+			first?.ids.filter((id) => !seen[1]?.ids.includes(id)),
+		);
+		// Red cards come from the match (cap 0.95 per player), so most of the eleven, not all of it.
+		expect(banned.size).toBeGreaterThanOrEqual(8);
 		for (const r of seen.slice(1, 4)) {
 			expect(r.ids.some((id) => banned.has(id))).toBe(false);
 		}
-		expect(seen[1]?.ids).toHaveLength(squad1.length - 11);
-		// Exact return: the ban of 3 covers rounds 2-4, in round 5 they are offered and picked again.
+		for (const r of lineups.slice(1, 4)) {
+			expect(r.ids.some((id) => banned.has(id))).toBe(false);
+		}
+		// Exact return: the ban of 3 covers rounds 2-4, in round 5 they are offered again and the
+		// banned starters are picked again.
 		for (const id of banned) {
 			expect(seen[4]?.ids).toContain(id);
-			expect(lineups[4]?.ids).toContain(id);
+			if (lineups[0]?.ids.includes(id)) expect(lineups[4]?.ids).toContain(id);
 		}
 	});
 
@@ -484,7 +489,37 @@ describe("player state in the season", () => {
 		}
 	});
 
-	it("(i) consequences:false ignores player state and uses no extra draws", () => {
+	it("(i) consequences:false ignores player state, also with the event engine", () => {
+		const input = fourClubs();
+		const rough = new Map(
+			[...input.squads].map(([id, sq]) => [
+				id,
+				sq.map((p) => ({ ...p, discipline: 0 })),
+			]),
+		);
+		const run = (squads: typeof input.squads, consequences: boolean) =>
+			simulateSeasonDetailed(input.fixtures, squads, createRng(9), {
+				consequences,
+				// Certain-ish cards and injuries: without consequences none of them may happen.
+				stateModel: { ...STATE_MODEL, yellowBase: 1, injuryRate: 1 },
+			});
+		const off = run(input.squads, false);
+		expect(run(rough, false)).toEqual(off);
+		expect(off.state).toEqual({
+			yellows: 0,
+			reds: 0,
+			injuries: 0,
+			injuredPerClubRound: 0,
+			suspensionsPerClub: 0,
+			avgLineupFitness: 0,
+		});
+		const on = run(input.squads, true);
+		expect(on.state.yellows).toBeGreaterThan(0);
+		expect(on.state.injuries).toBeGreaterThan(0);
+		expect(on.results).not.toEqual(off.results);
+	});
+
+	it("(i) consequences:false ignores player state and uses no extra draws (analytic)", () => {
 		const base = fourClubs();
 		// Varied overalls, so the expected ratings really test the strength formula.
 		const input = {
@@ -503,7 +538,10 @@ describe("player state in the season", () => {
 			]),
 		);
 		const run = (squads: typeof input.squads, consequences: boolean) =>
-			simulateSeason(input.fixtures, squads, createRng(9), { consequences });
+			simulateSeason(input.fixtures, squads, createRng(9), {
+				consequences,
+				engine: "analytic",
+			});
 		expect(run(rough, false)).toEqual(run(input.squads, false));
 		// Reds and injuries matter when consequences are on.
 		expect(run(rough, true)).not.toEqual(run(input.squads, true));
@@ -558,6 +596,7 @@ describe("player state in the season", () => {
 		]);
 		const direct = simulateSeason(fixtures, squads, createRng(1), {
 			consequences: false,
+			engine: "analytic",
 		});
 		const rng = createRng(1);
 		const ratings1 = teamRatings(slots, DEFAULT_TACTIC);
@@ -668,9 +707,12 @@ describe("player state in the season", () => {
 		const inj = simulateSeasonDetailed(fixtures, squads, createRng(3), {
 			stateModel: injModel,
 		}).state;
-		// Round 2: the 11 injured starters are out, only the 7 reserves play (22 + 14).
+		// Every player who plays is injured: in round 1 the eleven and the reserves who replace them
+		// (up to 5 subs), in round 2 the remaining reserves; each of the 18 per club once (36).
 		expect(inj.injuries).toBe(36);
-		expect(inj.injuredPerClubRound).toBeCloseTo(5.5, 10);
+		// Round 2 sees the 11 injured starters plus the injured substitutes (0-5) per club.
+		expect(inj.injuredPerClubRound).toBeGreaterThanOrEqual(5.5);
+		expect(inj.injuredPerClubRound).toBeLessThanOrEqual(8);
 	});
 
 	it("(l) is deterministic per seed with consequences on", () => {

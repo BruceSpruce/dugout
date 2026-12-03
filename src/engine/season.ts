@@ -5,6 +5,16 @@ import type { PlayerAttributes } from "./attributes";
 import { type FixtureResult, leagueTable } from "./club-strength";
 import { applyRatingOffset } from "./coach-effect";
 import {
+	EXTRA_TIME_END,
+	type Knockout,
+	LIVE_MODEL,
+	type LiveModel,
+	type LiveOutcome,
+	type LiveResult,
+	type LiveTeam,
+	playLive,
+} from "./live-match";
+import {
 	MATCH_MODEL,
 	type MatchModel,
 	type Ratings,
@@ -74,6 +84,14 @@ function slotsOf(lineup: (PlayerAttributes | null)[], tactic: Tactic): Slot[] {
 	}));
 }
 
+/**
+ * How a match is played: "events" = the event engine of the live match (playLive, AI on both
+ * sides; the default and what the game plays), "analytic" = one draw from the score grid
+ * (simulateMatchRatings) with match events drawn after it. The analytic path stays for the tests
+ * of the report and fit logic, which need many fast seasons.
+ */
+export type SeasonEngine = "events" | "analytic";
+
 export type SeasonOptions = {
 	pickers?: Map<number, LineupPicker>;
 	/** Tactic per club id; clubs without an entry play DEFAULT_TACTIC. */
@@ -87,6 +105,8 @@ export type SeasonOptions = {
 	 * Uses no rng.
 	 */
 	ratingOffsets?: Map<number, number>;
+	/** Missing = "events". */
+	engine?: SeasonEngine;
 };
 
 export type SeasonStateStats = {
@@ -120,7 +140,15 @@ export function simulateSeason(
 	return simulateSeasonDetailed(fixtures, squads, rng, opts).results;
 }
 
-type Prepared = { ratings: Ratings; lineup: PlayerAttributes[] };
+type Prepared = {
+	ratings: Ratings;
+	lineup: PlayerAttributes[];
+	/** Picker output in slot order, the players the bench comes from, the tactic and coach offset. */
+	picked: (PlayerAttributes | null)[];
+	available: PlayerAttributes[];
+	tactic: Tactic;
+	offset: number;
+};
 
 export type ClubRound = {
 	ratings: Ratings;
@@ -212,11 +240,117 @@ export function afterClubMatch(
 	return events;
 }
 
+/** One side of a match played by the event engine. */
+export type EventsSide = {
+	clubId: number;
+	tactic: Tactic;
+	/** Picker output in slot order (null = empty slot). */
+	picked: (PlayerAttributes | null)[];
+	/** Players the bench is chosen from; the picked ones are left out. */
+	available: PlayerAttributes[];
+	/** Coach effect (coachRatingOffset); 0 = none. */
+	ratingOffset: number;
+};
+
+/** Bench of an AI side: the available players outside the eleven, the `size` best by overall (as aiLiveTeam). */
+export function benchOf(
+	available: PlayerAttributes[],
+	picked: (PlayerAttributes | null)[],
+	size: number,
+): PlayerAttributes[] {
+	const taken = new Set(picked.flatMap((p) => (p ? [p.playerId] : [])));
+	return available
+		.filter((p) => !taken.has(p.playerId))
+		.sort((a, b) => b.overall - a.overall || a.playerId - b.playerId)
+		.slice(0, size);
+}
+
+/** The live model of a match without consequences: no cards, injuries, substitutions or in-match fatigue. */
+export function quietModel(model: LiveModel): LiveModel {
+	return {
+		...model,
+		fatiguePer90: 0,
+		aiFatigueSubs: 0,
+		state: { ...model.state, yellowBase: 0, redBase: 0, injuryRate: 0 },
+	};
+}
+
+export type EventsMatchInput = {
+	round: number;
+	home: EventsSide;
+	away: EventsSide;
+	/** Pre-match state (after beforeRound) per player; missing = freshState. */
+	states: Map<number, PlayerState>;
+	/** Rounds of the fixture's league (yellow-card ban cutoffs). */
+	totalRounds: number;
+	matchModel: MatchModel;
+	knockout?: Knockout;
+	model: LiveModel;
+	/** Bench size per side; default model.benchSize. */
+	benchSize?: number;
+};
+
+/**
+ * A match with the AI coaching both sides, played to its end by the event engine (playLive: extra
+ * time and penalties of a knockout match included). Takes exactly one rng() (the match seed), so
+ * the caller's stream moves by one draw per match whatever happens in it. Shared by the season
+ * and the background matches of a round.
+ */
+export function playEventsMatch(
+	input: EventsMatchInput,
+	rng: Rng,
+): { result: LiveResult; outcome: LiveOutcome } {
+	const seed = Math.floor(rng() * 2 ** 32);
+	const size = input.benchSize ?? input.model.benchSize;
+	const team = (side: EventsSide): LiveTeam => ({
+		clubId: side.clubId,
+		tactic: side.tactic,
+		eleven: side.picked,
+		bench: size > 0 ? benchOf(side.available, side.picked, size) : [],
+		...(side.ratingOffset !== 0 ? { ratingOffset: side.ratingOffset } : {}),
+	});
+	const home = team(input.home);
+	const away = team(input.away);
+	const states: Record<number, PlayerState> = {};
+	for (const p of [
+		...home.eleven,
+		...home.bench,
+		...away.eleven,
+		...away.bench,
+	]) {
+		if (!p) continue;
+		const s = input.states.get(p.playerId);
+		if (s) states[p.playerId] = s;
+	}
+	const result = playLive(
+		{
+			round: input.round,
+			userSide: null,
+			home,
+			away,
+			states,
+			totalRounds: input.totalRounds,
+			matchModel: input.matchModel,
+			...(input.knockout ? { knockout: input.knockout } : {}),
+		},
+		seed,
+		[],
+		EXTRA_TIME_END,
+		input.model,
+	);
+	if (!result.outcome) throw new Error("playEventsMatch: match not finished");
+	return { result, outcome: result.outcome };
+}
+
 /**
  * Like `simulateSeason`, plus state statistics. With consequences on, a club's players only get
  * their pre-round recovery / countdown in rounds the club plays; the picker sees available players
- * only, as copies with overall adjusted for fitness and form. After each match both lineups draw
- * match events (home first, then away, in picker order) and update form.
+ * only, as copies with overall adjusted for fitness and form. Engine "events" (default): every match
+ * is playEventsMatch (one rng() per match) with the picker's eleven and a bench of the best 9 other
+ * available players; the players who played take their state from the match (cards, injury,
+ * fitness x minutes, form). Without consequences the squads are fresh and the match has no cards,
+ * injuries, substitutions or in-match fatigue. Engine "analytic": one score draw per match, then
+ * both lineups draw match events (home first, then away, in picker order) and update form.
  */
 export function simulateSeasonDetailed(
 	fixtures: SeasonFixture[],
@@ -227,6 +361,9 @@ export function simulateSeasonDetailed(
 	const model = opts.model ?? MATCH_MODEL;
 	const stateModel = opts.stateModel ?? STATE_MODEL;
 	const consequences = opts.consequences ?? true;
+	const events = (opts.engine ?? "events") === "events";
+	const live: LiveModel = { ...LIVE_MODEL, match: model, state: stateModel };
+	const liveModel = consequences ? live : quietModel(live);
 	const ordered = fixtures
 		.map((f, i) => ({ f, i }))
 		.sort((a, b) => a.f.round - b.f.round || a.i - b.i)
@@ -250,6 +387,7 @@ export function simulateSeasonDetailed(
 	}
 	const results: FixtureResult[] = [];
 	const states = new Map<number, PlayerState>();
+	const fresh = new Map<number, PlayerState>();
 	const originals = new Map<number, PlayerAttributes>();
 	const clubIds = new Set<number>();
 	let yellows = 0;
@@ -272,12 +410,17 @@ export function simulateSeasonDetailed(
 		const picker: LineupPicker = opts.pickers?.get(clubId) ?? pickBestEleven;
 		const tactic = opts.tactics?.get(clubId) ?? DEFAULT_TACTIC;
 		const squad = squads.get(clubId) ?? [];
+		const offset = opts.ratingOffsets?.get(clubId) ?? 0;
 		let prepared: Prepared;
 		if (!consequences) {
 			const picked = picker(squad, round, tactic);
 			prepared = {
 				ratings: teamRatings(slotsOf(picked, tactic), tactic),
 				lineup: present(picked),
+				picked,
+				available: squad,
+				tactic,
+				offset,
 			};
 		} else {
 			for (const p of squad) originals.set(p.playerId, p);
@@ -295,9 +438,15 @@ export function simulateSeasonDetailed(
 				fitnessSum += states.get(p.playerId)?.fitness ?? 100;
 				fitnessCount++;
 			}
-			prepared = { ratings: club.ratings, lineup: club.lineup };
+			prepared = {
+				ratings: club.ratings,
+				lineup: club.lineup,
+				picked: club.picked,
+				available: club.available,
+				tactic,
+				offset,
+			};
 		}
-		const offset = opts.ratingOffsets?.get(clubId) ?? 0;
 		if (offset !== 0) {
 			prepared = {
 				...prepared,
@@ -331,11 +480,50 @@ export function simulateSeasonDetailed(
 			if (ev.banned > 0) bans++;
 		}
 	};
+	const side = (clubId: number, p: Prepared): EventsSide => ({
+		clubId,
+		tactic: p.tactic,
+		picked: p.picked,
+		available: p.available,
+		ratingOffset: p.offset,
+	});
 	for (const f of ordered) {
 		clubIds.add(f.homeClubId);
 		clubIds.add(f.awayClubId);
 		const home = prepare(f.homeClubId, f.round);
 		const away = prepare(f.awayClubId, f.round);
+		if (events) {
+			const { result, outcome } = playEventsMatch(
+				{
+					round: f.round,
+					home: side(f.homeClubId, home),
+					away: side(f.awayClubId, away),
+					states: consequences ? states : fresh,
+					totalRounds,
+					matchModel: model,
+					model: liveModel,
+					// No substitutions without consequences: no bench needed.
+					...(consequences ? {} : { benchSize: 0 }),
+				},
+				rng,
+			);
+			results.push({
+				homeClubId: f.homeClubId,
+				awayClubId: f.awayClubId,
+				homeGoals: result.score.home,
+				awayGoals: result.score.away,
+			});
+			if (!consequences) continue;
+			for (const p of outcome.players) {
+				const before = states.get(p.playerId) ?? freshState();
+				states.set(p.playerId, p.state);
+				if (p.yellow) yellows++;
+				if (p.red !== "none") reds++;
+				if (p.injured > 0) injuries++;
+				if (p.state.suspendedFor > before.suspendedFor) bans++;
+			}
+			continue;
+		}
 		const { homeGoals, awayGoals } = simulateMatchRatings(
 			home.ratings,
 			away.ratings,

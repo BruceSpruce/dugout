@@ -3,7 +3,7 @@
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
 import { MATCH_MODEL, type MatchModel } from "./match";
-import { type SeasonInput, simulateSeasons } from "./season";
+import { type SeasonEngine, type SeasonInput, simulateSeasons } from "./season";
 import type { Tactic } from "./tactics";
 
 /** Search interval of strengthBeta (inclusive). */
@@ -21,6 +21,8 @@ export type FitOptions = {
 	seed?: number;
 	base?: MatchModel;
 	maxIterations?: number;
+	/** How matches are played (SeasonOptions.engine); missing = the event engine. */
+	engine?: SeasonEngine;
 };
 
 export type FitResult = {
@@ -70,6 +72,7 @@ export function fitMatchModel(
 		const { stats } = simulateSeasons(input, seasons, seed, {
 			model,
 			...(tactics ? { tactics } : {}),
+			...(opts.engine ? { engine: opts.engine } : {}),
 		});
 		const sim = {
 			goalsPerMatch: stats.goalsPerMatch,

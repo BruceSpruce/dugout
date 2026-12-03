@@ -20,6 +20,7 @@ import {
 	leagueStats,
 	lineupEffect,
 	reserveEleven,
+	type SeasonEngine,
 	type SeasonFixture,
 	type SeasonInput,
 	simulateSeason,
@@ -96,6 +97,8 @@ export type CalibrationReportOptions = {
 	stateModel?: StateModel;
 	/** Coach effect at career-start points (coachRatingOffsets); needs `input.tier`. */
 	coachEffect?: boolean;
+	/** How matches are played (SeasonOptions.engine); missing = the event engine. */
+	engine?: SeasonEngine;
 };
 
 /**
@@ -232,6 +235,7 @@ export function buildCalibrationReport(
 		...(opts.stateModel ? { stateModel: opts.stateModel } : {}),
 		...(input.tactics ? { tactics: input.tactics } : {}),
 		...(ratingOffsets ? { ratingOffsets } : {}),
+		...(opts.engine ? { engine: opts.engine } : {}),
 	};
 
 	let lineupClub =
@@ -469,6 +473,8 @@ export type PromotionReportOptions = {
 	seed?: number;
 	now?: () => number;
 	offsets?: Record<Tier, number>;
+	/** How matches are played (SeasonOptions.engine); missing = the event engine. */
+	engine?: SeasonEngine;
 };
 
 export type PromotionBoundary = {
@@ -523,6 +529,7 @@ function simulateBoundary(
 	squads: Map<CareerLeagueId, Map<number, PlayerAttributes[]>>,
 	seasons: number,
 	seed: number,
+	engine?: SeasonEngine,
 ): PromotionBoundary {
 	const down = CAREER_RULES[upper.leagueApiId].relegated;
 	if (upper.results.length === 0) {
@@ -549,6 +556,7 @@ function simulateBoundary(
 		opts: {
 			...(l.model ? { model: l.model } : {}),
 			...(l.tactics ? { tactics: l.tactics } : {}),
+			...(engine ? { engine } : {}),
 		},
 	}));
 	const rng = createRng(seed);
@@ -585,7 +593,11 @@ function simulateBoundary(
 			})),
 			merged,
 			rng,
-			{ ...(upper.model ? { model: upper.model } : {}), tactics },
+			{
+				...(upper.model ? { model: upper.model } : {}),
+				tactics,
+				...(engine ? { engine } : {}),
+			},
 		);
 		const bottom = new Set(
 			tableIds(
@@ -619,6 +631,7 @@ function leagueMeasure(
 	offsets: Record<Tier, number>,
 	seasons: number,
 	seed: number,
+	engine?: SeasonEngine,
 ) {
 	const squads = squadsOf(league, offsets);
 	const { stats } = simulateSeasons(
@@ -628,6 +641,7 @@ function leagueMeasure(
 		{
 			...(league.model ? { model: league.model } : {}),
 			...(league.tactics ? { tactics: league.tactics } : {}),
+			...(engine ? { engine } : {}),
 		},
 	);
 	const real = leagueStats(league.results, league.clubs);
@@ -689,7 +703,14 @@ export function buildPromotionReport(
 	for (const [upperId, lowerIds] of PROMOTION_BOUNDARIES) {
 		const upper = leagueOf(upperId);
 		const lower = lowerIds.map(leagueOf);
-		const b = simulateBoundary(upper, lower, squads, seasons, seed);
+		const b = simulateBoundary(
+			upper,
+			lower,
+			squads,
+			seasons,
+			seed,
+			opts.engine,
+		);
 		boundaries.push(b);
 		const lowerTier = lower[0]?.tier ?? upper.tier;
 		const name = `${upper.tier}↔${lowerTier}`;
@@ -704,8 +725,8 @@ export function buildPromotionReport(
 	const leagueLines: string[] = [];
 	for (const l of input.leagues) {
 		if (l.results.length === 0) continue;
-		const before = leagueMeasure(l, none, seasons, seed);
-		const after = leagueMeasure(l, offsets, seasons, seed);
+		const before = leagueMeasure(l, none, seasons, seed, opts.engine);
+		const after = leagueMeasure(l, offsets, seasons, seed, opts.engine);
 		for (const gate of after.failed) failed.push(`${l.leagueApiId} ${gate}`);
 		const pair = (a: number, b: number, d: number) =>
 			`${f(a, d)}→${f(b, d)}`.padStart(11);

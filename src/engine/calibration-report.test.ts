@@ -117,6 +117,7 @@ function build(): CalibrationReportInput {
 
 const SEASONS = 30;
 const fixedNow = () => 0;
+// Report and fit logic on the fast analytic match (numbers tuned on it); the event engine is the default.
 // Calibrated for this synthetic league (its attack/defense offset differs from PL 2024).
 const CALIBRATED_MATCH: MatchModel = {
 	logBaseGoals: -0.15,
@@ -132,6 +133,7 @@ describe("buildCalibrationReport", () => {
 		const r = buildCalibrationReport(build(), {
 			seasons: SEASONS,
 			now: fixedNow,
+			engine: "analytic",
 		});
 		expect([0, 3]).toContain(r.exitCode);
 		expect(r.lines.length).toBeLessThanOrEqual(30);
@@ -175,6 +177,7 @@ describe("buildCalibrationReport", () => {
 		const r = buildCalibrationReport(build(), {
 			seasons: SEASONS,
 			now: fixedNow,
+			engine: "analytic",
 			model,
 		});
 		expect(r.exitCode).toBe(3);
@@ -190,7 +193,11 @@ describe("buildCalibrationReport", () => {
 			drawRho: 0,
 		};
 		const input = { ...build(), model: inflated };
-		const opts = { seasons: SEASONS, now: fixedNow };
+		const opts = {
+			seasons: SEASONS,
+			now: fixedNow,
+			engine: "analytic" as const,
+		};
 		const own = buildCalibrationReport(input, opts);
 		expect(own.lines[own.lines.length - 1]).toMatch(
 			/^→ FAIL \(.*goalsPerMatch/,
@@ -208,6 +215,7 @@ describe("buildCalibrationReport", () => {
 		const r = buildCalibrationReport(build(), {
 			seasons: SEASONS,
 			now: fixedNow,
+			engine: "analytic",
 			model: {
 				// drawRho re-fitted after the slot-order fix: empty middle slots no longer shift strikers.
 				logBaseGoals: -0.08,
@@ -224,6 +232,7 @@ describe("buildCalibrationReport", () => {
 		const r = buildCalibrationReport(build(), {
 			seasons: SEASONS,
 			now: fixedNow,
+			engine: "analytic",
 			// S-03 model: league averages inside the PRD ranges, table too flat.
 			model: {
 				logBaseGoals: 0.17,
@@ -240,6 +249,7 @@ describe("buildCalibrationReport", () => {
 		const r = buildCalibrationReport(build(), {
 			seasons: SEASONS,
 			now: fixedNow,
+			engine: "analytic",
 			model: {
 				logBaseGoals: 0.17,
 				homeAdvantage: -1,
@@ -255,6 +265,7 @@ describe("buildCalibrationReport", () => {
 		const r = buildCalibrationReport(build(), {
 			seasons: SEASONS,
 			now: fixedNow,
+			engine: "analytic",
 			model: {
 				logBaseGoals: -1.5,
 				homeAdvantage: 0.22,
@@ -270,6 +281,7 @@ describe("buildCalibrationReport", () => {
 		const r = buildCalibrationReport(build(), {
 			seasons: SEASONS,
 			now: fixedNow,
+			engine: "analytic",
 			model: CALIBRATED_MATCH,
 			stateModel: YELLOW_OK,
 		});
@@ -292,6 +304,7 @@ describe("buildCalibrationReport", () => {
 		const r = buildCalibrationReport(build(), {
 			seasons: SEASONS,
 			now: fixedNow,
+			engine: "analytic",
 			model: CALIBRATED_MATCH,
 			stateModel: { ...YELLOW_OK, yellowBase: YELLOW_OK.yellowBase * 3 },
 		});
@@ -313,11 +326,13 @@ describe("buildCalibrationReport", () => {
 			seasons: SEASONS,
 			club: "club 3",
 			now: fixedNow,
+			engine: "analytic",
 		});
 		const byId = buildCalibrationReport(build(), {
 			seasons: SEASONS,
 			club: "103",
 			now: fixedNow,
+			engine: "analytic",
 		});
 		expect(byName.lines.join("\n")).toContain("test składu: Club 3");
 		expect(byId.lines).toEqual(byName.lines);
@@ -328,16 +343,19 @@ describe("buildCalibrationReport", () => {
 			seasons: 10,
 			seed: 7,
 			now: fixedNow,
+			engine: "analytic",
 		});
 		const b = buildCalibrationReport(build(), {
 			seasons: 10,
 			seed: 7,
 			now: fixedNow,
+			engine: "analytic",
 		});
 		const c = buildCalibrationReport(build(), {
 			seasons: 10,
 			seed: 8,
 			now: fixedNow,
+			engine: "analytic",
 		});
 		expect(b.lines).toEqual(a.lines);
 		expect(c.lines).not.toEqual(a.lines);
@@ -367,7 +385,13 @@ describe("coachRatingOffsets", () => {
 });
 
 describe("--coach-effect in the report", () => {
-	const opts = { seasons: 3, seed: 1, now: fixedNow, club: "Club 1" };
+	const opts = {
+		seasons: 3,
+		seed: 1,
+		now: fixedNow,
+		engine: "analytic" as const,
+		club: "Club 1",
+	};
 
 	it("needs the league tier", () => {
 		const r = buildCalibrationReport(build(), { ...opts, coachEffect: true });
@@ -408,6 +432,7 @@ describe("league goal range in the report", () => {
 		buildCalibrationReport(highScoring(), {
 			seasons: SEASONS,
 			now: fixedNow,
+			engine: "analytic",
 			model: { ...CALIBRATED_MATCH, logBaseGoals },
 		});
 
@@ -522,6 +547,7 @@ describe("buildPromotionReport", () => {
 		buildPromotionReport(promotionWorld(), {
 			seasons: 20,
 			now: fixedNow,
+			engine: "analytic",
 			...opts,
 		});
 
@@ -609,7 +635,7 @@ describe("buildPromotionReport", () => {
 		);
 		const r = buildPromotionReport(
 			{ ...world, clubOf },
-			{ seasons: 20, now: fixedNow, offsets: flat },
+			{ seasons: 20, now: fixedNow, engine: "analytic", offsets: flat },
 		);
 		expect(r.boundaries[0]?.rate).toBe(100);
 	});

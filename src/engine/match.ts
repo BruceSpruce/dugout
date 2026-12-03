@@ -1,5 +1,6 @@
-// Single-match result model: a joint score distribution (Poisson goals with a Dixon-Coles
-// low-score correction) driven by the strength gap and home advantage.
+// Single-match model: expected goals from the strength gap and home advantage (the intensity of the
+// event engine) and a joint score distribution (Poisson goals with a Dixon-Coles low-score
+// correction), its analytic approximation for the coach points and the analytic season path.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
 import type { Rng } from "./rng";
@@ -19,12 +20,16 @@ export const MAX_GOALS = 10;
  * Calibrated 2026-11-13 on PL 2024 (100 seasons, seed 1) after the attack/defense ratings (S-06): goals 2.68,
  * home wins 43.2%, draws 24.7%, points std 18.3. logBaseGoals 0.07 -> -0.08: role-weighted attack exceeds
  * defense by ~2.8 points on average, which alone lifted goals to 3.11.
+ * Matches are played by the event engine (live-match.ts); the score grid below is only its analytic
+ * approximation for the expected result of the coach points (outcomeProbabilities). drawRho -0.1 ->
+ * -0.075 fitted 2026-12-03 to the event engine: W/D/L of the grid vs 20000 matches per pair of
+ * strength differences -20..+20 differ by at most 0.5 pp (0.9 pp at -0.1).
  */
 export const MATCH_MODEL: MatchModel = {
 	logBaseGoals: -0.08,
 	homeAdvantage: 0.25,
 	strengthBeta: 0.055,
-	drawRho: -0.1,
+	drawRho: -0.075,
 };
 
 export type Ratings = { attack: number; defense: number };
