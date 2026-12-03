@@ -22,7 +22,8 @@
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-
+import { nationalityCode } from "../src/app/game/[id]/_components/nationality";
+import { ATTRIBUTE_IDS } from "../src/engine/attributes";
 import {
 	evaluateGoal,
 	type GoalId,
@@ -74,6 +75,7 @@ import {
 	computeWorldAttributes,
 	loadGameSquads,
 } from "../src/server/game/player-attributes";
+import { loadPlayerDashboard } from "../src/server/game/player-dashboard";
 import {
 	dropStaleRowOnRoundMoved,
 	exitInTx,
@@ -135,6 +137,8 @@ const median = (xs: number[]): number => {
 };
 
 type Check = (pass: boolean, line: string) => void;
+
+let nationalitiesMissing = 0;
 
 type Timed<T> = { value: T; ms: number; q: number };
 
@@ -1380,6 +1384,211 @@ async function checkClubDashboards(
 	return maxMs;
 }
 
+/**
+ * The player dashboard of four players (the user's most-used player, an AI goalkeeper, a player of
+ * a pool club = the highest tier, a player without an appearance in the current season) against
+ * independent SQL: season apps, minutes and goals = game_player_match sums, number of last matches =
+ * min(10, all appearances) in descending (season, step), the latest match's score from the club's
+ * side = game_result + fixture sides, injury/suspension = game_player_state, the 18 attributes =
+ * the game_player_attributes row (0.1) and no `class` key anywhere, an unknown player = null.
+ * Prints the nationalities of the career's players without a code (informational).
+ * Returns the slowest loadPlayerDashboard in ms.
+ */
+async function checkPlayerDashboards(
+	db: Db,
+	check: Check,
+	gameId: number,
+	label: string,
+): Promise<number> {
+	const ranking = await loadRanking(db, gameId);
+	if (!ranking) {
+		check(false, `${label}: ranking loaded for the player dashboards`);
+		return 0;
+	}
+	const [cur] = await db.execute<{ season_no: number }>(
+		sql`select season_no from dugout_game where id = ${gameId}`,
+	);
+	const seasonNo = cur?.season_no ?? 1;
+	const human = ranking.rows.find((r) => r.isHuman);
+	const ai = ranking.rows.filter((r) => !r.isHuman);
+	const poolTier = Math.max(...ai.map((r) => r.tier));
+	const poolClub = ai.find((r) => r.tier === poolTier);
+	const aiClub = ai.find((r) => r.tier < poolTier) ?? ai[0];
+	const pick = async (
+		kind: string,
+		query: ReturnType<typeof sql>,
+	): Promise<{ kind: string; id: number } | null> => {
+		const [r] = await db.execute<{ player_id: number }>(query);
+		if (!r) {
+			check(false, `${label}: no player for "${kind}" found`);
+			return null;
+		}
+		return { kind, id: r.player_id };
+	};
+	const mostUsed = (clubId: number) => sql`
+		select a.player_id from dugout_game_player_attributes a
+		left join dugout_game_player_match pm on pm.game_id = a.game_id
+			and pm.player_id = a.player_id and pm.season_no = ${seasonNo}
+		where a.game_id = ${gameId} and a.club_id = ${clubId}
+		group by a.player_id order by count(pm.player_id) desc, a.player_id limit 1`;
+	const picked = (
+		await Promise.all([
+			human ? pick("user's most-used", mostUsed(human.clubId)) : null,
+			aiClub
+				? pick(
+						"AI goalkeeper",
+						sql`select a.player_id from dugout_game_player_attributes a
+							where a.game_id = ${gameId} and a.club_id = ${aiClub.clubId}
+								and a.position = 'Goalkeeper'
+							order by a.player_id limit 1`,
+					)
+				: null,
+			poolClub ? pick("pool club (tier)", mostUsed(poolClub.clubId)) : null,
+			pick(
+				"no appearance this season",
+				sql`select a.player_id from dugout_game_player_attributes a
+					where a.game_id = ${gameId} and not exists (
+						select 1 from dugout_game_player_match pm
+						where pm.game_id = a.game_id and pm.player_id = a.player_id
+							and pm.season_no = ${seasonNo})
+					order by a.player_id limit 1`,
+			),
+		])
+	).flatMap((p) => (p ? [p] : []));
+
+	let maxMs = 0;
+	for (const p of picked) {
+		const t0 = performance.now();
+		const d = await loadPlayerDashboard(db, gameId, p.id);
+		maxMs = Math.max(maxMs, performance.now() - t0);
+		const who = `${label}: player ${p.id} (${p.kind})`;
+		if (!d) {
+			check(false, `${who}: player dashboard missing`);
+			continue;
+		}
+		const [sum] = await db.execute<{
+			apps: number;
+			minutes: number;
+			goals: number | null;
+		}>(
+			sql`select count(*)::int as apps, coalesce(sum(minutes), 0)::int as minutes,
+					sum(goals)::int as goals
+				from dugout_game_player_match
+				where game_id = ${gameId} and player_id = ${p.id} and season_no = ${seasonNo}`,
+		);
+		check(
+			d.season.apps === sum?.apps &&
+				d.season.minutes === sum?.minutes &&
+				d.season.goals === (sum?.goals ?? null),
+			`${who}: season ${d.season.apps} apps, ${d.season.minutes} min, ${d.season.goals ?? "-"} goals = ${sum?.apps ?? "?"}, ${sum?.minutes ?? "?"}, ${sum?.goals ?? "-"} of game_player_match`,
+		);
+		if (p.kind === "no appearance this season") {
+			check(d.season.apps === 0, `${who}: no appearance in season ${seasonNo}`);
+		}
+		const latest = await db.execute<{
+			season_no: number;
+			step: number;
+			fixture_id: number;
+			home: boolean;
+			home_goals: number | null;
+			away_goals: number | null;
+		}>(
+			sql`select pm.season_no, pm.step, pm.fixture_id, (f.home_club_id = pm.club_id) as home,
+					r.home_goals, r.away_goals
+				from dugout_game_player_match pm
+				join dugout_fixture f on f.id = pm.fixture_id
+				left join dugout_game_result r on r.game_id = pm.game_id
+					and r.season_no = pm.season_no and r.fixture_id = pm.fixture_id
+				where pm.game_id = ${gameId} and pm.player_id = ${p.id}
+				order by pm.season_no desc, pm.step desc, pm.fixture_id desc`,
+		);
+		const expectedN = Math.min(10, latest.length);
+		const ordered = d.lastMatches.every((m, i) => {
+			const e = latest[i];
+			return (
+				e !== undefined &&
+				m.seasonNo === e.season_no &&
+				m.step === e.step &&
+				m.fixtureId === e.fixture_id
+			);
+		});
+		check(
+			d.lastMatches.length === expectedN && ordered,
+			`${who}: ${d.lastMatches.length} last matches = min(10, ${latest.length} appearances), descending by (season, step)`,
+		);
+		const e0 = latest[0];
+		const m0 = d.lastMatches[0];
+		if (e0) {
+			const gf = e0.home ? e0.home_goals : e0.away_goals;
+			const ga = e0.home ? e0.away_goals : e0.home_goals;
+			check(
+				m0 !== undefined &&
+					m0.home === e0.home &&
+					(e0.home_goals === null
+						? m0.result === null
+						: m0.result?.goalsFor === gf && m0.result?.goalsAgainst === ga),
+				`${who}: latest match ${m0?.result?.goalsFor ?? "?"}:${m0?.result?.goalsAgainst ?? "?"} (${m0?.home ? "home" : "away"}) = ${gf ?? "?"}:${ga ?? "?"} of game_result from the club's side`,
+			);
+		}
+		const [st] = await db.execute<{
+			injured_for: number;
+			suspended_for: number;
+		}>(
+			sql`select injured_for, suspended_for from dugout_game_player_state
+				where game_id = ${gameId} and player_id = ${p.id}`,
+		);
+		const want =
+			(st?.injured_for ?? 0) > 0
+				? `injury ${st?.injured_for}`
+				: (st?.suspended_for ?? 0) > 0
+					? `suspension ${st?.suspended_for}`
+					: "none";
+		const u = d.status.unavailable;
+		const got = u ? `${u.kind} ${u.matches}` : "none";
+		check(got === want, `${who}: status ${got} = ${want} of game_player_state`);
+		const [row] = await db.execute<{ j: Record<string, unknown> }>(
+			sql`select to_jsonb(a) as j from dugout_game_player_attributes a
+				where a.game_id = ${gameId} and a.player_id = ${p.id}`,
+		);
+		const wrong = ATTRIBUTE_IDS.filter((id) => {
+			const snake = id.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+			const raw = Number(row?.j[snake]);
+			return (
+				!Number.isFinite(raw) ||
+				Math.abs(d.attributes.values[id] - Math.round(raw * 10) / 10) > 1e-9
+			);
+		});
+		const hasClass = /"class"/.test(JSON.stringify(d));
+		check(
+			wrong.length === 0 &&
+				Object.keys(d.attributes.values).length === ATTRIBUTE_IDS.length &&
+				!hasClass,
+			`${who}: 18 attributes = game_player_attributes (0.1), no class key${wrong.length > 0 ? `; wrong: ${wrong.join(", ")}` : ""}`,
+		);
+	}
+	const [mx] = await db.execute<{ m: number | null }>(
+		sql`select max(player_id)::int as m from dugout_game_player_attributes where game_id = ${gameId}`,
+	);
+	check(
+		(await loadPlayerDashboard(db, gameId, (mx?.m ?? 0) + 1000)) === null,
+		`${label}: unknown player id ${(mx?.m ?? 0) + 1000} gives null`,
+	);
+	const nats = await db.execute<{ nationality: string | null }>(
+		sql`select distinct p.nationality from dugout_game_player_attributes a
+			join dugout_player p on p.id = a.player_id where a.game_id = ${gameId}`,
+	);
+	const missing = nats.flatMap((n) =>
+		n.nationality !== null && nationalityCode(n.nationality) === null
+			? [n.nationality]
+			: [],
+	);
+	console.log(
+		`${label}: nationalities without a code: ${missing.length} of ${nats.length}${missing.length > 0 ? ` (${missing.slice(0, 15).join(", ")})` : ""} (informational)`,
+	);
+	nationalitiesMissing = missing.length;
+	return maxMs;
+}
+
 async function main(): Promise<number> {
 	const url = process.env.DATABASE_URL;
 	if (!url) {
@@ -1493,6 +1702,7 @@ async function main(): Promise<number> {
 
 		const dashboardMs: number[] = [];
 		const clubDashboardMs: number[] = [];
+		const playerDashboardMs: number[] = [];
 		let exited = false;
 		let replayed = false;
 		/** Plays up to `count` world steps from step 1 of season `seasonNo`; returns the position. */
@@ -1639,6 +1849,9 @@ async function main(): Promise<number> {
 			dashboardMs.push(await checkDashboards(db, check, id, "season 1 end"));
 			clubDashboardMs.push(
 				await checkClubDashboards(db, check, id, "season 1 end"),
+			);
+			playerDashboardMs.push(
+				await checkPlayerDashboards(db, check, id, "season 1 end"),
 			);
 			await checkDevelopment(db, check, id, 1);
 			await checkRepeatedSeasonEnd(db, check, id, 1, stepSeed());
@@ -1802,6 +2015,17 @@ async function main(): Promise<number> {
 				id,
 				`season ${at.seasonNo} step ${at.step}`,
 			),
+		);
+		playerDashboardMs.push(
+			await checkPlayerDashboards(
+				db,
+				check,
+				id,
+				`season ${at.seasonNo} step ${at.step}`,
+			),
+		);
+		console.log(
+			`loadPlayerDashboard: max ${Math.max(...playerDashboardMs).toFixed(0)} ms over the checked players (${playerDashboardMs.map((m) => m.toFixed(0)).join(", ")} per check); nationalities without a code: ${nationalitiesMissing}`,
 		);
 		console.log(
 			`loadClubDashboard: max ${Math.max(...clubDashboardMs).toFixed(0)} ms over the checked clubs (${clubDashboardMs.map((m) => m.toFixed(0)).join(", ")} per check)`,
