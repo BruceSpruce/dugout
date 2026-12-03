@@ -33,6 +33,10 @@ export type Tier = 1 | 2 | 3 | 4 | 5;
  * FIT=1 of every league): 1↔2 25.5%, 2↔3 21.8%, 3↔4 25.8%, 4↔5 38.3%. The floor now acts on each
  * attribute, so weak lower-tier attributes lose less than the full offset. Outside the target at
  * 2↔3 and 4↔5; accepted by the owner, values kept (context: absolute-player-attributes).
+ *
+ * Re-measured 2026-12-03 with the event engine (match-simulation, refit of every league, 200
+ * seasons): 1↔2 26.3%, 2↔3 23.2%, 3↔4 22.8%, 4↔5 41.0%. Outside the target at 2↔3, 3↔4 and
+ * 4↔5; accepted by the owner, values kept.
  */
 export const TIER_STRENGTH_OFFSET: Record<Tier, number> = {
 	1: 0,
