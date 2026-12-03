@@ -1,53 +1,53 @@
 # Dugout
 
-A single-player football manager game that runs on your own machine. You take over a club from a real league season, pick the lineup and tactics, play every matchday minute by minute with live commentary and substitutions, and carry your squad from one season into the next.
+A single-player, offline football manager game that runs on your own machine. You start a coaching career in the English football pyramid, pick the lineup and tactics, play every matchday minute by minute with live commentary and substitutions, and carry your club from one season into the next.
 
 The game is available in English and Polish (switch in the top-right corner).
 
 ## Features
 
-- New game: pick any club from a loaded league season.
-- Round screen: next fixture, league table, results of the previous round.
-- Lineup and tactics: formation, style, AI-suggested lineup, injuries and suspensions.
-- Live matchday: minute-by-minute commentary, substitutions and tactic changes, other matches of the round simulated alongside.
-- Leave at any moment and resume later; an abandoned match is finished by the AI.
-- Season summary, history of all seasons and an all-time table; the next season starts after the last round.
-- Match engine calibrated against real league statistics (goals per match, home wins, draws), with a batch calibration report.
+- Career start: a random League Two club or any club of tiers 1-4. The world is four English leagues (Premier League, Championship, League One, League Two) plus two generated pool groups below them.
+- Manager ranking: coach points weighted by the level of the league.
+- Board objective for every season, with a review at the end.
+- Promotions, relegations and play-offs between all tiers, including the pool; the next seasons follow.
+- Player development once per season (age, ratings, the club coach) and a training focus you choose.
+- Match engine that plays every match minute by minute (passes, duels, shots), with player ratings from 6.0 to 10, live commentary, substitutions, tactics and penalty shootouts.
+- Dashboards for the coach, the club and the player.
+- Season summary and history of all seasons.
+- English and Polish.
+- Optional real squads: the Data screen downloads them with your own API-Football key.
 
 ## Requirements
 
 - Node.js 20.6+ and npm
-- Docker (for the local PostgreSQL 18 database)
-- Optional: an [API-Football](https://www.api-football.com/) key for real squads (the free plan is enough; it allows 100 requests per day). Without it the game runs on generated squads.
+- Docker (the local PostgreSQL 18 database runs in a container)
+- Linux or macOS; on Windows use WSL (`start-database.sh` is a Bash script)
+- Optional: an [API-Football](https://www.api-football.com/) key for real squads (the free plan is enough). Without it the game runs on generated squads.
 
-## Setup
+## Setup (no API key)
 
 ```bash
-cp .env.example .env              # API_FOOTBALL_KEY is optional; DATABASE_URL works with the script below
+cp .env.example .env              # DATABASE_URL works with the script below; API_FOOTBALL_KEY stays empty
 ./start-database.sh               # starts the dugout-postgres container (answer y to generate a password)
 npm install
 npm run db:migrate
-npm run import:season -- --league 39 --season 2024   # optional: real squads for one league (needs your API key);
-                                                     # repeat daily until it exits with code 0, then continue
-npm run open:load                 # clubs and fixtures of 10 leagues from openfootball, no API key needed
-npm run squads:generate           # coaches for all clubs and generated squads for clubs without real ones
-npm run pool:generate             # non-league pool clubs of the career world (after open:load)
+npm run open:load                 # clubs and fixtures from openfootball
+npm run squads:generate           # coaches and generated squads
+npm run pool:generate             # the two non-league pool groups (after open:load)
 npm run dev                       # http://localhost:3000
 ```
 
-Start without an API key: `npm run db:migrate`, `npm run open:load`, `npm run squads:generate`, `npm run pool:generate`, `npm run dev`. `open:load` must run before `pool:generate`. The career world is four English tiers (Premier League, Championship, League One, League Two) from openfootball, with generated squads, plus the generated pool below them.
-
 If you already have a database, back it up (`pg_dump`) before `db:migrate`.
 
-A league is playable only when its clubs have squads. Run the optional `import:season` for a league with real squads (it needs your own API key and may take several days of free quota) **before** `open:load`. `open:load` then links those clubs to the openfootball names and adds the other leagues. A league first created by `open:load` gets generated squads from `squads:generate` (run it after `open:load`) and is playable with those; the four English leagues can get real squads later, in the app (below).
+A league is playable only when its clubs have squads. Real squads are optional and come separately.
 
-A full league season needs more requests than the free daily quota. `import:season` stops with exit code 2 when the budget runs out. Run it again the next day and it continues where it stopped.
-
-### Real squads in the app (optional)
+### Real squads (optional)
 
 The "Data" screen (`/dane`, linked from the home page) downloads the real 2024/25 squads of the Premier League, Championship, League One and League Two. Save your own API-Football key there, then click Download next to a league. A background process downloads the files, links the clubs, loads the squads and calibrates the match engine; you can close the app meanwhile. When the daily limit runs out or the process is interrupted, click Resume (for the limit: the next day).
 
-Downloaded squads concern new careers only, and only after the league passes calibration; otherwise new careers keep the generated squads (a league without generated squads plays the downloaded ones). Squads already used by a career are never changed.
+From the terminal, `npm run import:season -- --league 39 --season 2024` does the same for one league (it needs `API_FOOTBALL_KEY` in `.env`). It stops with exit code 2 when the daily quota runs out; run it again the next day. Run it before `open:load`, so `open:load` links those clubs.
+
+Downloaded squads concern new careers only, and only after the league passes calibration; otherwise new careers keep the generated squads. Squads already used by a career are never changed.
 
 The key is stored as plain text in the local database (`dugout_data_source`), so it is also in every `pg_dump` of it. The app does not use `API_FOOTBALL_KEY` from `.env`; the daily timer and the import commands still do. Without a click the app makes no network requests to API-Football.
 
@@ -76,6 +76,9 @@ You can also run it by hand: `npm run daily:fetch`. It uses the key from `.env` 
 | `npm run data:import -- --league <id>`                    | Run again a download started on the Data screen (39, 40, 41 or 42) |
 | `npm run calibration:report -- --league 39 --season 2024` | Simulated seasons compared with real league statistics             |
 | `npm run attributes:report -- --league 39 --season 2024`  | Player attributes and club strength                                |
+| `npm run development:report`                              | Multi-season world run with and without player development         |
+| `npm run live:calibration -- --league 39 --season 2024`   | Live matches with AI on both sides compared with real statistics   |
+| `npm run career:smoke`                                    | Create a career, play it through and check consistency             |
 | `npm run db:generate` then `npm run db:migrate`           | Schema changes (SQL migrations in `drizzle/`)                      |
 
 ## Tests and checks
@@ -86,6 +89,15 @@ npm run typecheck
 npm run check        # Biome lint and format
 npm run build
 ```
+
+## Known limitations
+
+- Nationality flags are emoji; on Windows they show as letters ([#28](https://github.com/BruceSpruce/dugout/issues/28)).
+- There are no club crests; the player dashboard shows badges with initials ([#27](https://github.com/BruceSpruce/dugout/issues/27)).
+- Single-player and offline: no multiplayer, no synchronisation.
+- The world is England only, and the first season is 2024/25.
+
+See the [open issues](https://github.com/BruceSpruce/dugout/issues) for more.
 
 ## Stack
 
