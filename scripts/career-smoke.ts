@@ -51,6 +51,7 @@ import { careerTierOf } from "../src/import/world/england";
 import { AppError, isAppError } from "../src/server/app-error";
 import * as schema from "../src/server/db/schema";
 import type { DbOrTx } from "../src/server/db/types";
+import { loadClubDashboard } from "../src/server/game/club-dashboard";
 import { loadCoachDashboard } from "../src/server/game/coach-dashboard";
 import { loadRanking } from "../src/server/game/coach-ranking";
 import { sumTenths } from "../src/server/game/development";
@@ -83,7 +84,7 @@ import {
 } from "../src/server/game/round-tx";
 import { startSeason } from "../src/server/game/season-start";
 import { seasonTransition } from "../src/server/game/season-summary";
-import { transitionSeed } from "../src/server/game/transition";
+import { finalTables, transitionSeed } from "../src/server/game/transition";
 
 const USAGE =
 	"Usage: npm run career:smoke -- [--steps 46] [--season2-steps 3] [--club <club id>] [--seed 1] [--keep]";
@@ -1223,6 +1224,158 @@ async function checkDashboards(
 	return maxMs;
 }
 
+/**
+ * The club dashboard of the user's club and three AI clubs of different tiers (the lowest, a
+ * middle one and the highest tier, i.e. a pool club) against independent SQL: matches of the
+ * season = the club's fixtures in the game's competitions of the season (league + play-offs),
+ * played = game_result rows, squad = attribute rows, sum of apps = game_player_match rows, finished
+ * seasons: points = finalTables(loadSeasonOutcome), place = coach_season.final_place; coach = seat;
+ * strength within the squad's overall range, strength rank within the league's club count.
+ * Returns the slowest loadClubDashboard in ms.
+ */
+async function checkClubDashboards(
+	db: Db,
+	check: Check,
+	gameId: number,
+	label: string,
+): Promise<number> {
+	const ranking = await loadRanking(db, gameId);
+	if (!ranking) {
+		check(false, `${label}: ranking loaded for the club dashboards`);
+		return 0;
+	}
+	const ai = ranking.rows.filter((r) => !r.isHuman);
+	const tiers = [...new Set(ai.map((r) => r.tier))].sort((a, b) => a - b);
+	const picked = [
+		tiers[0],
+		tiers[Math.floor(tiers.length / 2)],
+		tiers[tiers.length - 1],
+	].flatMap((t) => {
+		const row = ai.find((r) => r.tier === t);
+		return row ? [row] : [];
+	});
+	const chosen = [...ranking.rows.filter((r) => r.isHuman), ...new Set(picked)];
+	const [cur] = await db.execute<{ season_no: number }>(
+		sql`select season_no from dugout_game where id = ${gameId}`,
+	);
+	const seasonNo = cur?.season_no ?? 1;
+	const outcomes = new Map<
+		number,
+		Awaited<ReturnType<typeof loadSeasonOutcome>>
+	>();
+	let maxMs = 0;
+	for (const row of chosen) {
+		const t0 = performance.now();
+		const d = await loadClubDashboard(db, gameId, row.clubId);
+		const ms = performance.now() - t0;
+		maxMs = Math.max(maxMs, ms);
+		const who = `${label}: club ${row.clubId} (${row.isHuman ? "human" : "AI"}, tier ${row.tier})`;
+		if (!d) {
+			check(false, `${who}: club dashboard missing`);
+			continue;
+		}
+		const [fx] = await db.execute<{ n: number; played: number }>(
+			sql`select count(*)::int as n,
+					count(r.fixture_id)::int as played
+				from dugout_game_competition gc
+				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+					and (f.home_club_id = ${row.clubId} or f.away_club_id = ${row.clubId})
+				left join dugout_game_result r on r.game_id = gc.game_id
+					and r.season_no = gc.season_no and r.fixture_id = f.id
+				where gc.game_id = ${gameId} and gc.season_no = ${seasonNo}`,
+		);
+		const playedHere = d.fixtures.filter((f) => f.result !== null).length;
+		check(
+			d.fixtures.length === fx?.n && playedHere === fx?.played,
+			`${who}: ${d.fixtures.length} fixtures (${playedHere} played) = ${fx?.n ?? "?"} (${fx?.played ?? "?"}) of the club in the season's competitions`,
+		);
+		const [sq] = await db.execute<{ n: number; apps: number }>(
+			sql`select (select count(*) from dugout_game_player_attributes
+						where game_id = ${gameId} and club_id = ${row.clubId})::int as n,
+					(select count(*) from dugout_game_player_match
+						where game_id = ${gameId} and club_id = ${row.clubId}
+							and season_no = ${seasonNo})::int as apps`,
+		);
+		check(
+			d.squad.length === sq?.n &&
+				d.squad.reduce((n, p) => n + p.apps, 0) === sq?.apps,
+			`${who}: squad ${d.squad.length} = ${sq?.n ?? "?"} attribute rows, appearances ${d.squad.reduce((n, p) => n + p.apps, 0)} = ${sq?.apps ?? "?"} player-match rows`,
+		);
+		const [seat] = await db.execute<{ id: number; name: string }>(
+			sql`select id, name from dugout_game_coach
+				where game_id = ${gameId} and club_id = ${row.clubId}`,
+		);
+		check(
+			seat !== undefined &&
+				d.header.coach.coachId === seat.id &&
+				d.header.coach.name === seat.name,
+			`${who}: header coach ${d.header.coach.coachId} is the club's seat ${seat?.id ?? "?"}`,
+		);
+		const squad = (await loadGameSquads(db, gameId, [row.clubId])).get(
+			row.clubId,
+		);
+		const overalls = (squad ?? []).map((p) => p.overall);
+		const lo = Math.min(...overalls);
+		const hi = Math.max(...overalls);
+		check(
+			overalls.length > 0 &&
+				d.header.strength >= lo - 0.05 &&
+				d.header.strength <= hi + 0.05,
+			`${who}: strength ${d.header.strength} within the squad's overall [${lo}, ${hi}]`,
+		);
+		const [lc] = await db.execute<{ n: number }>(
+			sql`select count(distinct c)::int as n
+				from dugout_game_competition gc
+				join dugout_fixture f on f.competition_season_id = gc.competition_season_id,
+					lateral (values (f.home_club_id), (f.away_club_id)) as t(c)
+				where gc.game_id = ${gameId} and gc.season_no = ${seasonNo}
+					and gc.stage = 'league' and gc.competition_season_id = ${d.header.league?.competitionSeasonId ?? 0}`,
+		);
+		const sr = d.header.strengthRank;
+		check(
+			sr !== null &&
+				sr.clubs === lc?.n &&
+				sr.rank >= 1 &&
+				sr.rank <= (lc?.n ?? 0),
+			`${who}: strength rank ${sr?.rank ?? "?"} of ${sr?.clubs ?? "?"} within 1..${lc?.n ?? "?"} clubs of the league`,
+		);
+		const finished = d.seasons.filter((s) => s.finalPlace !== null);
+		const places = await db.execute<{
+			season_no: number;
+			final_place: number | null;
+		}>(
+			sql`select season_no, final_place from dugout_game_coach_season
+				where game_id = ${gameId} and coach_id = ${seat?.id ?? 0}`,
+		);
+		const bad: string[] = [];
+		for (const s of finished) {
+			let outcome = outcomes.get(s.seasonNo);
+			if (!outcome) {
+				outcome = await loadSeasonOutcome(db, gameId, s.seasonNo);
+				outcomes.set(s.seasonNo, outcome);
+			}
+			const tableRow = finalTables(
+				outcome.results,
+				outcome.fixtures,
+				outcome.clubs,
+			)
+				.get(s.leagueApiId)
+				?.find((t) => t.clubId === row.clubId);
+			const place = places.find((p) => p.season_no === s.seasonNo)?.final_place;
+			if (tableRow?.points !== s.points || place !== s.finalPlace) {
+				bad.push(
+					`season ${s.seasonNo}: points ${s.points} vs ${tableRow?.points ?? "?"}, place ${s.finalPlace} vs ${place ?? "?"}`,
+				);
+			}
+		}
+		check(
+			bad.length === 0,
+			`${who}: ${finished.length} finished seasons, points = finalTables, place = final_place${bad.length > 0 ? `; wrong: ${bad.join("; ")}` : ""}`,
+		);
+	}
+	return maxMs;
+}
+
 async function main(): Promise<number> {
 	const url = process.env.DATABASE_URL;
 	if (!url) {
@@ -1335,6 +1488,7 @@ async function main(): Promise<number> {
 		};
 
 		const dashboardMs: number[] = [];
+		const clubDashboardMs: number[] = [];
 		let exited = false;
 		let replayed = false;
 		/** Plays up to `count` world steps from step 1 of season `seasonNo`; returns the position. */
@@ -1479,6 +1633,9 @@ async function main(): Promise<number> {
 				LEAGUE_IDS.reduce((n, l) => n + CAREER_LEAGUE_SIZES[l], 0),
 			);
 			dashboardMs.push(await checkDashboards(db, check, id, "season 1 end"));
+			clubDashboardMs.push(
+				await checkClubDashboards(db, check, id, "season 1 end"),
+			);
 			await checkDevelopment(db, check, id, 1);
 			await checkRepeatedSeasonEnd(db, check, id, 1, stepSeed());
 			const developed = await developmentDigest(db, id);
@@ -1633,6 +1790,17 @@ async function main(): Promise<number> {
 				id,
 				`season ${at.seasonNo} step ${at.step}`,
 			),
+		);
+		clubDashboardMs.push(
+			await checkClubDashboards(
+				db,
+				check,
+				id,
+				`season ${at.seasonNo} step ${at.step}`,
+			),
+		);
+		console.log(
+			`loadClubDashboard: max ${Math.max(...clubDashboardMs).toFixed(0)} ms over the checked clubs (${clubDashboardMs.map((m) => m.toFixed(0)).join(", ")} per check)`,
 		);
 		console.log(
 			`loadCoachDashboard: max ${Math.max(...dashboardMs).toFixed(0)} ms over the checked coaches (${dashboardMs.map((m) => m.toFixed(0)).join(", ")} per check)`,
