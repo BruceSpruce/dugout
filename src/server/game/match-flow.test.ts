@@ -490,6 +490,143 @@ describe("matchView", () => {
 	});
 });
 
+describe("matchView: oceny, statystyki i zdarzenia", () => {
+	it("ocena null przed 10', potem z silnika", () => {
+		const w = world();
+		const row = started(baseInput(w));
+		const early = matchView(atMinute(row, 9), w.clubs, []);
+		for (const side of [early.home, early.away]) {
+			for (const s of side.slots) {
+				if (s.player) {
+					expect(s.rating).toBeNull();
+					expect(s.stats).not.toBeNull();
+				}
+			}
+		}
+		const at = atMinute(row, 30);
+		const view = matchView(at, w.clubs, []);
+		const live = playLive(at.setup, at.seed, at.changes, 30);
+		for (const s of view.home.slots) {
+			if (!s.player) continue;
+			expect(s.rating).toBe(live.ratings[s.player.playerId] ?? null);
+			expect(s.rating).not.toBeNull();
+		}
+	});
+
+	it("zmieniony gracz zachowuje ocene i statystyki; strona = suma graczy", () => {
+		const w = world();
+		const row = atMinute(started(baseInput(w)), 30);
+		const live = playLive(row.setup, row.seed, row.changes, 30);
+		const out = live.onPitch.home.find((s) => s.playerId !== null)?.playerId;
+		const inId = live.sides.home.bench[0];
+		if (out === undefined || out === null || inId === undefined) {
+			throw new Error("no sub possible");
+		}
+		const changed = applyChange(row, { kind: "sub", out, in: inId });
+		if (!changed.ok) throw new Error(changed.error.code);
+		// Before the change (same minute): his statistics up to 30'.
+		const at30 = matchView(row, w.clubs, []);
+		const end = atMinute({ ...row, changes: changed.changes }, 90);
+		const view = matchView(end, w.clubs, []);
+		const gone = view.home.left.find((p) => p.playerId === out);
+		const before = at30.home.slots.find((s) => s.player?.playerId === out);
+		expect(gone).toBeDefined();
+		// The change works from minute 31: his part ends at 30 (the result is not in a running match).
+		const ended = playLive(end.setup, end.seed, end.changes, 90);
+		expect(gone?.rating).toBe(ended.ratings[out]);
+		expect(gone?.stats).toEqual(before?.stats);
+		expect(gone?.rating).not.toBeNull();
+		// While the match runs his rating no longer moves after he left.
+		const leftAt = (minute: number) =>
+			matchView(
+				atMinute({ ...row, changes: changed.changes }, minute),
+				w.clubs,
+				[],
+			).home.left.find((p) => p.playerId === out);
+		expect(leftAt(60)).toEqual(leftAt(89));
+		expect(leftAt(60)?.rating).not.toBeNull();
+		expect(view.home.slots.some((s) => s.player?.playerId === inId)).toBe(true);
+
+		for (const s of ["home", "away"] as const) {
+			const side = view[s];
+			const all = [
+				...side.slots.flatMap((x) => (x.stats ? [x.stats] : [])),
+				...side.left.map((p) => p.stats),
+			];
+			const sum = (key: "goals" | "shots" | "passes" | "passesOk") =>
+				all.reduce((n, x) => n + x[key], 0);
+			expect(sum("goals")).toBe(view.score[s]);
+			expect(sum("shots")).toBe(side.stats.shots);
+			expect(sum("passes")).toBe(side.stats.passes);
+			expect(sum("passesOk")).toBe(side.stats.passesOk);
+			expect(side.stats).toMatchObject({
+				shots: ended.stats[s].shots,
+				shotsOn: ended.stats[s].shotsOn,
+				keyPasses: ended.stats[s].keyPasses,
+				tackles: ended.stats[s].tackles,
+				fouls: ended.stats[s].fouls,
+				yellow: ended.stats[s].yellow,
+				red: ended.stats[s].red,
+				saves: ended.stats[s].saves,
+			});
+			expect(side.stats.shotsOn).toBeLessThanOrEqual(side.stats.shots);
+			expect(side.stats.passAccuracy).toBe(
+				Math.round((100 * side.stats.passesOk) / side.stats.passes),
+			);
+		}
+		expect(view.home.stats.possession + view.away.stats.possession).toBe(100);
+		const passes = view.home.stats.passes + view.away.stats.passes;
+		expect(view.home.stats.possession).toBe(
+			Math.round((100 * view.home.stats.passes) / passes),
+		);
+	});
+
+	it("zdarzenia strzalow, bledow i goli z asysta i karnym, z nazwiskami", () => {
+		const w = world();
+		const seen = { shot: 0, error: 0, assist: 0, penalty: 0 };
+		for (let seed = 1; seed <= 12; seed++) {
+			const row = atMinute(started(baseInput(w, { seed })), 90);
+			const view = matchView(row, w.clubs, []);
+			const live = playLive(row.setup, row.seed, row.changes, 90);
+			// Every engine event is in the feed (newest first).
+			expect(view.events.map((e) => [e.minute, e.kind])).toEqual(
+				[...live.events].reverse().map((e) => [e.minute, e.kind]),
+			);
+			const name = (id: number) =>
+				[...row.setup.home.eleven, ...row.setup.home.bench]
+					.concat(row.setup.away.eleven, row.setup.away.bench)
+					.find((p) => p?.playerId === id)?.name;
+			for (const e of view.events) {
+				if (e.kind === "shot") {
+					seen.shot++;
+					expect(["saved", "off", "blocked"]).toContain(e.outcome);
+					expect(e.playerName).toBe(name(e.playerId ?? -1));
+					if (e.penalty) seen.penalty++;
+				}
+				if (e.kind === "error") {
+					seen.error++;
+					expect(e.playerName).toBe(name(e.playerId ?? -1));
+				}
+				if (e.kind === "goal") {
+					if (e.penalty) {
+						seen.penalty++;
+						expect(e.assistPlayerId).toBeUndefined();
+					}
+					if (e.assistPlayerId !== undefined) {
+						seen.assist++;
+						expect(e.assistPlayerId).not.toBe(e.playerId);
+						expect(e.assistName).toBe(name(e.assistPlayerId));
+					}
+				}
+			}
+			const goals = view.events.filter((e) => e.kind === "goal").length;
+			expect(goals).toBe(view.score.home + view.score.away);
+		}
+		expect(seen.shot).toBeGreaterThan(0);
+		expect(seen.assist).toBeGreaterThan(0);
+	});
+});
+
 describe("finishRound", () => {
 	it("przed 90' -> blad", () => {
 		const w = world();

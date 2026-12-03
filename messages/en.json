@@ -378,7 +378,8 @@
 			"feed": "Commentary",
 			"lineups": "Line-ups",
 			"others": "Other matches",
-			"table": "Table"
+			"table": "Table",
+			"stats": "Stats"
 		},
 		"noEvents": "No events.",
 		"goalIcon": "GOAL",
@@ -396,7 +397,14 @@
 			"extraTimeHalf": "Half time of extra time",
 			"extraTimeEnd": "End of extra time",
 			"penalty": "Penalty: {player} ({team}) — {scored, select, yes {scored} other {missed}}, shootout {home}:{away}",
-			"shootoutEnd": "{team} win the penalty shootout"
+			"shootoutEnd": "{team} win the penalty shootout",
+			"goalAssist": "Goal! {player} ({team}), assist: {assist}",
+			"goalPenalty": "Penalty goal! {player} ({team})",
+			"shotSaved": "Shot saved: {player} ({team})",
+			"shotOff": "Shot off target: {player} ({team})",
+			"shotBlocked": "Shot blocked: {player} ({team})",
+			"penaltyMissed": "Penalty missed: {player} ({team}) — {outcome, select, saved {saved by the goalkeeper} other {off target}}",
+			"error": "Error: {player} ({team}) — leads to a goal"
 		},
 		"subOut": "Off",
 		"subIn": "On",
@@ -414,7 +422,27 @@
 		"extraTime": "Extra time",
 		"penalties": "Penalties {home}:{away}",
 		"aggregate": "Aggregate {home}:{away}",
-		"neutral": "Neutral venue"
+		"neutral": "Neutral venue",
+		"stat": {
+			"possession": "Ball possession (from passes)",
+			"shots": "Shots",
+			"shotsOn": "Shots on target",
+			"keyPasses": "Key passes",
+			"passes": "Passes",
+			"passAccuracy": "Pass accuracy",
+			"tackles": "Tackles",
+			"fouls": "Fouls",
+			"yellow": "Yellow cards",
+			"red": "Red cards",
+			"saves": "Goalkeeper saves"
+		},
+		"rating": "Rating",
+		"ratingNone": "Rating after 10 minutes played",
+		"playerLine": "Shots: {shots} · Key passes: {keyPasses} · Passes: {passesOk}/{passes}",
+		"left": "Left the pitch",
+		"percent": "{value}%",
+		"playerGoals": "Goals: {n}",
+		"playerAssists": "Assists: {n}"
 	},
 	"season": {
 		"title": "Season {season} — summary",

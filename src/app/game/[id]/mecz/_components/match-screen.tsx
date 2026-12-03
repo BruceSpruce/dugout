@@ -12,19 +12,38 @@ import { isStyle, STYLE_IDS } from "~/i18n/labels";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { LeagueTable } from "../../_components/league-table";
 import { deltaClass, deltaFormat } from "../../_components/points-format";
+import { barShares, bestRating, ratingClass } from "./rating";
 import { revealedEvents, shootoutReveal } from "./shootout";
 
 type MatchView = NonNullable<RouterOutputs["match"]["view"]>;
 type ViewEvent = MatchView["events"][number];
 type ViewSide = MatchView["home"];
+type SideStats = ViewSide["stats"];
 
 const FORMATION_IDS = Object.keys(FORMATIONS) as FormationId[];
 const SPEEDS = [1, 2, 4] as const;
 
-const TABS = ["feed", "lineups", "others", "table"] as const;
+const TABS = ["feed", "stats", "lineups", "others", "table"] as const;
 type Tab = (typeof TABS)[number];
 
 const isFormation = (x: string): x is FormationId => x in FORMATIONS;
+
+/** Rows of the statistics tab, in Flashscore order. */
+const STAT_ROWS = [
+	"possession",
+	"shots",
+	"shotsOn",
+	"keyPasses",
+	"passes",
+	"passAccuracy",
+	"tackles",
+	"fouls",
+	"yellow",
+	"red",
+	"saves",
+] as const satisfies readonly (keyof SideStats)[];
+/** Statistics shown as a percentage. */
+const PERCENT_ROWS = new Set<keyof SideStats>(["possession", "passAccuracy"]);
 
 type MatchT = ReturnType<typeof useTranslations<"match">>;
 type LabelsT = ReturnType<typeof useTranslations<"labels">>;
@@ -40,11 +59,29 @@ const btn =
 const btnActive =
 	"rounded bg-green-500 px-3 py-1.5 text-sm font-bold text-[#071a0e]";
 
-function EventIcon({ kind, scored }: Pick<ViewEvent, "kind" | "scored">) {
+function EventIcon({
+	kind,
+	scored,
+	outcome,
+	penalty,
+}: Pick<ViewEvent, "kind" | "scored" | "outcome" | "penalty">) {
 	const t = useTranslations("match");
 	switch (kind) {
 		case "goal":
 			return <span className="font-bold text-white">{t("goalIcon")}</span>;
+		case "shot":
+			if (penalty) return <span className="font-bold text-red-400">✕</span>;
+			return (
+				<span
+					className={
+						outcome === "saved" ? "text-sky-300" : "text-green-200 opacity-70"
+					}
+				>
+					{outcome === "saved" ? "◉" : "○"}
+				</span>
+			);
+		case "error":
+			return <span className="font-bold text-orange-400">!</span>;
 		case "yellow":
 			return <span className="inline-block h-3.5 w-2.5 bg-yellow-400" />;
 		case "second-yellow":
@@ -83,7 +120,32 @@ function eventText(
 	const player = e.playerName ?? "";
 	switch (e.kind) {
 		case "goal":
-			return t("event.goal", { player, team: sideName });
+			if (e.penalty) return t("event.goalPenalty", { player, team: sideName });
+			return e.assistName
+				? t("event.goalAssist", {
+						player,
+						team: sideName,
+						assist: e.assistName,
+					})
+				: t("event.goal", { player, team: sideName });
+		case "shot":
+			if (e.penalty) {
+				return t("event.penaltyMissed", {
+					player,
+					team: sideName,
+					outcome: e.outcome ?? "off",
+				});
+			}
+			switch (e.outcome) {
+				case "saved":
+					return t("event.shotSaved", { player, team: sideName });
+				case "blocked":
+					return t("event.shotBlocked", { player, team: sideName });
+				default:
+					return t("event.shotOff", { player, team: sideName });
+			}
+		case "error":
+			return t("event.error", { player, team: sideName });
 		case "yellow":
 			return t("event.yellow", { player, team: sideName });
 		case "second-yellow":
@@ -128,8 +190,67 @@ function eventText(
 	}
 }
 
+/** Flashscore rating box: one decimal, "–" below 10 minutes; `best` = best rating of the match. */
+function RatingBox({
+	rating,
+	best,
+}: {
+	rating: number | null;
+	best: number | null;
+}) {
+	const t = useTranslations("match");
+	const format = useFormatter();
+	return (
+		<span
+			className={`inline-flex h-5 min-w-8 items-center justify-center rounded-sm px-1 text-xs font-bold text-white tabular-nums ${ratingClass(rating, rating !== null && rating === best)}`}
+			title={rating === null ? t("ratingNone") : t("rating")}
+		>
+			{rating === null
+				? "–"
+				: format.number(rating, {
+						minimumFractionDigits: 1,
+						maximumFractionDigits: 1,
+					})}
+		</span>
+	);
+}
+
+/** Short statistics line of a player under his name. */
+function PlayerLine({
+	stats,
+}: {
+	stats: NonNullable<ViewSide["slots"][number]["stats"]>;
+}) {
+	const t = useTranslations("match");
+	return (
+		<span className="block text-xs text-green-200">
+			{[
+				stats.goals > 0 ? t("playerGoals", { n: stats.goals }) : null,
+				stats.assists > 0 ? t("playerAssists", { n: stats.assists }) : null,
+				t("playerLine", stats),
+			]
+				.filter((x) => x !== null)
+				.join(" · ")}
+		</span>
+	);
+}
+
+/** Every rating of the match so far: players on the pitch and those who left it. */
+const ratingsOf = (side: ViewSide): (number | null)[] => [
+	...side.slots.map((s) => s.rating),
+	...side.left.map((p) => p.rating),
+];
+
 /** `title` = "home"/"away" label; null on a neutral pitch. */
-function Pitch({ side, title }: { side: ViewSide; title: string | null }) {
+function Pitch({
+	side,
+	title,
+	best,
+}: {
+	side: ViewSide;
+	title: string | null;
+	best: number | null;
+}) {
 	const t = useTranslations("match");
 	const tl = useTranslations("labels");
 	return (
@@ -144,26 +265,51 @@ function Pitch({ side, title }: { side: ViewSide; title: string | null }) {
 			<ul className="text-sm">
 				{side.slots.map((s, i) => (
 					<li
-						className="flex justify-between gap-2 border-t border-white/10 py-0.5 first:border-t-0"
+						className="flex items-center justify-between gap-2 border-t border-white/10 py-0.5 first:border-t-0"
 						// biome-ignore lint/suspicious/noArrayIndexKey: positional formation slots
 						key={i}
 					>
-						<span>
-							<span className="mr-2 inline-block w-8 text-green-200">
+						<span className="flex items-start">
+							<span className="mr-2 inline-block w-8 shrink-0 text-green-200">
 								{tl(`role.${s.role}`)}
 							</span>
 							{s.player ? (
-								s.player.name
+								<span>
+									{s.player.name}
+									{s.stats ? <PlayerLine stats={s.stats} /> : null}
+								</span>
 							) : (
 								<span className="text-red-300">{t("emptySlot")}</span>
 							)}
 						</span>
-						<span className="text-green-100 tabular-nums">
-							{s.condition !== null ? `${Math.round(s.condition)}%` : ""}
+						<span className="flex shrink-0 items-center gap-2">
+							<span className="text-green-100 tabular-nums">
+								{s.condition !== null ? `${Math.round(s.condition)}%` : ""}
+							</span>
+							{s.player ? <RatingBox best={best} rating={s.rating} /> : null}
 						</span>
 					</li>
 				))}
 			</ul>
+			{side.left.length > 0 ? (
+				<>
+					<div className="mt-2 text-xs text-green-200">{t("left")}</div>
+					<ul className="text-sm">
+						{side.left.map((p) => (
+							<li
+								className="flex items-center justify-between gap-2 py-0.5 text-green-100"
+								key={p.playerId}
+							>
+								<span>
+									{p.name}
+									<PlayerLine stats={p.stats} />
+								</span>
+								<RatingBox best={best} rating={p.rating} />
+							</li>
+						))}
+					</ul>
+				</>
+			) : null}
 			<div className="mt-2 text-xs text-green-200">{t("bench")}</div>
 			<ul className="text-sm">
 				{side.bench.map((p) => (
@@ -176,6 +322,54 @@ function Pitch({ side, title }: { side: ViewSide; title: string | null }) {
 				))}
 			</ul>
 		</div>
+	);
+}
+
+/** Statistics tab: Flashscore paired bars, the leading side's bar highlighted. */
+function StatsTable({ home, away }: { home: SideStats; away: SideStats }) {
+	const t = useTranslations("match");
+	const shown = (key: keyof SideStats, value: number | null) =>
+		value === null
+			? "–"
+			: PERCENT_ROWS.has(key)
+				? t("percent", { value })
+				: String(value);
+	const bar = (lead: boolean) => (lead ? "bg-green-400" : "bg-white/40");
+	return (
+		<ul className="flex flex-col gap-3">
+			{STAT_ROWS.map((key) => {
+				const h = home[key];
+				const a = away[key];
+				const share = barShares(h ?? 0, a ?? 0);
+				return (
+					<li key={key}>
+						<div className="grid grid-cols-[3rem_1fr_3rem] items-center text-sm">
+							<span className="font-bold tabular-nums">{shown(key, h)}</span>
+							<span className="text-center text-green-200">
+								{t(`stat.${key}`)}
+							</span>
+							<span className="text-right font-bold tabular-nums">
+								{shown(key, a)}
+							</span>
+						</div>
+						<div className="mt-1 flex gap-1">
+							<div className="flex h-1.5 flex-1 justify-end rounded-full bg-white/10">
+								<div
+									className={`h-full rounded-full ${bar(share.home >= share.away)}`}
+									style={{ width: `${share.home}%` }}
+								/>
+							</div>
+							<div className="flex h-1.5 flex-1 rounded-full bg-white/10">
+								<div
+									className={`h-full rounded-full ${bar(share.away >= share.home)}`}
+									style={{ width: `${share.away}%` }}
+								/>
+							</div>
+						</div>
+					</li>
+				);
+			})}
+		</ul>
 	);
 }
 
@@ -438,6 +632,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 	const nameOf = (side: "home" | "away" | null) =>
 		side ? view[side].name : "";
 	const events = revealedEvents(view.events, shootout.shown);
+	const best = bestRating([...ratingsOf(view.home), ...ratingsOf(view.away)]);
 
 	return (
 		<div className="flex w-full max-w-4xl flex-col gap-4">
@@ -616,13 +811,28 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 										{e.minute}'
 									</span>
 									<span className="flex w-8 justify-center">
-										<EventIcon kind={e.kind} scored={e.scored} />
+										<EventIcon
+											kind={e.kind}
+											outcome={e.outcome}
+											penalty={e.penalty}
+											scored={e.scored}
+										/>
 									</span>
 									<span>{eventText(tm, tl, e, nameOf(e.side))}</span>
 								</li>
 							))}
 						</ul>
 					)}
+				</section>
+			) : null}
+
+			{tab === "stats" ? (
+				<section className="rounded-lg bg-white/10 p-4">
+					<div className="mb-3 grid grid-cols-2 text-sm font-bold">
+						<span>{view.home.name}</span>
+						<span className="text-right">{view.away.name}</span>
+					</div>
+					<StatsTable away={view.away.stats} home={view.home.stats} />
 				</section>
 			) : null}
 
@@ -745,8 +955,16 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 						</div>
 					) : null}
 					<div className="grid gap-4 sm:grid-cols-2">
-						<Pitch side={view.home} title={view.neutral ? null : tm("home")} />
-						<Pitch side={view.away} title={view.neutral ? null : tm("away")} />
+						<Pitch
+							best={best}
+							side={view.home}
+							title={view.neutral ? null : tm("home")}
+						/>
+						<Pitch
+							best={best}
+							side={view.away}
+							title={view.neutral ? null : tm("away")}
+						/>
 					</div>
 				</section>
 			) : null}

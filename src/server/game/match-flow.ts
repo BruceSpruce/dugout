@@ -34,7 +34,11 @@ import {
 	simulateBackgroundStep,
 } from "~/engine/live-round";
 import { type MatchModel, neutralModel, type Ratings } from "~/engine/match";
-import type { MatchStatKey, PlayerMatchStats } from "~/engine/match-events";
+import type {
+	MatchStatKey,
+	PlayerMatchStats,
+	ShotOutcome,
+} from "~/engine/match-events";
 import type { PlayerState, RedCard } from "~/engine/player-state";
 import { createRng } from "~/engine/rng";
 import type { FormationId, Role, Style, Tactic } from "~/engine/tactics";
@@ -810,16 +814,10 @@ export type PlayedResult = {
 	awayGoals: number;
 };
 
-/** Event kinds the feed shows; shots and mistakes are not in the view yet. */
-type ViewEventKind = Exclude<LiveEventKind, "shot" | "error">;
-
-const isViewKind = (kind: LiveEventKind): kind is ViewEventKind =>
-	kind !== "shot" && kind !== "error";
-
 export type MatchViewEvent = {
 	minute: number;
 	side: Side | null;
-	kind: ViewEventKind;
+	kind: LiveEventKind;
 	playerId: number | null;
 	playerName: string | null;
 	inPlayerId?: number;
@@ -831,6 +829,13 @@ export type MatchViewEvent = {
 	scored?: boolean;
 	/** penalty: shootout score after this kick; shootoutEnd: the final one. */
 	penalties?: { home: number; away: number };
+	/** goal: the assisting player; missing without an assist. */
+	assistPlayerId?: number;
+	assistName?: string;
+	/** goal, shot: from an in-match penalty (kind "penalty" is a kick of the shootout). */
+	penalty?: boolean;
+	/** shot */
+	outcome?: ShotOutcome;
 };
 
 export type MatchViewKick = {
@@ -850,21 +855,59 @@ export type MatchViewPlayer = {
 	fitness: number;
 };
 
+/** Short statistics of a player so far, as the line-ups show them. */
+export type MatchViewPlayerStats = Pick<
+	PlayerMatchStats,
+	"goals" | "assists" | "shots" | "keyPasses" | "passes" | "passesOk"
+>;
+
+/** A player who has been on the pitch: his rating and short statistics so far. */
+export type MatchViewPerformance = {
+	/** Rating so far (3.0-10.0, one decimal); null below 10 minutes of the 90. */
+	rating: number | null;
+	stats: MatchViewPlayerStats;
+};
+
+/** Statistics of a side so far (sums of its players). */
+export type MatchViewSideStats = {
+	/** Share of the passes of the match, 0-100 (the two sides sum to 100; 50 without passes). */
+	possession: number;
+	shots: number;
+	shotsOn: number;
+	keyPasses: number;
+	passes: number;
+	passesOk: number;
+	/** passesOk / passes, 0-100; null without passes. */
+	passAccuracy: number | null;
+	tackles: number;
+	fouls: number;
+	yellow: number;
+	/** Dismissals (straight red or second yellow). */
+	red: number;
+	saves: number;
+};
+
 export type MatchViewSide = {
 	clubId: number;
 	name: string;
 	tactic: Tactic;
 	subsLeft: number;
 	/** Slots in formation order; value = current value on the pitch (fatigue applied). */
-	slots: {
+	slots: ({
 		role: Role;
 		player: MatchViewPlayer | null;
 		value: number;
 		/** Current value / pre-match overall, 0-100 (in-match condition). */
 		condition: number | null;
-	}[];
+	} & (MatchViewPerformance | { rating: null; stats: null }))[];
 	/** Bench players still able to come on. */
 	bench: MatchViewPlayer[];
+	/**
+	 * Players who were on the pitch and left it (substituted, sent off, injured), in squad order,
+	 * with the rating and statistics they left with.
+	 */
+	left: (MatchViewPlayer & MatchViewPerformance)[];
+	stats: MatchViewSideStats;
 	/** Injured players whose slot is still empty. */
 	vacancies: number[];
 	lambda: number;
@@ -921,6 +964,29 @@ export type MatchView = {
 
 const round1 = (x: number) => Math.round(x * 10) / 10;
 
+/** The statistics of side `own` against `other`; possession is the share of the passes. */
+function sideStats(
+	own: PlayerMatchStats,
+	other: PlayerMatchStats,
+): MatchViewSideStats {
+	const passes = own.passes + other.passes;
+	return {
+		possession: passes > 0 ? Math.round((100 * own.passes) / passes) : 50,
+		shots: own.shots,
+		shotsOn: own.shotsOn,
+		keyPasses: own.keyPasses,
+		passes: own.passes,
+		passesOk: own.passesOk,
+		passAccuracy:
+			own.passes > 0 ? Math.round((100 * own.passesOk) / own.passes) : null,
+		tackles: own.tackles,
+		fouls: own.fouls,
+		yellow: own.yellow,
+		red: own.red,
+		saves: own.saves,
+	};
+}
+
 /**
  * The match screen at the row's minute: pure replay, no side effects. "Other matches" and the live
  * table hold only the matches of the row's step in the user's league (`competitionSeasonId`; null
@@ -962,10 +1028,27 @@ export function matchView(
 		id === null || id === undefined
 			? null
 			: (players.get(id)?.name ?? `#${id}`);
+	/** Rating and short statistics of a player who has been on the pitch; null for the others. */
+	const performance = (id: number): MatchViewPerformance | null => {
+		const stats = live.stats.players[id];
+		if (!stats) return null;
+		return {
+			rating: live.ratings[id] ?? null,
+			stats: {
+				goals: stats.goals,
+				assists: stats.assists,
+				shots: stats.shots,
+				keyPasses: stats.keyPasses,
+				passes: stats.passes,
+				passesOk: stats.passesOk,
+			},
+		};
+	};
 
 	const side = (s: Side): MatchViewSide => {
 		const team = row.setup[s];
 		const v: LiveSideView = live.sides[s];
+		const onPitch = new Set(v.slots.map((slot) => slot.playerId));
 		return {
 			...club(team.clubId),
 			tactic: v.tactic,
@@ -982,12 +1065,26 @@ export function matchView(
 						base && base > 0
 							? Math.round(Math.min(100, (100 * slot.value) / base))
 							: null,
+					...((player && performance(player.playerId)) ?? {
+						rating: null,
+						stats: null,
+					}),
 				};
 			}),
 			bench: v.bench.flatMap((id) => {
 				const p = viewPlayer(id);
 				return p ? [p] : [];
 			}),
+			left: [...team.eleven, ...team.bench].flatMap((p) => {
+				if (!p || onPitch.has(p.playerId)) return [];
+				const player = viewPlayer(p.playerId);
+				const done = performance(p.playerId);
+				return player && done ? [{ ...player, ...done }] : [];
+			}),
+			stats: sideStats(
+				live.stats[s],
+				live.stats[s === "home" ? "away" : "home"],
+			),
 			vacancies: v.vacancies,
 			lambda: Math.round(v.lambda * 100) / 100,
 		};
@@ -1103,29 +1200,33 @@ export function matchView(
 		home: side("home"),
 		away: side("away"),
 		events: live.events
-			.flatMap((e) =>
-				isViewKind(e.kind)
-					? [
-							{
-								minute: e.minute,
-								side: e.side,
-								kind: e.kind,
-								playerId: e.playerId,
-								playerName: nameOf(e.playerId),
-								...(e.inPlayerId !== undefined
-									? {
-											inPlayerId: e.inPlayerId,
-											inPlayerName: nameOf(e.inPlayerId) ?? `#${e.inPlayerId}`,
-										}
-									: {}),
-								...(e.by ? { by: e.by } : {}),
-								...(e.formation ? { formation: e.formation } : {}),
-								...(e.style ? { style: e.style } : {}),
-								...(e.scored !== undefined ? { scored: e.scored } : {}),
-								...(e.penalties ? { penalties: e.penalties } : {}),
-							},
-						]
-					: [],
+			.map(
+				(e): MatchViewEvent => ({
+					minute: e.minute,
+					side: e.side,
+					kind: e.kind,
+					playerId: e.playerId,
+					playerName: nameOf(e.playerId),
+					...(e.inPlayerId !== undefined
+						? {
+								inPlayerId: e.inPlayerId,
+								inPlayerName: nameOf(e.inPlayerId) ?? `#${e.inPlayerId}`,
+							}
+						: {}),
+					...(e.by ? { by: e.by } : {}),
+					...(e.formation ? { formation: e.formation } : {}),
+					...(e.style ? { style: e.style } : {}),
+					...(e.scored !== undefined ? { scored: e.scored } : {}),
+					...(e.penalties ? { penalties: e.penalties } : {}),
+					...(e.assistPlayerId !== undefined && e.assistPlayerId !== null
+						? {
+								assistPlayerId: e.assistPlayerId,
+								assistName: nameOf(e.assistPlayerId) ?? `#${e.assistPlayerId}`,
+							}
+						: {}),
+					...(e.penalty ? { penalty: true } : {}),
+					...(e.outcome ? { outcome: e.outcome } : {}),
+				}),
 			)
 			.reverse(),
 		others,

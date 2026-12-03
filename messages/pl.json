@@ -378,7 +378,8 @@
 			"feed": "Relacja",
 			"lineups": "Składy",
 			"others": "Inne mecze",
-			"table": "Tabela"
+			"table": "Tabela",
+			"stats": "Statystyki"
 		},
 		"noEvents": "Brak zdarzeń.",
 		"goalIcon": "GOL",
@@ -396,7 +397,14 @@
 			"extraTimeHalf": "Koniec pierwszej połowy dogrywki",
 			"extraTimeEnd": "Koniec dogrywki",
 			"penalty": "Rzut karny: {player} ({team}) — {scored, select, yes {gol} other {pudło}}, w serii {home}:{away}",
-			"shootoutEnd": "Serię rzutów karnych wygrywa {team}"
+			"shootoutEnd": "Serię rzutów karnych wygrywa {team}",
+			"goalAssist": "Gol! {player} ({team}), asysta: {assist}",
+			"goalPenalty": "Gol z rzutu karnego! {player} ({team})",
+			"shotSaved": "Strzał obroniony: {player} ({team})",
+			"shotOff": "Strzał niecelny: {player} ({team})",
+			"shotBlocked": "Strzał zablokowany: {player} ({team})",
+			"penaltyMissed": "Niewykorzystany rzut karny: {player} ({team}) — {outcome, select, saved {obronił bramkarz} other {pudło}}",
+			"error": "Błąd: {player} ({team}) — prowadzi do gola"
 		},
 		"subOut": "Schodzi",
 		"subIn": "Wchodzi",
@@ -414,7 +422,27 @@
 		"extraTime": "Dogrywka",
 		"penalties": "Karne {home}:{away}",
 		"aggregate": "Dwumecz {home}:{away}",
-		"neutral": "Boisko neutralne"
+		"neutral": "Boisko neutralne",
+		"stat": {
+			"possession": "Posiadanie piłki (z podań)",
+			"shots": "Strzały",
+			"shotsOn": "Strzały celne",
+			"keyPasses": "Kluczowe podania",
+			"passes": "Podania",
+			"passAccuracy": "Celność podań",
+			"tackles": "Odbiory",
+			"fouls": "Faule",
+			"yellow": "Żółte kartki",
+			"red": "Czerwone kartki",
+			"saves": "Obrony bramkarza"
+		},
+		"rating": "Ocena",
+		"ratingNone": "Ocena po 10 minutach gry",
+		"playerLine": "Strzały: {shots} · Kluczowe: {keyPasses} · Podania: {passesOk}/{passes}",
+		"left": "Zeszli z boiska",
+		"percent": "{value}%",
+		"playerGoals": "Gole: {n}",
+		"playerAssists": "Asysty: {n}"
 	},
 	"season": {
 		"title": "Sezon {season} — podsumowanie",
