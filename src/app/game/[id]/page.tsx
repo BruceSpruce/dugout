@@ -207,7 +207,11 @@ export default async function GamePage({
 						seasonNo={finished.seasonNo}
 						userClubId={screen.clubId}
 					/>
-					<DevelopmentPanel rows={development} seasonNo={screen.seasonNo} />
+					<DevelopmentPanel
+						gameId={gameId}
+						rows={development}
+						seasonNo={screen.seasonNo}
+					/>
 				</>
 			) : (
 				<section className="w-full max-w-3xl rounded-lg bg-white/10 p-4">

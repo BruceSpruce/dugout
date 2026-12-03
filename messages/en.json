@@ -757,5 +757,77 @@
 		"overall": "Overall",
 		"changes": "Biggest changes",
 		"noRating": "–"
+	},
+	"player": {
+		"age": "Age",
+		"position": "Position",
+		"overall": "Overall",
+		"nationality": "Nationality",
+		"club": "Club",
+		"clubLine": "{league} · tier {tier}",
+		"nation": {
+			"GB-ENG": "England",
+			"GB-SCT": "Scotland",
+			"GB-WLS": "Wales",
+			"GB-NIR": "Northern Ireland"
+		},
+		"status": {
+			"title": "Status",
+			"fitness": "Fitness",
+			"form": "Form",
+			"available": "Available"
+		},
+		"attributes": {
+			"title": "Attributes"
+		},
+		"season": {
+			"title": "Season {season}",
+			"none": "No appearances this season.",
+			"apps": "Apps",
+			"minutes": "Minutes",
+			"goals": "Goals",
+			"assists": "Assists",
+			"yellow": "Yellow cards",
+			"red": "Red cards",
+			"rating": "Avg rating",
+			"shots": "Shots (on target)",
+			"shotsValue": "{shots} ({on})",
+			"keyPasses": "Key passes",
+			"passAccuracy": "Pass accuracy",
+			"tackles": "Tackles",
+			"saves": "Saves",
+			"conceded": "Goals conceded"
+		},
+		"last": {
+			"title": "Last matches",
+			"none": "No matches yet.",
+			"season": "Season",
+			"round": "Round",
+			"roundValue": "Round {round}",
+			"venue": "Venue",
+			"opponent": "Opponent",
+			"score": "Score",
+			"minutes": "Min",
+			"goals": "G",
+			"assists": "A",
+			"cards": "Cards",
+			"rating": "Rating",
+			"yellowCard": "Yellow card",
+			"redCard": "Red card"
+		},
+		"history": {
+			"title": "Season history",
+			"none": "No seasons.",
+			"season": "Season",
+			"club": "Club",
+			"league": "League",
+			"age": "Age",
+			"apps": "Apps",
+			"minutes": "Min",
+			"goals": "Goals",
+			"assists": "Assists",
+			"rating": "Rating",
+			"overall": "Overall"
+		}
 	}
 }

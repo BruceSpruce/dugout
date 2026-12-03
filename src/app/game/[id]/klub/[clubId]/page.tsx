@@ -107,7 +107,14 @@ export default async function ClubDashboardPage({
 							className="flex justify-between gap-3 border-t border-white/10 py-1"
 							key={l.playerId}
 						>
-							<span className="truncate">{l.name}</span>
+							<span className="truncate">
+								<Link
+									className="hover:underline"
+									href={`/game/${id}/pilkarz/${l.playerId}`}
+								>
+									{l.name}
+								</Link>
+							</span>
 							<span className="font-semibold tabular-nums">{value(l)}</span>
 						</li>
 					))}
@@ -284,7 +291,14 @@ export default async function ClubDashboardPage({
 								{squad.map((p) => (
 									<tr className="border-t border-white/10" key={p.playerId}>
 										<td className={td}>{tpos(p.position)}</td>
-										<td className={td}>{p.name}</td>
+										<td className={td}>
+											<Link
+												className="hover:underline"
+												href={`/game/${id}/pilkarz/${p.playerId}`}
+											>
+												{p.name}
+											</Link>
+										</td>
 										<td className={tdRight}>{p.apps}</td>
 										<td className={tdRight}>{p.minutes}</td>
 										<td className={tdRight}>{p.goals}</td>

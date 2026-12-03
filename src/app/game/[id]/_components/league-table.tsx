@@ -342,7 +342,18 @@ export function LeagueTable(props: LeagueTableProps) {
 									return (
 										<tr className={rowClass(s.clubId)} key={s.playerId}>
 											<td className="px-1.5 py-1">{s.rank}.</td>
-											<td className="px-1.5 py-1">{s.name}</td>
+											<td className="px-1.5 py-1">
+												{props.gameId === undefined ? (
+													s.name
+												) : (
+													<Link
+														className="hover:underline"
+														href={`/game/${props.gameId}/pilkarz/${s.playerId}`}
+													>
+														{s.name}
+													</Link>
+												)}
+											</td>
 											<td className="px-1.5 py-1">
 												{c ? <Club gameId={props.gameId} row={c} /> : null}
 											</td>

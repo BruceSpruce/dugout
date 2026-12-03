@@ -4,30 +4,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useEffect, useId, useRef } from "react";
 
 import type { AttributeId, Position } from "~/engine/attributes";
-
-/** Display groups: the order of the sections and of the rows inside them. */
-const GROUPS = [
-	{
-		id: "attack",
-		attributes: ["finishing", "shooting", "penalties", "heading"],
-	},
-	{ id: "creativity", attributes: ["passing", "keyPassing", "dribbling"] },
-	{
-		id: "defense",
-		attributes: ["tackling", "interceptions", "duels", "marking"],
-	},
-	{
-		id: "goalkeeping",
-		attributes: ["shotStopping", "penaltySaving", "sweeping"],
-	},
-	{
-		id: "physical",
-		attributes: ["pace", "stamina", "discipline", "injuryProneness"],
-	},
-] as const satisfies readonly {
-	id: string;
-	attributes: readonly AttributeId[];
-}[];
+import { ATTRIBUTE_GROUPS } from "../../_components/attribute-groups";
 
 const MAX_VALUE = 99.9;
 
@@ -113,7 +90,7 @@ export function PlayerAttributesPanel({
 					</button>
 				</div>
 				<div className="flex flex-col gap-4">
-					{GROUPS.map((group) => (
+					{ATTRIBUTE_GROUPS.map((group) => (
 						<section key={group.id}>
 							<h3 className="mb-1 text-sm font-bold text-green-200">
 								{t(`group.${group.id}`)}

@@ -291,7 +291,14 @@ export default async function CoachDashboardPage({
 							<tbody>
 								{data.topPlayers.map((p) => (
 									<tr className="border-t border-white/10" key={p.playerId}>
-										<td className={td}>{p.name}</td>
+										<td className={td}>
+											<Link
+												className="hover:underline"
+												href={`/game/${id}/pilkarz/${p.playerId}`}
+											>
+												{p.name}
+											</Link>
+										</td>
 										<td className={tdRight}>{p.apps}</td>
 										<td className={tdRight}>
 											<span

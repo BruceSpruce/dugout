@@ -130,7 +130,11 @@ export default async function SeasonSummaryPage({
 				userClubId={userClubId}
 			/>
 
-			<DevelopmentPanel rows={development} seasonNo={data.seasonNo} />
+			<DevelopmentPanel
+				gameId={gameId}
+				rows={development}
+				seasonNo={data.seasonNo}
+			/>
 		</main>
 	);
 }

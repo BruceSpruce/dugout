@@ -1,6 +1,7 @@
 // Development of the user's squad in one season (S-07): overall before -> after, rating and the
 // biggest attribute changes. No state: renders on the server; nothing when there are no rows.
 
+import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 
 import type { Position } from "~/engine/attributes";
@@ -19,9 +20,11 @@ const headRight = "px-1.5 py-1 text-right font-semibold";
 export function DevelopmentPanel({
 	rows,
 	seasonNo,
+	gameId,
 }: {
 	rows: DevelopmentRow[];
 	seasonNo: number;
+	gameId?: number;
 }) {
 	const t = useTranslations("development");
 	const tl = useTranslations("labels");
@@ -56,7 +59,18 @@ export function DevelopmentPanel({
 							);
 							return (
 								<tr className="border-t border-white/10" key={r.playerId}>
-									<td className={left}>{r.name}</td>
+									<td className={left}>
+										{gameId === undefined ? (
+											r.name
+										) : (
+											<Link
+												className="hover:underline"
+												href={`/game/${gameId}/pilkarz/${r.playerId}`}
+											>
+												{r.name}
+											</Link>
+										)}
+									</td>
 									<td className={left}>
 										{isPosition(r.position) ? tl(`position.${r.position}`) : ""}
 									</td>

@@ -757,5 +757,77 @@
 		"overall": "Overall",
 		"changes": "Największe zmiany",
 		"noRating": "–"
+	},
+	"player": {
+		"age": "Wiek",
+		"position": "Pozycja",
+		"overall": "Overall",
+		"nationality": "Narodowość",
+		"club": "Klub",
+		"clubLine": "{league} · poziom {tier}",
+		"nation": {
+			"GB-ENG": "Anglia",
+			"GB-SCT": "Szkocja",
+			"GB-WLS": "Walia",
+			"GB-NIR": "Irlandia Północna"
+		},
+		"status": {
+			"title": "Status",
+			"fitness": "Kondycja",
+			"form": "Forma",
+			"available": "Dostępny"
+		},
+		"attributes": {
+			"title": "Atrybuty"
+		},
+		"season": {
+			"title": "Sezon {season}",
+			"none": "Brak występów w tym sezonie.",
+			"apps": "Mecze",
+			"minutes": "Minuty",
+			"goals": "Gole",
+			"assists": "Asysty",
+			"yellow": "Żółte kartki",
+			"red": "Czerwone kartki",
+			"rating": "Średnia ocena",
+			"shots": "Strzały (celne)",
+			"shotsValue": "{shots} ({on})",
+			"keyPasses": "Kluczowe podania",
+			"passAccuracy": "Celność podań",
+			"tackles": "Odbiory",
+			"saves": "Obrony",
+			"conceded": "Stracone gole"
+		},
+		"last": {
+			"title": "Ostatnie mecze",
+			"none": "Brak meczów.",
+			"season": "Sezon",
+			"round": "Kolejka",
+			"roundValue": "Kolejka {round}",
+			"venue": "Miejsce",
+			"opponent": "Rywal",
+			"score": "Wynik",
+			"minutes": "Min",
+			"goals": "G",
+			"assists": "A",
+			"cards": "Kartki",
+			"rating": "Ocena",
+			"yellowCard": "Żółta kartka",
+			"redCard": "Czerwona kartka"
+		},
+		"history": {
+			"title": "Historia sezonów",
+			"none": "Brak sezonów.",
+			"season": "Sezon",
+			"club": "Klub",
+			"league": "Liga",
+			"age": "Wiek",
+			"apps": "Mecze",
+			"minutes": "Min",
+			"goals": "Gole",
+			"assists": "Asysty",
+			"rating": "Ocena",
+			"overall": "Overall"
+		}
 	}
 }
