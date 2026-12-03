@@ -1,0 +1,467 @@
+// Development spread report: the career world played for several seasons with promotion and
+// relegation, variant A without player development (attributes fixed) and variant B with it
+// (developPlayer after every season: age, season ratings, coach 0, balanced training). Per season
+// and tier: points spread, mean overall, promoted clubs going straight back down, clubs changing
+// tier; gate on the points spread and the immediate relegations of B against A.
+// Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
+
+import { aggregateAttributes, type PlayerAttributes } from "./attributes";
+import { leagueTable } from "./club-strength";
+import { deriveSeed } from "./live-match";
+import type { MatchModel } from "./match";
+import { ageAt, developPlayer, STREAM_DEVELOPMENT } from "./player-development";
+import { createRng } from "./rng";
+import { doubleRoundRobin } from "./schedule";
+import {
+	leagueStats,
+	type SeasonEngine,
+	type SeasonFixture,
+	simulateSeasonDetailed,
+} from "./season";
+import {
+	CAREER_RULES,
+	type CareerLeagueId,
+	transitionWorld,
+} from "./season-transition";
+import type { Tactic } from "./tactics";
+
+/** Gate: mean points std of B per tier at most this, or at most A + POINTS_STD_MARGIN. */
+export const POINTS_STD_MAX = 21;
+export const POINTS_STD_MARGIN = 1.5;
+/** Gate: share of promoted clubs relegated straight back, B within ± this of A (percentage points). */
+export const IMMEDIATE_RELEGATION_MARGIN_PP = 10;
+
+/** Calendar year of season 1 (the age of a player in season s is taken on 1 July of year + s - 1). */
+export const DEFAULT_FIRST_YEAR = 2024;
+
+/** Sub-keys of the run seed. */
+const KEY_FIXTURES = 1;
+const KEY_TRANSITION = 2;
+
+/** One league of the career world at the start (season 1). */
+export type DevelopmentLeague = {
+	leagueApiId: CareerLeagueId;
+	/** Career tier of the league (1-4, pool groups 5). */
+	tier: number;
+	clubs: { clubId: number; name: string }[];
+	/** Match model of the league (follows the league, not the club); missing = MATCH_MODEL. */
+	model?: MatchModel;
+};
+
+export type DevelopmentReportInput = {
+	/** Every league of the career world (CAREER_LEAGUE_SIZES clubs each). */
+	leagues: DevelopmentLeague[];
+	/** Squad per club id at the start of the career; a club keeps its squad when it changes league. */
+	squads: Map<number, PlayerAttributes[]>;
+	/** Tactic per club id (its coach's formation); missing = DEFAULT_TACTIC. */
+	tactics?: Map<number, Tactic>;
+	/** Birth date per player id; missing or null = unknown age (DEVELOPMENT_MODEL.unknownAge). */
+	birthDates: Map<number, string | null>;
+};
+
+export type DevelopmentReportOptions = {
+	seasons?: number;
+	runs?: number;
+	seed?: number;
+	/** Year of season 1; default DEFAULT_FIRST_YEAR. */
+	firstYear?: number;
+	/** How matches are played (SeasonOptions.engine); missing = the event engine. */
+	engine?: SeasonEngine;
+	now?: () => number;
+};
+
+/** Measurements of one tier in one season of one run. */
+export type TierSeason = {
+	/** Mean of the leagues' points std (the pool groups are one tier). */
+	pointsStd: number;
+	/** Mean overall of the tier's squad players at the end of the season (after development). */
+	meanOverall: number;
+	/** Clubs promoted into the tier at the end of the previous season, and how many went down now. */
+	promoted: number;
+	promotedRelegated: number;
+	/** Clubs of the tier and how many of them change tier at the end of the season. */
+	clubs: number;
+	moved: number;
+};
+
+export type WorldRun = {
+	/** [season index][tier] measurements. */
+	seasons: Map<number, TierSeason>[];
+	/** Squads after the last season. */
+	squads: Map<number, PlayerAttributes[]>;
+	/**
+	 * Variant B only: mean overall of all players after the last season with coach offset 0 and,
+	 * on the same season ratings, with coach offset -1 for every club (informational).
+	 */
+	coachInfo: { zero: number; minusOne: number } | null;
+};
+
+const withValues = (
+	p: PlayerAttributes,
+	values: PlayerAttributes["values"],
+): PlayerAttributes => ({
+	...p,
+	...aggregateAttributes(values, p.position),
+	values,
+});
+
+const mean = (xs: number[]) =>
+	xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0;
+
+/**
+ * One run of the world: `seasons` seasons of every league (double round-robin of its current
+ * clubs, schedule from the run seed), the play-off winner = the best placed club of the play-off
+ * places (as the promotion report's boundary), transitionWorld between seasons. With `develop`
+ * every player develops after each season (coach 0, balanced training) from the ratings of his
+ * season's matches. Same `runSeed` = same season 1 in both variants.
+ */
+export function simulateWorld(
+	input: DevelopmentReportInput,
+	opts: {
+		seasons: number;
+		runSeed: number;
+		develop: boolean;
+		firstYear?: number;
+		engine?: SeasonEngine;
+	},
+): WorldRun {
+	const firstYear = opts.firstYear ?? DEFAULT_FIRST_YEAR;
+	const leagueById = new Map(input.leagues.map((l) => [l.leagueApiId, l]));
+	const names = new Map(
+		input.leagues.flatMap((l) => l.clubs.map((c) => [c.clubId, c.name])),
+	);
+	const tierOf = (leagueApiId: number) =>
+		leagueById.get(leagueApiId as CareerLeagueId)?.tier ?? 0;
+	let composition = new Map<number, number[]>(
+		input.leagues.map((l) => [l.leagueApiId, l.clubs.map((c) => c.clubId)]),
+	);
+	let squads = new Map(input.squads);
+	// Shadow world of variant B: the same development with coach -1 (no effect on the matches).
+	let shadow = opts.develop ? new Map(input.squads) : null;
+	let promotedInto = new Map<number, number>();
+	const seasons: Map<number, TierSeason>[] = [];
+
+	for (let s = 1; s <= opts.seasons; s++) {
+		const ratings = new Map<number, { apps: number; sum: number }>();
+		const onAppearance = opts.develop
+			? (playerId: number, _clubId: number, rating: number | null) => {
+					if (rating === null) return;
+					const r = ratings.get(playerId);
+					if (r) {
+						r.apps++;
+						r.sum += rating;
+					} else ratings.set(playerId, { apps: 1, sum: rating });
+				}
+			: undefined;
+
+		const tables: Record<number, number[]> = {};
+		const playoffWinners: Record<number, number> = {};
+		const stdOf = new Map<number, number>();
+		for (const league of input.leagues) {
+			const id = league.leagueApiId;
+			const clubIds = composition.get(id) ?? [];
+			const clubs = clubIds.map((clubId) => ({
+				clubId,
+				name: names.get(clubId) ?? `#${clubId}`,
+			}));
+			const fixtures: SeasonFixture[] = doubleRoundRobin(
+				clubIds,
+				deriveSeed(opts.runSeed, s, id, KEY_FIXTURES),
+			);
+			const { results } = simulateSeasonDetailed(
+				fixtures,
+				squads,
+				createRng(deriveSeed(opts.runSeed, s, id)),
+				{
+					...(league.model ? { model: league.model } : {}),
+					...(input.tactics ? { tactics: input.tactics } : {}),
+					...(opts.engine ? { engine: opts.engine } : {}),
+					...(onAppearance ? { onAppearance } : {}),
+				},
+			);
+			const table = leagueTable(results, clubs).map((r) => r.clubId);
+			tables[id] = table;
+			const playoff = CAREER_RULES[id].playoff;
+			if (playoff) {
+				const winner = table[playoff[0] - 1];
+				if (winner !== undefined) playoffWinners[id] = winner;
+			}
+			stdOf.set(id, leagueStats(results, clubs).pointsStd);
+		}
+
+		if (opts.develop && shadow) {
+			const year = firstYear + s - 1;
+			const developSquads = (
+				from: Map<number, PlayerAttributes[]>,
+				coachOffset: number,
+			) =>
+				new Map(
+					[...from].map(([clubId, squad]) => [
+						clubId,
+						squad.map((p) => {
+							const r = ratings.get(p.playerId);
+							const { values } = developPlayer(
+								{
+									values: p.values,
+									position: p.position,
+									age: ageAt(input.birthDates.get(p.playerId) ?? null, year),
+									ratedApps: r?.apps ?? 0,
+									avgRating: r ? r.sum / r.apps : null,
+									coachOffset,
+									focusShares: { balanced: 1 },
+								},
+								createRng(
+									deriveSeed(opts.runSeed, STREAM_DEVELOPMENT, s, p.playerId),
+								),
+							);
+							return withValues(p, values);
+						}),
+					]),
+				);
+			squads = developSquads(squads, 0);
+			shadow = developSquads(shadow, -1);
+		}
+
+		const transition = transitionWorld({
+			tables,
+			playoffWinners,
+			seed: deriveSeed(opts.runSeed, s, KEY_TRANSITION),
+		});
+		const leftTier = new Map<number, number>();
+		const relegated = new Set<number>();
+		const nextPromotedInto = new Map<number, number>();
+		for (const m of transition.moves) {
+			const from = tierOf(m.from);
+			const to = tierOf(m.to);
+			if (from !== to) leftTier.set(m.clubId, from);
+			if (m.kind === "relegated") relegated.add(m.clubId);
+			else nextPromotedInto.set(m.clubId, to);
+		}
+
+		const byTier = new Map<number, TierSeason>();
+		const tiers = [...new Set(input.leagues.map((l) => l.tier))].sort(
+			(a, b) => a - b,
+		);
+		for (const tier of tiers) {
+			const leagues = input.leagues.filter((l) => l.tier === tier);
+			const clubIds = leagues.flatMap(
+				(l) => composition.get(l.leagueApiId) ?? [],
+			);
+			const overall = clubIds.flatMap((c) =>
+				(squads.get(c) ?? []).map((p) => p.overall),
+			);
+			const promoted = clubIds.filter((c) => promotedInto.get(c) === tier);
+			byTier.set(tier, {
+				pointsStd: mean(leagues.map((l) => stdOf.get(l.leagueApiId) ?? 0)),
+				meanOverall: mean(overall),
+				promoted: promoted.length,
+				promotedRelegated: promoted.filter((c) => relegated.has(c)).length,
+				clubs: clubIds.length,
+				moved: clubIds.filter((c) => leftTier.has(c)).length,
+			});
+		}
+		seasons.push(byTier);
+		composition = new Map(
+			Object.entries(transition.leagues).map(([id, ids]) => [Number(id), ids]),
+		);
+		promotedInto = nextPromotedInto;
+	}
+
+	const allOverall = (m: Map<number, PlayerAttributes[]>) =>
+		mean([...m.values()].flatMap((sq) => sq.map((p) => p.overall)));
+	return {
+		seasons,
+		squads,
+		coachInfo: shadow
+			? { zero: allOverall(squads), minusOne: allOverall(shadow) }
+			: null,
+	};
+}
+
+/** Sums of one (season, tier) over the runs. */
+type Pooled = {
+	pointsStd: number[];
+	meanOverall: number[];
+	promoted: number;
+	promotedRelegated: number;
+	clubs: number;
+	moved: number;
+};
+
+function pool(runs: WorldRun[], seasons: number): Map<number, Pooled>[] {
+	const out: Map<number, Pooled>[] = [];
+	for (let s = 0; s < seasons; s++) {
+		const byTier = new Map<number, Pooled>();
+		for (const run of runs) {
+			for (const [tier, m] of run.seasons[s] ?? []) {
+				let p = byTier.get(tier);
+				if (!p) {
+					p = {
+						pointsStd: [],
+						meanOverall: [],
+						promoted: 0,
+						promotedRelegated: 0,
+						clubs: 0,
+						moved: 0,
+					};
+					byTier.set(tier, p);
+				}
+				p.pointsStd.push(m.pointsStd);
+				p.meanOverall.push(m.meanOverall);
+				p.promoted += m.promoted;
+				p.promotedRelegated += m.promotedRelegated;
+				p.clubs += m.clubs;
+				p.moved += m.moved;
+			}
+		}
+		out.push(byTier);
+	}
+	return out;
+}
+
+const pct = (num: number, den: number) => (den > 0 ? (num / den) * 100 : null);
+const f = (v: number | null, d = 1) => (v === null ? "—" : v.toFixed(d));
+const verdict = (ok: boolean) => (ok ? "PASS" : "FAIL");
+
+export type DevelopmentTierSummary = {
+	tier: number;
+	pointsStdA: number;
+	pointsStdB: number;
+	/** Immediate relegation of promoted clubs over all seasons, per cent; null = none promoted. */
+	immediateA: number | null;
+	immediateB: number | null;
+	stdOk: boolean;
+};
+
+export type DevelopmentReport = {
+	lines: string[];
+	exitCode: number;
+	failed: string[];
+	tiers: DevelopmentTierSummary[];
+	/** Pooled share of promoted clubs relegated straight back over tiers and seasons, per cent. */
+	immediate: { a: number | null; b: number | null; ok: boolean };
+	coachInfo: { zero: number; minusOne: number };
+	runsA: WorldRun[];
+	runsB: WorldRun[];
+};
+
+/**
+ * `runs` runs of the world for `seasons` seasons, A without and B with development (the same seed
+ * per run), and the gate: per tier the mean points std of B <= POINTS_STD_MAX or <= A +
+ * POINTS_STD_MARGIN; the pooled share of promoted clubs relegated straight back in B within
+ * ± IMMEDIATE_RELEGATION_MARGIN_PP of A. Exit 1 on FAIL.
+ */
+export function buildDevelopmentReport(
+	input: DevelopmentReportInput,
+	opts: DevelopmentReportOptions = {},
+): DevelopmentReport {
+	const seasons = opts.seasons ?? 10;
+	const runs = opts.runs ?? 5;
+	const seed = opts.seed ?? 1;
+	const now = opts.now ?? (() => performance.now());
+	const t0 = now();
+
+	const runsA: WorldRun[] = [];
+	const runsB: WorldRun[] = [];
+	for (let r = 1; r <= runs; r++) {
+		const runSeed = deriveSeed(seed, r);
+		const common = {
+			seasons,
+			runSeed,
+			...(opts.firstYear !== undefined ? { firstYear: opts.firstYear } : {}),
+			...(opts.engine ? { engine: opts.engine } : {}),
+		};
+		runsA.push(simulateWorld(input, { ...common, develop: false }));
+		runsB.push(simulateWorld(input, { ...common, develop: true }));
+	}
+	const a = pool(runsA, seasons);
+	const b = pool(runsB, seasons);
+	const tiers = [...new Set(input.leagues.map((l) => l.tier))].sort(
+		(x, y) => x - y,
+	);
+
+	const rows: string[] = [];
+	for (let s = 0; s < seasons; s++) {
+		for (const tier of tiers) {
+			const pa = a[s]?.get(tier);
+			const pb = b[s]?.get(tier);
+			if (!pa || !pb) continue;
+			rows.push(
+				`${String(s + 1).padStart(3)} ${String(tier).padStart(4)} ${f(mean(pa.pointsStd)).padStart(6)} ${f(mean(pb.pointsStd)).padStart(6)} ${f(mean(pa.meanOverall)).padStart(6)} ${f(mean(pb.meanOverall)).padStart(6)} ${f(pct(pa.promotedRelegated, pa.promoted), 0).padStart(6)} ${f(pct(pb.promotedRelegated, pb.promoted), 0).padStart(6)} ${f(pct(pa.moved, pa.clubs), 0).padStart(6)} ${f(pct(pb.moved, pb.clubs), 0).padStart(6)}`,
+			);
+		}
+	}
+
+	const failed: string[] = [];
+	const summaries: DevelopmentTierSummary[] = [];
+	const summaryRows: string[] = [];
+	let immA = [0, 0];
+	let immB = [0, 0];
+	for (const tier of tiers) {
+		const all = (x: Map<number, Pooled>[]) =>
+			x.flatMap((m) => {
+				const p = m.get(tier);
+				return p ? [p] : [];
+			});
+		const ta = all(a);
+		const tb = all(b);
+		const stdA = mean(ta.flatMap((p) => p.pointsStd));
+		const stdB = mean(tb.flatMap((p) => p.pointsStd));
+		const sum = (xs: Pooled[], k: "promoted" | "promotedRelegated") =>
+			xs.reduce((acc, p) => acc + p[k], 0);
+		const [na, da] = [sum(ta, "promotedRelegated"), sum(ta, "promoted")];
+		const [nb, db] = [sum(tb, "promotedRelegated"), sum(tb, "promoted")];
+		immA = [(immA[0] ?? 0) + na, (immA[1] ?? 0) + da];
+		immB = [(immB[0] ?? 0) + nb, (immB[1] ?? 0) + db];
+		const stdOk = stdB <= POINTS_STD_MAX || stdB <= stdA + POINTS_STD_MARGIN;
+		if (!stdOk) failed.push(`std pkt poziom ${tier}`);
+		const immediateA = pct(na, da);
+		const immediateB = pct(nb, db);
+		summaries.push({
+			tier,
+			pointsStdA: stdA,
+			pointsStdB: stdB,
+			immediateA,
+			immediateB,
+			stdOk,
+		});
+		summaryRows.push(
+			`${String(tier).padStart(6)} ${f(stdA).padStart(6)} ${f(stdB).padStart(6)} ${verdict(stdOk).padStart(6)} ${f(immediateA).padStart(7)} ${f(immediateB).padStart(7)} ${`${nb}/${db}`.padStart(9)}`,
+		);
+	}
+	const immediateA = pct(immA[0] ?? 0, immA[1] ?? 0);
+	const immediateB = pct(immB[0] ?? 0, immB[1] ?? 0);
+	const immOk =
+		immediateA === null ||
+		immediateB === null ||
+		Math.abs(immediateB - immediateA) <= IMMEDIATE_RELEGATION_MARGIN_PP;
+	if (!immOk) failed.push("natychmiastowe spadki");
+
+	const coachInfo = {
+		zero: mean(runsB.map((r) => r.coachInfo?.zero ?? 0)),
+		minusOne: mean(runsB.map((r) => r.coachInfo?.minusOne ?? 0)),
+	};
+
+	const lines = [
+		`rozjazd siły: sezonów ${seasons}, przebiegów ${runs}, seed ${seed}, ${Math.round(now() - t0)} ms; A bez rozwoju, B z rozwojem (trener 0, trening zrównoważony)`,
+		"std = odchylenie punktów, ovr = średni overall kadr po sezonie, spadek = % beniaminków spadających od razu, zmiana = % klubów zmieniających poziom",
+		`sez. poz. ${"std A".padStart(6)} ${"std B".padStart(6)} ${"ovr A".padStart(6)} ${"ovr B".padStart(6)} ${"spd A".padStart(6)} ${"spd B".padStart(6)} ${"zm A".padStart(6)} ${"zm B".padStart(6)}`,
+		...rows,
+		`sezony 1–${seasons}: bramka std B ≤ ${POINTS_STD_MAX} albo ≤ A + ${POINTS_STD_MARGIN}`,
+		`poziom ${"std A".padStart(6)} ${"std B".padStart(6)} ${"wynik".padStart(6)} ${"spd A %".padStart(7)} ${"spd B %".padStart(7)} ${"B n".padStart(9)}`,
+		...summaryRows,
+		`natychmiastowe spadki beniaminków (poziomy razem): A ${f(immediateA)}% (${immA[0]}/${immA[1]}), B ${f(immediateB)}% (${immB[0]}/${immB[1]}), dopuszczalne ±${IMMEDIATE_RELEGATION_MARGIN_PP} pp → ${verdict(immOk)}`,
+		`informacyjnie (bez bramki): średni overall piłkarza po ${seasons} sezonach w B, trener 0: ${f(coachInfo.zero, 2)}, trener −1 (te same oceny): ${f(coachInfo.minusOne, 2)}, różnica ${f(coachInfo.minusOne - coachInfo.zero, 2)}`,
+		failed.length === 0 ? "→ PASS" : `→ FAIL (${failed.join(", ")})`,
+	];
+	return {
+		lines,
+		exitCode: failed.length === 0 ? 0 : 1,
+		failed,
+		tiers: summaries,
+		immediate: { a: immediateA, b: immediateB, ok: immOk },
+		coachInfo,
+		runsA,
+		runsB,
+	};
+}

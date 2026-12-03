@@ -20,6 +20,7 @@ const EXCLUDED_FILES = new Set([
 	"src/engine/calibration-report.ts",
 	"src/engine/live-calibration.ts",
 	"src/engine/attributes-report.ts",
+	"src/engine/development-report.ts",
 ]);
 
 const SOURCE = /\.(ts|tsx)$/;

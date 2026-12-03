@@ -107,6 +107,16 @@ export type SeasonOptions = {
 	ratingOffsets?: Map<number, number>;
 	/** Missing = "events". */
 	engine?: SeasonEngine;
+	/**
+	 * Called for every player who played a match of the event engine (minutes > 0), right after
+	 * the match, with his match rating (null below 10 minutes). Uses no rng; the analytic engine
+	 * never calls it.
+	 */
+	onAppearance?: (
+		playerId: number,
+		clubId: number,
+		rating: number | null,
+	) => void;
 };
 
 export type SeasonStateStats = {
@@ -513,6 +523,11 @@ export function simulateSeasonDetailed(
 				homeGoals: result.score.home,
 				awayGoals: result.score.away,
 			});
+			if (opts.onAppearance) {
+				for (const p of outcome.players) {
+					opts.onAppearance(p.playerId, p.clubId, p.rating);
+				}
+			}
 			if (!consequences) continue;
 			for (const p of outcome.players) {
 				const before = states.get(p.playerId) ?? freshState();

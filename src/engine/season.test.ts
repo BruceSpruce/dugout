@@ -746,3 +746,48 @@ describe("player state in the season", () => {
 		expect(elapsed).toBeLessThan(1000);
 	});
 });
+
+describe("onAppearance", () => {
+	it("receives every rated appearance and changes no result", () => {
+		const input = fourClubs();
+		const plain = simulateSeasonDetailed(
+			input.fixtures,
+			input.squads,
+			createRng(3),
+		);
+		const seen: { playerId: number; clubId: number; rating: number | null }[] =
+			[];
+		const withCb = simulateSeasonDetailed(
+			input.fixtures,
+			input.squads,
+			createRng(3),
+			{
+				onAppearance: (playerId, clubId, rating) =>
+					seen.push({ playerId, clubId, rating }),
+			},
+		);
+		expect(withCb).toEqual(plain);
+		// At least 11 per side per match.
+		expect(seen.length).toBeGreaterThanOrEqual(input.fixtures.length * 22);
+		const clubOf = new Map(
+			[...input.squads].flatMap(([c, s]) => s.map((p) => [p.playerId, c])),
+		);
+		for (const a of seen) expect(clubOf.get(a.playerId)).toBe(a.clubId);
+		const rated = seen.flatMap((a) => (a.rating === null ? [] : [a.rating]));
+		expect(rated.length).toBeGreaterThan(0);
+		for (const r of rated) {
+			expect(r).toBeGreaterThanOrEqual(3);
+			expect(r).toBeLessThanOrEqual(10);
+		}
+	});
+
+	it("is never called by the analytic engine", () => {
+		const input = fourClubs();
+		let calls = 0;
+		simulateSeasonDetailed(input.fixtures, input.squads, createRng(3), {
+			engine: "analytic",
+			onAppearance: () => calls++,
+		});
+		expect(calls).toBe(0);
+	});
+});
