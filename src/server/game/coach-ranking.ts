@@ -338,7 +338,11 @@ export async function applyCoachPoints(
 	}));
 	await tx.execute(
 		sql`update dugout_game_coach h
-			set prev_rank = h.rank, points = v.points, rank = v.rank
+			set prev_rank = h.rank, points = v.points, rank = v.rank,
+				best_rank = least(coalesce(h.best_rank, v.rank), v.rank),
+				best_rank_season = case
+					when h.best_rank is null or v.rank < h.best_rank then ${seasonNo}::int
+					else h.best_rank_season end
 			from (values ${seatValues(ranked)}) as v(id, points, rank)
 			where h.game_id = ${gameId} and h.id = v.id`,
 	);

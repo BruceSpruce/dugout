@@ -264,3 +264,20 @@ export function rankingSummary(ranking: Ranking): RankingSummary | null {
 		lastMatch: ranking.lastMatch,
 	};
 }
+
+/**
+ * Best place of a coach in the world ranking after a step write: the first write sets it, a
+ * strictly better place replaces it (with its season), otherwise the previous best stays.
+ * Mirrors the SQL of applyCoachPoints.
+ */
+export function nextBestRank(
+	prevBest: number | null,
+	prevSeason: number | null,
+	rank: number,
+	seasonNo: number,
+): { bestRank: number; bestRankSeason: number } {
+	if (prevBest === null || prevSeason === null || rank < prevBest) {
+		return { bestRank: rank, bestRankSeason: seasonNo };
+	}
+	return { bestRank: prevBest, bestRankSeason: prevSeason };
+}

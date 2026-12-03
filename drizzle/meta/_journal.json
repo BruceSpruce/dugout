@@ -155,6 +155,13 @@
       "when": 1796293668511,
       "tag": "0021_unusual_makkari",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796296444053,
+      "tag": "0022_certain_anita_blake",
+      "breakpoints": true
     }
   ]
 }

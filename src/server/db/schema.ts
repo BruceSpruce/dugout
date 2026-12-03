@@ -321,6 +321,10 @@ export const gameCoach = createTable(
 		rank: integer(),
 		// Rank before the last step write (for the change of place).
 		prevRank: integer("prev_rank"),
+		// Best place in the world ranking since the first step write (seed not counted) and the
+		// season it was first reached; null before the first step write.
+		bestRank: smallint("best_rank"),
+		bestRankSeason: integer("best_rank_season"),
 		createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
 			.notNull()
 			.defaultNow(),

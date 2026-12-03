@@ -10,6 +10,7 @@ import {
 import {
 	coachEffectOf,
 	coachOffsetsOf,
+	nextBestRank,
 	type PointsFinish,
 	pointsInputOf,
 	type RankingSeatRow,
@@ -221,5 +222,30 @@ describe("coach effect (coach-strength-effect p3)", () => {
 		expect(coachEffectOf({ points: 300, tier: 2, seeded: true })).toBe(
 			coachRatingOffset({ points: 300, tier: 2 }),
 		);
+	});
+});
+
+describe("nextBestRank", () => {
+	it("the first write sets rank and season", () => {
+		expect(nextBestRank(null, null, 12, 1)).toEqual({
+			bestRank: 12,
+			bestRankSeason: 1,
+		});
+	});
+	it("a strictly better rank replaces it with its season", () => {
+		expect(nextBestRank(12, 1, 9, 2)).toEqual({
+			bestRank: 9,
+			bestRankSeason: 2,
+		});
+	});
+	it("the same or a worse rank keeps the previous one", () => {
+		expect(nextBestRank(9, 2, 9, 3)).toEqual({
+			bestRank: 9,
+			bestRankSeason: 2,
+		});
+		expect(nextBestRank(9, 2, 15, 3)).toEqual({
+			bestRank: 9,
+			bestRankSeason: 2,
+		});
 	});
 });
