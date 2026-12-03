@@ -48,9 +48,10 @@ import {
 } from "../src/engine/world-calendar";
 import type { Db } from "../src/import/api-football/load";
 import { careerTierOf } from "../src/import/world/england";
-import { isAppError } from "../src/server/app-error";
+import { AppError, isAppError } from "../src/server/app-error";
 import * as schema from "../src/server/db/schema";
 import type { DbOrTx } from "../src/server/db/types";
+import { sumTenths } from "../src/server/game/development";
 import { MIN_SQUAD_SIZE } from "../src/server/game/leagues";
 import { createCareer, loadCareer } from "../src/server/game/load-career";
 import {
@@ -713,6 +714,190 @@ async function countAppearances(db: DbOrTx, gameId: number): Promise<number> {
 	return r?.n ?? 0;
 }
 
+/** Digest of the game's attributes and development history (a repeat must not change it). */
+async function developmentDigest(db: DbOrTx, gameId: number): Promise<string> {
+	const [r] = await db.execute<{
+		attrs: string | null;
+		history: string | null;
+		n: number;
+	}>(
+		sql`select
+				(select md5(string_agg(a::text, '|' order by a.player_id))
+					from dugout_game_player_attributes a where a.game_id = ${gameId}) as attrs,
+				(select md5(string_agg(d::text, '|' order by d.season_no, d.player_id))
+					from dugout_game_player_development d where d.game_id = ${gameId}) as history,
+				(select count(*) from dugout_game_player_development d where d.game_id = ${gameId})::int as n`,
+	);
+	return `${r?.n ?? 0} history rows, attributes ${r?.attrs?.slice(0, 8) ?? "-"}, history ${r?.history?.slice(0, 8) ?? "-"}`;
+}
+
+/** Sum of the development deltas (tenths) per player over every season of the game. */
+async function loadDevelopmentDeltas(
+	db: DbOrTx,
+	gameId: number,
+): Promise<Map<number, Record<string, number>>> {
+	const rows = await db.execute<{
+		player_id: number;
+		deltas: Record<string, number>;
+	}>(
+		sql`select player_id, deltas from dugout_game_player_development where game_id = ${gameId}`,
+	);
+	const byPlayer = new Map<number, Record<string, number>[]>();
+	for (const r of rows) {
+		const list = byPlayer.get(Number(r.player_id));
+		if (list) list.push(r.deltas);
+		else byPlayer.set(Number(r.player_id), [r.deltas]);
+	}
+	return new Map(
+		[...byPlayer].map(([playerId, list]) => [playerId, sumTenths(list)]),
+	);
+}
+
+/**
+ * The development of season `seasonNo` after its last step: a history row per world player,
+ * deltas within the limit, injury proneness and class untouched (stored = recomputed for both),
+ * young players faster and older players slower than before (pace).
+ */
+async function checkDevelopment(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	seasonNo: number,
+) {
+	const [rows] = await db.execute<{
+		players: number;
+		history: number;
+		missing: number;
+		over: number;
+		injury: number;
+	}>(
+		sql`select
+				(select count(*) from dugout_game_player_attributes where game_id = ${gameId})::int as players,
+				(select count(*) from dugout_game_player_development
+					where game_id = ${gameId} and season_no = ${seasonNo})::int as history,
+				(select count(*) from dugout_game_player_attributes a
+					where a.game_id = ${gameId} and not exists (
+						select 1 from dugout_game_player_development d
+						where d.game_id = a.game_id and d.season_no = ${seasonNo}
+							and d.player_id = a.player_id and d.club_id = a.club_id))::int as missing,
+				(select count(*) from dugout_game_player_development d, jsonb_each_text(d.deltas) e
+					where d.game_id = ${gameId} and d.season_no = ${seasonNo}
+						and abs(e.value::int) > 40)::int as over,
+				(select count(*) from dugout_game_player_development d
+					where d.game_id = ${gameId} and d.season_no = ${seasonNo}
+						and coalesce((d.deltas->>'injuryProneness')::int, 0) <> 0)::int as injury`,
+	);
+	check(
+		rows !== undefined &&
+			rows.players > 0 &&
+			rows.history === rows.players &&
+			rows.missing === 0,
+		`development of season ${seasonNo}: ${rows?.history ?? 0} history rows for ${rows?.players ?? 0} world players, ${rows?.missing ?? "?"} without a row`,
+	);
+	check(
+		rows?.over === 0 && rows.injury === 0,
+		`development deltas within ±4.0: ${rows?.over ?? "?"} over, ${rows?.injury ?? "?"} with an injury proneness delta`,
+	);
+	const stored = [...(await loadGameSquads(db, gameId)).values()].flat();
+	const recomputed = new Map(
+		(await computeWorldAttributes(db, gameId)).map((p) => [p.playerId, p]),
+	);
+	const tenths = (x: number) => Math.round(x * 10);
+	const touched = stored.filter((p) => {
+		const c = recomputed.get(p.playerId);
+		return (
+			!c ||
+			tenths(p.values.injuryProneness) !== tenths(c.values.injuryProneness) ||
+			tenths(p.values.class) !== tenths(c.values.class)
+		);
+	}).length;
+	check(
+		touched === 0,
+		`injury proneness and class unchanged by the development: ${touched} players differ`,
+	);
+	const [pace] = await db.execute<{
+		young: number | null;
+		young_n: number;
+		old: number | null;
+		old_n: number;
+		mid: number | null;
+	}>(
+		sql`select
+				(avg((deltas->>'pace')::int) filter (where age <= 23))::float8 as young,
+				(count(*) filter (where age <= 23))::int as young_n,
+				(avg((deltas->>'pace')::int) filter (where age >= 30))::float8 as old,
+				(count(*) filter (where age >= 30))::int as old_n,
+				(avg((deltas->>'pace')::int) filter (where age between 24 and 29 or age is null))::float8 as mid
+			from dugout_game_player_development
+			where game_id = ${gameId} and season_no = ${seasonNo}`,
+	);
+	const fmt = (x: number | null | undefined) =>
+		x === null || x === undefined ? "-" : (Number(x) / 10).toFixed(2);
+	check(
+		pace !== undefined &&
+			pace.young !== null &&
+			Number(pace.young) > 0 &&
+			pace.old !== null &&
+			Number(pace.old) < 0,
+		`mean pace delta: age <= 23 ${fmt(pace?.young)} (${pace?.young_n ?? 0}), 24-29/unknown ${fmt(pace?.mid)}, >= 30 ${fmt(pace?.old)} (${pace?.old_n ?? 0})`,
+	);
+}
+
+/**
+ * Plays step 49 once more after the game moved to step 50: playStageInDb expecting step 49 and,
+ * when the user played the final, finishInTx on his finished row put back to live (through
+ * writeStep, whose position guard throws). Both must give `roundMoved` and change neither the
+ * attributes nor the development history.
+ */
+async function checkRepeatedSeasonEnd(
+	db: Db,
+	check: Check,
+	gameId: number,
+	seasonNo: number,
+	seed: number,
+) {
+	const before = await developmentDigest(db, gameId);
+	const outcomes: string[] = [];
+	try {
+		await playStageInDb(db, gameId, seed, {
+			seasonNo,
+			round: PLAYOFF_STEPS.final,
+		});
+		outcomes.push("stage: no error");
+	} catch (e) {
+		if (!(e instanceof AppError)) throw e;
+		outcomes.push(`stage: ${e.code}`);
+	}
+	const [row] = await db
+		.select({ round: schema.gameLiveMatch.round })
+		.from(schema.gameLiveMatch)
+		.where(
+			sql`${schema.gameLiveMatch.gameId} = ${gameId}
+				and ${schema.gameLiveMatch.seasonNo} = ${seasonNo}
+				and ${schema.gameLiveMatch.status} = 'finished'`,
+		);
+	if (row?.round === PLAYOFF_STEPS.final) {
+		try {
+			await db.transaction(async (tx) => {
+				await tx
+					.update(schema.gameLiveMatch)
+					.set({ status: "live" })
+					.where(eq(schema.gameLiveMatch.gameId, gameId));
+				await finishInTx(tx, gameId);
+			});
+			outcomes.push("finish: no error");
+		} catch (e) {
+			if (!(e instanceof AppError)) throw e;
+			outcomes.push(`finish: ${e.code}`);
+		}
+	}
+	const after = await developmentDigest(db, gameId);
+	check(
+		outcomes.every((o) => o.endsWith(": roundMoved")) && before === after,
+		`repeated write of step ${PLAYOFF_STEPS.final}: ${outcomes.join(", ")}; ${after}${before === after ? "" : ` (before: ${before})`}`,
+	);
+}
+
 /** Rolls a replayed step write back. */
 class Rollback extends Error {}
 
@@ -1123,6 +1308,11 @@ async function main(): Promise<number> {
 				(playoffRound === null ? leagueMs : playoffMs).push(
 					(start?.ms ?? 0) + finish.ms,
 				);
+				if (summary.nextRound === SEASON_END_STEP) {
+					console.log(
+						`step ${PLAYOFF_STEPS.final} -> ${SEASON_END_STEP} (with the development): ${((start?.ms ?? 0) + finish.ms).toFixed(0)} ms (finish ${finish.ms.toFixed(0)} ms, ${finish.q} queries)`,
+					);
+				}
 				const label = from === to ? `${to}` : `${from}-${to}`;
 				console.log(
 					`${label.padStart(5)}  ${(start ? start.ms.toFixed(0) : "-").padStart(8)}  ${String(start?.q ?? "-").padStart(7)}  ${finish.ms.toFixed(0).padStart(9)}  ${String(finish.q).padStart(8)}  ${String(summary.results).padStart(7)}  ${String(summary.states).padStart(6)}${note ? `  ${note}` : ""}`,
@@ -1170,6 +1360,9 @@ async function main(): Promise<number> {
 				id,
 				LEAGUE_IDS.reduce((n, l) => n + CAREER_LEAGUE_SIZES[l], 0),
 			);
+			await checkDevelopment(db, check, id, 1);
+			await checkRepeatedSeasonEnd(db, check, id, 1, stepSeed());
+			const developed = await developmentDigest(db, id);
 			const started = await timed(() => startSeason(db, id));
 			console.log(
 				`startSeason: ${started.ms.toFixed(0)} ms, ${started.q} queries, ${started.value.fixtures} fixtures of season ${started.value.seasonNo}`,
@@ -1186,6 +1379,11 @@ async function main(): Promise<number> {
 			check(
 				again === "roundMoved" && once === twice,
 				`repeated startSeason: ${again}, world unchanged (${twice})`,
+			);
+			const restarted = await developmentDigest(db, id);
+			check(
+				restarted === developed,
+				`startSeason and its repeat leave the development alone: ${restarted}`,
 			);
 			await checkGoals(db, check, id, 2);
 			const [tired] = await db.execute<{ n: number }>(
@@ -1239,13 +1437,14 @@ async function main(): Promise<number> {
 		// Attributes stored at the creation = recomputed now from the season stats.
 		const stored = [...(await loadGameSquads(db, id)).values()].flat();
 		const recomputed = await computeWorldAttributes(db, id);
-		const cmp = compareWorldAttributes(stored, recomputed);
+		const developmentDeltas = await loadDevelopmentDeltas(db, id);
+		const cmp = compareWorldAttributes(stored, recomputed, developmentDeltas);
 		check(
 			stored.length === recomputed.length &&
 				cmp.onlyStored === 0 &&
 				cmp.onlyComputed === 0 &&
 				cmp.differing === 0,
-			`stored attributes = recomputed: ${stored.length} stored, ${recomputed.length} recomputed, ${cmp.onlyStored} only stored, ${cmp.onlyComputed} only recomputed, ${cmp.differing} differ${cmp.example ? ` (${cmp.example})` : ""}`,
+			`stored attributes = recomputed + development deltas (${developmentDeltas.size} players developed): ${stored.length} stored, ${recomputed.length} recomputed, ${cmp.onlyStored} only stored, ${cmp.onlyComputed} only recomputed, ${cmp.differing} differ${cmp.example ? ` (${cmp.example})` : ""}`,
 		);
 		const [states] = await db.execute<{ n: number }>(
 			sql`select count(*)::int as n from dugout_game_player_state where game_id = ${id}`,

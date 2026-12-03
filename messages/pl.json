@@ -115,6 +115,7 @@
 		"stageHasOwnMatch": "Twój klub gra w tym etapie baraży — rozegraj mecz.",
 		"unknownFormation": "Nieznana formacja.",
 		"unknownStyle": "Nieznany styl gry.",
+		"badTrainingFocus": "Nieznany nacisk treningu.",
 		"lineupSize": "W składzie musi być dokładnie {n} zawodników.",
 		"starterDuplicate": "Ten sam zawodnik występuje w składzie więcej niż raz.",
 		"starterNotInSquad": "W składzie jest zawodnik spoza kadry klubu.",

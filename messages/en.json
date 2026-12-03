@@ -115,6 +115,7 @@
 		"stageHasOwnMatch": "Your club plays in this play-off stage: play the match.",
 		"unknownFormation": "Unknown formation.",
 		"unknownStyle": "Unknown playing style.",
+		"badTrainingFocus": "Unknown training focus.",
 		"lineupSize": "The lineup must have exactly {n} players.",
 		"starterDuplicate": "The same player appears in the lineup more than once.",
 		"starterNotInSquad": "A player in the lineup is not in the club's squad.",

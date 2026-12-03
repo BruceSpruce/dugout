@@ -148,6 +148,13 @@
       "when": 1796276919021,
       "tag": "0020_match_stats",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796293668511,
+      "tag": "0021_unusual_makkari",
+      "breakpoints": true
     }
   ]
 }

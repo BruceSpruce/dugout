@@ -49,6 +49,8 @@ export const APP_ERROR_CODES = [
 	"playerUnavailable",
 	"unavailableInjury",
 	"unavailableSuspension",
+	// training
+	"badTrainingFocus",
 	// data import
 	"dataKeyMissing",
 	"dataKeySaveFailed",

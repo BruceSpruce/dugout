@@ -61,6 +61,11 @@ import {
 	seasonTransition,
 } from "~/server/game/season-summary";
 import { buildStandings } from "~/server/game/standings";
+import {
+	isTrainingFocus,
+	loadTrainingFocus,
+	saveTrainingFocus,
+} from "~/server/game/training";
 import { transitionSeed } from "~/server/game/transition";
 import { POOL_TIER } from "~/server/game/world";
 import en from "../../../../messages/en.json";
@@ -467,5 +472,29 @@ export const gameRouter = createTRPCRouter({
 					set: { ...values, updatedAt: sql`now()` },
 				});
 			return { ok: true as const };
+		}),
+
+	/** The user's current training focus (TRAINING_FOCUS_IDS). */
+	training: publicProcedure
+		.input(z.object({ gameId }))
+		.query(async ({ ctx, input }) => {
+			const focus = await loadTrainingFocus(ctx.db, input.gameId);
+			if (focus === null) {
+				throw gameNotFound();
+			}
+			return { focus };
+		}),
+
+	/** Sets the training focus stamped on the next league steps; `badTrainingFocus` otherwise. */
+	saveTraining: publicProcedure
+		.input(z.object({ gameId, focus: z.string().max(40) }))
+		.mutation(async ({ ctx, input }) => {
+			if (!isTrainingFocus(input.focus)) {
+				throw appTRPCError("BAD_REQUEST", appError("badTrainingFocus"));
+			}
+			if (!(await saveTrainingFocus(ctx.db, input.gameId, input.focus))) {
+				throw gameNotFound();
+			}
+			return { ok: true as const, focus: input.focus };
 		}),
 });

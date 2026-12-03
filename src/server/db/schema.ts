@@ -22,9 +22,10 @@ import {
 	uniqueIndex,
 } from "drizzle-orm/pg-core";
 
-import type { Position } from "~/engine/attributes";
+import type { AttributeId, Position } from "~/engine/attributes";
 import type { GoalId, GoalOutcome } from "~/engine/board-goal";
 import type { LiveChange, LiveSetup } from "~/engine/live-match";
+import type { TrainingFocus } from "~/engine/player-development";
 import type { RedCard } from "~/engine/player-state";
 import type { ClubMove } from "~/engine/season-transition";
 import type { StoredBackground } from "~/server/game/match-flow";
@@ -245,7 +246,27 @@ export const game = createTable("game", {
 		withTimezone: true,
 		mode: "date",
 	}),
+	// Training focus of the user's club (TRAINING_FOCUS_IDS); stamped on every league step written.
+	trainingFocus: text("training_focus")
+		.$type<TrainingFocus>()
+		.notNull()
+		.default("balanced"),
 });
+
+// Ledger of the user's training focus: one row per league step (1-46) of a season, stamped with
+// game.training_focus when the step is written. A missing step counts as balanced.
+export const gameTrainingStep = createTable(
+	"game_training_step",
+	{
+		gameId: integer("game_id")
+			.notNull()
+			.references(() => game.id, { onDelete: "cascade" }),
+		seasonNo: integer("season_no").notNull(),
+		step: integer().notNull(),
+		focus: text().$type<TrainingFocus>().notNull(),
+	},
+	(t) => [primaryKey({ columns: [t.gameId, t.seasonNo, t.step] })],
+);
 
 // The career world of a game per season: one row per competition (tiers 1-4 = leagues, tier 5 =
 // the two non-league pool groups; a play-off competition carries the tier of its league). Squads
@@ -538,6 +559,44 @@ export const gamePlayerAttributes = createTable(
 	(t) => [
 		primaryKey({ columns: [t.gameId, t.playerId] }),
 		index("game_player_attributes_game_club_idx").on(t.gameId, t.clubId),
+	],
+);
+
+// Development of every player of the world at the end of a season (src/server/game/development.ts):
+// written once with the step 49 -> 50, in the same transaction as the attribute update.
+export const gamePlayerDevelopment = createTable(
+	"game_player_development",
+	{
+		gameId: integer("game_id")
+			.notNull()
+			.references(() => game.id, { onDelete: "cascade" }),
+		seasonNo: integer("season_no").notNull(),
+		playerId: integer("player_id")
+			.notNull()
+			.references(() => player.id),
+		clubId: integer("club_id")
+			.notNull()
+			.references(() => club.id),
+		// Full years on <season year>-07-01; null = birth date unknown.
+		age: smallint(),
+		// Appearances with a rating in the season (all matches).
+		ratedApps: smallint("rated_apps").notNull(),
+		// Average rating in tenths; null = no rated appearance.
+		avgRating: smallint("avg_rating"),
+		// coachRatingOffset of the club's coach at the end of the season.
+		coachOffset: real("coach_offset").notNull(),
+		overallBefore: real("overall_before").notNull(),
+		overallAfter: real("overall_after").notNull(),
+		// Delta applied per attribute (after the clamp to 1-99.9), in tenths as integers.
+		deltas: jsonb().$type<Record<AttributeId, number>>().notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.gameId, t.seasonNo, t.playerId] }),
+		index("game_player_development_game_season_club_idx").on(
+			t.gameId,
+			t.seasonNo,
+			t.clubId,
+		),
 	],
 );
 

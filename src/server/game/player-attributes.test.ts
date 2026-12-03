@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PlayerInput, Position } from "~/engine/attributes";
-import { round1 } from "~/engine/attributes";
+import { aggregateAttributes, round1 } from "~/engine/attributes";
 import { computeTierAttributes, type Tier } from "~/engine/tier-strength";
 import {
 	attributeRow,
@@ -125,6 +125,72 @@ describe("compareWorldAttributes", () => {
 		expect(result.differing).toBe(1);
 		expect(result.example).toContain(`player ${second.playerId} pace`);
 		expect(first.playerId).not.toBe(second.playerId);
+	});
+
+	/** A stored player after development: values + deltas (tenths), aggregates rebuilt. */
+	const developed = (
+		p: (typeof stored)[number],
+		d: Partial<Record<"pace" | "finishing" | "passing", number>>,
+	) => {
+		const values = { ...p.values };
+		for (const [id, t] of Object.entries(d) as [keyof typeof d, number][]) {
+			values[id] = (Math.round(values[id] * 10) + t) / 10;
+		}
+		return { ...p, ...aggregateAttributes(values, p.position), values };
+	};
+
+	it("adds the development deltas (tenths) to the recomputed values", () => {
+		const [first, ...rest] = stored;
+		if (!first) throw new Error("no players");
+		const d = { pace: -23, finishing: 17, passing: 4 };
+		const result = compareWorldAttributes(
+			[developed(first, d), ...rest],
+			computed,
+			new Map([[first.playerId, d]]),
+		);
+		expect(result).toEqual({
+			onlyStored: 0,
+			onlyComputed: 0,
+			differing: 0,
+			example: null,
+		});
+	});
+
+	it("finds a developed value without its delta, or a delta never applied", () => {
+		const [first, second, ...rest] = stored;
+		if (!first || !second) throw new Error("no players");
+		const d = { pace: 12 };
+		const missing = compareWorldAttributes(
+			[developed(first, d), second, ...rest],
+			computed,
+		);
+		expect(missing.differing).toBe(1);
+		expect(missing.example).toContain(`player ${first.playerId} pace`);
+		const unapplied = compareWorldAttributes(
+			stored,
+			computed,
+			new Map([[second.playerId, { passing: -5 }]]),
+		);
+		expect(unapplied.differing).toBe(1);
+		expect(unapplied.example).toContain(`player ${second.playerId} passing`);
+	});
+
+	it("compares the aggregates with the ones of the expected values", () => {
+		const [first, ...rest] = stored;
+		if (!first) throw new Error("no players");
+		const d = { finishing: 30 };
+		// Values developed, aggregates left as before: the stored aggregates are stale.
+		const stale = {
+			...first,
+			values: developed(first, d).values,
+		};
+		const result = compareWorldAttributes(
+			[stale, ...rest],
+			computed,
+			new Map([[first.playerId, d]]),
+		);
+		expect(result.differing).toBe(1);
+		expect(result.example).toMatch(/attack|overall/);
 	});
 });
 

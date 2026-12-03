@@ -1,0 +1,182 @@
+import { describe, expect, it } from "vitest";
+
+import {
+	ATTRIBUTE_IDS,
+	type AttributeId,
+	aggregateAttributes,
+	type PlayerAttributes,
+	type PlayerAttributeValues,
+	type Position,
+} from "~/engine/attributes";
+import { deriveSeed } from "~/engine/live-match";
+import { developPlayer, STREAM_DEVELOPMENT } from "~/engine/player-development";
+import { createRng } from "~/engine/rng";
+import { POOL_SEASON } from "~/import/world/england";
+import {
+	type DevelopWorldInput,
+	developPlayers,
+	seasonYearOf,
+	sumTenths,
+	toTenths,
+} from "./development";
+
+const POSITIONS: Position[] = [
+	"Goalkeeper",
+	"Defender",
+	"Midfielder",
+	"Attacker",
+];
+
+function playerOf(i: number, clubId: number): PlayerAttributes {
+	const values = Object.fromEntries(
+		[...ATTRIBUTE_IDS, "class"].map((id, k) => [
+			id,
+			Math.round((20 + ((i * 7 + k * 13) % 70) + 0.1 * (k % 10)) * 10) / 10,
+		]),
+	) as PlayerAttributeValues;
+	values.finishing = 99.5; // near the top: the clamp to 99.9 cuts the delta
+	const position = POSITIONS[i % 4] ?? "Midfielder";
+	return {
+		playerId: 100 + i,
+		name: `P${i}`,
+		clubId,
+		position,
+		minutes: 1000,
+		...aggregateAttributes(values, position),
+		values,
+		heightCm: null,
+	};
+}
+
+const players = Array.from({ length: 12 }, (_, i) =>
+	playerOf(i, i < 6 ? 1 : 2),
+);
+
+const base: DevelopWorldInput = {
+	gameId: 9,
+	seasonNo: 2,
+	players,
+	birthDates: new Map([
+		[100, "2005-03-01"],
+		[101, "1990-12-31"],
+		[102, null],
+	]),
+	ratings: new Map([
+		[100, { apps: 20, avgTenths: 71.5 }],
+		[106, { apps: 3, avgTenths: 80 }],
+	]),
+	coachOffsets: new Map([
+		[1, 0.5],
+		[2, -1],
+	]),
+	humanClubId: 2,
+	humanShares: { attack: 1, balanced: 0 },
+};
+
+describe("toTenths / sumTenths", () => {
+	it("turns 0.1-grid deltas into exact integers", () => {
+		const d = Object.fromEntries(
+			ATTRIBUTE_IDS.map((id, k) => [id, (k - 8) / 10 + 0.1 * 0.0000001]),
+		) as Record<AttributeId, number>;
+		const t = toTenths(d);
+		ATTRIBUTE_IDS.forEach((id, k) => {
+			expect(t[id]).toBe(k - 8);
+		});
+	});
+
+	it("sums history rows per attribute, missing = 0", () => {
+		const s = sumTenths([{ pace: 3, finishing: -2 }, { pace: -10 }, {}]);
+		expect(s.pace).toBe(-7);
+		expect(s.finishing).toBe(-2);
+		expect(s.passing).toBe(0);
+		expect(Object.keys(s).length).toBe(ATTRIBUTE_IDS.length);
+	});
+});
+
+describe("seasonYearOf", () => {
+	it("season 1 is the pool season", () => {
+		expect(seasonYearOf(1)).toBe(POOL_SEASON);
+		expect(seasonYearOf(3)).toBe(POOL_SEASON + 2);
+	});
+});
+
+describe("developPlayers", () => {
+	const out = developPlayers(base);
+	const byId = new Map(out.map((d) => [d.playerId, d]));
+
+	it("develops every player once, with the inputs of his club and season", () => {
+		expect(out.map((d) => d.playerId)).toEqual(players.map((p) => p.playerId));
+		const young = byId.get(100);
+		expect(young?.history.age).toBe(seasonYearOf(2) - 2005);
+		expect(young?.history.ratedApps).toBe(20);
+		expect(young?.history.avgRating).toBe(72);
+		expect(young?.history.coachOffset).toBe(0.5);
+		expect(byId.get(101)?.history.age).toBe(seasonYearOf(2) - 1991);
+		expect(byId.get(102)?.history.age).toBeNull();
+		expect(byId.get(103)?.history.ratedApps).toBe(0);
+		expect(byId.get(103)?.history.avgRating).toBeNull();
+		expect(byId.get(107)?.history.coachOffset).toBe(-1);
+	});
+
+	it("equals developPlayer with the derived seed; only the human club trains", () => {
+		for (const p of players) {
+			const rng = createRng(
+				deriveSeed(base.gameId, STREAM_DEVELOPMENT, base.seasonNo, p.playerId),
+			);
+			const rating = base.ratings.get(p.playerId);
+			const expected = developPlayer(
+				{
+					values: p.values,
+					position: p.position,
+					age:
+						p.playerId === 100
+							? seasonYearOf(2) - 2005
+							: p.playerId === 101
+								? seasonYearOf(2) - 1991
+								: null,
+					ratedApps: rating?.apps ?? 0,
+					avgRating: rating?.avgTenths != null ? rating.avgTenths / 10 : null,
+					coachOffset: p.clubId === 1 ? 0.5 : -1,
+					focusShares: p.clubId === 2 ? { attack: 1, balanced: 0 } : {},
+				},
+				rng,
+			);
+			const got = byId.get(p.playerId);
+			expect(got?.values).toEqual(expected.values);
+			expect(got?.history.deltas).toEqual(toTenths(expected.deltas));
+		}
+	});
+
+	it("stores the applied delta in integer tenths: before + delta = after", () => {
+		for (const p of players) {
+			const d = byId.get(p.playerId);
+			if (!d) throw new Error("missing");
+			const deltas = d.history.deltas as Record<AttributeId, number>;
+			for (const id of ATTRIBUTE_IDS) {
+				expect(Number.isInteger(deltas[id])).toBe(true);
+				expect(Math.abs(deltas[id])).toBeLessThanOrEqual(40);
+				expect(Math.round(p.values[id] * 10) + deltas[id]).toBe(
+					Math.round(d.values[id] * 10),
+				);
+			}
+			expect(deltas.injuryProneness).toBe(0);
+			expect(d.values.class).toBe(p.values.class);
+			expect(d.values.finishing).toBeLessThanOrEqual(99.9);
+			expect(d.history.overallBefore).toBe(p.overall);
+			expect(d.history.overallAfter).toBe(
+				aggregateAttributes(d.values, p.position).overall,
+			);
+		}
+	});
+
+	it("is deterministic and differs between seasons", () => {
+		expect(developPlayers(base)).toEqual(out);
+		const next = developPlayers({ ...base, seasonNo: 3 });
+		expect(next.map((d) => d.values)).not.toEqual(out.map((d) => d.values));
+	});
+
+	it("gives no coach shift without offsets (career without start points)", () => {
+		const none = developPlayers({ ...base, coachOffsets: undefined });
+		for (const d of none) expect(d.history.coachOffset).toBe(0);
+	});
+});

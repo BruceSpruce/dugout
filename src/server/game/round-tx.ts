@@ -4,10 +4,13 @@
 
 import { sql } from "drizzle-orm";
 
+import { SEASON_END_STEP } from "~/engine/world-calendar";
+
 import type { Db } from "~/import/api-football/load";
 import { AppError, isAppError } from "~/server/app-error";
 import type { DbOrTx } from "~/server/db/types";
 import { applyCoachPoints } from "./coach-ranking";
+import { developWorld } from "./development";
 import {
 	claimFinish,
 	insertLiveRow,
@@ -25,6 +28,7 @@ import {
 	type RoundFinish,
 	startRound,
 } from "./match-flow";
+import { stampTrainingSteps } from "./training";
 
 /**
  * Starts the round: loads the world input, plays the background steps up to the user's match
@@ -57,7 +61,11 @@ export type FinishSummary = {
 	states: number;
 };
 
-/** The writes of a played step inside its transaction: the step, then the coach points. */
+/**
+ * The writes of a played step inside its transaction: the step (its position guard throws
+ * `roundMoved` on a repeat), the training focus of its league steps, the coach points, and with
+ * the move to SEASON_END_STEP the development of the world.
+ */
 async function writeStep(
 	tx: DbOrTx,
 	gameId: number,
@@ -65,7 +73,11 @@ async function writeStep(
 	finish: RoundFinish,
 ): Promise<FinishSummary> {
 	await writeRoundFinish(tx, gameId, finish);
+	await stampTrainingSteps(tx, gameId, finish.from, finish.next);
 	await applyCoachPoints(tx, gameId, finish);
+	if (finish.next.round === SEASON_END_STEP) {
+		await developWorld(tx, gameId, finish.from.seasonNo);
+	}
 	return {
 		round,
 		nextRound: finish.next.round,

@@ -7,6 +7,7 @@ import { and, eq, sql } from "drizzle-orm";
 
 import {
 	ATTRIBUTE_IDS,
+	type AttributeId,
 	aggregateAttributes,
 	type PlayerAttributes,
 	type PlayerAttributeValues,
@@ -273,28 +274,34 @@ export async function loadGameSquads(
 	return squads;
 }
 
-/** Fields of a player compared between stored and recomputed attributes. */
-const COMPARED = [
-	"clubId",
-	"position",
-	"minutes",
-	...STORED_VALUE_IDS,
+/** Fields of a player compared exactly between stored and recomputed attributes. */
+const COMPARED_FIELDS = ["clubId", "position", "minutes"] as const;
+
+/** Aggregates compared against aggregateAttributes of the expected values. */
+const COMPARED_AGGREGATES = [
 	"attack",
 	"creativity",
 	"defense",
 	"goalkeeping",
+	"discipline",
 	"overall",
 ] as const;
 
+/** Value of one stored value in tenths (every value is on the 0.1 grid). */
+const tenths = (x: number) => Math.round(x * 10);
+
 /**
  * Stored against recomputed attributes of a world: players only stored / only recomputed, and
- * players with a field that differs (the 19 values, club, position, minutes, aggregates; the
- * discipline aggregate is the discipline value), with
- * the first difference as an example.
+ * players with a field that differs, with the first difference as an example. Club, position and
+ * minutes must be equal; each of the 19 values must equal, in tenths, the recomputed value plus the
+ * sum of the player's development deltas (`deltas`: integer tenths per attribute, missing = none;
+ * the class never develops); the aggregates (the discipline aggregate is the discipline value) must
+ * equal aggregateAttributes of those expected values.
  */
 export function compareWorldAttributes(
 	stored: PlayerAttributes[],
 	computed: PlayerAttributes[],
+	deltas: Map<number, Partial<Record<AttributeId, number>>> = new Map(),
 ): {
 	onlyStored: number;
 	onlyComputed: number;
@@ -302,13 +309,13 @@ export function compareWorldAttributes(
 	example: string | null;
 } {
 	const byId = new Map(computed.map((p) => [p.playerId, p]));
-	const field = (p: PlayerAttributes, f: (typeof COMPARED)[number]) =>
-		f in p.values
-			? p.values[f as StoredValueId]
-			: p[f as keyof PlayerAttributes];
 	let onlyStored = 0;
 	let differing = 0;
 	let example: string | null = null;
+	const differ = (playerId: number, f: string, s: unknown, c: unknown) => {
+		differing++;
+		example ??= `player ${playerId} ${f}: stored ${String(s)}, computed ${String(c)}`;
+	};
 	for (const s of stored) {
 		const c = byId.get(s.playerId);
 		if (!c) {
@@ -316,10 +323,29 @@ export function compareWorldAttributes(
 			continue;
 		}
 		byId.delete(s.playerId);
-		const diff = COMPARED.find((f) => field(s, f) !== field(c, f));
-		if (diff !== undefined) {
-			differing++;
-			example ??= `player ${s.playerId} ${diff}: stored ${String(field(s, diff))}, computed ${String(field(c, diff))}`;
+		const field = COMPARED_FIELDS.find((f) => s[f] !== c[f]);
+		if (field !== undefined) {
+			differ(s.playerId, field, s[field], c[field]);
+			continue;
+		}
+		const d = deltas.get(s.playerId);
+		const expected = {} as PlayerAttributeValues;
+		for (const id of STORED_VALUE_IDS) {
+			const delta = id === "class" ? 0 : (d?.[id] ?? 0);
+			expected[id] = (tenths(c.values[id]) + delta) / 10;
+		}
+		const value = STORED_VALUE_IDS.find(
+			(id) => tenths(s.values[id]) !== tenths(expected[id]),
+		);
+		if (value !== undefined) {
+			const shown = d ? `${expected[value]} (with deltas)` : c.values[value];
+			differ(s.playerId, value, s.values[value], shown);
+			continue;
+		}
+		const agg = aggregateAttributes(expected, c.position);
+		const aggregate = COMPARED_AGGREGATES.find((f) => s[f] !== agg[f]);
+		if (aggregate !== undefined) {
+			differ(s.playerId, aggregate, s[aggregate], agg[aggregate]);
 		}
 	}
 	return { onlyStored, onlyComputed: byId.size, differing, example };
