@@ -22,7 +22,6 @@
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { nationalityCode } from "../src/app/game/[id]/_components/nationality";
 import { ATTRIBUTE_IDS } from "../src/engine/attributes";
 import {
 	evaluateGoal,
@@ -47,6 +46,7 @@ import {
 	stepOfRound,
 	WORLD_STEPS,
 } from "../src/engine/world-calendar";
+import { nationalityCode } from "../src/i18n/nationality";
 import type { Db } from "../src/import/api-football/load";
 import { careerTierOf } from "../src/import/world/england";
 import { AppError, isAppError } from "../src/server/app-error";

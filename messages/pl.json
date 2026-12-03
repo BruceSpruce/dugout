@@ -775,7 +775,7 @@
 			"title": "Status",
 			"fitness": "Kondycja",
 			"form": "Forma",
-			"available": "Dostępny"
+			"absence": "Nieobecność"
 		},
 		"attributes": {
 			"title": "Atrybuty"

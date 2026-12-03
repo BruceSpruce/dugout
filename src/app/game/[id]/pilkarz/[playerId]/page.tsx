@@ -4,10 +4,10 @@ import { notFound, redirect } from "next/navigation";
 import { getFormatter, getLocale, getTranslations } from "next-intl/server";
 
 import { leagueKeyOf } from "~/i18n/labels";
+import { flagEmoji, nationalityLabel } from "~/i18n/nationality";
 import { api } from "~/trpc/server";
 import { ATTRIBUTE_GROUPS } from "../../_components/attribute-groups";
 import { ClubBadge } from "../../_components/club-badge";
-import { flagEmoji, nationalityLabel } from "../../_components/nationality";
 import { ratingClass } from "../../_components/rating";
 
 export const dynamic = "force-dynamic";
@@ -59,7 +59,6 @@ export default async function PlayerDashboardPage({
 	const ta = await getTranslations("attributes");
 	const tab = await getTranslations("lineup.absence");
 	const tcl = await getTranslations("club.fixtures");
-	const tdev = await getTranslations("development");
 	const locale = await getLocale();
 	const format = await getFormatter();
 	const { header, status, attributes, season, lastMatches, seasons } = data;
@@ -69,6 +68,8 @@ export default async function PlayerDashboardPage({
 			minimumFractionDigits: digits,
 			maximumFractionDigits: digits,
 		});
+	const pct = (v: number) =>
+		format.number(v / 100, { style: "percent", maximumFractionDigits: 1 });
 	const int = (v: number | null) => (v === null ? "—" : format.number(v));
 	const leagueName = (leagueApiId: number, fallback: string) => {
 		const key = leagueKeyOf(leagueApiId);
@@ -145,7 +146,7 @@ export default async function PlayerDashboardPage({
 		[t("season.keyPasses"), int(season.keyPasses)],
 		[
 			t("season.passAccuracy"),
-			season.passAccuracy === null ? "—" : `${num(season.passAccuracy, 1)}%`,
+			season.passAccuracy === null ? "—" : pct(season.passAccuracy),
 		],
 		[t("season.tackles"), int(season.tackles)],
 		...(isKeeper
@@ -217,19 +218,17 @@ export default async function PlayerDashboardPage({
 			<section className="w-full max-w-3xl">
 				<h2 className="mb-2 text-xl font-bold">{t("status.title")}</h2>
 				<div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-					{tile(
-						t("status.title"),
-						status.unavailable ? (
-							<span className="text-red-400">
-								{tab(status.unavailable.kind, {
-									n: status.unavailable.matches,
-								})}
-							</span>
-						) : (
-							t("status.available")
-						),
-					)}
-					{tile(t("status.fitness"), `${num(status.fitness, 1)}%`)}
+					{status.unavailable
+						? tile(
+								t("status.absence"),
+								<span className="text-red-400">
+									{tab(status.unavailable.kind, {
+										n: status.unavailable.matches,
+									})}
+								</span>,
+							)
+						: null}
+					{tile(t("status.fitness"), pct(status.fitness))}
 					{tile(
 						t("status.form"),
 						format.number(status.form, {
@@ -372,7 +371,7 @@ export default async function PlayerDashboardPage({
 														{marks.length > 0 ? ` (${marks.join(", ")})` : ""}
 													</span>
 												) : (
-													"–"
+													"—"
 												)}
 											</td>
 											<td className={tdRight}>{m.minutes}</td>
@@ -422,7 +421,7 @@ export default async function PlayerDashboardPage({
 									<th className={thRight}>{t("history.goals")}</th>
 									<th className={thRight}>{t("history.assists")}</th>
 									<th className={thRight}>{t("history.rating")}</th>
-									<th className={thRight}>{tdev("overall")}</th>
+									<th className={thRight}>{t("history.overall")}</th>
 								</tr>
 							</thead>
 							<tbody>

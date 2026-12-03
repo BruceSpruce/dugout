@@ -775,7 +775,7 @@
 			"title": "Status",
 			"fitness": "Fitness",
 			"form": "Form",
-			"available": "Available"
+			"absence": "Absence"
 		},
 		"attributes": {
 			"title": "Attributes"

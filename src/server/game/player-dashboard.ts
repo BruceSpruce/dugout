@@ -6,7 +6,6 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { sql } from "drizzle-orm";
-import { nationalityCode } from "~/app/game/[id]/_components/nationality";
 import {
 	ATTRIBUTE_IDS,
 	type AttributeId,
@@ -18,6 +17,7 @@ import {
 	freshState,
 	type PlayerState,
 } from "~/engine/player-state";
+import { nationalityCode } from "~/i18n/nationality";
 import type { Db } from "~/import/api-football/load";
 import { type ClubLeague, loadClubLeague } from "./dashboard-data";
 import { seasonYearOf } from "./development";
