@@ -1,12 +1,19 @@
 // The user's line of the coach ranking on the round screen: last match, total points and place.
 
+import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 
 import type { RankingSummary } from "~/server/game/ranking";
 import { RankChange } from "./coach-ranking-table";
 import { deltaClass, deltaFormat, roundPoints } from "./points-format";
 
-export function RankingStrip({ ranking }: { ranking: RankingSummary }) {
+export function RankingStrip({
+	gameId,
+	ranking,
+}: {
+	gameId: number;
+	ranking: RankingSummary;
+}) {
 	const t = useTranslations("ranking.strip");
 	const format = useFormatter();
 	const { me, total, lastMatch } = ranking;
@@ -42,7 +49,12 @@ export function RankingStrip({ ranking }: { ranking: RankingSummary }) {
 				·
 			</span>
 			<span>
-				{t("place", { rank: me.rank, total })}
+				<Link
+					className="hover:underline"
+					href={`/game/${gameId}/trener/${me.coachId}`}
+				>
+					{t("place", { rank: me.rank, total })}
+				</Link>
 				{me.rankChange !== 0 ? (
 					<>
 						{" ("}

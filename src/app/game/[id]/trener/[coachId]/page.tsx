@@ -1,0 +1,368 @@
+import { TRPCError } from "@trpc/server";
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import { getFormatter, getTranslations } from "next-intl/server";
+
+import type { GoalId } from "~/engine/board-goal";
+import type { ClubMove } from "~/engine/season-transition";
+import { leagueKeyOf } from "~/i18n/labels";
+import { api } from "~/trpc/server";
+import { BoardGoal, outcomeClass } from "../../_components/board-goal";
+import { ClubBadge } from "../../_components/club-badge";
+import { RankChange } from "../../_components/coach-ranking-table";
+import { FormStrip } from "../../_components/form-strip";
+import {
+	deltaClass,
+	deltaFormat,
+	effectClass,
+	effectFormat,
+	roundPoints,
+} from "../../_components/points-format";
+import { ratingClass } from "../../mecz/_components/rating";
+
+export const dynamic = "force-dynamic";
+
+const MAX_INT = 2147483647;
+
+const th = "px-1.5 py-1 text-left font-semibold";
+const thRight = "px-1.5 py-1 text-right font-semibold";
+const td = "px-1.5 py-1 text-left";
+const tdRight = "px-1.5 py-1 text-right tabular-nums";
+
+export default async function CoachDashboardPage({
+	params,
+}: {
+	params: Promise<{ id: string; coachId: string }>;
+}) {
+	const { id, coachId: coachParam } = await params;
+	if (!/^[1-9]\d*$/.test(id) || !/^[1-9]\d*$/.test(coachParam)) notFound();
+	const gameId = Number(id);
+	const coachId = Number(coachParam);
+	// Postgres integer range, as in the router's zod schema: larger ids are a 404, not a 500.
+	if (gameId > MAX_INT || coachId > MAX_INT) notFound();
+
+	// The AI finished an abandoned match: the round screen shows the notice.
+	const { settled } = await api.match.settle({ gameId });
+	if (settled) redirect(`/game/${gameId}`);
+
+	let data: Awaited<ReturnType<typeof api.game.coach>>;
+	try {
+		data = await api.game.coach({ gameId, coachId });
+	} catch (e) {
+		if (e instanceof TRPCError && e.code === "NOT_FOUND") notFound();
+		throw e;
+	}
+	const t = await getTranslations("coach");
+	const tc = await getTranslations("common");
+	const tl = await getTranslations("career.league");
+	const tg = await getTranslations("goal");
+	const tm = await getTranslations("history.move");
+	const tr = await getTranslations("ranking");
+	const format = await getFormatter();
+	const { status, ranking } = data;
+	const num = (v: number, digits: number) =>
+		format.number(v, {
+			minimumFractionDigits: digits,
+			maximumFractionDigits: digits,
+		});
+	const signed = (v: number) => format.number(v, deltaFormat(v));
+	const leagueName = (leagueApiId: number, fallback: string) => {
+		const key = leagueKeyOf(leagueApiId);
+		return key ? tl(key) : fallback;
+	};
+	const GOAL_IDS: readonly GoalId[] = [
+		"title",
+		"topFour",
+		"promotion",
+		"europe",
+		"playoffs",
+		"topSix",
+		"upperHalf",
+		"midTable",
+		"survival",
+	];
+	const goalName = (goal: string) => {
+		const found = GOAL_IDS.find((g) => g === goal);
+		return found ? tg(`id.${found}`) : goal;
+	};
+	const moveName = (move: ClubMove["kind"] | null) => tm(move ?? "stayed");
+
+	const tile = (label: string, value: React.ReactNode, hint?: string) => (
+		<div className="rounded-lg bg-white/10 p-3">
+			<div className="text-xs text-green-200">{label}</div>
+			<div className="text-xl font-bold tabular-nums">{value}</div>
+			{hint ? <div className="text-xs text-green-100">{hint}</div> : null}
+		</div>
+	);
+	const empty = (text: string) => <p className="text-green-100">{text}</p>;
+	const record = (label: string, value: React.ReactNode) => (
+		<div className="flex flex-wrap justify-between gap-x-3 border-t border-white/10 py-1">
+			<dt className="text-green-200">{label}</dt>
+			<dd className="text-right font-semibold">{value}</dd>
+		</div>
+	);
+
+	const hasRecords =
+		data.biggestWin || data.biggestDefeat || data.bestPointsWin;
+	const table = status.table;
+
+	return (
+		<main className="flex min-h-screen flex-col items-center gap-8 bg-gradient-to-b from-[#0b3d1f] to-[#071a0e] px-4 py-10 text-white">
+			<div className="w-full max-w-3xl">
+				<Link className="text-green-200 hover:underline" href={`/game/${id}`}>
+					{tc("backToRound")}
+				</Link>
+				<div className="mt-2 flex flex-wrap items-center gap-3">
+					<h1 className="text-3xl font-extrabold">
+						{status.name || tr("unnamedCoach")}
+					</h1>
+					<span
+						className={`rounded px-2 py-0.5 text-xs font-bold ${
+							status.isHuman ? "bg-yellow-500 text-black" : "bg-white/20"
+						}`}
+					>
+						{status.isHuman ? t("human") : t("ai")}
+					</span>
+				</div>
+				<p className="mt-2 flex items-center gap-2 font-semibold">
+					<ClubBadge
+						clubId={status.club.id}
+						code={status.club.code}
+						logoUrl={status.club.logoUrl}
+						name={status.club.name}
+						size={28}
+					/>
+					<span>{status.club.name}</span>
+				</p>
+				{status.league ? (
+					<p className="text-green-100">
+						{t("leagueLine", {
+							league: leagueName(status.league.leagueApiId, status.league.name),
+							tier: status.league.tier,
+						})}
+					</p>
+				) : null}
+				{table ? (
+					<p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-green-100">
+						<span>
+							{t("position", {
+								position: table.position,
+								clubs: table.clubs,
+							})}
+						</span>
+						<span className="inline-flex items-center gap-2">
+							<span className="text-green-200">{t("formLabel")}</span>
+							<FormStrip
+								form={table.form}
+								formMatches={table.formMatches}
+								next={table.next}
+								nextMatch={table.nextMatch}
+							/>
+						</span>
+					</p>
+				) : (
+					<p className="text-green-100">{t("noTable")}</p>
+				)}
+			</div>
+
+			<section className="grid w-full max-w-3xl grid-cols-2 gap-3 sm:grid-cols-4">
+				{tile(
+					t("tiles.points"),
+					format.number(roundPoints(status.points), {
+						maximumFractionDigits: 1,
+					}),
+				)}
+				{tile(
+					t("tiles.rank"),
+					status.rank === null ? (
+						t("tiles.unranked")
+					) : (
+						<span className="flex items-baseline gap-2">
+							<span>{status.rank}.</span>
+							<span className="text-sm font-semibold">
+								<RankChange change={status.rankChange} />
+							</span>
+						</span>
+					),
+				)}
+				{tile(
+					t("tiles.bestRank"),
+					ranking.bestRank === null
+						? t("tiles.unranked")
+						: `${ranking.bestRank}.`,
+					ranking.bestRankSeason === null
+						? undefined
+						: t("tiles.bestRankSeason", { season: ranking.bestRankSeason }),
+				)}
+				{tile(
+					t("tiles.coachEffect"),
+					<span className={effectClass(status.coachEffect)}>
+						{format.number(status.coachEffect, effectFormat)}
+					</span>,
+				)}
+			</section>
+
+			{status.goal ? (
+				<div className="w-full max-w-3xl">
+					<BoardGoal goal={status.goal} />
+				</div>
+			) : null}
+
+			<section className="w-full max-w-3xl">
+				<h2 className="mb-2 text-xl font-bold">{t("records.title")}</h2>
+				{hasRecords ? (
+					<dl className="text-sm">
+						{data.biggestWin
+							? record(
+									t("records.biggestWin"),
+									t("records.match", {
+										goalsFor: data.biggestWin.goalsFor,
+										goalsAgainst: data.biggestWin.goalsAgainst,
+										opponent: data.biggestWin.opponentName,
+										season: data.biggestWin.seasonNo,
+									}),
+								)
+							: null}
+						{data.biggestDefeat
+							? record(
+									t("records.biggestDefeat"),
+									t("records.match", {
+										goalsFor: data.biggestDefeat.goalsFor,
+										goalsAgainst: data.biggestDefeat.goalsAgainst,
+										opponent: data.biggestDefeat.opponentName,
+										season: data.biggestDefeat.seasonNo,
+									}),
+								)
+							: null}
+						{data.bestPointsWin
+							? record(
+									t("records.bestPointsWin"),
+									t.rich("records.pointsWin", {
+										opponent: data.bestPointsWin.opponentName,
+										season: data.bestPointsWin.seasonNo,
+										delta: signed(data.bestPointsWin.delta),
+										d: (chunks) => (
+											<span
+												className={deltaClass(data.bestPointsWin?.delta ?? 0)}
+											>
+												{chunks}
+											</span>
+										),
+									}),
+								)
+							: null}
+					</dl>
+				) : (
+					empty(t("records.none"))
+				)}
+			</section>
+
+			<section className="w-full max-w-3xl">
+				<h2 className="mb-2 text-xl font-bold">{t("players.title")}</h2>
+				{data.topPlayers.length === 0 ? (
+					empty(t("players.none"))
+				) : (
+					<div className="overflow-x-auto">
+						<table className="w-full text-sm">
+							<thead className="text-green-200">
+								<tr>
+									<th className={th}>{t("players.name")}</th>
+									<th className={thRight}>{t("players.apps")}</th>
+									<th className={thRight}>{t("players.rating")}</th>
+									<th className={thRight}>{t("players.goals")}</th>
+									<th className={thRight}>{t("players.assists")}</th>
+								</tr>
+							</thead>
+							<tbody>
+								{data.topPlayers.map((p) => (
+									<tr className="border-t border-white/10" key={p.playerId}>
+										<td className={td}>{p.name}</td>
+										<td className={tdRight}>{p.apps}</td>
+										<td className={tdRight}>
+											<span
+												className={`inline-block rounded-sm px-1.5 font-bold text-white ${ratingClass(p.avgTenths / 10, false)}`}
+											>
+												{num(p.avgTenths / 10, 1)}
+											</span>
+										</td>
+										<td className={tdRight}>{p.goals}</td>
+										<td className={tdRight}>{p.assists}</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
+				)}
+			</section>
+
+			<section className="w-full max-w-3xl">
+				<h2 className="mb-2 text-xl font-bold">{t("seasons.title")}</h2>
+				{data.seasons.length === 0 ? (
+					empty(t("seasons.none"))
+				) : (
+					<div className="overflow-x-auto">
+						<table className="w-full text-sm">
+							<thead className="text-green-200">
+								<tr>
+									<th className={th}>{t("seasons.season")}</th>
+									<th className={th}>{t("seasons.league")}</th>
+									<th className={thRight}>{t("seasons.place")}</th>
+									<th className={th}>{t("seasons.goal")}</th>
+									<th className={th}>{t("seasons.outcome")}</th>
+									<th className={th}>{t("seasons.move")}</th>
+								</tr>
+							</thead>
+							<tbody>
+								{data.seasons.map((s) => (
+									<tr className="border-t border-white/10" key={s.seasonNo}>
+										<td className={`${td} tabular-nums`}>{s.seasonNo}</td>
+										<td className={td}>
+											{leagueName(s.leagueApiId, s.competitionName)}
+										</td>
+										<td className={tdRight}>{s.finalPlace ?? "–"}</td>
+										<td className={td}>{goalName(s.goal)}</td>
+										<td className={td}>
+											{s.outcome ? (
+												<span className={outcomeClass(s.outcome)}>
+													{tg(`outcome.${s.outcome}`)}
+												</span>
+											) : (
+												"–"
+											)}
+										</td>
+										<td className={td}>
+											{s.finalPlace === null ? "–" : moveName(s.move)}
+										</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
+				)}
+			</section>
+
+			<section className="w-full max-w-3xl">
+				<h2 className="mb-2 text-xl font-bold">{t("achievements.title")}</h2>
+				{data.achievements.length === 0 ? (
+					empty(t("achievements.none"))
+				) : (
+					<ul className="text-sm">
+						{data.achievements.map((a) => (
+							<li
+								className="flex flex-wrap justify-between gap-x-3 border-t border-white/10 py-1"
+								key={`${a.seasonNo}-${a.id}`}
+							>
+								<span className="font-semibold">
+									{t(`achievements.id.${a.id}`, { value: a.value ?? 0 })}
+								</span>
+								<span className="text-green-200">
+									{t("achievements.season", { season: a.seasonNo })}
+								</span>
+							</li>
+						))}
+					</ul>
+				)}
+			</section>
+		</main>
+	);
+}

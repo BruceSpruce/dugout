@@ -72,6 +72,7 @@ export default async function RankingPage({
 					<p className="text-green-100">{t("notYet")}</p>
 				) : (
 					<CoachRankingTable
+						gameId={gameId}
 						rows={rows}
 						seasonColumn
 						tierColumn={tier === null}

@@ -357,6 +357,66 @@
 		},
 		"notYet": "The ranking appears after the next round is finished."
 	},
+	"coach": {
+		"title": "Coach",
+		"human": "Player",
+		"ai": "AI coach",
+		"leagueLine": "{league} · tier {tier}",
+		"position": "League position: {position, number} / {clubs, number}",
+		"noTable": "No league table.",
+		"formLabel": "Form",
+		"tiles": {
+			"points": "Points",
+			"rank": "Ranking",
+			"bestRank": "Best ranking place",
+			"bestRankSeason": "season {season}",
+			"coachEffect": "Coach effect",
+			"unranked": "–"
+		},
+		"records": {
+			"title": "Records",
+			"biggestWin": "Biggest win",
+			"biggestDefeat": "Biggest defeat",
+			"bestPointsWin": "Best win against a stronger side",
+			"match": "{goalsFor}:{goalsAgainst} vs {opponent} (season {season})",
+			"pointsWin": "vs {opponent} (season {season}): <d>{delta} pts</d>",
+			"none": "No records yet."
+		},
+		"players": {
+			"title": "Top players",
+			"name": "Player",
+			"apps": "Apps",
+			"rating": "Rating",
+			"goals": "Goals",
+			"assists": "Assists",
+			"none": "No players with at least 10 rated appearances."
+		},
+		"seasons": {
+			"title": "Seasons",
+			"season": "Season",
+			"league": "League",
+			"place": "Place",
+			"goal": "Goal",
+			"outcome": "Review",
+			"move": "Move",
+			"none": "No seasons."
+		},
+		"achievements": {
+			"title": "Achievements",
+			"season": "season {season}",
+			"none": "No achievements yet.",
+			"id": {
+				"title": "League title",
+				"promotion": "Promotion",
+				"playoffPromotion": "Play-off promotion",
+				"survival": "Survived after promotion",
+				"unbeaten10": "Unbeaten run: {value} matches",
+				"wins5": "Winning run: {value} matches",
+				"top10": "Place {value} in the coach ranking",
+				"boardGoal": "Board goal achieved"
+			}
+		}
+	},
 	"match": {
 		"title": "Match",
 		"noMatch": "No match is in progress.",

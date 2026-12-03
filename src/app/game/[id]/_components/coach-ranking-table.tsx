@@ -1,6 +1,7 @@
 // Coach ranking table in the flashscore layout, shared by the round screen (the user's
 // neighbourhood) and the ranking screen. No state: renders on the server.
 
+import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 
 import type { RankingRow } from "~/server/game/ranking";
@@ -44,10 +45,12 @@ export function RankChange({ change }: { change: number }) {
 }
 
 export function CoachRankingTable({
+	gameId,
 	rows,
 	seasonColumn = false,
 	tierColumn = false,
 }: {
+	gameId: number;
 	rows: RankingRow[];
 	/** Points of the current season. */
 	seasonColumn?: boolean;
@@ -94,7 +97,14 @@ export function CoachRankingTable({
 								<td className={`${left} whitespace-nowrap tabular-nums`}>
 									<RankChange change={r.rankChange} />
 								</td>
-								<td className={left}>{r.name || t("unnamedCoach")}</td>
+								<td className={left}>
+									<Link
+										className="hover:underline"
+										href={`/game/${gameId}/trener/${r.coachId}`}
+									>
+										{r.name || t("unnamedCoach")}
+									</Link>
+								</td>
 								<td className={left}>
 									<span className="flex items-center gap-2">
 										<ClubBadge

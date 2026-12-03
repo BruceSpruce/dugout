@@ -174,7 +174,7 @@ export default async function GamePage({
 
 			{ranking ? (
 				<div className="w-full max-w-3xl">
-					<RankingStrip ranking={ranking} />
+					<RankingStrip gameId={gameId} ranking={ranking} />
 				</div>
 			) : null}
 
@@ -248,7 +248,7 @@ export default async function GamePage({
 
 			{ranking ? (
 				<section className="flex w-full max-w-3xl flex-col gap-2">
-					<CoachRankingTable rows={ranking.around} />
+					<CoachRankingTable gameId={gameId} rows={ranking.around} />
 					<Link
 						className="self-start text-green-200 hover:underline"
 						href={`/game/${gameId}/ranking`}

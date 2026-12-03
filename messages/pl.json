@@ -357,6 +357,66 @@
 		},
 		"notYet": "Ranking pojawi się po zakończeniu najbliższej kolejki."
 	},
+	"coach": {
+		"title": "Trener",
+		"human": "Gracz",
+		"ai": "Trener AI",
+		"leagueLine": "{league} · poziom {tier}",
+		"position": "Miejsce w tabeli: {position, number} / {clubs, number}",
+		"noTable": "Brak tabeli ligowej.",
+		"formLabel": "Forma",
+		"tiles": {
+			"points": "Punkty",
+			"rank": "Ranking",
+			"bestRank": "Najlepsze miejsce w rankingu",
+			"bestRankSeason": "sezon {season}",
+			"coachEffect": "Efekt trenera",
+			"unranked": "–"
+		},
+		"records": {
+			"title": "Rekordy",
+			"biggestWin": "Najwyższe zwycięstwo",
+			"biggestDefeat": "Najwyższa porażka",
+			"bestPointsWin": "Najcenniejsza wygrana z mocniejszym",
+			"match": "{goalsFor}:{goalsAgainst} z {opponent} (sezon {season})",
+			"pointsWin": "z {opponent} (sezon {season}): <d>{delta} pkt</d>",
+			"none": "Brak rekordów."
+		},
+		"players": {
+			"title": "Najlepsi piłkarze",
+			"name": "Piłkarz",
+			"apps": "Mecze",
+			"rating": "Ocena",
+			"goals": "Gole",
+			"assists": "Asysty",
+			"none": "Brak piłkarzy z co najmniej 10 ocenionymi meczami."
+		},
+		"seasons": {
+			"title": "Sezony",
+			"season": "Sezon",
+			"league": "Liga",
+			"place": "Miejsce",
+			"goal": "Cel",
+			"outcome": "Ocena",
+			"move": "Ruch",
+			"none": "Brak sezonów."
+		},
+		"achievements": {
+			"title": "Osiągnięcia",
+			"season": "sezon {season}",
+			"none": "Brak osiągnięć.",
+			"id": {
+				"title": "Mistrzostwo ligi",
+				"promotion": "Awans",
+				"playoffPromotion": "Awans z baraży",
+				"survival": "Utrzymanie po awansie",
+				"unbeaten10": "Seria meczów bez porażki: {value}",
+				"wins5": "Seria zwycięstw: {value}",
+				"top10": "Miejsce {value} w rankingu trenerów",
+				"boardGoal": "Cel zarządu zrealizowany"
+			}
+		}
+	},
 	"match": {
 		"title": "Mecz",
 		"noMatch": "Żaden mecz nie trwa.",
