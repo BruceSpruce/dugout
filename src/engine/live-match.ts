@@ -86,6 +86,10 @@ export type LiveModel = {
  * draws 25.3% (24.1), subs 5.20, yellows 4.10, reds 0.139, injuries 1.45 per match. fatiguePer90 6 -> 10
  * so that fresh substitutes matter (same gates within 0.1); aiSubMargin 0 -> 1 stopped swaps of equal
  * players. Synthetic test league (1.4): goals 2.61, home 44.8%, draws 24.2%.
+ *
+ * Since match-simulation (2026-12-03) the score comes from the event engine (match-events.ts);
+ * PL 2024 after the refit, same command: goals 2.93 (grid 2.92), home wins 43.4% (45.8), draws
+ * 25.0% (22.4); the other values of this model were kept.
  */
 export const LIVE_MODEL: LiveModel = {
 	fatiguePer90: 10,
