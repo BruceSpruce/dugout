@@ -15,6 +15,7 @@ import {
 } from "~/server/api/trpc";
 import { AppError, appError } from "~/server/app-error";
 import { game, gameLineup } from "~/server/db/schema";
+import { loadClubDashboard } from "~/server/game/club-dashboard";
 import { loadCoachDashboard } from "~/server/game/coach-dashboard";
 import { loadPlayerGoal, loadPlayerGoals } from "~/server/game/coach-goals";
 import { loadRanking } from "~/server/game/coach-ranking";
@@ -215,6 +216,25 @@ export const gameRouter = createTRPCRouter({
 				ctx.db,
 				input.gameId,
 				input.coachId,
+			);
+			if (!dashboard) {
+				throw gameNotFound();
+			}
+			return dashboard;
+		}),
+
+	/**
+	 * The dashboard of a club of the game: header with coach and strength, table place and form,
+	 * fixtures and results of the current season, squad, leaders and season history. NOT_FOUND
+	 * `gameNotFound` for a club without a coach seat in the game (or no such game).
+	 */
+	club: publicProcedure
+		.input(z.object({ gameId, clubId: id }))
+		.query(async ({ ctx, input }) => {
+			const dashboard = await loadClubDashboard(
+				ctx.db,
+				input.gameId,
+				input.clubId,
 			);
 			if (!dashboard) {
 				throw gameNotFound();

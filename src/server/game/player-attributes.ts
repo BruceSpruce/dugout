@@ -3,7 +3,7 @@
 // its tier) and read back by the game (loadGameSquads), the aggregates rebuilt by
 // aggregateAttributes. `playerFromRow` / `attributeRow` are pure; the rest is thin SQL.
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import {
 	ATTRIBUTE_IDS,
@@ -220,15 +220,16 @@ export async function snapshotWorldAttributes(
 }
 
 /**
- * Squads of a game from its stored attributes, by club (of one club with `clubId`), each in
- * bySquadOrder. AppError `careerAttributesMissing` when the game has no stored attributes (a
+ * Squads of a game from its stored attributes, by club (of one club with `clubId`, of the listed
+ * clubs with a `clubId` list), each in bySquadOrder. AppError `careerAttributesMissing` when the game has no stored attributes (a
  * career created before they were stored); an unknown club just has no squad.
  */
 export async function loadGameSquads(
 	db: DbOrTx,
 	gameId: number,
-	clubId?: number,
+	clubId?: number | number[],
 ): Promise<Map<number, PlayerAttributes[]>> {
+	if (Array.isArray(clubId) && clubId.length === 0) return new Map();
 	const t = gamePlayerAttributes;
 	const valueColumns = Object.fromEntries(
 		STORED_VALUE_IDS.map((id) => [id, t[id]]),
@@ -248,7 +249,12 @@ export async function loadGameSquads(
 		.where(
 			clubId === undefined
 				? eq(t.gameId, gameId)
-				: and(eq(t.gameId, gameId), eq(t.clubId, clubId)),
+				: and(
+						eq(t.gameId, gameId),
+						Array.isArray(clubId)
+							? inArray(t.clubId, clubId)
+							: eq(t.clubId, clubId),
+					),
 		);
 	if (rows.length === 0) {
 		const any =

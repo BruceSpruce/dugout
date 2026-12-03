@@ -1,0 +1,571 @@
+// Club dashboard model: pure functions on rows in memory (no DB), `assembleClubDashboard` that
+// puts them together, and at the end the loader `loadClubDashboard` (thin SQL, a few queries).
+// The definitions are those of context/changes/club-dashboard/plan.md.
+
+import { sql } from "drizzle-orm";
+
+import type { Position } from "~/engine/attributes";
+import { clubStrength } from "~/engine/club-strength";
+import type { ClubMove } from "~/engine/season-transition";
+import { stepOfRound } from "~/engine/world-calendar";
+import type { Db } from "~/import/api-football/load";
+import {
+	type ClubLeague,
+	type ClubMatchRow,
+	loadClubLeague,
+	loadMatches,
+	loadSeasons,
+	loadTableStanding,
+	type SeasonRow,
+	type TableStanding,
+} from "./dashboard-data";
+import { POSITION_ORDER } from "./lineup";
+import { loadFixtures, loadSeasonClubs } from "./load-round-screen";
+import { loadGameSquads } from "./player-attributes";
+
+/** First world step after the 46 league steps: play-off round r is step 46 + r. */
+export const PLAYOFF_STEP_BASE = 46;
+export const TOP_LEADERS = 3;
+/** Minimum of rated appearances to enter the rating leaders. */
+export const LEADER_MIN_RATED_APPS = 5;
+
+/** A player of the club's squad with the current season's numbers (rating in tenths). */
+export type SquadPlayerRow = {
+	playerId: number;
+	name: string;
+	position: Position;
+	/** Rows of game_player_match in the current season. */
+	apps: number;
+	minutes: number;
+	goals: number;
+	assists: number;
+	/** Appearances with a rating (not null). */
+	ratedApps: number;
+	/** Mean of the non-null ratings in tenths; null without one. */
+	avgTenths: number | null;
+};
+
+/** Squad order: position (Goalkeeper..Attacker), appearances descending, name. */
+export function squadRows(rows: SquadPlayerRow[]): SquadPlayerRow[] {
+	return [...rows].sort(
+		(a, b) =>
+			POSITION_ORDER[a.position] - POSITION_ORDER[b.position] ||
+			b.apps - a.apps ||
+			a.name.localeCompare(b.name),
+	);
+}
+
+export type Leader = {
+	playerId: number;
+	name: string;
+	/** Goals, assists, or the mean rating in tenths. */
+	value: number;
+	apps: number;
+};
+
+export type ClubLeaders = {
+	scorers: Leader[];
+	assisters: Leader[];
+	ratings: Leader[];
+};
+
+/**
+ * Top 3 of the current season: scorers (goals > 0) and assisters (assists > 0), a tie goes to the
+ * player with fewer appearances, then name; ratings (at least 5 rated appearances) by the mean
+ * rating descending, a tie to more appearances, then name.
+ */
+export function clubLeaders(rows: SquadPlayerRow[]): ClubLeaders {
+	const byCount =
+		(key: "goals" | "assists") =>
+		(a: SquadPlayerRow, b: SquadPlayerRow): number =>
+			b[key] - a[key] || a.apps - b.apps || a.name.localeCompare(b.name);
+	const leader = (p: SquadPlayerRow, value: number): Leader => ({
+		playerId: p.playerId,
+		name: p.name,
+		value,
+		apps: p.apps,
+	});
+	return {
+		scorers: rows
+			.filter((p) => p.goals > 0)
+			.sort(byCount("goals"))
+			.slice(0, TOP_LEADERS)
+			.map((p) => leader(p, p.goals)),
+		assisters: rows
+			.filter((p) => p.assists > 0)
+			.sort(byCount("assists"))
+			.slice(0, TOP_LEADERS)
+			.map((p) => leader(p, p.assists)),
+		ratings: rows
+			.flatMap((p) =>
+				p.avgTenths !== null && p.ratedApps >= LEADER_MIN_RATED_APPS
+					? [{ p, avg: p.avgTenths }]
+					: [],
+			)
+			.sort(
+				(a, b) =>
+					b.avg - a.avg ||
+					b.p.apps - a.p.apps ||
+					a.p.name.localeCompare(b.p.name),
+			)
+			.slice(0, TOP_LEADERS)
+			.map((x) => leader(x.p, x.avg)),
+	};
+}
+
+/** The move of a season: null before the season is evaluated, "stayed" when evaluated without a move. */
+export type SeasonMove = ClubMove["kind"] | "stayed" | null;
+
+export type ClubSeasonRow = {
+	seasonNo: number;
+	leagueApiId: number;
+	tier: number;
+	competitionName: string;
+	/** Null in the current season (not finished). */
+	finalPlace: number | null;
+	/** 3 per win, 1 per draw from the club's league matches of the season (so far in the current). */
+	points: number;
+	move: SeasonMove;
+	/** Name of the club's coach seat (empty = unnamed). */
+	coachName: string;
+	coachId: number;
+};
+
+/** Seasons of the club in order, points 3W + D from league matches only (play-offs ignored). */
+export function seasonHistory(
+	seasons: SeasonRow[],
+	matches: ClubMatchRow[],
+	coach: { coachId: number; name: string },
+): ClubSeasonRow[] {
+	const points = new Map<number, number>();
+	for (const m of matches) {
+		if (m.stage !== "league") continue;
+		const p =
+			m.goalsFor > m.goalsAgainst ? 3 : m.goalsFor === m.goalsAgainst ? 1 : 0;
+		points.set(m.seasonNo, (points.get(m.seasonNo) ?? 0) + p);
+	}
+	return [...seasons]
+		.sort((a, b) => a.seasonNo - b.seasonNo)
+		.map((s) => ({
+			seasonNo: s.seasonNo,
+			leagueApiId: s.leagueApiId,
+			tier: s.tier,
+			competitionName: s.competitionName,
+			finalPlace: s.finalPlace,
+			points: points.get(s.seasonNo) ?? 0,
+			move: s.outcome === null ? null : (s.move ?? "stayed"),
+			coachName: coach.name,
+			coachId: coach.coachId,
+		}));
+}
+
+/** Place of a club by strength among clubs (1 = strongest); equal strength shares the better place. */
+export function strengthRank(
+	strengths: { clubId: number; strength: number }[],
+	clubId: number,
+): { rank: number; clubs: number } | null {
+	const mine = strengths.find((s) => s.clubId === clubId);
+	if (!mine) return null;
+	return {
+		rank: 1 + strengths.filter((s) => s.strength > mine.strength).length,
+		clubs: strengths.length,
+	};
+}
+
+/** A fixture of the club in the current season before it is turned into a dashboard row. */
+export type FixtureRow = {
+	fixtureId: number;
+	stage: "league" | "playoff";
+	round: number;
+	/** Rounds of the club's league (steps of league fixtures); ignored for play-offs. */
+	totalRounds: number;
+	kickoffAt: Date;
+	home: boolean;
+	opponentClubId: number;
+	opponentName: string;
+	result: {
+		homeGoals: number;
+		awayGoals: number;
+		extraTime: boolean;
+		homePens: number | null;
+		awayPens: number | null;
+	} | null;
+};
+
+export type ClubFixture = {
+	fixtureId: number;
+	stage: "league" | "playoff";
+	round: number;
+	/** World step: league stepOfRound(round, totalRounds), play-off 46 + round. */
+	step: number;
+	kickoffAt: Date;
+	home: boolean;
+	opponentClubId: number;
+	opponentName: string;
+	/** Null = not played. */
+	result: {
+		goalsFor: number;
+		goalsAgainst: number;
+		/** W/D/L from the goals after 90/120 minutes (a shootout does not change them). */
+		outcome: "W" | "D" | "L";
+		extraTime: boolean;
+		/** Shootout score from the club's side; null without a shootout. */
+		pens: { for: number; against: number } | null;
+	} | null;
+};
+
+/** All matches of the season in step order (then round, kickoff, fixture id). */
+export function clubFixtures(rows: FixtureRow[]): ClubFixture[] {
+	return rows
+		.map((r): ClubFixture => {
+			const r0 = r.result;
+			return {
+				fixtureId: r.fixtureId,
+				stage: r.stage,
+				round: r.round,
+				step:
+					r.stage === "league"
+						? stepOfRound(r.round, r.totalRounds)
+						: PLAYOFF_STEP_BASE + r.round,
+				kickoffAt: r.kickoffAt,
+				home: r.home,
+				opponentClubId: r.opponentClubId,
+				opponentName: r.opponentName,
+				result: r0
+					? (() => {
+							const goalsFor = r.home ? r0.homeGoals : r0.awayGoals;
+							const goalsAgainst = r.home ? r0.awayGoals : r0.homeGoals;
+							const pensFor = r.home ? r0.homePens : r0.awayPens;
+							const pensAgainst = r.home ? r0.awayPens : r0.homePens;
+							return {
+								goalsFor,
+								goalsAgainst,
+								outcome:
+									goalsFor > goalsAgainst
+										? "W"
+										: goalsFor < goalsAgainst
+											? "L"
+											: "D",
+								extraTime: r0.extraTime,
+								pens:
+									pensFor !== null && pensAgainst !== null
+										? { for: pensFor, against: pensAgainst }
+										: null,
+							};
+						})()
+					: null,
+			};
+		})
+		.sort(
+			(a, b) =>
+				a.step - b.step ||
+				a.round - b.round ||
+				a.kickoffAt.getTime() - b.kickoffAt.getTime() ||
+				a.fixtureId - b.fixtureId,
+		);
+}
+
+/** The club, its coach seat and its league in the current season. */
+export type ClubRow = {
+	clubId: number;
+	name: string;
+	code: string | null;
+	logoUrl: string | null;
+	/** The game's current season. */
+	seasonNo: number;
+	league: ClubLeague | null;
+	coach: {
+		coachId: number;
+		/** Empty for a seat without a coach name (the UI shows a placeholder). */
+		name: string;
+		isHuman: boolean;
+	};
+};
+
+export type ClubDashboardRows = {
+	club: ClubRow;
+	table: TableStanding | null;
+	fixtures: FixtureRow[];
+	squad: SquadPlayerRow[];
+	/** Strength of the clubs of the league (the club itself included, also without a league). */
+	strengths: { clubId: number; strength: number }[];
+	/** League and play-off matches of the club with a result, all seasons. */
+	matches: ClubMatchRow[];
+	seasons: SeasonRow[];
+};
+
+export type ClubDashboard = {
+	header: {
+		clubId: number;
+		name: string;
+		code: string | null;
+		logoUrl: string | null;
+		seasonNo: number;
+		league: ClubLeague | null;
+		coach: ClubRow["coach"];
+		/** clubStrength of the stored attributes, 1 decimal; 0 for an empty squad. */
+		strength: number;
+		/** Place by strength among the clubs of the league; null without a league. */
+		strengthRank: { rank: number; clubs: number } | null;
+	};
+	table: TableStanding | null;
+	fixtures: ClubFixture[];
+	squad: SquadPlayerRow[];
+	leaders: ClubLeaders;
+	seasons: ClubSeasonRow[];
+};
+
+/** Puts the rows of one club together into the dashboard (pure). */
+export function assembleClubDashboard(rows: ClubDashboardRows): ClubDashboard {
+	const { club } = rows;
+	const own = rows.strengths.find((s) => s.clubId === club.clubId);
+	return {
+		header: {
+			clubId: club.clubId,
+			name: club.name,
+			code: club.code,
+			logoUrl: club.logoUrl,
+			seasonNo: club.seasonNo,
+			league: club.league,
+			coach: club.coach,
+			strength: own?.strength ?? 0,
+			strengthRank: club.league
+				? strengthRank(rows.strengths, club.clubId)
+				: null,
+		},
+		table: rows.table,
+		fixtures: clubFixtures(rows.fixtures),
+		squad: squadRows(rows.squad),
+		leaders: clubLeaders(rows.squad),
+		seasons: seasonHistory(rows.seasons, rows.matches, club.coach),
+	};
+}
+
+/** The club's seat, its club and the game's season; null when the club has no seat in that game. */
+async function loadClubRow(
+	db: Db,
+	gameId: number,
+	clubId: number,
+): Promise<ClubRow | null> {
+	const [r] = await db.execute<{
+		club_id: number;
+		name: string;
+		code: string | null;
+		logo_url: string | null;
+		season_no: number;
+		coach_id: number;
+		coach_name: string;
+		is_human: boolean;
+	}>(
+		sql`select c.id as club_id, c.name, c.code, c.logo_url, g.season_no, h.id as coach_id,
+				h.name as coach_name, h.is_human
+			from dugout_game g
+			join dugout_game_coach h on h.game_id = g.id
+			join dugout_club c on c.id = h.club_id
+			where g.id = ${gameId} and h.club_id = ${clubId}`,
+	);
+	if (!r) return null;
+	return {
+		clubId: r.club_id,
+		name: r.name,
+		code: r.code,
+		logoUrl: r.logo_url,
+		seasonNo: r.season_no,
+		league: await loadClubLeague(db, gameId, r.club_id, r.season_no),
+		coach: { coachId: r.coach_id, name: r.coach_name, isHuman: r.is_human },
+	};
+}
+
+/** Squad of the club with the numbers of the season: every player with stored attributes. */
+async function loadSquad(
+	db: Db,
+	gameId: number,
+	clubId: number,
+	seasonNo: number,
+): Promise<SquadPlayerRow[]> {
+	const rows = await db.execute<{
+		player_id: number;
+		name: string;
+		position: Position;
+		apps: number;
+		minutes: number;
+		goals: number;
+		assists: number;
+		rated_apps: number;
+		avg_tenths: number | null;
+	}>(
+		sql`select a.player_id, p.name, a.position, coalesce(s.apps, 0)::int as apps,
+				coalesce(s.minutes, 0)::int as minutes, coalesce(s.goals, 0)::int as goals,
+				coalesce(s.assists, 0)::int as assists, coalesce(s.rated_apps, 0)::int as rated_apps,
+				s.avg_tenths
+			from dugout_game_player_attributes a
+			join dugout_player p on p.id = a.player_id
+			left join (
+				select pm.player_id, count(*) as apps, sum(pm.minutes) as minutes,
+					sum(coalesce(pm.goals, 0)) as goals, sum(coalesce(pm.assists, 0)) as assists,
+					count(pm.rating) as rated_apps, avg(pm.rating)::float8 as avg_tenths
+				from dugout_game_player_match pm
+				where pm.game_id = ${gameId} and pm.season_no = ${seasonNo} and pm.club_id = ${clubId}
+				group by pm.player_id
+			) s on s.player_id = a.player_id
+			where a.game_id = ${gameId} and a.club_id = ${clubId}`,
+	);
+	return rows.map((r) => ({
+		playerId: r.player_id,
+		name: r.name,
+		position: r.position,
+		apps: r.apps,
+		minutes: r.minutes,
+		goals: r.goals,
+		assists: r.assists,
+		ratedApps: r.rated_apps,
+		avgTenths: r.avg_tenths === null ? null : Number(r.avg_tenths),
+	}));
+}
+
+/**
+ * Fixtures of the club in the current season: its league's (loadFixtures) and the play-off
+ * competitions of this game, left joined with the game's results.
+ */
+async function loadClubFixtures(
+	db: Db,
+	gameId: number,
+	club: ClubRow,
+	leagueClubs: { clubId: number; name: string }[],
+): Promise<FixtureRow[]> {
+	const names = new Map(leagueClubs.map((c) => [c.clubId, c.name]));
+	const [league, playoff, results] = await Promise.all([
+		club.league
+			? loadFixtures(db, club.league.competitionSeasonId)
+			: Promise.resolve({ fixtures: [], totalRounds: 0 }),
+		db.execute<{
+			fixture_id: number;
+			round: number;
+			kickoff_at: Date;
+			home_club_id: number;
+			away_club_id: number;
+			opponent_name: string;
+		}>(
+			sql`select f.id as fixture_id, f.round, f.kickoff_at, f.home_club_id, f.away_club_id,
+					o.name as opponent_name
+				from dugout_game_competition gc
+				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+					and (f.home_club_id = ${club.clubId} or f.away_club_id = ${club.clubId})
+				join dugout_club o
+					on o.id = case when f.home_club_id = ${club.clubId} then f.away_club_id else f.home_club_id end
+				where gc.game_id = ${gameId} and gc.season_no = ${club.seasonNo} and gc.stage = 'playoff'`,
+		),
+		db.execute<{
+			fixture_id: number;
+			home_goals: number;
+			away_goals: number;
+			extra_time: boolean;
+			home_pens: number | null;
+			away_pens: number | null;
+		}>(
+			sql`select r.fixture_id, r.home_goals, r.away_goals, r.extra_time, r.home_pens, r.away_pens
+				from dugout_game_result r
+				join dugout_fixture f on f.id = r.fixture_id
+				where r.game_id = ${gameId} and r.season_no = ${club.seasonNo}
+					and (f.home_club_id = ${club.clubId} or f.away_club_id = ${club.clubId})`,
+		),
+	]);
+	const resultOf = new Map(
+		results.map((r) => [
+			r.fixture_id,
+			{
+				homeGoals: r.home_goals,
+				awayGoals: r.away_goals,
+				extraTime: r.extra_time,
+				homePens: r.home_pens,
+				awayPens: r.away_pens,
+			},
+		]),
+	);
+	const rows: FixtureRow[] = [];
+	for (const f of league.fixtures) {
+		if (f.homeClubId !== club.clubId && f.awayClubId !== club.clubId) continue;
+		const home = f.homeClubId === club.clubId;
+		const opponentClubId = home ? f.awayClubId : f.homeClubId;
+		rows.push({
+			fixtureId: f.fixtureId,
+			stage: "league",
+			round: f.round,
+			totalRounds: league.totalRounds,
+			kickoffAt: f.kickoffAt,
+			home,
+			opponentClubId,
+			opponentName: names.get(opponentClubId) ?? "",
+			result: resultOf.get(f.fixtureId) ?? null,
+		});
+	}
+	for (const f of playoff) {
+		const home = f.home_club_id === club.clubId;
+		rows.push({
+			fixtureId: f.fixture_id,
+			stage: "playoff",
+			round: f.round,
+			totalRounds: 0,
+			kickoffAt: new Date(f.kickoff_at),
+			home,
+			opponentClubId: home ? f.away_club_id : f.home_club_id,
+			opponentName: f.opponent_name,
+			result: resultOf.get(f.fixture_id) ?? null,
+		});
+	}
+	return rows;
+}
+
+/** Strength of the clubs (best eleven of the stored attributes); one query for all of them. */
+async function loadStrengths(
+	db: Db,
+	gameId: number,
+	clubIds: number[],
+): Promise<{ clubId: number; strength: number }[]> {
+	const squads = await loadGameSquads(db, gameId, clubIds);
+	return clubIds.map((clubId) => ({
+		clubId,
+		strength: clubStrength(squads.get(clubId) ?? []),
+	}));
+}
+
+/** The dashboard of a club of the game; null when the club has no coach seat in that game. */
+export async function loadClubDashboard(
+	db: Db,
+	gameId: number,
+	clubId: number,
+): Promise<ClubDashboard | null> {
+	const club = await loadClubRow(db, gameId, clubId);
+	if (!club) return null;
+	const leagueClubs = club.league
+		? await loadSeasonClubs(db, club.league.competitionSeasonId)
+		: [];
+	const strengthIds = [
+		...new Set([club.clubId, ...leagueClubs.map((c) => c.clubId)]),
+	];
+	const [table, fixtures, squad, strengths, { matches }, seasons] =
+		await Promise.all([
+			loadTableStanding(db, gameId, {
+				clubId: club.clubId,
+				seasonNo: club.seasonNo,
+				league: club.league,
+			}),
+			loadClubFixtures(db, gameId, club, leagueClubs),
+			loadSquad(db, gameId, club.clubId, club.seasonNo),
+			loadStrengths(db, gameId, strengthIds),
+			loadMatches(db, gameId, {
+				clubId: club.clubId,
+				coachId: club.coach.coachId,
+			}),
+			loadSeasons(db, gameId, club.coach.coachId),
+		]);
+	return assembleClubDashboard({
+		club,
+		table,
+		fixtures,
+		squad,
+		strengths,
+		matches,
+		seasons,
+	});
+}

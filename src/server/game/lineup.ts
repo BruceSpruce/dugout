@@ -94,7 +94,7 @@ export function validateLineup(
 	return { ok: true };
 }
 
-const POSITION_ORDER: Record<PlayerAttributes["position"], number> = {
+export const POSITION_ORDER: Record<PlayerAttributes["position"], number> = {
 	Goalkeeper: 0,
 	Defender: 1,
 	Midfielder: 2,

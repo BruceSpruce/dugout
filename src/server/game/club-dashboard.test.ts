@@ -1,0 +1,355 @@
+import { describe, expect, it } from "vitest";
+
+import { stepOfRound } from "~/engine/world-calendar";
+import {
+	assembleClubDashboard,
+	type ClubRow,
+	clubFixtures,
+	clubLeaders,
+	type FixtureRow,
+	type SquadPlayerRow,
+	seasonHistory,
+	squadRows,
+	strengthRank,
+} from "./club-dashboard";
+import type { ClubMatchRow, SeasonRow } from "./dashboard-data";
+
+let id = 0;
+const player = (
+	name: string,
+	over: Partial<SquadPlayerRow> = {},
+): SquadPlayerRow => ({
+	playerId: ++id,
+	name,
+	position: "Midfielder",
+	apps: 0,
+	minutes: 0,
+	goals: 0,
+	assists: 0,
+	ratedApps: 0,
+	avgTenths: null,
+	...over,
+});
+
+describe("squadRows", () => {
+	it("keeps a player with 0 appearances and sorts by position, appearances, name", () => {
+		const rows = squadRows([
+			player("Zed", { position: "Attacker", apps: 30 }),
+			player("Bob", { position: "Midfielder", apps: 5 }),
+			player("Ann", { position: "Midfielder", apps: 5 }),
+			player("Cid", { position: "Midfielder", apps: 9 }),
+			player("Gus", { position: "Goalkeeper", apps: 0 }),
+			player("Def", { position: "Defender", apps: 2 }),
+		]);
+		expect(rows.map((r) => r.name)).toEqual([
+			"Gus",
+			"Def",
+			"Cid",
+			"Ann",
+			"Bob",
+			"Zed",
+		]);
+		expect(rows[0]?.apps).toBe(0);
+	});
+
+	it("does not mutate the input and handles an empty squad", () => {
+		const input = [player("B", { position: "Attacker" }), player("A")];
+		squadRows(input);
+		expect(input[0]?.name).toBe("B");
+		expect(squadRows([])).toEqual([]);
+	});
+});
+
+describe("clubLeaders", () => {
+	it("needs goals > 0, assists > 0 and at least 5 rated appearances", () => {
+		const l = clubLeaders([
+			player("None", { apps: 20, ratedApps: 20, avgTenths: 70 }),
+			player("Few", { apps: 4, ratedApps: 4, avgTenths: 90, goals: 1 }),
+		]);
+		expect(l.scorers.map((p) => p.name)).toEqual(["Few"]);
+		expect(l.assisters).toEqual([]);
+		expect(l.ratings.map((p) => p.name)).toEqual(["None"]);
+		expect(clubLeaders([]).ratings).toEqual([]);
+	});
+
+	it("takes the top 3 and breaks goal ties by fewer appearances, then name", () => {
+		const l = clubLeaders([
+			player("D", { goals: 5, apps: 10 }),
+			player("C", { goals: 5, apps: 8 }),
+			player("B", { goals: 5, apps: 8 }),
+			player("A", { goals: 4, apps: 1 }),
+			player("E", { goals: 9, apps: 30 }),
+		]);
+		expect(l.scorers.map((p) => p.name)).toEqual(["E", "B", "C"]);
+		expect(l.scorers[0]?.value).toBe(9);
+	});
+
+	it("breaks assist ties like goals", () => {
+		const l = clubLeaders([
+			player("X", { assists: 3, apps: 12 }),
+			player("Y", { assists: 3, apps: 9 }),
+		]);
+		expect(l.assisters.map((p) => p.name)).toEqual(["Y", "X"]);
+	});
+
+	it("ranks ratings by mean, then more appearances, then name", () => {
+		const l = clubLeaders([
+			player("B", { apps: 6, ratedApps: 6, avgTenths: 72 }),
+			player("A", { apps: 6, ratedApps: 6, avgTenths: 72 }),
+			player("C", { apps: 9, ratedApps: 9, avgTenths: 72 }),
+			player("D", { apps: 5, ratedApps: 5, avgTenths: 75.5 }),
+		]);
+		expect(l.ratings.map((p) => p.name)).toEqual(["D", "C", "A"]);
+		expect(l.ratings[0]?.value).toBe(75.5);
+	});
+});
+
+const match = (
+	seasonNo: number,
+	goalsFor: number,
+	goalsAgainst: number,
+	stage: "league" | "playoff" = "league",
+): ClubMatchRow => ({
+	seasonNo,
+	step: 1,
+	fixtureId: ++id,
+	goalsFor,
+	goalsAgainst,
+	opponentClubId: 1,
+	opponentName: "Opp",
+	stage,
+});
+
+const season = (
+	seasonNo: number,
+	over: Partial<SeasonRow> = {},
+): SeasonRow => ({
+	seasonNo,
+	leagueApiId: 42,
+	tier: 4,
+	competitionName: "League Two",
+	finalPlace: null,
+	outcome: null,
+	move: null,
+	goal: "promotion",
+	...over,
+});
+
+const coach = { coachId: 7, name: "Kowal" };
+
+describe("seasonHistory", () => {
+	it("counts 3 per win and 1 per draw from league matches only", () => {
+		const rows = seasonHistory(
+			[season(1, { finalPlace: 3, outcome: "met" })],
+			[
+				match(1, 2, 0),
+				match(1, 1, 1),
+				match(1, 0, 3),
+				match(1, 5, 0, "playoff"),
+				match(2, 1, 0),
+			],
+			coach,
+		);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]?.points).toBe(4);
+		expect(rows[0]?.coachName).toBe("Kowal");
+	});
+
+	it("leaves the current season without a place, with points so far", () => {
+		const [row] = seasonHistory([season(2)], [match(2, 1, 0)], coach);
+		expect(row?.finalPlace).toBeNull();
+		expect(row?.points).toBe(3);
+		expect(row?.move).toBeNull();
+	});
+
+	it("shows moves, 'stayed' after the evaluation and null before it", () => {
+		const rows = seasonHistory(
+			[
+				season(3, { outcome: "met", move: "relegated", finalPlace: 22 }),
+				season(1, { outcome: "met", move: "promoted", finalPlace: 1 }),
+				season(2, { outcome: "met", move: null, finalPlace: 9 }),
+				season(4, { outcome: "exceeded", move: "playoff", finalPlace: 4 }),
+				season(5, { outcome: null, move: null }),
+			],
+			[],
+			coach,
+		);
+		expect(rows.map((r) => [r.seasonNo, r.move, r.points])).toEqual([
+			[1, "promoted", 0],
+			[2, "stayed", 0],
+			[3, "relegated", 0],
+			[4, "playoff", 0],
+			[5, null, 0],
+		]);
+	});
+
+	it("handles no seasons", () => {
+		expect(seasonHistory([], [], coach)).toEqual([]);
+	});
+});
+
+describe("strengthRank", () => {
+	it("gives equal strength the better place", () => {
+		const s = [
+			{ clubId: 1, strength: 60 },
+			{ clubId: 2, strength: 55 },
+			{ clubId: 3, strength: 55 },
+			{ clubId: 4, strength: 50 },
+		];
+		expect(strengthRank(s, 1)).toEqual({ rank: 1, clubs: 4 });
+		expect(strengthRank(s, 2)).toEqual({ rank: 2, clubs: 4 });
+		expect(strengthRank(s, 3)).toEqual({ rank: 2, clubs: 4 });
+		expect(strengthRank(s, 4)).toEqual({ rank: 4, clubs: 4 });
+	});
+
+	it("is null for a club outside the list or an empty list", () => {
+		expect(strengthRank([{ clubId: 1, strength: 1 }], 9)).toBeNull();
+		expect(strengthRank([], 1)).toBeNull();
+	});
+});
+
+const fixture = (over: Partial<FixtureRow> = {}): FixtureRow => ({
+	fixtureId: ++id,
+	stage: "league",
+	round: 1,
+	totalRounds: 46,
+	kickoffAt: new Date("2025-01-01T15:00:00Z"),
+	home: true,
+	opponentClubId: 2,
+	opponentName: "Opp",
+	result: null,
+	...over,
+});
+
+describe("clubFixtures", () => {
+	it("orders by step, marks results from the club's side, and leaves unplayed without one", () => {
+		const out = clubFixtures([
+			fixture({ fixtureId: 30, round: 3 }),
+			fixture({
+				fixtureId: 10,
+				round: 1,
+				home: false,
+				result: {
+					homeGoals: 0,
+					awayGoals: 2,
+					extraTime: false,
+					homePens: null,
+					awayPens: null,
+				},
+			}),
+			fixture({ fixtureId: 20, round: 2 }),
+		]);
+		expect(out.map((f) => f.fixtureId)).toEqual([10, 20, 30]);
+		expect(out[0]?.result).toMatchObject({
+			goalsFor: 2,
+			goalsAgainst: 0,
+			outcome: "W",
+			extraTime: false,
+			pens: null,
+		});
+		expect(out[1]?.result).toBeNull();
+		expect(out[0]?.step).toBe(stepOfRound(1, 46));
+	});
+
+	it("flags extra time and shootouts from the club's side; goals decide W/D/L", () => {
+		const [f] = clubFixtures([
+			fixture({
+				stage: "playoff",
+				round: 2,
+				home: false,
+				result: {
+					homeGoals: 1,
+					awayGoals: 1,
+					extraTime: true,
+					homePens: 3,
+					awayPens: 4,
+				},
+			}),
+		]);
+		expect(f?.result).toMatchObject({
+			outcome: "D",
+			extraTime: true,
+			pens: { for: 4, against: 3 },
+		});
+	});
+
+	it("puts play-offs at step 46 + round, after the league", () => {
+		const out = clubFixtures([
+			fixture({ fixtureId: 1, stage: "playoff", round: 1 }),
+			fixture({ fixtureId: 2, stage: "playoff", round: 2 }),
+			fixture({ fixtureId: 3, round: 46 }),
+		]);
+		expect(out.map((f) => [f.fixtureId, f.step])).toEqual([
+			[3, 46],
+			[1, 47],
+			[2, 48],
+		]);
+	});
+
+	it("is empty without fixtures", () => {
+		expect(clubFixtures([])).toEqual([]);
+	});
+});
+
+const clubRow: ClubRow = {
+	clubId: 5,
+	name: "Club",
+	code: "CLB",
+	logoUrl: null,
+	seasonNo: 2,
+	league: {
+		competitionSeasonId: 1,
+		name: "League Two",
+		leagueApiId: 42,
+		tier: 4,
+	},
+	coach: { coachId: 7, name: "", isHuman: false },
+};
+
+describe("assembleClubDashboard", () => {
+	it("puts the parts together", () => {
+		const d = assembleClubDashboard({
+			club: clubRow,
+			table: null,
+			fixtures: [fixture()],
+			squad: [
+				player("B", { position: "Attacker", goals: 2, apps: 3 }),
+				player("A", { position: "Goalkeeper" }),
+			],
+			strengths: [
+				{ clubId: 5, strength: 50.5 },
+				{ clubId: 6, strength: 60 },
+			],
+			matches: [match(1, 1, 0)],
+			seasons: [season(1, { outcome: "met", finalPlace: 2 })],
+		});
+		expect(d.header).toMatchObject({
+			clubId: 5,
+			strength: 50.5,
+			strengthRank: { rank: 2, clubs: 2 },
+		});
+		expect(d.header.coach.coachId).toBe(7);
+		expect(d.squad.map((p) => p.name)).toEqual(["A", "B"]);
+		expect(d.leaders.scorers.map((p) => p.name)).toEqual(["B"]);
+		expect(d.seasons[0]).toMatchObject({ points: 3, move: "stayed" });
+		expect(d.fixtures).toHaveLength(1);
+	});
+
+	it("copes with empty data and no league", () => {
+		const d = assembleClubDashboard({
+			club: { ...clubRow, league: null },
+			table: null,
+			fixtures: [],
+			squad: [],
+			strengths: [],
+			matches: [],
+			seasons: [],
+		});
+		expect(d.header.strength).toBe(0);
+		expect(d.header.strengthRank).toBeNull();
+		expect(d.squad).toEqual([]);
+		expect(d.leaders).toEqual({ scorers: [], assisters: [], ratings: [] });
+		expect(d.seasons).toEqual([]);
+		expect(d.fixtures).toEqual([]);
+	});
+});
