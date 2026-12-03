@@ -6,6 +6,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { leagueKeyOf } from "~/i18n/labels";
 import { api } from "~/trpc/server";
 import { BoardGoal } from "../../_components/board-goal";
+import { DevelopmentPanel } from "../../_components/development-panel";
 import { LeagueTable } from "../../_components/league-table";
 import { SeasonOverview } from "../../_components/season-overview";
 
@@ -37,6 +38,7 @@ export default async function SeasonSummaryPage({
 		throw e;
 	}
 	const { user, stats, userClubId } = data;
+	const development = await api.game.development({ gameId, seasonNo });
 	const t = await getTranslations("season");
 	const tc = await getTranslations("common");
 	const tl = await getTranslations("career.league");
@@ -125,6 +127,8 @@ export default async function SeasonSummaryPage({
 				seasonNo={data.seasonNo}
 				userClubId={userClubId}
 			/>
+
+			<DevelopmentPanel rows={development} seasonNo={data.seasonNo} />
 		</main>
 	);
 }

@@ -13,9 +13,11 @@ import { developPlayer, STREAM_DEVELOPMENT } from "~/engine/player-development";
 import { createRng } from "~/engine/rng";
 import { POOL_SEASON } from "~/import/world/england";
 import {
+	type DevelopmentSourceRow,
 	type DevelopWorldInput,
 	developPlayers,
 	seasonYearOf,
+	shapeDevelopment,
 	sumTenths,
 	toTenths,
 } from "./development";
@@ -178,5 +180,54 @@ describe("developPlayers", () => {
 	it("gives no coach shift without offsets (career without start points)", () => {
 		const none = developPlayers({ ...base, coachOffsets: undefined });
 		for (const d of none) expect(d.history.coachOffset).toBe(0);
+	});
+});
+
+describe("shapeDevelopment", () => {
+	const row = (
+		playerId: number,
+		name: string,
+		before: number,
+		after: number,
+		deltas: Partial<Record<AttributeId, number>>,
+		avgRating: number | null = 68,
+	): DevelopmentSourceRow => ({
+		playerId,
+		name,
+		position: "Midfielder",
+		age: 24,
+		avgRating,
+		ratedApps: 10,
+		overallBefore: before,
+		overallAfter: after,
+		deltas,
+	});
+
+	it("sorts by overall change descending, keeps the three largest deltas, tenths to numbers", () => {
+		const out = shapeDevelopment([
+			row(1, "A", 60, 59, { pace: -12 }),
+			row(3, "C", 60, 60, {}),
+			row(2, "Z", 60, 63, {
+				finishing: 5,
+				passing: -30,
+				pace: 12,
+				stamina: 1,
+				duels: 0,
+			}),
+		]);
+		expect(out.map((r) => r.playerId)).toEqual([2, 3, 1]);
+		expect(out[0]?.topDeltas).toEqual([
+			{ id: "passing", delta: -3 },
+			{ id: "pace", delta: 1.2 },
+			{ id: "finishing", delta: 0.5 },
+		]);
+		expect(out[0]?.avgRating).toBe(6.8);
+	});
+
+	it("keeps a missing rating as null and returns an empty list for no rows", () => {
+		expect(
+			shapeDevelopment([row(1, "A", 60, 60, {}, null)])[0]?.avgRating,
+		).toBeNull();
+		expect(shapeDevelopment([])).toEqual([]);
 	});
 });

@@ -620,5 +620,31 @@
 		"playsGenerated": "Nowe kariery grają kadrami generowanymi.",
 		"playsDownloaded": "Liga nie ma kadr generowanych, więc nowe kariery grają kadrami pobranymi.",
 		"inUse": "Z pobranych kadr korzysta trwająca kariera, więc nie można ich pobrać ponownie."
+	},
+	"training": {
+		"title": "Nacisk treningu",
+		"focusLabel": "Nacisk",
+		"save": "Zapisz",
+		"saved": "Zapisano",
+		"hint": "Przesuwa połowę rozwoju w sezonie do wybranej grupy atrybutów. Nie dodaje punktów. Trenerzy AI trenują zrównoważenie.",
+		"focus": {
+			"balanced": "Zrównoważony",
+			"attack": "Atak",
+			"creativity": "Kreacja",
+			"defense": "Obrona",
+			"physical": "Fizyczne",
+			"goalkeeping": "Bramkarze"
+		}
+	},
+	"development": {
+		"title": "Rozwój kadry, sezon {season}",
+		"name": "Piłkarz",
+		"position": "Poz.",
+		"age": "Wiek",
+		"rating": "Ocena",
+		"apps": "Mecze",
+		"overall": "Overall",
+		"changes": "Największe zmiany",
+		"noRating": "–"
 	}
 }

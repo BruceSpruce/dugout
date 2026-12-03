@@ -224,3 +224,107 @@ export async function developWorld(
 	}
 	return developed.length;
 }
+
+export type DevelopmentRow = {
+	playerId: number;
+	name: string;
+	position: string;
+	age: number | null;
+	/** Average rating of the season; null = no rated appearance. */
+	avgRating: number | null;
+	ratedApps: number;
+	overallBefore: number;
+	overallAfter: number;
+	/** The three largest changes by absolute value (attribute and delta in attribute points). */
+	topDeltas: { id: AttributeId; delta: number }[];
+};
+
+export type DevelopmentSourceRow = {
+	playerId: number;
+	name: string;
+	position: string;
+	age: number | null;
+	/** Average rating in tenths. */
+	avgRating: number | null;
+	ratedApps: number;
+	overallBefore: number;
+	overallAfter: number;
+	/** Stored deltas in integer tenths. */
+	deltas: Partial<Record<AttributeId, number>>;
+};
+
+const TOP_DELTAS = 3;
+
+/** Shapes history rows for the screen: top 3 deltas, tenths to numbers, sorted by overall change. */
+export function shapeDevelopment(
+	rows: DevelopmentSourceRow[],
+): DevelopmentRow[] {
+	const shaped = rows.map((r) => ({
+		playerId: r.playerId,
+		name: r.name,
+		position: r.position,
+		age: r.age,
+		avgRating: r.avgRating === null ? null : r.avgRating / 10,
+		ratedApps: r.ratedApps,
+		overallBefore: r.overallBefore,
+		overallAfter: r.overallAfter,
+		topDeltas: ATTRIBUTE_IDS.map((id) => ({
+			id,
+			delta: Number(r.deltas[id] ?? 0) / 10,
+		}))
+			.filter((d) => d.delta !== 0)
+			.sort(
+				(a, b) =>
+					Math.abs(b.delta) - Math.abs(a.delta) ||
+					ATTRIBUTE_IDS.indexOf(a.id) - ATTRIBUTE_IDS.indexOf(b.id),
+			)
+			.slice(0, TOP_DELTAS),
+	}));
+	return shaped.sort(
+		(a, b) =>
+			b.overallAfter - b.overallBefore - (a.overallAfter - a.overallBefore) ||
+			a.name.localeCompare(b.name),
+	);
+}
+
+/** Development of the user's club in `seasonNo` from the history; empty when there are no rows. */
+export async function loadDevelopment(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+): Promise<DevelopmentRow[]> {
+	const rows = await db.execute<{
+		player_id: number;
+		name: string;
+		position: string;
+		age: number | null;
+		avg_rating: number | null;
+		rated_apps: number;
+		overall_before: number;
+		overall_after: number;
+		deltas: Partial<Record<AttributeId, number>>;
+	}>(
+		sql`select d.player_id, p.name, a.position, d.age, d.avg_rating, d.rated_apps,
+				d.overall_before, d.overall_after, d.deltas
+			from dugout_game_player_development d
+			join dugout_game_coach c
+				on c.game_id = d.game_id and c.is_human and c.club_id = d.club_id
+			join dugout_player p on p.id = d.player_id
+			join dugout_game_player_attributes a
+				on a.game_id = d.game_id and a.player_id = d.player_id
+			where d.game_id = ${gameId} and d.season_no = ${seasonNo}`,
+	);
+	return shapeDevelopment(
+		rows.map((r) => ({
+			playerId: Number(r.player_id),
+			name: r.name,
+			position: r.position,
+			age: r.age === null ? null : Number(r.age),
+			avgRating: r.avg_rating === null ? null : Number(r.avg_rating),
+			ratedApps: Number(r.rated_apps),
+			overallBefore: Number(r.overall_before),
+			overallAfter: Number(r.overall_after),
+			deltas: r.deltas,
+		})),
+	);
+}

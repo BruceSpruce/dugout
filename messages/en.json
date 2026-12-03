@@ -620,5 +620,31 @@
 		"playsGenerated": "New careers play generated squads.",
 		"playsDownloaded": "The league has no generated squads, so new careers play the downloaded ones.",
 		"inUse": "An existing career uses the downloaded squads, so they cannot be downloaded again."
+	},
+	"training": {
+		"title": "Training focus",
+		"focusLabel": "Focus",
+		"save": "Save",
+		"saved": "Saved",
+		"hint": "Shifts half of the season's development into the chosen group of attributes. It adds no points. AI coaches train balanced.",
+		"focus": {
+			"balanced": "Balanced",
+			"attack": "Attack",
+			"creativity": "Creativity",
+			"defense": "Defence",
+			"physical": "Physical",
+			"goalkeeping": "Goalkeeping"
+		}
+	},
+	"development": {
+		"title": "Squad development, season {season}",
+		"name": "Player",
+		"position": "Pos",
+		"age": "Age",
+		"rating": "Rating",
+		"apps": "Apps",
+		"overall": "Overall",
+		"changes": "Biggest changes",
+		"noRating": "–"
 	}
 }

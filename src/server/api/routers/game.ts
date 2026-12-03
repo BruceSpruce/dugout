@@ -17,6 +17,7 @@ import { AppError, appError } from "~/server/app-error";
 import { game, gameLineup } from "~/server/db/schema";
 import { loadPlayerGoal, loadPlayerGoals } from "~/server/game/coach-goals";
 import { loadRanking } from "~/server/game/coach-ranking";
+import { loadDevelopment } from "~/server/game/development";
 import { zonesFor } from "~/server/game/league-zones";
 import {
 	aiProposal,
@@ -473,6 +474,13 @@ export const gameRouter = createTRPCRouter({
 				});
 			return { ok: true as const };
 		}),
+
+	/** Development of the user's squad in one season from the history (empty when none). */
+	development: publicProcedure
+		.input(z.object({ gameId, seasonNo: id }))
+		.query(({ ctx, input }) =>
+			loadDevelopment(ctx.db, input.gameId, input.seasonNo),
+		),
 
 	/** The user's current training focus (TRAINING_FOCUS_IDS). */
 	training: publicProcedure

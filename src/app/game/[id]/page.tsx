@@ -8,6 +8,7 @@ import { leagueKeyOf } from "~/i18n/labels";
 import { api } from "~/trpc/server";
 import { BoardGoal } from "./_components/board-goal";
 import { CoachRankingTable } from "./_components/coach-ranking-table";
+import { DevelopmentPanel } from "./_components/development-panel";
 import { LeagueTable } from "./_components/league-table";
 import { LeagueTabs } from "./_components/league-tabs";
 import { PlayoffLadders } from "./_components/playoff-ladders";
@@ -70,6 +71,9 @@ export default async function GamePage({
 		screen.step >= SEASON_END_STEP
 			? await api.game.season({ gameId, seasonNo: screen.seasonNo })
 			: null;
+	const development = finished
+		? await api.game.development({ gameId, seasonNo: screen.seasonNo })
+		: [];
 	const live = await api.match.view({ gameId });
 	const t = await getTranslations("round");
 	const tc = await getTranslations("common");
@@ -202,6 +206,7 @@ export default async function GamePage({
 						seasonNo={finished.seasonNo}
 						userClubId={screen.clubId}
 					/>
+					<DevelopmentPanel rows={development} seasonNo={screen.seasonNo} />
 				</>
 			) : (
 				<section className="w-full max-w-3xl rounded-lg bg-white/10 p-4">
