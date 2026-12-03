@@ -2,6 +2,7 @@
 // user's league of the next season and the play-off ladders. Shared by the end-of-season screen
 // and the season summary. No state: renders on the server.
 
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 
 import { leagueKeyOf } from "~/i18n/labels";
@@ -16,12 +17,15 @@ export function SeasonOverview({
 	overview,
 	playoffs,
 	userClubId,
+	gameId,
 }: {
 	/** The finished season. */
 	seasonNo: number;
 	overview: Overview;
 	playoffs: SummaryPlayoff[];
 	userClubId: number;
+	/** Set = club names link to the club dashboard of this game. */
+	gameId?: number;
 }) {
 	const t = useTranslations("season.moves");
 	const th = useTranslations("history.move");
@@ -35,7 +39,16 @@ export function SeasonOverview({
 			className={c.clubId === userClubId ? "rounded bg-white/20 px-1" : ""}
 			key={c.clubId}
 		>
-			{c.name}
+			{gameId === undefined ? (
+				c.name
+			) : (
+				<Link
+					className="hover:underline"
+					href={`/game/${gameId}/klub/${c.clubId}`}
+				>
+					{c.name}
+				</Link>
+			)}
 			{suffix}
 		</span>
 	);
@@ -97,7 +110,11 @@ export function SeasonOverview({
 				))}
 			</section>
 			{playoffs.length > 0 ? (
-				<PlayoffLadders ladders={playoffs} userClubId={userClubId} />
+				<PlayoffLadders
+					gameId={gameId}
+					ladders={playoffs}
+					userClubId={userClubId}
+				/>
 			) : null}
 		</>
 	);

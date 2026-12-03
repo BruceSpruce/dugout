@@ -6,7 +6,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import type { Position } from "~/engine/attributes";
 import { POSITION_IDS } from "~/i18n/labels";
 import type { DevelopmentRow } from "~/server/game/development";
-import { ratingClass } from "../mecz/_components/rating";
+import { ratingClass } from "./rating";
 
 const isPosition = (x: string): x is Position =>
 	(POSITION_IDS as readonly string[]).includes(x);

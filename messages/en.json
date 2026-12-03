@@ -419,6 +419,56 @@
 			}
 		}
 	},
+	"club": {
+		"title": "Club",
+		"coach": "Coach:",
+		"tiles": {
+			"strength": "Strength",
+			"strengthRank": "Strength rank",
+			"position": "Table position",
+			"points": "Season points",
+			"rankOf": "{rank, number} / {clubs, number}"
+		},
+		"fixtures": {
+			"title": "Results and fixtures",
+			"none": "No matches this season.",
+			"step": "Step",
+			"venue": "Venue",
+			"opponent": "Opponent",
+			"score": "Score",
+			"home": "Home",
+			"away": "Away"
+		},
+		"squad": {
+			"title": "Squad",
+			"none": "No players.",
+			"position": "Pos.",
+			"name": "Player",
+			"apps": "Apps",
+			"minutes": "Min",
+			"goals": "Goals",
+			"assists": "Assists",
+			"rating": "Rating"
+		},
+		"leaders": {
+			"title": "Leaders",
+			"scorers": "Top scorers",
+			"assisters": "Top assisters",
+			"ratings": "Top ratings",
+			"none": "None."
+		},
+		"seasons": {
+			"title": "Season history",
+			"none": "No seasons.",
+			"season": "Season",
+			"league": "League",
+			"leagueTier": "{league} (tier {tier})",
+			"place": "Place",
+			"points": "Pts",
+			"move": "Move",
+			"coach": "Coach"
+		}
+	},
 	"match": {
 		"title": "Match",
 		"noMatch": "No match is in progress.",

@@ -2,6 +2,7 @@
 // status, the aggregate under each tie. Shared by the round screen, the end-of-season screen and
 // the season summary. No state: renders on the server.
 
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 
 import { leagueKeyOf } from "~/i18n/labels";
@@ -10,12 +11,32 @@ import type {
 	SummaryPlayoffMatch,
 } from "~/server/game/season-summary";
 
+function ClubName({
+	club,
+	gameId,
+}: {
+	club: { clubId: number; name: string };
+	gameId?: number;
+}) {
+	if (gameId === undefined) return <>{club.name}</>;
+	return (
+		<Link
+			className="hover:underline"
+			href={`/game/${gameId}/klub/${club.clubId}`}
+		>
+			{club.name}
+		</Link>
+	);
+}
+
 function MatchLine({
 	match,
 	userClubId,
+	gameId,
 }: {
 	match: SummaryPlayoffMatch;
 	userClubId: number;
+	gameId?: number;
 }) {
 	const t = useTranslations("round.playoffs");
 	const { home, away, result } = match;
@@ -32,11 +53,15 @@ function MatchLine({
 		<li
 			className={`grid grid-cols-[1fr_3.5rem_1fr] items-center gap-x-2 border-t border-white/10 px-1.5 py-1 ${own ? "bg-white/20" : ""}`}
 		>
-			<span className="text-right">{home.name}</span>
+			<span className="text-right">
+				<ClubName club={home} gameId={gameId} />
+			</span>
 			<span className="text-center font-bold tabular-nums">
 				{result ? `${result.homeGoals}:${result.awayGoals}` : "–"}
 			</span>
-			<span>{away.name}</span>
+			<span>
+				<ClubName club={away} gameId={gameId} />
+			</span>
 			{status ? (
 				<span className="col-span-3 text-center text-xs text-yellow-300">
 					{status}
@@ -49,9 +74,11 @@ function MatchLine({
 function Ladder({
 	ladder,
 	userClubId,
+	gameId,
 }: {
 	ladder: SummaryPlayoff;
 	userClubId: number;
+	gameId?: number;
 }) {
 	const t = useTranslations("round.playoffs");
 	const tl = useTranslations("career.league");
@@ -77,6 +104,7 @@ function Ladder({
 						<ul>
 							{tie.legs.map((m) => (
 								<MatchLine
+									gameId={gameId}
 									key={m.fixtureId}
 									match={m}
 									userClubId={userClubId}
@@ -107,7 +135,7 @@ function Ladder({
 			{final ? (
 				<>
 					<ul>
-						<MatchLine match={final} userClubId={userClubId} />
+						<MatchLine gameId={gameId} match={final} userClubId={userClubId} />
 					</ul>
 					{winner ? (
 						<p className="text-center font-bold">
@@ -125,16 +153,23 @@ function Ladder({
 export function PlayoffLadders({
 	ladders,
 	userClubId,
+	gameId,
 }: {
 	ladders: SummaryPlayoff[];
 	userClubId: number;
+	gameId?: number;
 }) {
 	const t = useTranslations("round.playoffs");
 	return (
 		<section className="flex w-full max-w-3xl flex-col gap-3">
 			<h2 className="text-xl font-bold">{t("title")}</h2>
 			{ladders.map((l) => (
-				<Ladder key={l.leagueApiId} ladder={l} userClubId={userClubId} />
+				<Ladder
+					gameId={gameId}
+					key={l.leagueApiId}
+					ladder={l}
+					userClubId={userClubId}
+				/>
 			))}
 		</section>
 	);

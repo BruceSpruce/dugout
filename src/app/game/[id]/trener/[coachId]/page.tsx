@@ -18,7 +18,7 @@ import {
 	effectFormat,
 	roundPoints,
 } from "../../_components/points-format";
-import { ratingClass } from "../../mecz/_components/rating";
+import { ratingClass } from "../../_components/rating";
 
 export const dynamic = "force-dynamic";
 
@@ -132,7 +132,12 @@ export default async function CoachDashboardPage({
 						name={status.club.name}
 						size={28}
 					/>
-					<span>{status.club.name}</span>
+					<Link
+						className="hover:underline"
+						href={`/game/${id}/klub/${status.club.id}`}
+					>
+						{status.club.name}
+					</Link>
 				</p>
 				{status.league ? (
 					<p className="text-green-100">

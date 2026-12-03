@@ -171,7 +171,14 @@ export default async function HistoryPage({
 											key={r.clubId}
 										>
 											<td className="py-1 pr-2">{i + 1}</td>
-											<td className="py-1 pr-2">{r.name}</td>
+											<td className="py-1 pr-2">
+												<Link
+													className="hover:underline"
+													href={`/game/${gameId}/klub/${r.clubId}`}
+												>
+													{r.name}
+												</Link>
+											</td>
 											<td className="py-1 pr-2 text-right">{r.seasons}</td>
 											<td className="py-1 pr-2 text-right">{r.titles}</td>
 											<td className="py-1 pr-2 text-right">{r.played}</td>

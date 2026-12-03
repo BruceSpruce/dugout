@@ -104,6 +104,7 @@ export default async function SeasonSummaryPage({
 			<section className="w-full max-w-3xl">
 				<h2 className="mb-2 text-xl font-bold">{t("finalTable")}</h2>
 				<LeagueTable
+					gameId={gameId}
 					standings={data.standings}
 					userClubId={userClubId}
 					zones={data.zones}
@@ -122,6 +123,7 @@ export default async function SeasonSummaryPage({
 			</section>
 
 			<SeasonOverview
+				gameId={gameId}
 				overview={data.overview}
 				playoffs={data.playoffs}
 				seasonNo={data.seasonNo}

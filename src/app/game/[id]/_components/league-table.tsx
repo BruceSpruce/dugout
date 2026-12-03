@@ -3,6 +3,7 @@
 // League table in the flashscore layout. All tabs and filters arrive in the props
 // (buildStandings), so switching is local state only, without extra requests.
 
+import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
 
@@ -50,6 +51,8 @@ type LeagueTableProps = {
 	zones: (ZoneKind | null)[];
 	/** Highlighted club; null = none (another league than the user's). */
 	userClubId: number | null;
+	/** Set = club names link to the club dashboard of this game. */
+	gameId?: number;
 } & (
 	| { variant?: "full"; standings: Standings }
 	/** Live match: the overall table only, without tabs and form. */
@@ -184,7 +187,7 @@ export function LeagueTable(props: LeagueTableProps) {
 										/>
 									</td>
 									<td className={`px-1.5 py-1 ${frame(r.clubId, "middle")}`}>
-										<Club row={r} />
+										<Club gameId={props.gameId} row={r} />
 									</td>
 									<td className={`${cell} ${frame(r.clubId, "middle")}`}>
 										{r.played}
@@ -255,7 +258,7 @@ export function LeagueTable(props: LeagueTableProps) {
 									<tr className={rowClass(r.clubId)} key={r.clubId}>
 										<td className="px-1.5 py-1">{i + 1}.</td>
 										<td className="px-1.5 py-1">
-											{c ? <Club row={c} /> : null}
+											{c ? <Club gameId={props.gameId} row={c} /> : null}
 										</td>
 										<td className={cell}>{r.played}</td>
 										<td className={cell}>{r.over}</td>
@@ -299,7 +302,7 @@ export function LeagueTable(props: LeagueTableProps) {
 									<tr className={rowClass(r.clubId)} key={r.clubId}>
 										<td className="px-1.5 py-1">{i + 1}.</td>
 										<td className="px-1.5 py-1">
-											{c ? <Club row={c} /> : null}
+											{c ? <Club gameId={props.gameId} row={c} /> : null}
 										</td>
 										<td className={cell}>{r.played}</td>
 										{HTFT_COMBOS.map((k) => (
@@ -341,7 +344,7 @@ export function LeagueTable(props: LeagueTableProps) {
 											<td className="px-1.5 py-1">{s.rank}.</td>
 											<td className="px-1.5 py-1">{s.name}</td>
 											<td className="px-1.5 py-1">
-												{c ? <Club row={c} /> : null}
+												{c ? <Club gameId={props.gameId} row={c} /> : null}
 											</td>
 											<td className={`${cell} font-bold`}>{s.goals}</td>
 										</tr>
@@ -396,7 +399,7 @@ function Position({
 	);
 }
 
-function Club({ row }: { row: StandingRow }) {
+function Club({ row, gameId }: { row: StandingRow; gameId?: number }) {
 	return (
 		<span className="flex items-center gap-2">
 			<ClubBadge
@@ -405,7 +408,16 @@ function Club({ row }: { row: StandingRow }) {
 				logoUrl={row.logoUrl}
 				name={row.name}
 			/>
-			<span className="truncate">{row.name}</span>
+			{gameId === undefined ? (
+				<span className="truncate">{row.name}</span>
+			) : (
+				<Link
+					className="truncate hover:underline"
+					href={`/game/${gameId}/klub/${row.clubId}`}
+				>
+					{row.name}
+				</Link>
+			)}
 		</span>
 	);
 }

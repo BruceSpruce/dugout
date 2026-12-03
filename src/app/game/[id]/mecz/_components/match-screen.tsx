@@ -12,7 +12,8 @@ import { isStyle, STYLE_IDS } from "~/i18n/labels";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { LeagueTable } from "../../_components/league-table";
 import { deltaClass, deltaFormat } from "../../_components/points-format";
-import { barShares, bestRating, ratingClass } from "./rating";
+import { ratingClass } from "../../_components/rating";
+import { barShares, bestRating } from "./rating";
 import { revealedEvents, shootoutReveal } from "./shootout";
 
 type MatchView = NonNullable<RouterOutputs["match"]["view"]>;

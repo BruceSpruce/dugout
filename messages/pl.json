@@ -419,6 +419,56 @@
 			}
 		}
 	},
+	"club": {
+		"title": "Klub",
+		"coach": "Trener:",
+		"tiles": {
+			"strength": "Siła",
+			"strengthRank": "Miejsce siły",
+			"position": "Miejsce w tabeli",
+			"points": "Punkty w sezonie",
+			"rankOf": "{rank, number} / {clubs, number}"
+		},
+		"fixtures": {
+			"title": "Wyniki i terminarz",
+			"none": "Brak meczów w tym sezonie.",
+			"step": "Krok",
+			"venue": "Miejsce",
+			"opponent": "Rywal",
+			"score": "Wynik",
+			"home": "Dom",
+			"away": "Wyjazd"
+		},
+		"squad": {
+			"title": "Kadra",
+			"none": "Brak piłkarzy.",
+			"position": "Poz.",
+			"name": "Piłkarz",
+			"apps": "Wyst.",
+			"minutes": "Min.",
+			"goals": "Gole",
+			"assists": "Asysty",
+			"rating": "Ocena"
+		},
+		"leaders": {
+			"title": "Liderzy",
+			"scorers": "Strzelcy",
+			"assisters": "Asystenci",
+			"ratings": "Oceny",
+			"none": "Brak."
+		},
+		"seasons": {
+			"title": "Historia sezonów",
+			"none": "Brak sezonów.",
+			"season": "Sezon",
+			"league": "Liga",
+			"leagueTier": "{league} (poziom {tier})",
+			"place": "Miejsce",
+			"points": "Pkt",
+			"move": "Ruch",
+			"coach": "Trener"
+		}
+	},
 	"match": {
 		"title": "Mecz",
 		"noMatch": "Żaden mecz nie trwa.",

@@ -113,7 +113,12 @@ export function CoachRankingTable({
 											logoUrl={r.clubLogoUrl}
 											name={r.clubName}
 										/>
-										<span className="truncate">{r.clubName}</span>
+										<Link
+											className="truncate hover:underline"
+											href={`/game/${gameId}/klub/${r.clubId}`}
+										>
+											{r.clubName}
+										</Link>
 									</span>
 								</td>
 								{tierColumn ? (

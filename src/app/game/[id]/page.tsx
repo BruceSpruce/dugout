@@ -201,6 +201,7 @@ export default async function GamePage({
 						</Link>
 					</div>
 					<SeasonOverview
+						gameId={gameId}
 						overview={finished.overview}
 						playoffs={finished.playoffs}
 						seasonNo={finished.seasonNo}
@@ -243,7 +244,11 @@ export default async function GamePage({
 			)}
 
 			{playoffs ? (
-				<PlayoffLadders ladders={playoffs.ladders} userClubId={screen.clubId} />
+				<PlayoffLadders
+					gameId={gameId}
+					ladders={playoffs.ladders}
+					userClubId={screen.clubId}
+				/>
 			) : null}
 
 			{ranking ? (
@@ -264,6 +269,7 @@ export default async function GamePage({
 				</h2>
 				<LeagueTabs label={t("leagues")} tabs={tabs} />
 				<LeagueTable
+					gameId={gameId}
 					key={screen.league.competitionSeasonId}
 					standings={screen.standings}
 					userClubId={screen.highlightClubId}
