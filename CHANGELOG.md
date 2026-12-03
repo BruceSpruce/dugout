@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Career start with a random League Two club or any club of tiers 1-4 in a four-league English world plus two generated pool groups.
 - Manager ranking with coach points weighted by league level.
 - Board objective for every season, with a review at the end.
-- Play-offs, promotions and relegations (League Two and the pool), and following seasons.
+- Promotions, relegations and play-offs between all tiers, including the pool, and following seasons.
 - Player development once per season (age, ratings, club coach) and a training focus.
 - Minute-by-minute match engine with player ratings from 6.0 to 10, live commentary, substitutions, tactics and penalty shootouts.
 - Dashboards for the coach, the club and the player.
