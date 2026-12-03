@@ -965,13 +965,25 @@ export type MatchView = {
 const round1 = (x: number) => Math.round(x * 10) / 10;
 
 /** The statistics of side `own` against `other`; possession is the share of the passes. */
+/**
+ * Possession % of both sides from their share of the passes: home rounded, away the rest, so the
+ * two always sum to 100 (50/50 without passes).
+ */
+export function possessionShares(
+	homePasses: number,
+	awayPasses: number,
+): { home: number; away: number } {
+	const passes = homePasses + awayPasses;
+	const home = passes > 0 ? Math.round((100 * homePasses) / passes) : 50;
+	return { home, away: 100 - home };
+}
+
 function sideStats(
 	own: PlayerMatchStats,
-	other: PlayerMatchStats,
+	possession: number,
 ): MatchViewSideStats {
-	const passes = own.passes + other.passes;
 	return {
-		possession: passes > 0 ? Math.round((100 * own.passes) / passes) : 50,
+		possession,
 		shots: own.shots,
 		shotsOn: own.shotsOn,
 		keyPasses: own.keyPasses,
@@ -1083,7 +1095,7 @@ export function matchView(
 			}),
 			stats: sideStats(
 				live.stats[s],
-				live.stats[s === "home" ? "away" : "home"],
+				possessionShares(live.stats.home.passes, live.stats.away.passes)[s],
 			),
 			vacancies: v.vacancies,
 			lambda: Math.round(v.lambda * 100) / 100,

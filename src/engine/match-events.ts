@@ -688,7 +688,8 @@ const draws = new Float64Array(2 * DRAWS);
  * compared with the own eleven, so the team's strength (already in λ) counts once. The goalkeeper's
  * shot stopping is in λ too. Counters are added to the slots' `stats`; the goals are returned as
  * events, the caller keeps the score. `rng` is the minute's own stream; the draws that decide the
- * goals come first and in a fixed order, so a change without effect on λ keeps the goals.
+ * goals come first and in a fixed order, so a change never shifts the other draws of the minute
+ * (the scorer and his chance still depend on who is on the pitch).
  */
 export function playMinute(
 	rng: Rng,

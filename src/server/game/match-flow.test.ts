@@ -25,6 +25,7 @@ import {
 	nextPosition,
 	numberGoals,
 	playStage,
+	possessionShares,
 	previewFinish,
 	type RoundAppearance,
 	STORED_STAT_KEYS,
@@ -1964,5 +1965,17 @@ describe("transitionInputOf (season-transition p5)", () => {
 		if (second?.result) second.result.penalties = { home: 3, away: 5 };
 		expect(finalMatchOf(played)).toEqual({ round: 3, home: 3, away: 5 });
 		expect(() => finalMatchOf(played.slice(0, 2))).toThrow();
+	});
+});
+
+describe("possessionShares", () => {
+	it("suma zawsze 100, takze przy udziale x,5 (404:396); bez podan 50/50", () => {
+		expect(possessionShares(404, 396)).toEqual({ home: 51, away: 49 });
+		expect(possessionShares(396, 404)).toEqual({ home: 50, away: 50 });
+		expect(possessionShares(0, 0)).toEqual({ home: 50, away: 50 });
+		for (let h = 0; h <= 900; h += 7) {
+			const p = possessionShares(h, 900 - h);
+			expect(p.home + p.away).toBe(100);
+		}
 	});
 });
