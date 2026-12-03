@@ -6,8 +6,8 @@
 // evaluation of the goals, the bonuses, points and ranks after the final and prints the outcomes
 // per tier, then starts season 2 and plays some of its steps. Prints per step ms and queries,
 // matches and player states written; then sum, median and max, consistency checks of the world, of
-// the season transition, of the appearances (the first step write is also replayed and rolled back)
-// and of the coach points, and the ranking's top 5 with the human's place. Prints ms and queries of
+// the season transition, of the appearances (the first step write is also replayed and rolled back),
+// of their statistics, ratings and the goals' assists, and of the coach points, and the ranking's top 5 with the human's place. Prints ms and queries of
 // the career creation and of the season start. Deletes the career at the end unless --keep.
 //
 // Run:   npm run career:smoke -- [--steps 46] [--season2-steps 3] [--club <club id>] [--seed 1] [--keep]
@@ -790,6 +790,114 @@ async function checkAppearances(db: DbOrTx, check: Check, gameId: number) {
 	);
 }
 
+/**
+ * Statistics and ratings of the appearance ledger (match-simulation p4) against the results and
+ * goals of every season of the game: every row has its statistics, the players' goals add up to
+ * the score, a side's minutes stay within 11 x the match length (equal without a red card, an
+ * injury or an empty slot, which in the smoke's AI lineups leaves fewer than 11 rows), ratings in
+ * 3.0-10.0 and, in matches without extra time, null exactly below 10 minutes; an assist comes
+ * from a team-mate of the scorer who played and is counted in his statistics.
+ */
+async function checkMatchStats(db: DbOrTx, check: Check, gameId: number) {
+	const [rows] = await db.execute<{
+		rows: number;
+		no_stats: number;
+		rated: number;
+		out_of_range: number;
+		null_wrong: number;
+		avg: number | null;
+	}>(
+		sql`select count(*)::int as rows,
+				count(*) filter (where a.goals is null or a.passes is null or a.conceded is null)::int as no_stats,
+				count(a.rating)::int as rated,
+				count(*) filter (where a.rating not between 30 and 100)::int as out_of_range,
+				count(*) filter (where not r.extra_time
+					and (a.rating is null) <> (a.minutes < 10))::int as null_wrong,
+				(avg(a.rating) / 10)::float8 as avg
+			from dugout_game_player_match a
+			join dugout_game_result r on r.game_id = a.game_id and r.season_no = a.season_no
+				and r.fixture_id = a.fixture_id
+			where a.game_id = ${gameId}`,
+	);
+	check(
+		rows !== undefined && rows.rows > 0 && rows.no_stats === 0,
+		`match stats: ${rows?.no_stats ?? "?"} of ${rows?.rows ?? 0} appearances without statistics`,
+	);
+	check(
+		rows?.out_of_range === 0 && rows.null_wrong === 0,
+		`ratings: ${rows?.rated ?? 0} rated (mean ${rows?.avg === null || rows?.avg === undefined ? "-" : Number(rows.avg).toFixed(2)}), ${rows?.out_of_range ?? "?"} outside 3.0-10.0, ${rows?.null_wrong ?? "?"} without extra time where null <> below 10 minutes`,
+	);
+	const [sides] = await db.execute<{
+		sides: number;
+		goals_wrong: number;
+		assists_wrong: number;
+		over: number;
+		short: number;
+	}>(
+		sql`select count(*)::int as sides,
+				count(*) filter (where coalesce(a.goals, -1) <> x.goals)::int as goals_wrong,
+				count(*) filter (where coalesce(a.assists, -1) <> coalesce(g.assisted, 0))::int as assists_wrong,
+				count(*) filter (where a.minutes > 11 * x.len)::int as over,
+				count(*) filter (where a.minutes <> 11 * x.len and not a.red and not a.injured
+					and a.n >= 11)::int as short
+			from dugout_game_result r
+			join dugout_fixture f on f.id = r.fixture_id
+			cross join lateral (values
+				('home', f.home_club_id, r.home_goals, case when r.extra_time then 120 else 90 end),
+				('away', f.away_club_id, r.away_goals, case when r.extra_time then 120 else 90 end)
+			) as x(side, club_id, goals, len)
+			left join (
+				select season_no, fixture_id, club_id, count(*)::int as n,
+					sum(goals)::int as goals, sum(assists)::int as assists,
+					sum(minutes)::int as minutes, bool_or(red is not null) as red,
+					bool_or(injured > 0) as injured
+				from dugout_game_player_match where game_id = ${gameId}
+				group by season_no, fixture_id, club_id
+			) a on a.season_no = r.season_no and a.fixture_id = r.fixture_id
+				and a.club_id = x.club_id
+			left join (
+				select season_no, fixture_id, side, count(assist_player_id)::int as assisted
+				from dugout_game_goal where game_id = ${gameId}
+				group by season_no, fixture_id, side
+			) g on g.season_no = r.season_no and g.fixture_id = r.fixture_id and g.side = x.side
+			where r.game_id = ${gameId}`,
+	);
+	check(
+		sides !== undefined &&
+			sides.sides > 0 &&
+			sides.goals_wrong === 0 &&
+			sides.assists_wrong === 0,
+		`match stats per side: ${sides?.goals_wrong ?? "?"} of ${sides?.sides ?? 0} sides where the players' goals <> the score, ${sides?.assists_wrong ?? "?"} where their assists <> the assisted goals`,
+	);
+	check(
+		sides?.over === 0 && sides.short === 0,
+		`side minutes: ${sides?.over ?? "?"} sides above 11 x 90 (120 with extra time), ${sides?.short ?? "?"} below it without a red card, an injury or an empty slot`,
+	);
+	const [goals] = await db.execute<{
+		goals: number;
+		assisted: number;
+		penalties: number;
+		wrong: number;
+	}>(
+		sql`select count(*)::int as goals, count(g.assist_player_id)::int as assisted,
+				count(*) filter (where g.penalty)::int as penalties,
+				count(*) filter (where g.assist_player_id is not null and (
+					g.assist_player_id = g.player_id or g.penalty or not exists (
+						select 1 from dugout_game_player_match a
+						where a.game_id = g.game_id and a.season_no = g.season_no
+							and a.fixture_id = g.fixture_id and a.player_id = g.assist_player_id
+							and a.club_id = case g.side when 'home' then f.home_club_id else f.away_club_id end
+					)))::int as wrong
+			from dugout_game_goal g
+			join dugout_fixture f on f.id = g.fixture_id
+			where g.game_id = ${gameId}`,
+	);
+	check(
+		goals !== undefined && goals.goals > 0 && goals.wrong === 0,
+		`assists: ${goals?.assisted ?? 0} of ${goals?.goals ?? 0} goals (${goals?.penalties ?? 0} penalties), ${goals?.wrong ?? "?"} from the scorer, on a penalty or not from a team-mate who played`,
+	);
+}
+
 /** Counts that a repeated startSeason must not change. */
 async function worldCounts(db: DbOrTx, gameId: number): Promise<string> {
 	const [r] = await db.execute<{
@@ -1144,6 +1252,7 @@ async function main(): Promise<number> {
 		);
 		console.log(`player states of the game: ${states?.n ?? 0}`);
 		await checkAppearances(db, check, id);
+		await checkMatchStats(db, check, id);
 		// Coach points: the ledger, the sums, zero-sum matches, ranks and the human's start.
 		const [ledger] = await db.execute<{ rows: number; results: number }>(
 			sql`select

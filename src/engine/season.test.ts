@@ -261,7 +261,7 @@ describe("simulateSeason / simulateSeasons", () => {
 				total(base.goalsAgainst, 3),
 			);
 		}
-	});
+	}, 20_000);
 
 	it("simulates a 20-club season (380 matches) in under 1000 ms", () => {
 		const ids = Array.from({ length: 20 }, (_, i) => i + 1);

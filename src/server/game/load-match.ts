@@ -1,6 +1,6 @@
 // DB layer for the round flow: thin SQL, the logic lives in match-flow.ts.
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 
 import { EXTRA_TIME_END, FULL_TIME } from "~/engine/live-match";
 import {
@@ -379,8 +379,12 @@ export async function claimFinish(
 }
 
 const STATE_CHUNK = 1000;
-// About 1.5 thousand appearances per world step; 10 parameters per row.
-const APPEARANCE_CHUNK = 1000;
+// About 1.5 thousand appearances per world step; at most one parameter per column of a row (31:
+// 10 + 20 statistics + rating), within Postgres' 65,535 bind parameters per statement.
+const APPEARANCE_CHUNK = Math.min(
+	1000,
+	Math.floor(65_535 / Object.keys(getTableColumns(gamePlayerMatch)).length),
+);
 
 /**
  * Writes a step (of a live row or of playStage): results, goals and appearances of every match of

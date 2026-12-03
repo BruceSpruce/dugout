@@ -25,6 +25,7 @@ import {
 } from "~/engine/live-match";
 import {
 	type Appearance,
+	type BackgroundAppearance,
 	type BackgroundMatch,
 	type OwnLineup,
 	type PreparedRound,
@@ -33,6 +34,7 @@ import {
 	simulateBackgroundStep,
 } from "~/engine/live-round";
 import { type MatchModel, neutralModel, type Ratings } from "~/engine/match";
+import type { MatchStatKey, PlayerMatchStats } from "~/engine/match-events";
 import type { PlayerState, RedCard } from "~/engine/player-state";
 import { createRng } from "~/engine/rng";
 import type { FormationId, Role, Style, Tactic } from "~/engine/tactics";
@@ -87,13 +89,83 @@ export type StoredBackgroundMatch = {
 	/** Kickoff ratings of both elevens; missing in rows started before the coach points. */
 	ratings?: { home: Ratings; away: Ratings };
 	/** `playerId` missing in rows written before scorers were stored (= unknown scorer). */
-	goals: { minute: number; side: Side; playerId?: number | null }[];
+	goals: StoredGoal[];
+};
+
+/**
+ * A goal as a row stores it. `assistPlayerId` and `penalty` are missing in rows written before
+ * they were stored (= no assist, not a penalty).
+ */
+export type StoredGoal = {
+	minute: number;
+	side: Side;
+	playerId?: number | null;
+	assistPlayerId?: number | null;
+	penalty?: boolean;
 };
 
 /** Red card codes of a stored appearance: the index in this list. */
 const RED_CODES: readonly RedCard[] = ["none", "straight", "second-yellow"];
 
-/** An appearance as the row stores it (compact: a row holds thousands of them). */
+/**
+ * The match statistics written to game_player_match, in the order a stored appearance keeps them
+ * (append only: stored rows depend on it). The cards of PlayerMatchStats are left out: the
+ * appearance has them (yellow, red).
+ */
+export const STORED_STAT_KEYS = [
+	"goals",
+	"assists",
+	"shots",
+	"shotsOn",
+	"keyPasses",
+	"passes",
+	"passesOk",
+	"tackles",
+	"interceptions",
+	"blocks",
+	"duels",
+	"duelsWon",
+	"dribbles",
+	"dribblesOk",
+	"fouls",
+	"fouled",
+	"saves",
+	"conceded",
+	"errors",
+	"penaltiesMissed",
+] as const satisfies readonly MatchStatKey[];
+
+export type StoredStatKey = (typeof STORED_STAT_KEYS)[number];
+
+/** Statistics columns of an appearance; null = not stored (rows written before they were). */
+export type AppearanceStats = Record<StoredStatKey, number | null>;
+
+/** The statistics columns of an engine outcome. */
+export function statColumns(stats: PlayerMatchStats): AppearanceStats {
+	const out = {} as AppearanceStats;
+	for (const key of STORED_STAT_KEYS) out[key] = stats[key];
+	return out;
+}
+
+/** The statistics columns of a stored appearance's `stats`; every one null when missing. */
+function storedStatColumns(stats: number[] | undefined): AppearanceStats {
+	const out = {} as AppearanceStats;
+	STORED_STAT_KEYS.forEach((key, i) => {
+		out[key] = stats?.[i] ?? null;
+	});
+	return out;
+}
+
+/** A match rating (3.0-10.0, one decimal) in tenths as game_player_match stores it. */
+export const ratingTenths = (
+	rating: number | null | undefined,
+): number | null =>
+	rating === null || rating === undefined ? null : Math.round(rating * 10);
+
+/**
+ * An appearance as the row stores it (compact: a row holds thousands of them). `rating` (tenths)
+ * and `stats` (STORED_STAT_KEYS order) are missing in rows written before they were stored.
+ */
 export type StoredAppearance = [
 	playerId: number,
 	minutes: number,
@@ -101,6 +173,9 @@ export type StoredAppearance = [
 	/** Index in RED_CODES. */
 	red: number,
 	injured: number,
+	/** Match rating in tenths; null below 10 minutes of the 90. */
+	rating?: number | null,
+	stats?: number[],
 ];
 
 /** Appearances of the background matches by fixture id. */
@@ -109,13 +184,19 @@ export type StoredAppearances = Record<
 	{ home: StoredAppearance[]; away: StoredAppearance[] }
 >;
 
-/** A player on the pitch in a match of a finished round, as written to game_player_match. */
-export type RoundAppearance = Appearance & {
-	fixtureId: number;
-	clubId: number;
-	/** World step the match was played in. */
-	step: number;
-};
+/**
+ * A player on the pitch in a match of a finished round, as written to game_player_match (flat: the
+ * insert spreads it, every key a column).
+ */
+export type RoundAppearance = Appearance &
+	AppearanceStats & {
+		fixtureId: number;
+		clubId: number;
+		/** World step the match was played in. */
+		step: number;
+		/** Match rating in tenths (30-100); null below 10 minutes of the 90 or not stored. */
+		rating: number | null;
+	};
 
 /** A goal of a finished round as written to game_goal. */
 export type RoundGoal = {
@@ -125,12 +206,18 @@ export type RoundGoal = {
 	minute: number;
 	side: Side;
 	playerId: number | null;
+	assistPlayerId: number | null;
+	/** From an in-match penalty (not the shootout). */
+	penalty: boolean;
 };
 
-/** Numbers the goals of one match: by minute, home before away in the same minute. */
+/**
+ * Numbers the goals of one match: by minute, home before away in the same minute. A missing scorer
+ * or assistant is null, a missing penalty flag false.
+ */
 export function numberGoals(
 	fixtureId: number,
-	goals: { minute: number; side: Side; playerId?: number | null }[],
+	goals: StoredGoal[],
 ): RoundGoal[] {
 	return [...goals]
 		.sort(
@@ -144,6 +231,8 @@ export function numberGoals(
 			minute: g.minute,
 			side: g.side,
 			playerId: g.playerId ?? null,
+			assistPlayerId: g.assistPlayerId ?? null,
+			penalty: g.penalty === true,
 		}));
 }
 
@@ -297,12 +386,17 @@ function storedMatch(
 	};
 }
 
-const storedAppearance = (a: Appearance): StoredAppearance => [
+const storedAppearance = (
+	a: BackgroundAppearance,
+	rating: number | null | undefined,
+): StoredAppearance => [
 	a.playerId,
 	a.minutes,
 	a.yellow ? 1 : 0,
 	RED_CODES.indexOf(a.red),
 	a.injured,
+	ratingTenths(rating),
+	STORED_STAT_KEYS.map((key) => a.stats[key]),
 ];
 
 /** The matches of world step `step` and their appearances as the row stores them. */
@@ -313,13 +407,17 @@ function storedStep(
 	return {
 		matches: played.map((b) => storedMatch(step, b)),
 		appearances: Object.fromEntries(
-			played.map((b) => [
-				b.fixture.fixtureId,
-				{
-					home: b.appearances.home.map(storedAppearance),
-					away: b.appearances.away.map(storedAppearance),
-				},
-			]),
+			played.map((b) => {
+				const stored = (a: BackgroundAppearance) =>
+					storedAppearance(a, b.playerRatings[a.playerId]);
+				return [
+					b.fixture.fixtureId,
+					{
+						home: b.appearances.home.map(stored),
+						away: b.appearances.away.map(stored),
+					},
+				];
+			}),
 		),
 	};
 }
@@ -1149,7 +1247,15 @@ function backgroundAppearances({
 		}
 		const of = (clubId: number, list: StoredAppearance[]) =>
 			list.map(
-				([playerId, minutes, yellow, red, injured]): RoundAppearance => ({
+				([
+					playerId,
+					minutes,
+					yellow,
+					red,
+					injured,
+					rating,
+					stats,
+				]): RoundAppearance => ({
 					fixtureId: m.fixtureId,
 					playerId,
 					clubId,
@@ -1158,6 +1264,8 @@ function backgroundAppearances({
 					yellow: yellow === 1,
 					red: RED_CODES[red] ?? "none",
 					injured,
+					...storedStatColumns(stats),
+					rating: rating ?? null,
 				}),
 			);
 		return [...of(m.homeClubId, sides.home), ...of(m.awayClubId, sides.away)];
@@ -1238,7 +1346,15 @@ export function finishRound(row: LiveMatchRow): FlowResult<RoundFinish> {
 				row.fixtureId,
 				live.events.flatMap((e) =>
 					e.kind === "goal" && e.side
-						? [{ minute: e.minute, side: e.side, playerId: e.playerId }]
+						? [
+								{
+									minute: e.minute,
+									side: e.side,
+									playerId: e.playerId,
+									assistPlayerId: e.assistPlayerId ?? null,
+									penalty: e.penalty === true,
+								},
+							]
 						: [],
 				),
 			),
@@ -1255,6 +1371,8 @@ export function finishRound(row: LiveMatchRow): FlowResult<RoundFinish> {
 				yellow: p.yellow,
 				red: p.red,
 				injured: p.injured,
+				...statColumns(p.stats),
+				rating: ratingTenths(p.rating),
 			})),
 			...backgroundAppearances(row.background),
 		],

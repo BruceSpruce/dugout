@@ -27,8 +27,11 @@ import {
 	playStage,
 	previewFinish,
 	type RoundAppearance,
+	STORED_STAT_KEYS,
 	type StartInput,
+	type StoredAppearance,
 	startRound,
+	statColumns,
 } from "./match-flow";
 import { deltaOfClub, pointsInputOf } from "./ranking";
 import {
@@ -686,13 +689,13 @@ describe("wystepy (board-objective p2)", () => {
 			if (!r.ok) throw new Error(r.error.code);
 			const own = r.appearances.filter((a) => a.fixtureId === row.fixtureId);
 			expect(own).toEqual(
-				full.outcome?.players.map(
-					({ state: _state, stats: _stats, rating: _rating, ...p }) => ({
-						...p,
-						fixtureId: row.fixtureId,
-						step: row.round,
-					}),
-				),
+				full.outcome?.players.map(({ state: _state, stats, rating, ...p }) => ({
+					...p,
+					...statColumns(stats),
+					rating: rating === null ? null : Math.round(rating * 10),
+					fixtureId: row.fixtureId,
+					step: row.round,
+				})),
 			);
 			for (const clubId of [OWN, 2]) {
 				expect(minutesOf(own.filter((a) => a.clubId === clubId))).toBe(11 * 90);
@@ -764,6 +767,7 @@ describe("wystepy (board-objective p2)", () => {
 
 describe("numberGoals", () => {
 	it("po minucie, w tej samej minucie gospodarze pierwsi; brak playerId = null", () => {
+		const plain = { assistPlayerId: null, penalty: false };
 		expect(
 			numberGoals(7, [
 				{ minute: 30, side: "away", playerId: 5 },
@@ -771,10 +775,191 @@ describe("numberGoals", () => {
 				{ minute: 30, side: "home", playerId: 3 },
 			]),
 		).toEqual([
-			{ fixtureId: 7, seq: 1, minute: 12, side: "home", playerId: null },
-			{ fixtureId: 7, seq: 2, minute: 30, side: "home", playerId: 3 },
-			{ fixtureId: 7, seq: 3, minute: 30, side: "away", playerId: 5 },
+			{
+				fixtureId: 7,
+				seq: 1,
+				minute: 12,
+				side: "home",
+				playerId: null,
+				...plain,
+			},
+			{ fixtureId: 7, seq: 2, minute: 30, side: "home", playerId: 3, ...plain },
+			{ fixtureId: 7, seq: 3, minute: 30, side: "away", playerId: 5, ...plain },
 		]);
+	});
+
+	it("asysta i karny przechodza do wiersza; brak pol (stary zapis) = bez asysty, nie karny", () => {
+		expect(
+			numberGoals(7, [
+				{ minute: 80, side: "away", playerId: 5, penalty: true },
+				{ minute: 20, side: "home", playerId: 3, assistPlayerId: 4 },
+				{ minute: 50, side: "home", playerId: 3, assistPlayerId: null },
+			]),
+		).toEqual([
+			{
+				fixtureId: 7,
+				seq: 1,
+				minute: 20,
+				side: "home",
+				playerId: 3,
+				assistPlayerId: 4,
+				penalty: false,
+			},
+			{
+				fixtureId: 7,
+				seq: 2,
+				minute: 50,
+				side: "home",
+				playerId: 3,
+				assistPlayerId: null,
+				penalty: false,
+			},
+			{
+				fixtureId: 7,
+				seq: 3,
+				minute: 80,
+				side: "away",
+				playerId: 5,
+				assistPlayerId: null,
+				penalty: true,
+			},
+		]);
+	});
+});
+
+describe("statystyki i oceny w wystepach (match-simulation p4)", () => {
+	const goalsOf = (list: RoundAppearance[]) =>
+		list.reduce((n, a) => n + (a.goals ?? 0), 0);
+
+	it("tlo: krotka przez JSON wiersza do kolumn, gole graczy = wynik; mecz gracza: statystyki, oceny, asysty i karne", () => {
+		const w = world();
+		const row = atMinute(started(baseInput(w)), 90);
+		const stored = JSON.parse(JSON.stringify(row)) as LiveMatchRow;
+		const r = finishRound(stored);
+		if (!r.ok) throw new Error(r.error.code);
+		for (const m of stored.background.matches) {
+			const sides = stored.background.appearances[m.fixtureId];
+			if (!sides) throw new Error(`no appearances of ${m.fixtureId}`);
+			const rows = r.appearances.filter((a) => a.fixtureId === m.fixtureId);
+			for (const [side, clubId, goals] of [
+				["home", m.homeClubId, m.homeGoals],
+				["away", m.awayClubId, m.awayGoals],
+			] as const) {
+				const tuples = sides[side];
+				const list = rows.filter((a) => a.clubId === clubId);
+				expect(list.map((a) => a.playerId)).toEqual(tuples.map((t) => t[0]));
+				for (const [i, t] of tuples.entries()) {
+					const a = list[i];
+					expect(t).toHaveLength(7);
+					expect(t[6]).toHaveLength(STORED_STAT_KEYS.length);
+					expect(a?.rating).toBe(t[5]);
+					for (const [k, key] of STORED_STAT_KEYS.entries()) {
+						expect(a?.[key]).toBe(t[6]?.[k]);
+					}
+				}
+				expect(goalsOf(list)).toBe(goals);
+			}
+			for (const a of rows) {
+				if (a.rating === null) continue;
+				expect(Number.isInteger(a.rating)).toBe(true);
+				expect(a.rating).toBeGreaterThanOrEqual(30);
+				expect(a.rating).toBeLessThanOrEqual(100);
+			}
+		}
+		const live = playLive(row.setup, row.seed, row.changes, 90);
+		const own = r.appearances.filter((a) => a.fixtureId === row.fixtureId);
+		expect(own.every((a) => STORED_STAT_KEYS.every((k) => a[k] !== null))).toBe(
+			true,
+		);
+		expect(goalsOf(own)).toBe(live.score.home + live.score.away);
+		const goals = r.goals.filter((g) => g.fixtureId === row.fixtureId);
+		expect(
+			goals.map((g) => [
+				g.minute,
+				g.side,
+				g.playerId,
+				g.assistPlayerId,
+				g.penalty,
+			]),
+		).toEqual(
+			live.events
+				.filter((e) => e.kind === "goal")
+				.map((e) => [
+					e.minute,
+					e.side,
+					e.playerId,
+					e.assistPlayerId ?? null,
+					e.penalty === true,
+				])
+				.sort(
+					(a, b) =>
+						Number(a[0]) - Number(b[0]) ||
+						(a[1] === b[1] ? 0 : a[1] === "home" ? -1 : 1),
+				),
+		);
+		// The background goals keep their assistant and penalty flag through the row.
+		for (const m of stored.background.matches) {
+			const written = r.goals.filter((g) => g.fixtureId === m.fixtureId);
+			expect(written).toEqual(numberGoals(m.fixtureId, m.goals));
+			expect(
+				m.goals.every((g) => "assistPlayerId" in g && "penalty" in g),
+			).toBe(true);
+		}
+	});
+
+	it("stare krotki (5 pol) i stare gole bez asysty czytane jako null / nie karny", () => {
+		const w = world();
+		const row = atMinute(started(baseInput(w)), 90);
+		const stored = JSON.parse(JSON.stringify(row)) as LiveMatchRow;
+		const [first] = stored.background.matches;
+		if (!first) throw new Error("no background match");
+		const sides = stored.background.appearances[first.fixtureId];
+		if (!sides) throw new Error("no appearances");
+		const legacy = (list: StoredAppearance[]) =>
+			list.map((t) => t.slice(0, 5) as StoredAppearance);
+		const old: LiveMatchRow = {
+			...stored,
+			background: {
+				...stored.background,
+				matches: stored.background.matches.map((m) =>
+					m === first
+						? {
+								...m,
+								goals: m.goals.map(({ minute, side, playerId }) => ({
+									minute,
+									side,
+									playerId,
+								})),
+							}
+						: m,
+				),
+				appearances: {
+					...stored.background.appearances,
+					[first.fixtureId]: {
+						home: legacy(sides.home),
+						away: legacy(sides.away),
+					},
+				},
+			},
+		};
+		const now = finishRound(stored);
+		const then = finishRound(old);
+		if (!now.ok || !then.ok) throw new Error("finish failed");
+		const of = (x: typeof now, fixtureId: number) =>
+			x.appearances.filter((a) => a.fixtureId === fixtureId);
+		const nulls = Object.fromEntries(STORED_STAT_KEYS.map((k) => [k, null]));
+		expect(of(then, first.fixtureId)).toEqual(
+			of(now, first.fixtureId).map((a) => ({ ...a, ...nulls, rating: null })),
+		);
+		expect(
+			then.goals
+				.filter((g) => g.fixtureId === first.fixtureId)
+				.every((g) => g.assistPlayerId === null && !g.penalty),
+		).toBe(true);
+		// Every other match reads as before.
+		expect(
+			then.appearances.filter((a) => a.fixtureId !== first.fixtureId),
+		).toEqual(now.appearances.filter((a) => a.fixtureId !== first.fixtureId));
 	});
 });
 

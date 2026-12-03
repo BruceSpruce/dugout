@@ -445,6 +445,10 @@ export const gameGoal = createTable(
 		side: text().notNull(),
 		// Null = scorer unknown (round started before scorers were stored).
 		playerId: integer("player_id").references(() => player.id),
+		// Null = no assist (or a goal written before assists were stored).
+		assistPlayerId: integer("assist_player_id").references(() => player.id),
+		// From an in-match penalty (never the shootout); false in goals written before it was stored.
+		penalty: boolean().notNull().default(false),
 	},
 	(t) => [
 		unique("game_goal_game_season_fixture_seq_uq").on(
@@ -564,6 +568,33 @@ export const gamePlayerMatch = createTable(
 		red: text().$type<Exclude<RedCard, "none">>(),
 		// Injury picked up in the match, in matches to miss; 0 = none.
 		injured: integer().notNull(),
+		// Match statistics of the event engine (PlayerMatchStats without the cards, which are the
+		// columns above); null in appearances written before they were stored.
+		goals: smallint(),
+		assists: smallint(),
+		shots: smallint(),
+		shotsOn: smallint("shots_on"),
+		keyPasses: smallint("key_passes"),
+		passes: smallint(),
+		passesOk: smallint("passes_ok"),
+		tackles: smallint(),
+		interceptions: smallint(),
+		blocks: smallint(),
+		duels: smallint(),
+		duelsWon: smallint("duels_won"),
+		dribbles: smallint(),
+		dribblesOk: smallint("dribbles_ok"),
+		fouls: smallint(),
+		fouled: smallint(),
+		saves: smallint(),
+		// Goals let in while in goal; 0 for outfield players.
+		conceded: smallint(),
+		// Mistakes that led to a goal.
+		errors: smallint(),
+		penaltiesMissed: smallint("penalties_missed"),
+		// Match rating in tenths (30-100 = 3.0-10.0); null below 10 minutes of the regular 90 and
+		// in appearances written before ratings were stored.
+		rating: smallint(),
 	},
 	(t) => [
 		primaryKey({
