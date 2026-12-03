@@ -32,8 +32,11 @@ import {
 import {
 	COACH_POINTS,
 	PLAYOFF_WEIGHT_FACTOR,
+	squadExpected,
 } from "../src/engine/coach-points";
-import { EXTRA_TIME_END } from "../src/engine/live-match";
+import { EXTRA_TIME_END, kickoffRatings } from "../src/engine/live-match";
+import { outcomeProbabilities } from "../src/engine/match";
+import { DEVELOPMENT_MODEL } from "../src/engine/player-development";
 import {
 	CAREER_LEAGUE_SIZES,
 	CAREER_RULES,
@@ -55,7 +58,10 @@ import type { DbOrTx } from "../src/server/db/types";
 import { loadClubDashboard } from "../src/server/game/club-dashboard";
 import { loadCoachDashboard } from "../src/server/game/coach-dashboard";
 import { loadRanking } from "../src/server/game/coach-ranking";
-import { sumTenths } from "../src/server/game/development";
+import {
+	loadSeasonStartPoints,
+	sumTenths,
+} from "../src/server/game/development";
 import { MIN_SQUAD_SIZE } from "../src/server/game/leagues";
 import { createCareer, loadCareer } from "../src/server/game/load-career";
 import {
@@ -847,6 +853,321 @@ async function checkDevelopment(
 			pace.old !== null &&
 			Number(pace.old) < 0,
 		`mean pace delta: age <= 23 ${fmt(pace?.young)} (${pace?.young_n ?? 0}), 24-29/unknown ${fmt(pace?.mid)}, >= 30 ${fmt(pace?.old)} (${pace?.old_n ?? 0})`,
+	);
+}
+
+/** Mid-ranks (1 = smallest, ties share their mean) of `xs`, in the order of `xs`. */
+function midRanks(xs: number[]): number[] {
+	const order = xs.map((x, i) => ({ x, i })).sort((a, b) => a.x - b.x);
+	const ranks = new Array<number>(xs.length).fill(0);
+	let i = 0;
+	while (i < order.length) {
+		let j = i;
+		while (j + 1 < order.length && order[j + 1]?.x === order[i]?.x) j++;
+		for (let k = i; k <= j; k++) {
+			const o = order[k];
+			if (o) ranks[o.i] = (i + j) / 2 + 1;
+		}
+		i = j + 1;
+	}
+	return ranks;
+}
+
+/** Spearman's rho (Pearson on mid-ranks); 0 when either side is constant or n < 2. */
+function spearman(xs: number[], ys: number[]): number {
+	const rx = midRanks(xs);
+	const ry = midRanks(ys);
+	const n = rx.length;
+	if (n < 2) return 0;
+	const mx = rx.reduce((a, b) => a + b, 0) / n;
+	const my = ry.reduce((a, b) => a + b, 0) / n;
+	let sxy = 0;
+	let sxx = 0;
+	let syy = 0;
+	for (let i = 0; i < n; i++) {
+		const dx = (rx[i] ?? 0) - mx;
+		const dy = (ry[i] ?? 0) - my;
+		sxy += dx * dy;
+		sxx += dx * dx;
+		syy += dy * dy;
+	}
+	return sxx === 0 || syy === 0 ? 0 : sxy / Math.sqrt(sxx * syy);
+}
+
+/** Gate of the weighted Spearman correlation of the development offset with strength. */
+const OFFSET_CORRELATION_MAX = 0.25;
+
+/**
+ * The development coach offset of season `seasonNo`: one stored value per club, equal to an
+ * independent SQL recomputation (points before every step by window sums over the ledger, Elo and
+ * squad part of the expected score, mid-rank of the season result in the league), mean 0 per
+ * league, and no systematic link with the coach's points at the start of the season nor with the
+ * squad's mean overall (weighted Spearman per league, |sum n rho / sum n| <= 0.25).
+ */
+async function checkCoachOffsets(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	seasonNo: number,
+) {
+	const weight = sql.raw(
+		`case l.tier ${Object.entries(COACH_POINTS.tierWeights)
+			.map(([t, w]) => `when ${Number(t)} then ${Number(w)}::float8`)
+			.join(" ")} end`,
+	);
+	const rs = COACH_POINTS.rankShare;
+	const scale = COACH_POINTS.seedScale * COACH_POINTS.countryWeight;
+	const coachMax = DEVELOPMENT_MODEL.coachMax;
+	const computed = await db.execute<{
+		coach_id: number;
+		club_id: number;
+		is_human: boolean;
+		league: number;
+		p0: number;
+		r: number;
+		rnk: number;
+		n: number;
+		offset: number;
+	}>(
+		sql`with start as (
+				select h.id as coach_id, h.club_id, h.is_human,
+					greatest(0, h.seed_points
+						+ coalesce((select sum(m.delta) from dugout_game_coach_match m
+							where m.game_id = h.game_id and m.coach_id = h.id
+								and m.season_no < ${seasonNo}), 0)
+						+ coalesce((select sum(b.goal_delta + b.move_delta) from dugout_game_coach_season b
+							where b.game_id = h.game_id and b.coach_id = h.id
+								and b.season_no < ${seasonNo}), 0))::float8 as p0
+				from dugout_game_coach h where h.game_id = ${gameId}
+			), league as (
+				select distinct f.home_club_id as club_id, gc.competition_season_id as league, gc.tier
+				from dugout_game_competition gc
+				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+				where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'league'
+			), ledger as (
+				select m.fixture_id, m.coach_id, m.step, m.expected::float8 as expected,
+					m.score::float8 as score,
+					greatest(0, st.p0 + coalesce(sum(m.delta) over (
+						partition by m.coach_id order by m.step
+						rows between unbounded preceding and 1 preceding), 0))::float8 as before
+				from dugout_game_coach_match m
+				join start st on st.coach_id = m.coach_id
+				where m.game_id = ${gameId} and m.season_no = ${seasonNo}
+			), result as (
+				select a.coach_id,
+					sum(a.score - (a.expected - ${rs}::float8 / (1 + power(10::float8,
+						-(a.before - o.before) / (${scale}::float8 * ${weight}))))
+						/ (1 - ${rs}::float8)) as r
+				from ledger a
+				join ledger o on o.fixture_id = a.fixture_id and o.coach_id <> a.coach_id
+				join start st on st.coach_id = a.coach_id
+				join league l on l.club_id = st.club_id
+				where a.step <= ${WORLD_STEPS}
+				group by a.coach_id
+			), seat as (
+				select st.coach_id, st.club_id, st.is_human, st.p0, l.league,
+					coalesce(r.r, 0)::float8 as r
+				from start st
+				join league l on l.club_id = st.club_id
+				left join result r on r.coach_id = st.coach_id
+			), ranked as (
+				select seat.*,
+					rank() over (partition by league order by r)::float8
+						+ (count(*) over (partition by league, r) - 1) / 2.0 as rnk,
+					count(*) over (partition by league)::int as n
+				from seat
+			)
+			select coach_id, club_id, is_human, league, p0, r, rnk::float8 as rnk, n,
+				(case when n = 1 then 0
+					else ${coachMax}::float8 * (2 * (rnk - 1) / (n - 1) - 1) end)::float8 as offset
+			from ranked`,
+	);
+	const stored = await db.execute<{
+		club_id: number;
+		values: number;
+		offset: number;
+		overall: number;
+	}>(
+		sql`select club_id, count(distinct coach_offset)::int as values,
+				min(coach_offset)::float8 as offset, avg(overall_before)::float8 as overall
+			from dugout_game_player_development
+			where game_id = ${gameId} and season_no = ${seasonNo}
+			group by club_id`,
+	);
+	const byClub = new Map(computed.map((c) => [Number(c.club_id), c]));
+	let multi = 0;
+	let worst = 0;
+	let worstClub: number | null = null;
+	for (const st of stored) {
+		if (Number(st.values) !== 1) multi++;
+		const want = Number(byClub.get(Number(st.club_id))?.offset ?? 0);
+		const diff = Math.abs(Number(st.offset) - want);
+		if (diff > worst) {
+			worst = diff;
+			worstClub = Number(st.club_id);
+		}
+	}
+	check(
+		stored.length > 0 && multi === 0 && worst <= 1e-5,
+		`coach_offset of season ${seasonNo} = SQL recomputation: ${stored.length} clubs, ${multi} with more than one value, max |diff| ${worst.toExponential(2)}${worstClub === null ? "" : ` (club ${worstClub})`}`,
+	);
+
+	const storedOf = new Map(stored.map((st) => [Number(st.club_id), st]));
+	const leagues = new Map<number, (typeof computed)[number][]>();
+	for (const c of computed) {
+		const list = leagues.get(Number(c.league)) ?? [];
+		list.push(c);
+		leagues.set(Number(c.league), list);
+	}
+	let worstMean = 0;
+	let sumN = 0;
+	let sumPoints = 0;
+	let sumOverall = 0;
+	const perLeague: string[] = [];
+	for (const [league, list] of [...leagues].sort((a, b) => a[0] - b[0])) {
+		const rows = list.flatMap((c) => {
+			const st = storedOf.get(Number(c.club_id));
+			return st
+				? [
+						{
+							offset: Number(st.offset),
+							p0: Number(c.p0),
+							overall: Number(st.overall),
+						},
+					]
+				: [];
+		});
+		const n = rows.length;
+		if (n === 0) continue;
+		const mean = rows.reduce((a, r) => a + r.offset, 0) / n;
+		worstMean = Math.max(worstMean, Math.abs(mean));
+		const rhoPoints = spearman(
+			rows.map((r) => r.offset),
+			rows.map((r) => r.p0),
+		);
+		const rhoOverall = spearman(
+			rows.map((r) => r.offset),
+			rows.map((r) => r.overall),
+		);
+		sumN += n;
+		sumPoints += n * rhoPoints;
+		sumOverall += n * rhoOverall;
+		perLeague.push(
+			`${league}: n ${n}, rho points ${rhoPoints.toFixed(3)}, overall ${rhoOverall.toFixed(3)}`,
+		);
+	}
+	check(
+		leagues.size > 0 && worstMean <= 1e-5,
+		`mean coach_offset per league ~ 0: ${leagues.size} leagues, max |mean| ${worstMean.toExponential(2)}`,
+	);
+	for (const line of perLeague) console.log(`     rho per league ${line}`);
+	const wPoints = sumN === 0 ? 0 : sumPoints / sumN;
+	const wOverall = sumN === 0 ? 0 : sumOverall / sumN;
+	check(
+		sumN > 0 &&
+			Math.abs(wPoints) <= OFFSET_CORRELATION_MAX &&
+			Math.abs(wOverall) <= OFFSET_CORRELATION_MAX,
+		`coach_offset not tied to strength (|weighted Spearman| <= ${OFFSET_CORRELATION_MAX}, ${sumN} clubs): start points ${wPoints.toFixed(3)}, squad overall ${wOverall.toFixed(3)}`,
+	);
+	const human = computed.find((c) => c.is_human);
+	console.log(
+		human
+			? `     user's coach: offset ${Number(storedOf.get(Number(human.club_id))?.offset ?? Number.NaN).toFixed(3)}, rank ${Number(human.rnk)} of ${human.n} in league ${human.league}, season result r ${Number(human.r).toFixed(3)}, start points ${Number(human.p0).toFixed(2)}`
+			: "     user's coach: no league seat",
+	);
+}
+
+/**
+ * After steps of season 2: the start points of season 2 (loadSeasonStartPoints) = points minus the
+ * season-2 deltas of every coach (the earlier-seasons branch: season-1 deltas and bonuses), and
+ * the squad part of the user's last match recovered from the ledger (squadExpected with the
+ * points before its step) = P(win) + 0.5 P(draw) of outcomeProbabilities on the kickoff ratings of
+ * its setup (the path of pointsInputOf).
+ */
+async function checkSeasonTwoPoints(db: DbOrTx, check: Check, gameId: number) {
+	const seasonNo = 2;
+	const start = await loadSeasonStartPoints(db, gameId, seasonNo);
+	const now = await db.execute<{ coach_id: number; points: number; d: number }>(
+		sql`select h.id as coach_id, h.points::float8 as points,
+				coalesce((select sum(m.delta) from dugout_game_coach_match m
+					where m.game_id = h.game_id and m.coach_id = h.id
+						and m.season_no = ${seasonNo}), 0)::float8 as d
+			from dugout_game_coach h where h.game_id = ${gameId}`,
+	);
+	let worst = 0;
+	let missing = 0;
+	for (const r of now) {
+		const s = start.get(Number(r.coach_id));
+		if (s === undefined) {
+			missing++;
+			continue;
+		}
+		worst = Math.max(worst, Math.abs(Number(r.points) - Number(r.d) - s));
+	}
+	check(
+		now.length > 0 && missing === 0 && worst <= 1e-9,
+		`start points of season 2 = points - season-2 deltas: ${now.length} coaches, ${missing} missing, max |diff| ${worst.toExponential(2)}`,
+	);
+
+	const [live] = await db
+		.select()
+		.from(schema.gameLiveMatch)
+		.where(eq(schema.gameLiveMatch.gameId, gameId));
+	if (!live || live.seasonNo !== seasonNo || live.status !== "finished") {
+		check(false, "user's last match of season 2: no finished live row");
+		return;
+	}
+	const rows = await db.execute<{
+		coach_id: number;
+		is_human: boolean;
+		step: number;
+		expected: number;
+	}>(
+		sql`select m.coach_id, h.is_human, m.step, m.expected::float8 as expected
+			from dugout_game_coach_match m
+			join dugout_game_coach h on h.id = m.coach_id
+			where m.game_id = ${gameId} and m.season_no = ${seasonNo}
+				and m.fixture_id = ${live.fixtureId}`,
+	);
+	const own = rows.find((r) => r.is_human);
+	const other = rows.find((r) => !r.is_human);
+	const [tierRow] = await db.execute<{ tier: number }>(
+		sql`select gc.tier from dugout_game_competition gc
+			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and f.id = ${live.fixtureId}`,
+	);
+	const model = live.setup.matchModel;
+	if (!own || !other || !tierRow || !model || !live.setup.userSide) {
+		check(
+			false,
+			`user's last match of season 2 (fixture ${live.fixtureId}): ledger rows ${rows.length}, tier ${tierRow?.tier ?? "-"}, model ${model ? "yes" : "no"}`,
+		);
+		return;
+	}
+	const before = async (coachId: number) => {
+		const [r] = await db.execute<{ d: number }>(
+			sql`select coalesce(sum(delta), 0)::float8 as d from dugout_game_coach_match
+				where game_id = ${gameId} and season_no = ${seasonNo} and coach_id = ${coachId}
+					and step < ${Number(own.step)}`,
+		);
+		return Math.max(0, (start.get(coachId) ?? 0) + Number(r?.d ?? 0));
+	};
+	const recovered = squadExpected({
+		expected: Number(own.expected),
+		points: await before(Number(own.coach_id)),
+		opponentPoints: await before(Number(other.coach_id)),
+		tier: Number(tierRow.tier),
+	});
+	const ratings = kickoffRatings(live.setup);
+	const p = outcomeProbabilities(ratings.home, ratings.away, model);
+	const direct =
+		live.setup.userSide === "home"
+			? p.home + 0.5 * p.draw
+			: p.away + 0.5 * p.draw;
+	const diff = Math.abs(recovered - direct);
+	check(
+		diff <= 1e-9,
+		`squadExpected of the user's last match of season 2 (fixture ${live.fixtureId}, step ${own.step}) = outcomeProbabilities on the kickoff ratings: ${recovered.toFixed(6)} vs ${direct.toFixed(6)}, |diff| ${diff.toExponential(2)}`,
 	);
 }
 
@@ -1854,6 +2175,7 @@ async function main(): Promise<number> {
 				await checkPlayerDashboards(db, check, id, "season 1 end"),
 			);
 			await checkDevelopment(db, check, id, 1);
+			await checkCoachOffsets(db, check, id, 1);
 			await checkRepeatedSeasonEnd(db, check, id, 1, stepSeed());
 			const developed = await developmentDigest(db, id);
 			const started = await timed(() => startSeason(db, id));
@@ -1900,6 +2222,7 @@ async function main(): Promise<number> {
 				`human's club: place ${place} in ${first.human.leagueApiId} -> season 2 in ${now?.human.leagueApiId ?? "?"} (fixtures: ${clubLeague ?? "?"})`,
 			);
 			at = await playSteps(2, season2Steps);
+			if (season2Steps > 0) await checkSeasonTwoPoints(db, check, id);
 		} else {
 			console.log(
 				`season 1 not finished (step ${at.step}): season 2 not started (--steps ${PLAYOFF_STEPS.final})`,

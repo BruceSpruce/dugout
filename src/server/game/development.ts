@@ -13,9 +13,11 @@ import {
 	type PlayerAttributes,
 	type PlayerAttributeValues,
 } from "~/engine/attributes";
+import { seasonSquadResults } from "~/engine/coach-points";
 import { deriveSeed } from "~/engine/live-match";
 import {
 	ageAt,
+	coachDevelopmentOffsets,
 	DEVELOPING_ATTRIBUTES,
 	developPlayer,
 	STREAM_DEVELOPMENT,
@@ -30,7 +32,6 @@ import {
 import type { DbOrTx } from "~/server/db/types";
 import { loadSeats } from "./coach-ranking";
 import { loadGameSquads } from "./player-attributes";
-import { coachOffsetsOf } from "./ranking";
 import { focusShares, loadTrainingSteps } from "./training";
 
 /** Calendar year of season `seasonNo` of a game (its start year, as load-transition's yearOf). */
@@ -69,7 +70,10 @@ export type DevelopWorldInput = {
 	birthDates: Map<number, string | null>;
 	/** Rated appearances and average rating (tenths) of the season per player id; missing = none. */
 	ratings: Map<number, SeasonRating>;
-	/** coachRatingOffset per club id; missing = 0. */
+	/**
+	 * Development coach offset per club id (rank of the coach's season result over the squad
+	 * expectation in his league, developmentCoachOffsets); missing = 0, undefined = all 0.
+	 */
 	coachOffsets: Map<number, number> | undefined;
 	/** The user's club (gets `humanShares`), null when the game has no human seat. */
 	humanClubId: number | null;
@@ -125,6 +129,124 @@ export function developPlayers(input: DevelopWorldInput): DevelopedPlayer[] {
 			},
 		};
 	});
+}
+
+/** A register row of dugout_game_coach_match as the season result reads it. */
+export type CoachMatchRow = {
+	fixtureId: number;
+	coachId: number;
+	step: number;
+	expected: number;
+	score: number;
+	delta: number;
+};
+
+/**
+ * Development coach offsets per club id of a season: each seat's season result over the squad
+ * part of the expected score (seasonSquadResults from the register rows and the start points),
+ * ranked among the seats of the same league (coachDevelopmentOffsets). Undefined in a career
+ * without start points (`seeded` false), as the match effect; a seat whose club plays in none of
+ * the season's leagues gets no entry (0).
+ */
+export function developmentCoachOffsets(input: {
+	seats: {
+		coach_id: number;
+		club_id: number;
+		competition_season_id: number | null;
+		tier: number | null;
+		seeded: boolean;
+	}[];
+	rows: CoachMatchRow[];
+	startPoints: Map<number, number>;
+}): Map<number, number> | undefined {
+	if (!input.seats[0]?.seeded) return undefined;
+	const leagueSeats = input.seats.flatMap((s) =>
+		s.competition_season_id === null || s.tier === null
+			? []
+			: [
+					{
+						coachId: Number(s.coach_id),
+						clubId: Number(s.club_id),
+						league: Number(s.competition_season_id),
+						tier: Number(s.tier),
+					},
+				],
+	);
+	const leagueCoaches = new Set(leagueSeats.map((s) => s.coachId));
+	const results = seasonSquadResults({
+		rows: input.rows.filter((r) => leagueCoaches.has(r.coachId)),
+		startPoints: new Map(
+			leagueSeats.map((s) => [
+				s.coachId,
+				input.startPoints.get(s.coachId) ?? 0,
+			]),
+		),
+		tiers: new Map(leagueSeats.map((s) => [s.coachId, s.tier])),
+	});
+	return coachDevelopmentOffsets(
+		leagueSeats.map((s) => ({
+			clubId: s.clubId,
+			league: s.league,
+			seasonResult: results.get(s.coachId) ?? 0,
+		})),
+	);
+}
+
+/**
+ * Points of every coach of the game at the start of `seasonNo`: greatest(0, seed_points + the
+ * match deltas and the board bonuses of the earlier seasons), as loadPointSums at that moment.
+ */
+export async function loadSeasonStartPoints(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+): Promise<Map<number, number>> {
+	const rows = await db.execute<{ coach_id: number; points: number }>(
+		sql`select h.id as coach_id,
+				greatest(0, h.seed_points + coalesce(m.delta, 0) + coalesce(b.delta, 0))::float8
+					as points
+			from dugout_game_coach h
+			left join (
+				select coach_id, sum(delta) as delta from dugout_game_coach_match
+				where game_id = ${gameId} and season_no < ${seasonNo}
+				group by coach_id
+			) m on m.coach_id = h.id
+			left join (
+				select coach_id, sum(goal_delta + move_delta) as delta from dugout_game_coach_season
+				where game_id = ${gameId} and season_no < ${seasonNo}
+				group by coach_id
+			) b on b.coach_id = h.id
+			where h.game_id = ${gameId}`,
+	);
+	return new Map(rows.map((r) => [Number(r.coach_id), Number(r.points)]));
+}
+
+/** Register rows of `seasonNo` (both rows of every match). */
+export async function loadSeasonCoachMatches(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+): Promise<CoachMatchRow[]> {
+	const rows = await db.execute<{
+		fixture_id: number;
+		coach_id: number;
+		step: number;
+		expected: number;
+		score: number;
+		delta: number;
+	}>(
+		sql`select fixture_id, coach_id, step, expected, score, delta
+			from dugout_game_coach_match
+			where game_id = ${gameId} and season_no = ${seasonNo}`,
+	);
+	return rows.map((r) => ({
+		fixtureId: Number(r.fixture_id),
+		coachId: Number(r.coach_id),
+		step: Number(r.step),
+		expected: Number(r.expected),
+		score: Number(r.score),
+		delta: Number(r.delta),
+	}));
 }
 
 /** Postgres array literal of numbers (ids or values on the 0.1 grid). */
@@ -183,7 +305,11 @@ export async function developWorld(
 				},
 			]),
 		),
-		coachOffsets: coachOffsetsOf([...seats]),
+		coachOffsets: developmentCoachOffsets({
+			seats: [...seats],
+			rows: await loadSeasonCoachMatches(tx, gameId, seasonNo),
+			startPoints: await loadSeasonStartPoints(tx, gameId, seasonNo),
+		}),
 		humanClubId: human ? Number(human.club_id) : null,
 		humanShares: focusShares(steps),
 	});

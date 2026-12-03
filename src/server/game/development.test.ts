@@ -15,6 +15,7 @@ import { POOL_SEASON } from "~/import/world/england";
 import {
 	type DevelopmentSourceRow,
 	type DevelopWorldInput,
+	developmentCoachOffsets,
 	developPlayers,
 	seasonYearOf,
 	shapeDevelopment,
@@ -229,5 +230,62 @@ describe("shapeDevelopment", () => {
 			shapeDevelopment([row(1, "A", 60, 60, {}, null)])[0]?.avgRating,
 		).toBeNull();
 		expect(shapeDevelopment([])).toEqual([]);
+	});
+});
+
+describe("developmentCoachOffsets", () => {
+	const seat = (coachId: number, league: number | null, seeded = true) => ({
+		coach_id: coachId,
+		club_id: 100 + coachId,
+		competition_season_id: league,
+		tier: league === null ? null : 4,
+		seeded,
+	});
+	// Equal points before every step (deltas 0): Elo 0.5, so squad = (expected - 0.1) / 0.8.
+	const row = (
+		fixtureId: number,
+		coachId: number,
+		squad: number,
+		score: number,
+	) => ({
+		fixtureId,
+		coachId,
+		step: 1,
+		expected: 0.8 * squad + 0.1,
+		score,
+		delta: 0,
+	});
+
+	it("ranks the season result over the squad part within each league, median 0", () => {
+		const offsets = developmentCoachOffsets({
+			seats: [
+				seat(1, 10),
+				seat(2, 10),
+				seat(3, 10),
+				seat(4, 20),
+				seat(5, null),
+			],
+			rows: [row(1, 1, 0.5, 1), row(1, 2, 0.5, 0)],
+			startPoints: new Map([
+				[1, 0],
+				[2, 0],
+				[3, 0],
+			]),
+		});
+		expect(offsets?.get(101)).toBeCloseTo(1, 12);
+		expect(offsets?.get(102)).toBeCloseTo(-1, 12);
+		expect(offsets?.get(103)).toBeCloseTo(0, 12);
+		expect(offsets?.get(104)).toBe(0);
+		expect(offsets?.has(105)).toBe(false);
+	});
+
+	it("a career without start points: no map", () => {
+		expect(
+			developmentCoachOffsets({
+				seats: [seat(1, 10, false), seat(2, 10, false)],
+				rows: [],
+				startPoints: new Map(),
+			}),
+		).toBeUndefined();
 	});
 });

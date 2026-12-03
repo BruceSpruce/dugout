@@ -587,7 +587,8 @@ export const gamePlayerDevelopment = createTable(
 		ratedApps: smallint("rated_apps").notNull(),
 		// Average rating in tenths; null = no rated appearance.
 		avgRating: smallint("avg_rating"),
-		// coachRatingOffset of the club's coach at the end of the season.
+		// Development coach offset (rank of the coach's season result over the squad expectation in his
+		// league).
 		coachOffset: real("coach_offset").notNull(),
 		overallBefore: real("overall_before").notNull(),
 		overallAfter: real("overall_after").notNull(),
