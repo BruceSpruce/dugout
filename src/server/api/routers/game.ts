@@ -51,6 +51,7 @@ import {
 	loadPlayoffFinals,
 	loadSeasonOutcome,
 } from "~/server/game/load-transition";
+import { loadPlayerDashboard } from "~/server/game/player-dashboard";
 import { rankingSummary } from "~/server/game/ranking";
 import { buildRoundScreen } from "~/server/game/round-screen";
 import { startSeason } from "~/server/game/season-start";
@@ -235,6 +236,25 @@ export const gameRouter = createTRPCRouter({
 				ctx.db,
 				input.gameId,
 				input.clubId,
+			);
+			if (!dashboard) {
+				throw gameNotFound();
+			}
+			return dashboard;
+		}),
+
+	/**
+	 * Dashboard of a player of the game: header, status, attributes, season statistics, last 10
+	 * matches and season history. NOT_FOUND `gameNotFound` for a player without stored attributes
+	 * in that game (or no such game).
+	 */
+	player: publicProcedure
+		.input(z.object({ gameId, playerId: id }))
+		.query(async ({ ctx, input }) => {
+			const dashboard = await loadPlayerDashboard(
+				ctx.db,
+				input.gameId,
+				input.playerId,
 			);
 			if (!dashboard) {
 				throw gameNotFound();

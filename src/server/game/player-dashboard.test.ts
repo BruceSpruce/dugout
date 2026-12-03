@@ -1,0 +1,383 @@
+import { describe, expect, it } from "vitest";
+
+import { ATTRIBUTE_IDS } from "~/engine/attributes";
+import { freshState } from "~/engine/player-state";
+import {
+	assemblePlayerDashboard,
+	lastMatches,
+	type PlayerDashboardRows,
+	type PlayerDevelopmentRow,
+	type PlayerMatchRow,
+	seasonHistory,
+	seasonStats,
+} from "./player-dashboard";
+
+let fx = 0;
+const match = (over: Partial<PlayerMatchRow> = {}): PlayerMatchRow => ({
+	seasonNo: 1,
+	step: 1,
+	fixtureId: ++fx,
+	clubId: 10,
+	clubName: "Home FC",
+	stage: "league",
+	round: 1,
+	home: true,
+	opponentClubId: 20,
+	opponentName: "Away FC",
+	result: {
+		homeGoals: 1,
+		awayGoals: 0,
+		extraTime: false,
+		homePens: null,
+		awayPens: null,
+	},
+	minutes: 90,
+	yellow: false,
+	red: false,
+	goals: 0,
+	assists: 0,
+	shots: 0,
+	shotsOn: 0,
+	keyPasses: 0,
+	passes: 0,
+	passesOk: 0,
+	tackles: 0,
+	saves: 0,
+	conceded: 0,
+	rating: 65,
+	...over,
+});
+
+const dev = (
+	seasonNo: number,
+	over: Partial<PlayerDevelopmentRow> = {},
+): PlayerDevelopmentRow => ({
+	seasonNo,
+	clubId: 10,
+	clubName: "Home FC",
+	age: 24,
+	avgRating: 68,
+	overallBefore: 60.04,
+	overallAfter: 62.5,
+	...over,
+});
+
+describe("seasonStats", () => {
+	it("sums, skips nulls and counts cards", () => {
+		const s = seasonStats(
+			[
+				match({
+					goals: 2,
+					assists: null,
+					yellow: true,
+					minutes: 90,
+					rating: 70,
+				}),
+				match({
+					goals: null,
+					assists: 1,
+					red: true,
+					minutes: 30,
+					rating: null,
+				}),
+				match({ goals: 1, assists: null, minutes: 90, rating: 80 }),
+				match({ seasonNo: 2, goals: 9 }),
+			],
+			1,
+		);
+		expect(s.apps).toBe(3);
+		expect(s.minutes).toBe(210);
+		expect(s.goals).toBe(3);
+		expect(s.assists).toBe(1);
+		expect(s.yellow).toBe(1);
+		expect(s.red).toBe(1);
+		expect(s.avgRating).toBe(75);
+	});
+
+	it("is null when every value is null and for an empty season", () => {
+		const s = seasonStats(
+			[
+				match({
+					goals: null,
+					shots: null,
+					passes: null,
+					passesOk: null,
+					rating: null,
+				}),
+			],
+			1,
+		);
+		expect(s.goals).toBeNull();
+		expect(s.shots).toBeNull();
+		expect(s.passAccuracy).toBeNull();
+		expect(s.avgRating).toBeNull();
+		expect(s.apps).toBe(1);
+		const empty = seasonStats([], 1);
+		expect(empty).toMatchObject({
+			apps: 0,
+			minutes: 0,
+			goals: null,
+			yellow: 0,
+			red: 0,
+			avgRating: null,
+			passAccuracy: null,
+		});
+	});
+
+	it("computes goalkeeper saves and conceded", () => {
+		const s = seasonStats(
+			[
+				match({ saves: 4, conceded: 1 }),
+				match({ saves: 2, conceded: 0 }),
+				match({ saves: null, conceded: null }),
+			],
+			1,
+		);
+		expect(s.saves).toBe(6);
+		expect(s.conceded).toBe(1);
+	});
+
+	it("computes pass accuracy from sums and gives null without passes", () => {
+		const s = seasonStats(
+			[
+				match({ passes: 20, passesOk: 10 }),
+				match({ passes: 30, passesOk: 30 }),
+				match({ passes: null, passesOk: null }),
+			],
+			1,
+		);
+		expect(s.passAccuracy).toBeCloseTo(80);
+		expect(
+			seasonStats([match({ passes: 0, passesOk: 0 })], 1).passAccuracy,
+		).toBeNull();
+	});
+});
+
+describe("lastMatches", () => {
+	it("orders by season then step descending across seasons and keeps 10", () => {
+		const rows = [
+			...Array.from({ length: 8 }, (_, i) =>
+				match({ seasonNo: 1, step: 40 + i }),
+			),
+			match({ seasonNo: 2, step: 1 }),
+			match({ seasonNo: 2, step: 2 }),
+			match({ seasonNo: 2, step: 3 }),
+		];
+		const out = lastMatches(rows);
+		expect(out).toHaveLength(10);
+		expect(out.slice(0, 4).map((m) => [m.seasonNo, m.step])).toEqual([
+			[2, 3],
+			[2, 2],
+			[2, 1],
+			[1, 47],
+		]);
+		expect(out[9]).toMatchObject({ seasonNo: 1, step: 41 });
+	});
+
+	it("takes the score from the away side", () => {
+		const [m] = lastMatches([
+			match({
+				home: false,
+				result: {
+					homeGoals: 3,
+					awayGoals: 1,
+					extraTime: false,
+					homePens: null,
+					awayPens: null,
+				},
+			}),
+		]);
+		expect(m?.result).toMatchObject({ goalsFor: 1, goalsAgainst: 3 });
+		expect(m?.result?.pens).toBeNull();
+	});
+
+	it("keeps extra time and the shootout from the club's side", () => {
+		const result = {
+			homeGoals: 2,
+			awayGoals: 2,
+			extraTime: true,
+			homePens: 3,
+			awayPens: 5,
+		};
+		const [away] = lastMatches([
+			match({ stage: "playoff", round: 2, home: false, result }),
+		]);
+		expect(away?.stage).toBe("playoff");
+		expect(away?.result).toEqual({
+			goalsFor: 2,
+			goalsAgainst: 2,
+			extraTime: true,
+			pens: { for: 5, against: 3 },
+		});
+		const [home] = lastMatches([match({ result })]);
+		expect(home?.result?.pens).toEqual({ for: 3, against: 5 });
+	});
+
+	it("handles a missing result and empty input", () => {
+		expect(lastMatches([match({ result: null })])[0]?.result).toBeNull();
+		expect(lastMatches([])).toEqual([]);
+	});
+});
+
+describe("seasonHistory", () => {
+	const leagues = [
+		{ seasonNo: 1, leagueApiId: 41, tier: 3, competitionName: "League One" },
+		{ seasonNo: 2, leagueApiId: 40, tier: 2, competitionName: "Championship" },
+	];
+
+	it("lists seasons with appearances or development, a season without development has no overall", () => {
+		const out = seasonHistory(
+			[
+				match({ seasonNo: 1, goals: 2, rating: 60 }),
+				match({ seasonNo: 1, goals: 1, rating: 70 }),
+				match({ seasonNo: 2, goals: null, rating: null }),
+			],
+			[dev(1)],
+			leagues,
+			"2000-01-01",
+		);
+		expect(out.map((r) => r.seasonNo)).toEqual([1, 2]);
+		expect(out[0]).toMatchObject({
+			clubName: "Home FC",
+			league: { leagueApiId: 41, tier: 3, name: "League One" },
+			age: 24,
+			apps: 2,
+			goals: 3,
+			avgRating: 65,
+			overallBefore: 60,
+			overallAfter: 62.5,
+		});
+		expect(out[1]).toMatchObject({
+			league: { tier: 2 },
+			age: 25,
+			apps: 1,
+			goals: null,
+			avgRating: null,
+			overallBefore: null,
+			overallAfter: null,
+		});
+	});
+
+	it("includes a development-only season and is empty without data", () => {
+		const out = seasonHistory([], [dev(3, { avgRating: 71 })], [], null);
+		expect(out).toHaveLength(1);
+		expect(out[0]).toMatchObject({
+			seasonNo: 3,
+			apps: 0,
+			minutes: 0,
+			league: null,
+			avgRating: 71,
+		});
+		expect(seasonHistory([], [], [], null)).toEqual([]);
+	});
+});
+
+describe("assemblePlayerDashboard", () => {
+	const values = Object.fromEntries(ATTRIBUTE_IDS.map((id, i) => [id, 50 + i]));
+	const base = (
+		over: Partial<PlayerDashboardRows> = {},
+	): PlayerDashboardRows => ({
+		player: {
+			playerId: 7,
+			name: "J. Smith",
+			firstName: "John",
+			lastName: "Smith",
+			birthDate: "2000-08-15",
+			nationality: "England",
+		},
+		attributes: {
+			playerId: 7,
+			name: "J. Smith",
+			clubId: 10,
+			position: "Midfielder",
+			minutes: 1000,
+			heightCm: null,
+			...(values as Record<(typeof ATTRIBUTE_IDS)[number], number>),
+			class: 77,
+		},
+		club: { clubId: 10, name: "Home FC" },
+		crest: null,
+		seasonNo: 2,
+		league: null,
+		state: undefined,
+		matches: [],
+		development: [],
+		leagues: [],
+		...over,
+	});
+
+	it("builds header, visible attributes without class and fresh state", () => {
+		const d = assemblePlayerDashboard(base());
+		expect(d.header).toMatchObject({
+			playerId: 7,
+			fullName: "John Smith",
+			age: 24,
+			position: "Midfielder",
+			nationality: "England",
+			nationalityCode: "GB-ENG",
+			seasonNo: 2,
+			club: { clubId: 10, crest: null, league: null },
+		});
+		expect(Object.keys(d.attributes.values).sort()).toEqual(
+			[...ATTRIBUTE_IDS].sort(),
+		);
+		expect(d.attributes.values).not.toHaveProperty("class");
+		expect(d.header.overall).toBe(d.attributes.aggregates.overall);
+		expect(d.status.unavailable).toBeNull();
+		expect(d.status.fitness).toBe(100);
+		expect(d.status.form).toBe(freshState().form);
+	});
+
+	it("reports injury before suspension and applies recovery to fitness", () => {
+		const d = assemblePlayerDashboard(
+			base({
+				state: {
+					fitness: 60,
+					form: 0.256,
+					yellowCount: 0,
+					suspendedFor: 2,
+					injuredFor: 3,
+				},
+			}),
+		);
+		expect(d.status.unavailable).toEqual({ kind: "injury", matches: 3 });
+		expect(d.status.fitness).toBeGreaterThan(60);
+		expect(d.status.form).toBe(0.26);
+		const s = assemblePlayerDashboard(
+			base({
+				state: {
+					fitness: 100,
+					form: 0,
+					yellowCount: 0,
+					suspendedFor: 2,
+					injuredFor: 0,
+				},
+			}),
+		);
+		expect(s.status.unavailable).toEqual({ kind: "suspension", matches: 2 });
+	});
+
+	it("handles empty data and unknown nationality / birth date", () => {
+		const d = assemblePlayerDashboard(
+			base({
+				player: {
+					playerId: 7,
+					name: "X",
+					firstName: null,
+					lastName: null,
+					birthDate: null,
+					nationality: "Atlantis",
+				},
+			}),
+		);
+		expect(d.header).toMatchObject({
+			fullName: null,
+			age: null,
+			nationality: "Atlantis",
+			nationalityCode: null,
+		});
+		expect(d.season.apps).toBe(0);
+		expect(d.lastMatches).toEqual([]);
+		expect(d.seasons).toEqual([]);
+	});
+});
