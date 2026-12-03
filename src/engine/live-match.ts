@@ -1057,7 +1057,7 @@ class Replay {
 			side: shootout.home > shootout.away ? "home" : "away",
 			kind: "shootoutEnd",
 			playerId: null,
-			penalties: { ...running },
+			penalties: { home: shootout.home, away: shootout.away },
 		});
 	}
 

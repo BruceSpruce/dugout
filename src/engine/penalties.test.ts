@@ -137,9 +137,41 @@ describe("penaltyShootout", () => {
 		).toEqual([2, 1, 3]);
 	});
 
-	it("strona bez strzelca to blad", () => {
-		expect(() =>
-			penaltyShootout(createRng(1), [], AWAY, KEEPER, KEEPER),
-		).toThrow(/no taker/);
+	it("snapshot zwyklej serii: createRng(7), stali strzelcy i bramkarze", () => {
+		const s = penaltyShootout(
+			createRng(7),
+			HOME,
+			AWAY,
+			{ penaltySaving: 60 },
+			{ penaltySaving: 55 },
+		);
+		const line = s.kicks
+			.map((k) => `${k.side[0]}${k.playerId}${k.scored ? "x" : "o"}`)
+			.join(" ");
+		expect(line).toBe(
+			"h101x a201x h103o a203x h109x a209x h105x a205x h107x a207x",
+		);
+		expect({ home: s.home, away: s.away }).toEqual({ home: 4, away: 5 });
+		for (const side of ["home", "away"] as const) {
+			expect(s.kicks.filter((k) => k.side === side && k.scored).length).toBe(
+				s[side],
+			);
+		}
+	});
+
+	it.each([
+		["pusta strona gospodarzy", [], AWAY, { home: 0, away: 1 }],
+		["pusta strona gosci", HOME, [], { home: 1, away: 0 }],
+		["obie puste", [], [], { home: 1, away: 0 }],
+	] as const)("walkower: %s", (_name, home, away, score) => {
+		let calls = 0;
+		const rng: Rng = () => {
+			calls++;
+			return 0.5;
+		};
+		const s = penaltyShootout(rng, [...home], [...away], KEEPER, KEEPER);
+		expect({ home: s.home, away: s.away }).toEqual(score);
+		expect(s.kicks).toEqual([]);
+		expect(calls).toBe(0);
 	});
 });

@@ -67,8 +67,9 @@ const kickingOrder = (takers: Taker[]): Taker[] =>
 /**
  * A shootout: home kicks first, the sides alternate, one rng() call per kick. It ends when a side
  * cannot be caught within the first five kicks each, or after a full pair of sudden-death kicks
- * with a different score. `homeKeeper` defends the away kicks and the other way round. Both sides
- * need at least one taker.
+ * with a different score. `homeKeeper` defends the away kicks and the other way round. A side
+ * without a taker (nobody on the pitch after 120') loses by walkover 1-0 with no kicks and no
+ * rng() call; when both are empty the home side wins.
  */
 export function penaltyShootout(
 	rng: Rng,
@@ -78,6 +79,12 @@ export function penaltyShootout(
 	awayKeeper: Keeper,
 	model: PenaltyModel = PENALTY_MODEL,
 ): Shootout {
+	if (homeTakers.length === 0) {
+		return awayTakers.length === 0
+			? { home: 1, away: 0, kicks: [] }
+			: { home: 0, away: 1, kicks: [] };
+	}
+	if (awayTakers.length === 0) return { home: 1, away: 0, kicks: [] };
 	const sides = {
 		home: {
 			order: kickingOrder(homeTakers),
