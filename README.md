@@ -9,7 +9,7 @@ The game is available in English and Polish (switch in the top-right corner).
 - Career start: a random League Two club or any club of tiers 1-4. The world is four English leagues (Premier League, Championship, League One, League Two) plus two generated pool groups below them.
 - Manager ranking: coach points weighted by the level of the league.
 - Board objective for every season, with a review at the end.
-- Promotions, relegations and play-offs between all tiers, including the pool; the next seasons follow.
+- Promotions and relegations between all tiers, including the pool, with play-offs in the Championship, League One and League Two; the next seasons follow.
 - Player development once per season (age, ratings, the club coach) and a training focus you choose.
 - Match engine that plays every match minute by minute (passes, duels, shots), with player ratings from 6.0 to 10, live commentary, substitutions, tactics and penalty shootouts.
 - Dashboards for the coach, the club and the player.
