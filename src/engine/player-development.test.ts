@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { ATTRIBUTE_IDS, type PlayerAttributeValues } from "./attributes";
 import {
 	ageAt,
+	coachDevelopmentOffsets,
 	DEVELOPING_ATTRIBUTES,
+	DEVELOPMENT_MODEL,
 	type DevelopPlayerInput,
 	developPlayer,
 	TRAINING_GROUPS,
@@ -118,6 +120,109 @@ describe("coach", () => {
 			expect(up[id] - d0[id]).toBeCloseTo(1, 1);
 			expect(down[id] - d0[id]).toBeCloseTo(-1, 1);
 		}
+	});
+});
+
+describe("coachDevelopmentOffsets (release-v0-1-0 #24)", () => {
+	/** A league of n coaches with results 0..n-1 (club ids from `from`), optionally shuffled. */
+	const league = (n: number, league = 1, from = 1) =>
+		Array.from({ length: n }, (_, i) => ({
+			clubId: from + i,
+			league,
+			seasonResult: i - (n - 1) / 2,
+		}));
+
+	it("coachMax is 1 (PRD: coach ±1)", () => {
+		expect(DEVELOPMENT_MODEL.coachMax).toBe(1);
+	});
+
+	it("the median coach gets exactly 0; in a league of 24 at most 1/23", () => {
+		// The user's coach (club 100, 0 accumulated points: they do not enter) at the median of 23.
+		const odd = [
+			...league(22),
+			{ clubId: 100, league: 1, seasonResult: 0.05 },
+		].map((s) =>
+			s.clubId <= 11 ? { ...s, seasonResult: s.seasonResult - 1 } : s,
+		);
+		const lower = odd.filter((s) => s.seasonResult < 0.05).length;
+		expect(lower).toBe(11);
+		expect(coachDevelopmentOffsets(odd).get(100)).toBe(0);
+		const even = [...league(23), { clubId: 100, league: 1, seasonResult: 0.3 }];
+		const off = coachDevelopmentOffsets(even).get(100) ?? Number.NaN;
+		expect(Math.abs(off)).toBeLessThanOrEqual(1 / 23 + 1e-12);
+	});
+
+	it("best +1, weakest −1, linear in between", () => {
+		const off = coachDevelopmentOffsets(league(5).reverse());
+		expect([1, 2, 3, 4, 5].map((c) => off.get(c))).toEqual([
+			-1, -0.5, 0, 0.5, 1,
+		]);
+		const half = coachDevelopmentOffsets(league(5), 0.5);
+		expect(half.get(5)).toBe(0.5);
+		expect(half.get(1)).toBe(-0.5);
+	});
+
+	it("ties get equal (mid-rank) offsets; all equal -> 0", () => {
+		const off = coachDevelopmentOffsets([
+			{ clubId: 1, league: 1, seasonResult: 3 },
+			{ clubId: 2, league: 1, seasonResult: -2 },
+			{ clubId: 3, league: 1, seasonResult: -2 },
+			{ clubId: 4, league: 1, seasonResult: 1 },
+		]);
+		// Ranks 1.5, 1.5, 3, 4.
+		expect(off.get(2)).toBe(off.get(3));
+		expect(off.get(2)).toBeCloseTo(-2 / 3, 12);
+		expect(off.get(4)).toBeCloseTo(1 / 3, 12);
+		expect(off.get(1)).toBe(1);
+		const flat = coachDevelopmentOffsets(
+			[1, 2, 3, 4].map((clubId) => ({ clubId, league: 1, seasonResult: 0.7 })),
+		);
+		expect([...flat.values()]).toEqual([0, 0, 0, 0]);
+	});
+
+	it("offsets of a league sum to 0", () => {
+		const seats = [7, -1.5, 2.25, 2.25, -9, 0.1, 3, 3, 3, -0.4, 12].map(
+			(seasonResult, i) => ({ clubId: i + 1, league: 1, seasonResult }),
+		);
+		const sum = [...coachDevelopmentOffsets(seats).values()].reduce(
+			(a, b) => a + b,
+			0,
+		);
+		expect(Math.abs(sum)).toBeLessThanOrEqual(1e-12);
+	});
+
+	it("leagues are independent", () => {
+		const a = league(4, 1, 1);
+		const b = league(6, 2, 11);
+		const both = coachDevelopmentOffsets([...b, ...a]);
+		const onlyA = coachDevelopmentOffsets(a);
+		const onlyB = coachDevelopmentOffsets(b);
+		for (const [c, o] of [...onlyA, ...onlyB]) expect(both.get(c)).toBe(o);
+		expect(both.size).toBe(10);
+	});
+
+	it("a league of one coach -> 0; an empty list -> an empty map", () => {
+		expect(
+			coachDevelopmentOffsets([{ clubId: 9, league: 3, seasonResult: 4 }]).get(
+				9,
+			),
+		).toBe(0);
+		expect(coachDevelopmentOffsets([]).size).toBe(0);
+	});
+
+	it("depends only on the order of the results in the league (tier and points play no part)", () => {
+		// The same results in a league with other ids (e.g. after promotion): the same offsets.
+		const top = coachDevelopmentOffsets(league(5, 39, 1));
+		const bottom = coachDevelopmentOffsets(league(5, 42, 1));
+		expect(bottom).toEqual(top);
+		// A monotone rescale of the results keeps the offsets.
+		const scaled = coachDevelopmentOffsets(
+			league(5, 1, 1).map((s) => ({
+				...s,
+				seasonResult: 3 * s.seasonResult + 40,
+			})),
+		);
+		expect(scaled).toEqual(top);
 	});
 });
 

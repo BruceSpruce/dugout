@@ -66,7 +66,52 @@ export const DEVELOPMENT_MODEL = {
 	maxValue: 99.9,
 	/** Age is counted on this day of the season year. */
 	ageOnDate: "-07-01",
+	/** Coach offset of the best coach of a league (+) and the worst (-) (coachDevelopmentOffsets). */
+	coachMax: 1,
 } as const;
+
+/**
+ * Development coach offset per club id: within each league the coaches are ranked by their
+ * season result (seasonSquadResults: result over the squad part of the expected score), ascending
+ * with mid-ranks for ties (1 = weakest), and mapped linearly to coachMax x [-1, 1]: offset =
+ * coachMax x (2 (rank - 1) / (n - 1) - 1). The median coach gets 0, the offsets of a league sum to
+ * 0, a league of one coach gives 0. Neither the tier nor the accumulated points play a part.
+ */
+export function coachDevelopmentOffsets(
+	seats: { clubId: number; league: number; seasonResult: number }[],
+	coachMax: number = DEVELOPMENT_MODEL.coachMax,
+): Map<number, number> {
+	const out = new Map<number, number>();
+	const leagues = new Map<number, typeof seats>();
+	for (const s of seats) {
+		const list = leagues.get(s.league) ?? [];
+		list.push(s);
+		leagues.set(s.league, list);
+	}
+	for (const list of leagues.values()) {
+		const n = list.length;
+		const sorted = [...list].sort((a, b) => a.seasonResult - b.seasonResult);
+		let i = 0;
+		while (i < n) {
+			let j = i;
+			while (
+				j + 1 < n &&
+				sorted[j + 1]?.seasonResult === sorted[i]?.seasonResult
+			) {
+				j++;
+			}
+			// Ranks i + 1 .. j + 1 share their mean.
+			const rank = (i + j) / 2 + 1;
+			const offset = n === 1 ? 0 : coachMax * ((2 * (rank - 1)) / (n - 1) - 1);
+			for (let k = i; k <= j; k++) {
+				const s = sorted[k];
+				if (s) out.set(s.clubId, offset);
+			}
+			i = j + 1;
+		}
+	}
+	return out;
+}
 
 /** Attribute group that earns the rating bonus, by position. */
 const POSITION_GROUP: Record<Position, TrainingGroup> = {
@@ -99,7 +144,7 @@ export type DevelopPlayerInput = {
 	ratedApps: number;
 	/** Average rating on the 6.0-10 scale (null: none). */
 	avgRating: number | null;
-	/** coachRatingOffset of the club's coach, in [-1, 1]. */
+	/** Offset of the club's coach from coachDevelopmentOffsets, in [-1, 1]. */
 	coachOffset: number;
 	/** Share of the season steps per training focus; missing or balanced = no shift. */
 	focusShares: Partial<Record<TrainingFocus, number>>;

@@ -11,8 +11,10 @@ import {
 	pointsOfWrite,
 	rankCoaches,
 	SHOOTOUT_RESULT,
+	seasonSquadResults,
 	seedPoints,
 	settleDelta,
+	squadExpected,
 } from "./coach-points";
 import {
 	aiLiveTeam,
@@ -410,6 +412,188 @@ describe("play-offs (season-transition p1)", () => {
 					1.25 *
 					(score - (home?.expected ?? 0)),
 			);
+		}
+	});
+});
+
+describe("squadExpected / seasonSquadResults (release-v0-1-0 #24)", () => {
+	// Four clubs (coach = club id x 10) of one tier-2 league, different ratings and start points.
+	const ratingsOf = new Map([
+		[1, { attack: 78, defense: 74 }],
+		[2, { attack: 70, defense: 70 }],
+		[3, { attack: 63, defense: 66 }],
+		[4, { attack: 58, defense: 60 }],
+	]);
+	const startPoints = new Map([
+		[10, 1100],
+		[20, 0],
+		[30, 640],
+		[40, 35],
+	]);
+	const seats = new Map(
+		[...startPoints].map(([coachId, points]) => [
+			coachId / 10,
+			{ coachId, points },
+		]),
+	);
+	const rounds: [number, number][][] = [
+		[
+			[1, 2],
+			[3, 4],
+		],
+		[
+			[1, 3],
+			[4, 2],
+		],
+		[
+			[4, 1],
+			[2, 3],
+		],
+		[
+			[2, 1],
+			[4, 3],
+		],
+	];
+	const scores: [number, number][] = [
+		[2, 0],
+		[1, 1],
+		[0, 1],
+		[3, 2],
+		[1, 0],
+		[0, 0],
+		[2, 2],
+		[0, 3],
+	];
+	let fixtureId = 0;
+	const matches: PointsMatch[] = rounds.flatMap((round, r) =>
+		round.map(([h, a]) => {
+			fixtureId++;
+			const [homeGoals, awayGoals] = scores[
+				(fixtureId - 1) % scores.length
+			] ?? [0, 0];
+			return {
+				fixtureId,
+				competitionSeasonId: 7,
+				step: r + 1,
+				homeClubId: h,
+				awayClubId: a,
+				homeGoals,
+				awayGoals,
+				playoff: false,
+				ratings: {
+					home: ratingsOf.get(h) ?? eq,
+					away: ratingsOf.get(a) ?? eq,
+				},
+			};
+		}),
+	);
+	// A play-off match after the league steps (not in the sum).
+	const playoff: PointsMatch = {
+		fixtureId: 99,
+		competitionSeasonId: 7,
+		step: 47,
+		homeClubId: 1,
+		awayClubId: 3,
+		homeGoals: 4,
+		awayGoals: 0,
+		playoff: true,
+		ratings: { home: weak, away: strong },
+	};
+	const tiers = new Map([...startPoints.keys()].map((c) => [c, 2]));
+	const write = (ms: PointsMatch[]) =>
+		pointsOfWrite({
+			matches: ms,
+			seats,
+			models: new Map(),
+			tiers: new Map([[7, 2]]),
+			seed: 5,
+		}).deltas;
+	/** Σ (score - squad part) straight from outcomeProbabilities, per coach. */
+	const direct = (ms: PointsMatch[], withRatings = true) => {
+		const out = new Map([...startPoints.keys()].map((c) => [c, 0]));
+		for (const m of ms) {
+			if (m.step > 46) continue;
+			let squadHome = 0.5;
+			if (withRatings && m.ratings) {
+				const p = outcomeProbabilities(
+					m.ratings.home,
+					m.ratings.away,
+					MATCH_MODEL,
+				);
+				squadHome = p.home + 0.5 * p.draw;
+			}
+			const score =
+				m.homeGoals > m.awayGoals ? 1 : m.homeGoals === m.awayGoals ? 0.5 : 0;
+			const h = m.homeClubId * 10;
+			const a = m.awayClubId * 10;
+			out.set(h, (out.get(h) ?? 0) + score - squadHome);
+			out.set(a, (out.get(a) ?? 0) + 1 - score - (1 - squadHome));
+		}
+		return out;
+	};
+
+	it("seasonSquadResults = Σ(score − (p.home + 0.5·p.draw)) from outcomeProbabilities", () => {
+		const deltas = write(matches);
+		// The register really moved the points (otherwise the Elo part would be trivial).
+		expect(deltas.some((d) => d.delta !== 0)).toBe(true);
+		const got = seasonSquadResults({ rows: deltas, startPoints, tiers });
+		const want = direct(matches);
+		for (const [coachId, r] of want) {
+			expect(Math.abs((got.get(coachId) ?? Number.NaN) - r)).toBeLessThan(1e-9);
+		}
+	});
+
+	it("without ratings the squad part is 0.5", () => {
+		const bare = matches.map(({ ratings: _r, ...m }) => m);
+		const got = seasonSquadResults({ rows: write(bare), startPoints, tiers });
+		const want = direct(bare, false);
+		for (const [coachId, r] of want) {
+			expect(Math.abs((got.get(coachId) ?? Number.NaN) - r)).toBeLessThan(1e-9);
+		}
+	});
+
+	it("play-off rows (step > 46) are not summed and do not disturb the points", () => {
+		const league = write(matches);
+		const all = write([...matches, playoff]);
+		const got = seasonSquadResults({ rows: all, startPoints, tiers });
+		const want = seasonSquadResults({ rows: league, startPoints, tiers });
+		expect(all.length).toBe(league.length + 2);
+		expect(got).toEqual(want);
+	});
+
+	it("a row without its opponent row is skipped; a coach without rows gets 0", () => {
+		const rows = write(matches.slice(0, 1)).slice(0, 1);
+		const got = seasonSquadResults({ rows, startPoints, tiers });
+		expect([...got.values()]).toEqual([0, 0, 0, 0]);
+	});
+
+	it("squadExpected inverts expectedScore", () => {
+		for (const [h, a, hp, ap, tier] of [
+			[strong, weak, 1200, 300, 1],
+			[weak, strong, 0, 900, 2],
+			[eq, eq, 40, 0, 4],
+		] as const) {
+			const e = expectedScore({
+				homeRatings: h,
+				awayRatings: a,
+				model: MATCH_MODEL,
+				homePoints: hp,
+				awayPoints: ap,
+				tier,
+			});
+			const p = outcomeProbabilities(h, a, MATCH_MODEL);
+			expect(
+				squadExpected({ expected: e, points: hp, opponentPoints: ap, tier }),
+			).toBeCloseTo(p.home + 0.5 * p.draw, 12);
+			// The away coach: 1 - expected with the points swapped.
+			expect(
+				squadExpected({
+					expected: 1 - e,
+					points: ap,
+					opponentPoints: hp,
+					tier,
+				}),
+			).toBeCloseTo(p.away + 0.5 * p.draw, 12);
 		}
 	});
 });

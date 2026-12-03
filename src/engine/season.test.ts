@@ -791,3 +791,46 @@ describe("onAppearance", () => {
 		expect(calls).toBe(0);
 	});
 });
+
+describe("onKickoff", () => {
+	for (const engine of ["events", "analytic"] as const) {
+		it(`${engine}: once per fixture with the match ratings, no result changes`, () => {
+			const input = fourClubs();
+			const offsets = new Map([[input.fixtures[0]?.homeClubId ?? 0, 2]]);
+			const plain = simulateSeasonDetailed(
+				input.fixtures,
+				input.squads,
+				createRng(5),
+				{ engine, ratingOffsets: offsets },
+			);
+			const seen: {
+				home: number;
+				away: number;
+				h: { attack: number; defense: number };
+				a: { attack: number; defense: number };
+			}[] = [];
+			const withCb = simulateSeasonDetailed(
+				input.fixtures,
+				input.squads,
+				createRng(5),
+				{
+					engine,
+					ratingOffsets: offsets,
+					onKickoff: (f, h, a) =>
+						seen.push({ home: f.homeClubId, away: f.awayClubId, h, a }),
+				},
+			);
+			expect(withCb).toEqual(plain);
+			expect(seen).toHaveLength(input.fixtures.length);
+			expect(seen.map((s) => [s.home, s.away])).toEqual(
+				plain.results.map((r) => [r.homeClubId, r.awayClubId]),
+			);
+			for (const s of seen) {
+				for (const r of [s.h, s.a]) {
+					expect(r.attack).toBeGreaterThan(0);
+					expect(r.defense).toBeGreaterThan(0);
+				}
+			}
+		});
+	}
+});

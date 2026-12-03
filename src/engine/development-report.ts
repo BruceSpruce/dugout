@@ -1,6 +1,7 @@
 // Development spread report: the career world played for several seasons with promotion and
 // relegation, variant A without player development (attributes fixed) and variant B with it
-// (developPlayer after every season: age, season ratings, coach 0, balanced training). Per season
+// (developPlayer after every season: age, season ratings, the coach development offset from the
+// rank of his season result over the squad expectation in his league, balanced training). Per season
 // and tier: points spread, mean overall, promoted clubs going straight back down, clubs changing
 // tier; gate on the points spread and the immediate relegations of B against A.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
@@ -8,8 +9,19 @@
 import { aggregateAttributes, type PlayerAttributes } from "./attributes";
 import { leagueTable } from "./club-strength";
 import { deriveSeed } from "./live-match";
-import type { MatchModel } from "./match";
-import { ageAt, developPlayer, STREAM_DEVELOPMENT } from "./player-development";
+import {
+	MATCH_MODEL,
+	type MatchModel,
+	outcomeProbabilities,
+	type Ratings,
+} from "./match";
+import {
+	ageAt,
+	coachDevelopmentOffsets,
+	DEVELOPMENT_MODEL,
+	developPlayer,
+	STREAM_DEVELOPMENT,
+} from "./player-development";
 import { createRng } from "./rng";
 import { doubleRoundRobin } from "./schedule";
 import {
@@ -90,10 +102,11 @@ export type WorldRun = {
 	/** Squads after the last season. */
 	squads: Map<number, PlayerAttributes[]>;
 	/**
-	 * Variant B only: mean overall of all players after the last season with coach offset 0 and,
-	 * on the same season ratings, with coach offset -1 for every club (informational).
+	 * Variant B only: mean overall of all players after the last season with the rank offsets of
+	 * the coaches (`rank`, the squads of B) and, on the same season ratings, with coach offset 0 for
+	 * every club (`zero`, informational).
 	 */
-	coachInfo: { zero: number; minusOne: number } | null;
+	coachInfo: { rank: number; zero: number } | null;
 };
 
 const withValues = (
@@ -112,8 +125,11 @@ const mean = (xs: number[]) =>
  * One run of the world: `seasons` seasons of every league (double round-robin of its current
  * clubs, schedule from the run seed), the play-off winner = the best placed club of the play-off
  * places (as the promotion report's boundary), transitionWorld between seasons. With `develop`
- * every player develops after each season (coach 0, balanced training) from the ratings of his
- * season's matches. Same `runSeed` = same season 1 in both variants.
+ * every player develops after each season (balanced training) from the ratings of his season's
+ * matches and his club coach's offset: coachDevelopmentOffsets per league of the season results
+ * Σ (score - (p.home + 0.5 p.draw)) with outcomeProbabilities on the kickoff ratings of each
+ * match (`coachMax`, default DEVELOPMENT_MODEL.coachMax). Same `runSeed` = same season 1 in both
+ * variants.
  */
 export function simulateWorld(
 	input: DevelopmentReportInput,
@@ -123,8 +139,11 @@ export function simulateWorld(
 		develop: boolean;
 		firstYear?: number;
 		engine?: SeasonEngine;
+		/** Offset of the best / worst coach of a league; default DEVELOPMENT_MODEL.coachMax. */
+		coachMax?: number;
 	},
 ): WorldRun {
+	const coachMax = opts.coachMax ?? DEVELOPMENT_MODEL.coachMax;
 	const firstYear = opts.firstYear ?? DEFAULT_FIRST_YEAR;
 	const leagueById = new Map(input.leagues.map((l) => [l.leagueApiId, l]));
 	const names = new Map(
@@ -136,7 +155,7 @@ export function simulateWorld(
 		input.leagues.map((l) => [l.leagueApiId, l.clubs.map((c) => c.clubId)]),
 	);
 	let squads = new Map(input.squads);
-	// Shadow world of variant B: the same development with coach -1 (no effect on the matches).
+	// Shadow world of variant B: the same development with coach 0 (no effect on the matches).
 	let shadow = opts.develop ? new Map(input.squads) : null;
 	let promotedInto = new Map<number, number>();
 	const seasons: Map<number, TierSeason>[] = [];
@@ -157,6 +176,12 @@ export function simulateWorld(
 		const tables: Record<number, number[]> = {};
 		const playoffWinners: Record<number, number> = {};
 		const stdOf = new Map<number, number>();
+		// Variant B: season result over the squad expectation per club, per league.
+		const coachSeats: {
+			clubId: number;
+			league: number;
+			seasonResult: number;
+		}[] = [];
 		for (const league of input.leagues) {
 			const id = league.leagueApiId;
 			const clubIds = composition.get(id) ?? [];
@@ -168,6 +193,15 @@ export function simulateWorld(
 				clubIds,
 				deriveSeed(opts.runSeed, s, id, KEY_FIXTURES),
 			);
+			// Squad part of the home side's expected result, in the order the matches are played.
+			const squadHome: number[] = [];
+			const model = league.model ?? MATCH_MODEL;
+			const onKickoff = opts.develop
+				? (_f: SeasonFixture, home: Ratings, away: Ratings) => {
+						const p = outcomeProbabilities(home, away, model);
+						squadHome.push(p.home + 0.5 * p.draw);
+					}
+				: undefined;
 			const { results } = simulateSeasonDetailed(
 				fixtures,
 				squads,
@@ -177,8 +211,35 @@ export function simulateWorld(
 					...(input.tactics ? { tactics: input.tactics } : {}),
 					...(opts.engine ? { engine: opts.engine } : {}),
 					...(onAppearance ? { onAppearance } : {}),
+					...(onKickoff ? { onKickoff } : {}),
 				},
 			);
+			if (opts.develop) {
+				const result = new Map(clubIds.map((c) => [c, 0]));
+				for (const [i, r] of results.entries()) {
+					const squad = squadHome[i];
+					if (squad === undefined) {
+						throw new Error("development-report: no kickoff for a match");
+					}
+					const score =
+						r.homeGoals > r.awayGoals
+							? 1
+							: r.homeGoals === r.awayGoals
+								? 0.5
+								: 0;
+					result.set(
+						r.homeClubId,
+						(result.get(r.homeClubId) ?? 0) + score - squad,
+					);
+					result.set(
+						r.awayClubId,
+						(result.get(r.awayClubId) ?? 0) + (1 - score) - (1 - squad),
+					);
+				}
+				for (const [clubId, seasonResult] of result) {
+					coachSeats.push({ clubId, league: id, seasonResult });
+				}
+			}
 			const table = leagueTable(results, clubs).map((r) => r.clubId);
 			tables[id] = table;
 			const playoff = CAREER_RULES[id].playoff;
@@ -191,9 +252,10 @@ export function simulateWorld(
 
 		if (opts.develop && shadow) {
 			const year = firstYear + s - 1;
+			const offsets = coachDevelopmentOffsets(coachSeats, coachMax);
 			const developSquads = (
 				from: Map<number, PlayerAttributes[]>,
-				coachOffset: number,
+				coachOffsetOf: (clubId: number) => number,
 			) =>
 				new Map(
 					[...from].map(([clubId, squad]) => [
@@ -207,7 +269,7 @@ export function simulateWorld(
 									age: ageAt(input.birthDates.get(p.playerId) ?? null, year),
 									ratedApps: r?.apps ?? 0,
 									avgRating: r ? r.sum / r.apps : null,
-									coachOffset,
+									coachOffset: coachOffsetOf(clubId),
 									focusShares: { balanced: 1 },
 								},
 								createRng(
@@ -218,8 +280,8 @@ export function simulateWorld(
 						}),
 					]),
 				);
-			squads = developSquads(squads, 0);
-			shadow = developSquads(shadow, -1);
+			squads = developSquads(squads, (clubId) => offsets.get(clubId) ?? 0);
+			shadow = developSquads(shadow, () => 0);
 		}
 
 		const transition = transitionWorld({
@@ -273,7 +335,7 @@ export function simulateWorld(
 		seasons,
 		squads,
 		coachInfo: shadow
-			? { zero: allOverall(squads), minusOne: allOverall(shadow) }
+			? { rank: allOverall(squads), zero: allOverall(shadow) }
 			: null,
 	};
 }
@@ -340,7 +402,7 @@ export type DevelopmentReport = {
 	tiers: DevelopmentTierSummary[];
 	/** Pooled share of promoted clubs relegated straight back over tiers and seasons, per cent. */
 	immediate: { a: number | null; b: number | null; ok: boolean };
-	coachInfo: { zero: number; minusOne: number };
+	coachInfo: { rank: number; zero: number };
 	runsA: WorldRun[];
 	runsB: WorldRun[];
 };
@@ -438,12 +500,12 @@ export function buildDevelopmentReport(
 	if (!immOk) failed.push("natychmiastowe spadki");
 
 	const coachInfo = {
+		rank: mean(runsB.map((r) => r.coachInfo?.rank ?? 0)),
 		zero: mean(runsB.map((r) => r.coachInfo?.zero ?? 0)),
-		minusOne: mean(runsB.map((r) => r.coachInfo?.minusOne ?? 0)),
 	};
 
 	const lines = [
-		`rozjazd siły: sezonów ${seasons}, przebiegów ${runs}, seed ${seed}, ${Math.round(now() - t0)} ms; A bez rozwoju, B z rozwojem (trener 0, trening zrównoważony)`,
+		`rozjazd siły: sezonów ${seasons}, przebiegów ${runs}, seed ${seed}, ${Math.round(now() - t0)} ms; A bez rozwoju, B z rozwojem (trener: ranga wyniku w lidze ±${DEVELOPMENT_MODEL.coachMax}, trening zrównoważony)`,
 		"std = odchylenie punktów, ovr = średni overall kadr po sezonie, spadek = % beniaminków spadających od razu, zmiana = % klubów zmieniających poziom",
 		`sez. poz. ${"std A".padStart(6)} ${"std B".padStart(6)} ${"ovr A".padStart(6)} ${"ovr B".padStart(6)} ${"spd A".padStart(6)} ${"spd B".padStart(6)} ${"zm A".padStart(6)} ${"zm B".padStart(6)}`,
 		...rows,
@@ -451,7 +513,7 @@ export function buildDevelopmentReport(
 		`poziom ${"std A".padStart(6)} ${"std B".padStart(6)} ${"wynik".padStart(6)} ${"spd A %".padStart(7)} ${"spd B %".padStart(7)} ${"B n".padStart(9)}`,
 		...summaryRows,
 		`natychmiastowe spadki beniaminków (poziomy razem): A ${f(immediateA)}% (${immA[0]}/${immA[1]}), B ${f(immediateB)}% (${immB[0]}/${immB[1]}), dopuszczalne ±${IMMEDIATE_RELEGATION_MARGIN_PP} pp → ${verdict(immOk)}`,
-		`informacyjnie (bez bramki): średni overall piłkarza po ${seasons} sezonach w B, trener 0: ${f(coachInfo.zero, 2)}, trener −1 (te same oceny): ${f(coachInfo.minusOne, 2)}, różnica ${f(coachInfo.minusOne - coachInfo.zero, 2)}`,
+		`informacyjnie (bez bramki): średni overall piłkarza po ${seasons} sezonach w B, trener z rangi: ${f(coachInfo.rank, 2)}, trener 0 (te same oceny): ${f(coachInfo.zero, 2)}, różnica ${f(coachInfo.rank - coachInfo.zero, 2)}`,
 		failed.length === 0 ? "→ PASS" : `→ FAIL (${failed.join(", ")})`,
 	];
 	return {

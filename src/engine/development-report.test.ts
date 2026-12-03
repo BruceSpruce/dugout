@@ -87,7 +87,23 @@ describe("simulateWorld", () => {
 		expect(valuesOf(b.squads)).not.toEqual(valuesOf(input.squads));
 		expect(a.coachInfo).toBeNull();
 		expect(b.coachInfo).not.toBeNull();
-		expect(b.coachInfo?.minusOne ?? 0).toBeLessThan(b.coachInfo?.zero ?? 0);
+		expect(b.coachInfo?.rank).toEqual(expect.any(Number));
+		expect(b.coachInfo?.zero).toEqual(expect.any(Number));
+		// Rank offsets sum to 0 per league, so the mean overall stays close to coach 0.
+		expect(
+			Math.abs((b.coachInfo?.rank ?? 0) - (b.coachInfo?.zero ?? 0)),
+		).toBeLessThan(0.5);
+		// ...but they do move the individual squads.
+		expect(b.coachInfo?.rank).not.toBe(b.coachInfo?.zero);
+	});
+
+	it("coachMax 0: B equals its coach-0 shadow", () => {
+		const zero = simulateWorld(input, { ...opts, develop: true, coachMax: 0 });
+		expect(zero.coachInfo?.rank).toBe(zero.coachInfo?.zero);
+		// Season 1 is played before any development: the same points as with the rank offsets.
+		const std = (w: typeof b) =>
+			[...(w.seasons[0]?.values() ?? [])].map((t) => t.pointsStd);
+		expect(std(zero)).toEqual(std(b));
 	});
 
 	it("measures every tier in every season; season 1 is the same in A and B", () => {

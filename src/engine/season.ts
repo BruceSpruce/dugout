@@ -117,6 +117,16 @@ export type SeasonOptions = {
 		clubId: number,
 		rating: number | null,
 	) => void;
+	/**
+	 * Called for every match before it is played, with the ratings of both sides used in it (after
+	 * the lineup pick and the rating offset; the kickoff ratings of the goal model). Uses no rng,
+	 * so the results do not change; both engines call it.
+	 */
+	onKickoff?: (
+		fixture: SeasonFixture,
+		homeRatings: Ratings,
+		awayRatings: Ratings,
+	) => void;
 };
 
 export type SeasonStateStats = {
@@ -502,6 +512,7 @@ export function simulateSeasonDetailed(
 		clubIds.add(f.awayClubId);
 		const home = prepare(f.homeClubId, f.round);
 		const away = prepare(f.awayClubId, f.round);
+		opts.onKickoff?.(f, home.ratings, away.ratings);
 		if (events) {
 			const { result, outcome } = playEventsMatch(
 				{

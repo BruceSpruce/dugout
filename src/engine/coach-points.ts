@@ -11,6 +11,7 @@ import {
 	type Ratings,
 } from "./match";
 import { createRng } from "./rng";
+import { WORLD_STEPS } from "./world-calendar";
 
 /**
  * Parameters of the coach points. To be tuned after playtesting in the game.
@@ -61,7 +62,6 @@ export function expectedScore(input: {
 	awayPoints: number;
 	tier: number;
 }): number {
-	const w = matchWeight(input.tier);
 	let squad = 0.5;
 	if (input.homeRatings && input.awayRatings) {
 		const p = outcomeProbabilities(
@@ -71,15 +71,111 @@ export function expectedScore(input: {
 		);
 		squad = p.home + 0.5 * p.draw;
 	}
-	const ranking =
-		1 /
-		(1 +
-			10 **
-				(-(input.homePoints - input.awayPoints) /
-					(COACH_POINTS.seedScale * w)));
+	const ranking = rankingElo(input.homePoints, input.awayPoints, input.tier);
 	return (
 		(1 - COACH_POINTS.rankShare) * squad + COACH_POINTS.rankShare * ranking
 	);
+}
+
+/** Ranking Elo of the points gap (the rankShare part of expectedScore), 0..1. */
+function rankingElo(
+	points: number,
+	opponentPoints: number,
+	tier: number,
+): number {
+	return (
+		1 /
+		(1 +
+			10 **
+				(-(points - opponentPoints) /
+					(COACH_POINTS.seedScale * matchWeight(tier))))
+	);
+}
+
+/**
+ * Squad part of a stored expected result: the inverse of expectedScore with respect to the Elo
+ * part, (expected - rankShare x Elo(points - opponentPoints)) / (1 - rankShare). `points` and
+ * `opponentPoints` are the two coaches' points before the match step.
+ */
+export function squadExpected(input: {
+	expected: number;
+	points: number;
+	opponentPoints: number;
+	tier: number;
+}): number {
+	const elo = rankingElo(input.points, input.opponentPoints, input.tier);
+	return (
+		(input.expected - COACH_POINTS.rankShare * elo) /
+		(1 - COACH_POINTS.rankShare)
+	);
+}
+
+/**
+ * Season result of every coach over the squad part of his expected results: sum of (score -
+ * squadExpected) over his league matches (steps 1..WORLD_STEPS; play-offs skipped). `rows` = all
+ * register rows of the season (two per match, paired by fixtureId), `startPoints` = points at the
+ * start of the season per coach (missing = 0), `tiers` = tier of the coach's league. The points
+ * before a step are the start points plus the deltas of the earlier steps (floored at 0), as in
+ * pointsOfWrite. A row without its opponent row is skipped; a coach without league rows gets 0
+ * when he has a start-points entry.
+ */
+export function seasonSquadResults(input: {
+	rows: {
+		fixtureId: number;
+		coachId: number;
+		step: number;
+		expected: number;
+		score: number;
+		delta: number;
+	}[];
+	startPoints: Map<number, number>;
+	tiers: Map<number, number>;
+}): Map<number, number> {
+	const results = new Map<number, number>();
+	for (const coachId of input.startPoints.keys()) results.set(coachId, 0);
+	const points = new Map(input.startPoints);
+	const pointsOf = (coachId: number) => Math.max(0, points.get(coachId) ?? 0);
+	const byStep = new Map<number, typeof input.rows>();
+	for (const r of input.rows) {
+		const list = byStep.get(r.step) ?? [];
+		list.push(r);
+		byStep.set(r.step, list);
+	}
+	for (const step of [...byStep.keys()].sort((a, b) => a - b)) {
+		const rows = byStep.get(step) ?? [];
+		if (step <= WORLD_STEPS) {
+			const byFixture = new Map<number, typeof rows>();
+			for (const r of rows) {
+				const list = byFixture.get(r.fixtureId) ?? [];
+				list.push(r);
+				byFixture.set(r.fixtureId, list);
+			}
+			for (const r of rows) {
+				const opponent = byFixture
+					.get(r.fixtureId)
+					?.find((o) => o.coachId !== r.coachId);
+				if (!opponent) continue;
+				const tier = input.tiers.get(r.coachId);
+				if (tier === undefined) {
+					throw new Error(`coach-points: no tier for coach ${r.coachId}`);
+				}
+				const squad = squadExpected({
+					expected: r.expected,
+					points: pointsOf(r.coachId),
+					opponentPoints: pointsOf(opponent.coachId),
+					tier,
+				});
+				results.set(
+					r.coachId,
+					(results.get(r.coachId) ?? 0) + (r.score - squad),
+				);
+			}
+		}
+		for (const r of rows) {
+			points.set(r.coachId, (points.get(r.coachId) ?? 0) + r.delta);
+		}
+	}
+	return results;
 }
 
 type MatchScore = {
