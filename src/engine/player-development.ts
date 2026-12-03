@@ -1,0 +1,187 @@
+// Yearly development of one player: age, season ratings, coach and training focus turn into
+// attribute deltas on the 1-99.9 scale. Pure and deterministic given the Rng.
+// Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
+
+import {
+	ATTRIBUTE_IDS,
+	type AttributeId,
+	type PlayerAttributeValues,
+	type Position,
+} from "./attributes";
+import type { Rng } from "./rng";
+
+/** Sub-stream key for `deriveSeed(gameId, STREAM_DEVELOPMENT, seasonNo, playerId)`. */
+export const STREAM_DEVELOPMENT = 20;
+
+export const TRAINING_FOCUS_IDS = [
+	"balanced",
+	"attack",
+	"creativity",
+	"defense",
+	"physical",
+	"goalkeeping",
+] as const;
+
+export type TrainingFocus = (typeof TRAINING_FOCUS_IDS)[number];
+
+type TrainingGroup = Exclude<TrainingFocus, "balanced">;
+
+/** Attribute groups of the training focus (injuryProneness never develops). */
+export const TRAINING_GROUPS: Record<TrainingGroup, readonly AttributeId[]> = {
+	attack: ["finishing", "shooting", "penalties", "heading"],
+	creativity: ["passing", "keyPassing", "dribbling"],
+	defense: ["tackling", "interceptions", "duels", "marking"],
+	physical: ["pace", "stamina", "discipline"],
+	goalkeeping: ["shotStopping", "penaltySaving", "sweeping"],
+};
+
+/** The 17 attributes that develop, in ATTRIBUTE_IDS order (the order of the rng draws). */
+export const DEVELOPING_ATTRIBUTES: readonly AttributeId[] =
+	ATTRIBUTE_IDS.filter((id) => id !== "injuryProneness");
+
+export const DEVELOPMENT_MODEL = {
+	/** Age (full years on `<season year>-07-01`) assumed when the birth date is unknown. */
+	unknownAge: 27,
+	/** Age <= youngMaxAge: U(youngRange). */
+	youngMaxAge: 23,
+	youngRange: [1, 3],
+	/** Age <= primeMaxAge (and > youngMaxAge): U(primeRange). */
+	primeMaxAge: 29,
+	primeRange: [-0.5, 0.5],
+	/** Older: pace and stamina decline faster than the rest. */
+	oldPhysicalRange: [-3, -1],
+	oldOtherRange: [-1, -1 / 3],
+	oldPhysicalAttributes: ["pace", "stamina"] as readonly AttributeId[],
+	/** Rating bonus: average rating above the threshold, one step per started 0.1. */
+	ratingThreshold: 6.7,
+	ratingStep: 0.1,
+	ratingStepBonus: 0.5,
+	ratingMaxBonus: 2,
+	minRatedApps: 10,
+	/** Share of the positive deltas outside the focus group that training moves into it. */
+	trainingShare: 0.5,
+	/** Limit of the delta of one attribute in one season. */
+	maxDelta: 4,
+	minValue: 1,
+	maxValue: 99.9,
+	/** Age is counted on this day of the season year. */
+	ageOnDate: "-07-01",
+} as const;
+
+/** Attribute group that earns the rating bonus, by position. */
+const POSITION_GROUP: Record<Position, TrainingGroup> = {
+	Goalkeeper: "goalkeeping",
+	Defender: "defense",
+	Midfielder: "creativity",
+	Attacker: "attack",
+};
+
+/** Full years on `<seasonYear>-07-01`; null when the birth date is missing or unreadable. */
+export function ageAt(
+	birthDate: string | null,
+	seasonYear: number,
+): number | null {
+	if (!birthDate) return null;
+	const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(birthDate);
+	if (!m) return null;
+	const [by, bm, bd] = [Number(m[1]), Number(m[2]), Number(m[3])];
+	const ref = DEVELOPMENT_MODEL.ageOnDate.slice(1).split("-").map(Number);
+	const [rm, rd] = [ref[0] ?? 7, ref[1] ?? 1];
+	let age = seasonYear - by;
+	if (bm > rm || (bm === rm && bd > rd)) age -= 1;
+	return age;
+}
+
+export type DevelopPlayerInput = {
+	values: PlayerAttributeValues;
+	position: Position;
+	age: number | null;
+	ratedApps: number;
+	/** Average rating on the 6.0-10 scale (null: none). */
+	avgRating: number | null;
+	/** coachRatingOffset of the club's coach, in [-1, 1]. */
+	coachOffset: number;
+	/** Share of the season steps per training focus; missing or balanced = no shift. */
+	focusShares: Partial<Record<TrainingFocus, number>>;
+};
+
+export type DevelopPlayerResult = {
+	values: PlayerAttributeValues;
+	/** Delta actually applied (after the clamp to [1, 99.9]), on the 0.1 grid. */
+	deltas: Record<AttributeId, number>;
+};
+
+const uniform = (rng: Rng, [lo, hi]: readonly [number, number]) =>
+	lo + rng() * (hi - lo);
+
+/** Rating bonus (same for every attribute of the position group). */
+function ratingBonus(ratedApps: number, avgRating: number | null): number {
+	const m = DEVELOPMENT_MODEL;
+	if (avgRating === null || ratedApps < m.minRatedApps) return 0;
+	const steps = Math.floor(
+		(avgRating - m.ratingThreshold) / m.ratingStep + 1e-9,
+	);
+	return Math.min(m.ratingMaxBonus, Math.max(0, m.ratingStepBonus * steps));
+}
+
+/** Attribute deltas of one player for one season; one rng draw per developing attribute. */
+export function developPlayer(
+	input: DevelopPlayerInput,
+	rng: Rng,
+): DevelopPlayerResult {
+	const m = DEVELOPMENT_MODEL;
+	const age = input.age ?? m.unknownAge;
+	const bonus = ratingBonus(input.ratedApps, input.avgRating);
+	const bonusGroup = TRAINING_GROUPS[POSITION_GROUP[input.position]];
+
+	// 1-3: age, ratings, coach (before training and the limit).
+	const raw = {} as Record<AttributeId, number>;
+	for (const id of ATTRIBUTE_IDS) raw[id] = 0;
+	for (const id of DEVELOPING_ATTRIBUTES) {
+		let d: number;
+		if (age <= m.youngMaxAge) d = uniform(rng, m.youngRange);
+		else if (age <= m.primeMaxAge) d = uniform(rng, m.primeRange);
+		else
+			d = uniform(
+				rng,
+				m.oldPhysicalAttributes.includes(id)
+					? m.oldPhysicalRange
+					: m.oldOtherRange,
+			);
+		if (bonusGroup.includes(id)) d += bonus;
+		raw[id] = d + input.coachOffset;
+	}
+
+	// 4: training moves a share of the positive deltas outside the group into the group.
+	for (const focus of TRAINING_FOCUS_IDS) {
+		if (focus === "balanced") continue;
+		const share = input.focusShares[focus] ?? 0;
+		if (!(share > 0)) continue;
+		const group = TRAINING_GROUPS[focus];
+		const donors = DEVELOPING_ATTRIBUTES.filter(
+			(id) => !group.includes(id) && raw[id] > 0,
+		);
+		const positive = donors.reduce((s, id) => s + raw[id], 0);
+		if (positive <= 0) continue;
+		const pool = m.trainingShare * share * positive;
+		for (const id of donors) raw[id] -= (pool * raw[id]) / positive;
+		for (const id of group) raw[id] += pool / group.length;
+	}
+
+	// 5: limit of the delta, then of the value; both on the 0.1 grid (tenths are exact integers).
+	const values = { ...input.values };
+	const deltas = {} as Record<AttributeId, number>;
+	for (const id of ATTRIBUTE_IDS) deltas[id] = 0;
+	for (const id of DEVELOPING_ATTRIBUTES) {
+		const old = input.values[id];
+		const capped = Math.max(-m.maxDelta, Math.min(m.maxDelta, raw[id]));
+		const oldTenths = Math.round(old * 10);
+		const newTenths = Math.max(
+			Math.round(m.minValue * 10),
+			Math.min(Math.round(m.maxValue * 10), Math.round((old + capped) * 10)),
+		);
+		values[id] = newTenths / 10;
+		deltas[id] = (newTenths - oldTenths) / 10;
+	}
+	return { values, deltas };
+}
