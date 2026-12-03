@@ -152,19 +152,22 @@ export function developPlayer(
 		raw[id] = d + input.coachOffset;
 	}
 
-	// 4: training moves a share of the positive deltas outside the group into the group.
+	// 4: training moves a share of the positive deltas outside the group into the group. Every
+	// focus takes its pool from the deltas before training, so the order of the focuses does not
+	// matter; the shifts are applied together.
+	const before = { ...raw };
 	for (const focus of TRAINING_FOCUS_IDS) {
 		if (focus === "balanced") continue;
 		const share = input.focusShares[focus] ?? 0;
 		if (!(share > 0)) continue;
 		const group = TRAINING_GROUPS[focus];
 		const donors = DEVELOPING_ATTRIBUTES.filter(
-			(id) => !group.includes(id) && raw[id] > 0,
+			(id) => !group.includes(id) && before[id] > 0,
 		);
-		const positive = donors.reduce((s, id) => s + raw[id], 0);
+		const positive = donors.reduce((s, id) => s + before[id], 0);
 		if (positive <= 0) continue;
 		const pool = m.trainingShare * share * positive;
-		for (const id of donors) raw[id] -= (pool * raw[id]) / positive;
+		for (const id of donors) raw[id] -= (pool * before[id]) / positive;
 		for (const id of group) raw[id] += pool / group.length;
 	}
 

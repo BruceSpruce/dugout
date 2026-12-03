@@ -140,6 +140,19 @@ describe("training", () => {
 		const outsideA = outside.reduce((s, id) => s + Math.max(0, a[id]), 0);
 		expect(gainB - gainA).toBeCloseTo(0.5 * outsideA, 0);
 	});
+	it("mixed focuses take their pools from the deltas before training", () => {
+		// rng 0.5 at 26 = age delta 0, coach +1: every developing attribute starts at +1.
+		// attack and defense 50% each: pool = 0.5 x 0.5 x 13 = 3.25 per focus, i.e. +0.8125 per
+		// group attribute; each attribute outside a group gives 0.25 of its +1 to the other focus.
+		const { deltas } = developPlayer(
+			base({ coachOffset: 1, focusShares: { attack: 0.5, defense: 0.5 } }),
+			() => 0.5,
+		);
+		for (const id of [...TRAINING_GROUPS.attack, ...TRAINING_GROUPS.defense])
+			expect(deltas[id]).toBe(1.6); // 1 - 0.25 + 0.8125 = 1.5625
+		for (const id of TRAINING_GROUPS.creativity) expect(deltas[id]).toBe(0.5);
+		expect(sum(deltas)).toBeCloseTo(17, 0);
+	});
 	it("does not move declines", () => {
 		const input = base({ age: 33 });
 		const a = developPlayer(input, createRng(5)).deltas;

@@ -146,7 +146,6 @@ export async function developWorld(
 ): Promise<number> {
 	const squads = await loadGameSquads(tx, gameId);
 	const players = [...squads.values()].flat();
-	if (players.length === 0) return 0;
 
 	const births = await tx.execute<{ id: number; birth_date: string | null }>(
 		sql`select p.id, p.birth_date::text as birth_date
