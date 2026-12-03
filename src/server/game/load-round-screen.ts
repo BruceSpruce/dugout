@@ -46,7 +46,7 @@ export async function loadSeasonClubs(
 }
 
 /** Fixtures of a competition season and their last round. */
-async function loadFixtures(db: Db, competitionSeasonId: number) {
+export async function loadFixtures(db: Db, competitionSeasonId: number) {
 	const rows = await db.execute<{
 		id: number;
 		round: number;
@@ -71,7 +71,7 @@ async function loadFixtures(db: Db, competitionSeasonId: number) {
 }
 
 /** Game results of one season in one competition season (the game holds the whole world's). */
-async function loadLeagueResults(
+export async function loadLeagueResults(
 	db: Db,
 	gameId: number,
 	seasonNo: number,

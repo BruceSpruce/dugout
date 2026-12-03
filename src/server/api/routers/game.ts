@@ -15,6 +15,7 @@ import {
 } from "~/server/api/trpc";
 import { AppError, appError } from "~/server/app-error";
 import { game, gameLineup } from "~/server/db/schema";
+import { loadCoachDashboard } from "~/server/game/coach-dashboard";
 import { loadPlayerGoal, loadPlayerGoals } from "~/server/game/coach-goals";
 import { loadRanking } from "~/server/game/coach-ranking";
 import { loadDevelopment } from "~/server/game/development";
@@ -200,6 +201,25 @@ export const gameRouter = createTRPCRouter({
 			return input.tier === undefined
 				? ranking.rows
 				: ranking.rows.filter((r) => r.tier === input.tier);
+		}),
+
+	/**
+	 * The dashboard of one coach of the game (AI or the user's): status, ranking, records, best
+	 * players, seasons and achievements. NOT_FOUND `gameNotFound` for a coach outside the game (or no
+	 * such game).
+	 */
+	coach: publicProcedure
+		.input(z.object({ gameId, coachId: id }))
+		.query(async ({ ctx, input }) => {
+			const dashboard = await loadCoachDashboard(
+				ctx.db,
+				input.gameId,
+				input.coachId,
+			);
+			if (!dashboard) {
+				throw gameNotFound();
+			}
+			return dashboard;
 		}),
 
 	/**

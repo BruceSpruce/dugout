@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
 	achievements,
+	assembleCoachDashboard,
 	bestLeaguePlace,
 	bestPointsWin,
 	biggestDefeat,
 	biggestWin,
 	type ClubMatchRow,
+	type CoachRow,
 	type LedgerRow,
 	longestRuns,
 	matchOutcomes,
@@ -324,5 +326,109 @@ describe("achievements", () => {
 			bestRankSeason: 1,
 		});
 		expect(r).toEqual([{ id: "wins5", seasonNo: 1, value: 9 }]);
+	});
+});
+
+const coachRow = (over: Partial<CoachRow> = {}): CoachRow => ({
+	coachId: 7,
+	name: "",
+	isHuman: false,
+	clubId: 3,
+	clubName: "Club",
+	clubCode: null,
+	clubLogoUrl: null,
+	points: 120,
+	rank: 12,
+	prevRank: 15,
+	bestRank: 9,
+	bestRankSeason: 1,
+	seasonNo: 2,
+	seeded: true,
+	league: { competitionSeasonId: 5, name: "L", leagueApiId: 39, tier: 1 },
+	...over,
+});
+
+describe("assembleCoachDashboard", () => {
+	it("puts the sections together", () => {
+		const matches = [match(1, 2, 3, 0), match(1, 1, 0, 2), match(2, 1, 1, 1)];
+		const d = assembleCoachDashboard({
+			coach: coachRow(),
+			table: null,
+			goal: null,
+			matches,
+			ledger: [ledger({ fixtureId: 1, delta: 2 }), ledger({ delta: 5 })],
+			seasons: [
+				season(2, { finalPlace: null, outcome: null }),
+				season(1, { finalPlace: 1, move: "promoted", outcome: "met" }),
+			],
+			players: [
+				{
+					playerId: 1,
+					name: "A",
+					apps: 12,
+					avgTenths: 70,
+					goals: 1,
+					assists: 2,
+				},
+				{
+					playerId: 2,
+					name: "B",
+					apps: 9,
+					avgTenths: 80,
+					goals: 0,
+					assists: 0,
+				},
+			],
+		});
+		expect(d.status.rankChange).toBe(3);
+		expect(d.status.name).toBe("");
+		expect(d.status.coachEffect).not.toBe(0);
+		expect(d.ranking).toEqual({
+			points: 120,
+			rank: 12,
+			bestRank: 9,
+			bestRankSeason: 1,
+		});
+		expect(d.matchCount).toBe(3);
+		expect(d.biggestWin?.goalsFor).toBe(3);
+		expect(d.biggestDefeat?.goalsAgainst).toBe(2);
+		expect(d.bestPointsWin?.delta).toBe(5);
+		expect(d.topPlayers.map((p) => p.name)).toEqual(["A"]);
+		expect(d.bestLeaguePlace?.seasonNo).toBe(1);
+		expect(d.seasons.map((s) => s.seasonNo)).toEqual([1, 2]);
+		expect(d.achievements.map((a) => a.id)).toEqual([
+			"title",
+			"promotion",
+			"boardGoal",
+			"top10",
+		]);
+	});
+	it("empty data and a career without start points", () => {
+		const d = assembleCoachDashboard({
+			coach: coachRow({
+				seeded: false,
+				rank: null,
+				prevRank: null,
+				bestRank: null,
+				bestRankSeason: null,
+				league: null,
+			}),
+			table: null,
+			goal: null,
+			matches: [],
+			ledger: [],
+			seasons: [],
+			players: [],
+		});
+		expect(d.status.rankChange).toBe(0);
+		expect(d.status.coachEffect).toBe(0);
+		expect(d.matchCount).toBe(0);
+		expect(d.biggestWin).toBeNull();
+		expect(d.biggestDefeat).toBeNull();
+		expect(d.bestPointsWin).toBeNull();
+		expect(d.bestLeaguePlace).toBeNull();
+		expect(d.topPlayers).toEqual([]);
+		expect(d.achievements).toEqual([]);
+		expect(d.seasons).toEqual([]);
 	});
 });

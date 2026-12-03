@@ -442,12 +442,14 @@ export function goalView(record: GoalRecord): GoalView {
 }
 
 /**
- * The season rows of the game's human coach, by season; one season only when `seasonNo` is given.
+ * The season rows of one coach of the game (default: the human seat; `coachId` picks another),
+ * by season; one season only when `seasonNo` is given.
  */
 export async function loadPlayerGoals(
 	db: DbOrTx,
 	gameId: number,
 	seasonNo?: number,
+	coachId?: number,
 ): Promise<GoalRecord[]> {
 	const rows = await db.execute<{
 		season_no: number;
@@ -470,7 +472,8 @@ export async function loadPlayerGoals(
 				on gc.game_id = s.game_id and gc.season_no = s.season_no and gc.stage = 'league'
 			join dugout_competition_season cs
 				on cs.id = gc.competition_season_id and cs.league_api_id = s.league_api_id
-			where h.game_id = ${gameId} and h.is_human
+			where h.game_id = ${gameId}
+					and ${coachId === undefined ? sql`h.is_human` : sql`h.id = ${coachId}`}
 				and (${seasonNo ?? null}::int is null or s.season_no = ${seasonNo ?? null}::int)
 			order by s.season_no`,
 	);
@@ -489,12 +492,13 @@ export async function loadPlayerGoals(
 	}));
 }
 
-/** The view of the player's goal of one season; null without a row. */
+/** The view of a coach's goal of one season (default: the player's); null without a row. */
 export async function loadPlayerGoal(
 	db: DbOrTx,
 	gameId: number,
 	seasonNo: number,
+	coachId?: number,
 ): Promise<GoalView | null> {
-	const [record] = await loadPlayerGoals(db, gameId, seasonNo);
+	const [record] = await loadPlayerGoals(db, gameId, seasonNo, coachId);
 	return record ? goalView(record) : null;
 }
