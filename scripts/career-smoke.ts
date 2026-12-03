@@ -1362,15 +1362,19 @@ async function checkClubDashboards(
 				.get(s.leagueApiId)
 				?.find((t) => t.clubId === row.clubId);
 			const place = places.find((p) => p.season_no === s.seasonNo)?.final_place;
-			if (tableRow?.points !== s.points || place !== s.finalPlace) {
+			if (
+				tableRow?.points !== s.points ||
+				place !== s.finalPlace ||
+				tableRow?.position !== s.finalPlace
+			) {
 				bad.push(
-					`season ${s.seasonNo}: points ${s.points} vs ${tableRow?.points ?? "?"}, place ${s.finalPlace} vs ${place ?? "?"}`,
+					`season ${s.seasonNo}: points ${s.points} vs ${tableRow?.points ?? "?"}, place ${s.finalPlace} vs ${place ?? "?"} / table ${tableRow?.position ?? "?"}`,
 				);
 			}
 		}
 		check(
 			bad.length === 0,
-			`${who}: ${finished.length} finished seasons, points = finalTables, place = final_place${bad.length > 0 ? `; wrong: ${bad.join("; ")}` : ""}`,
+			`${who}: ${finished.length} finished seasons, points and place = finalTables, place = final_place${bad.length > 0 ? `; wrong: ${bad.join("; ")}` : ""}`,
 		);
 	}
 	return maxMs;

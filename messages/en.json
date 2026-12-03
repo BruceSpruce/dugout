@@ -420,7 +420,6 @@
 		}
 	},
 	"club": {
-		"title": "Club",
 		"coach": "Coach:",
 		"tiles": {
 			"strength": "Strength",

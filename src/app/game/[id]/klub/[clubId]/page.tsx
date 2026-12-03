@@ -245,7 +245,8 @@ export default async function ClubDashboardPage({
 													<span
 														className={`font-bold ${OUTCOME_CLASS[r.outcome]}`}
 													>
-														{r.goalsFor}:{r.goalsAgainst}
+														{tc(`table.result.${r.outcome}`)} {r.goalsFor}:
+														{r.goalsAgainst}
 														{marks.length > 0 ? ` (${marks.join(", ")})` : ""}
 													</span>
 												) : (
