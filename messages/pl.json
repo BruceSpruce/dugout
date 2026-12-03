@@ -380,6 +380,8 @@
 			"bestPointsWin": "Najcenniejsza wygrana z mocniejszym",
 			"match": "{goalsFor}:{goalsAgainst} z {opponent} (sezon {season})",
 			"pointsWin": "z {opponent} (sezon {season}): <d>{delta} pkt</d>",
+			"bestLeaguePlace": "Najwyższe miejsce w lidze",
+			"place": "{place}. miejsce, {league} (sezon {season})",
 			"none": "Brak rekordów."
 		},
 		"players": {

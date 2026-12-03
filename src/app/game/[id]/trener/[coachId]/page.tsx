@@ -102,8 +102,8 @@ export default async function CoachDashboardPage({
 		</div>
 	);
 
-	const hasRecords =
-		data.biggestWin || data.biggestDefeat || data.bestPointsWin;
+	const hasRecords = data.matchCount > 0;
+	const best = data.bestLeaguePlace;
 	const table = status.table;
 
 	return (
@@ -222,7 +222,7 @@ export default async function CoachDashboardPage({
 										season: data.biggestWin.seasonNo,
 									}),
 								)
-							: null}
+							: record(t("records.biggestWin"), "—")}
 						{data.biggestDefeat
 							? record(
 									t("records.biggestDefeat"),
@@ -233,7 +233,7 @@ export default async function CoachDashboardPage({
 										season: data.biggestDefeat.seasonNo,
 									}),
 								)
-							: null}
+							: record(t("records.biggestDefeat"), "—")}
 						{data.bestPointsWin
 							? record(
 									t("records.bestPointsWin"),
@@ -250,7 +250,17 @@ export default async function CoachDashboardPage({
 										),
 									}),
 								)
-							: null}
+							: record(t("records.bestPointsWin"), "—")}
+						{best && best.finalPlace !== null
+							? record(
+									t("records.bestLeaguePlace"),
+									t("records.place", {
+										place: best.finalPlace,
+										league: leagueName(best.leagueApiId, best.competitionName),
+										season: best.seasonNo,
+									}),
+								)
+							: record(t("records.bestLeaguePlace"), "—")}
 					</dl>
 				) : (
 					empty(t("records.none"))
@@ -354,6 +364,9 @@ export default async function CoachDashboardPage({
 							>
 								<span className="font-semibold">
 									{t(`achievements.id.${a.id}`, { value: a.value ?? 0 })}
+									{a.leagueApiId !== undefined
+										? ` — ${leagueName(a.leagueApiId, a.competitionName ?? "")}`
+										: ""}
 								</span>
 								<span className="text-green-200">
 									{t("achievements.season", { season: a.seasonNo })}

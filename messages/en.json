@@ -380,6 +380,8 @@
 			"bestPointsWin": "Best win against a stronger side",
 			"match": "{goalsFor}:{goalsAgainst} vs {opponent} (season {season})",
 			"pointsWin": "vs {opponent} (season {season}): <d>{delta} pts</d>",
+			"bestLeaguePlace": "Best league place",
+			"place": "Place {place}, {league} (season {season})",
 			"none": "No records yet."
 		},
 		"players": {

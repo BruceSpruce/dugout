@@ -270,10 +270,20 @@ describe("achievements", () => {
 			],
 		});
 		expect(r).toEqual([
-			{ id: "title", seasonNo: 1 },
-			{ id: "promotion", seasonNo: 1 },
+			{
+				id: "title",
+				seasonNo: 1,
+				leagueApiId: 900001,
+				competitionName: "L",
+			},
+			{
+				id: "promotion",
+				seasonNo: 1,
+				leagueApiId: 900001,
+				competitionName: "L",
+			},
 			{ id: "boardGoal", seasonNo: 1 },
-			{ id: "survival", seasonNo: 2 },
+			{ id: "survival", seasonNo: 2, leagueApiId: 39, competitionName: "L" },
 		]);
 	});
 	it("an unevaluated next season is not a survival", () => {

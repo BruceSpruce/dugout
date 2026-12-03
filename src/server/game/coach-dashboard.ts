@@ -228,6 +228,9 @@ export type AchievementId =
 export type Achievement = {
 	id: AchievementId;
 	seasonNo: number;
+	/** Competition of the season (title, promotion, playoffPromotion, survival only). */
+	leagueApiId?: number;
+	competitionName?: string;
 	/** Length of the series (unbeaten10, wins5) or the rank (top10). */
 	value?: number;
 };
@@ -263,18 +266,23 @@ export function achievements(input: {
 	const out: Achievement[] = [];
 	const seasons = [...input.seasons].sort((a, b) => a.seasonNo - b.seasonNo);
 	const bySeason = new Map(seasons.map((s) => [s.seasonNo, s]));
+	const comp = (r: SeasonRow) => ({
+		seasonNo: r.seasonNo,
+		leagueApiId: r.leagueApiId,
+		competitionName: r.competitionName,
+	});
 	for (const s of seasons) {
-		if (s.finalPlace === 1) out.push({ id: "title", seasonNo: s.seasonNo });
+		if (s.finalPlace === 1) out.push({ id: "title", ...comp(s) });
 		if (s.move === "promoted") {
-			out.push({ id: "promotion", seasonNo: s.seasonNo });
+			out.push({ id: "promotion", ...comp(s) });
 		}
 		if (s.move === "playoff") {
-			out.push({ id: "playoffPromotion", seasonNo: s.seasonNo });
+			out.push({ id: "playoffPromotion", ...comp(s) });
 		}
 		if (s.move === "promoted" || s.move === "playoff") {
 			const next = bySeason.get(s.seasonNo + 1);
 			if (next && next.outcome !== null && next.move !== "relegated") {
-				out.push({ id: "survival", seasonNo: next.seasonNo });
+				out.push({ id: "survival", ...comp(next) });
 			}
 		}
 		if (s.outcome === "met" || s.outcome === "exceeded") {
