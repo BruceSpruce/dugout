@@ -232,9 +232,9 @@ export const fixture = createTable(
 
 export const game = createTable("game", {
 	id: integer().primaryKey().generatedByDefaultAsIdentity(),
-	// Position in the season (src/engine/world-calendar.ts): 1..46 league steps of the world
-	// calendar (every league maps its rounds onto them), 47..49 promotion play-offs, 50 season
-	// finished.
+	// Position in the season (CALENDAR in src/engine/world-calendar.ts): the league steps of the
+	// world calendar (every league maps its rounds onto them), then the promotion play-offs
+	// (CALENDAR.PLAYOFF_POSITIONS) and the finished season (CALENDAR.SEASON_END_POSITION).
 	currentRound: integer("current_round").notNull().default(1),
 	// Season of the game, from 1; season N+1 has its own competitions (startSeason).
 	seasonNo: integer("season_no").notNull().default(1),
@@ -253,7 +253,7 @@ export const game = createTable("game", {
 		.default("balanced"),
 });
 
-// Ledger of the user's training focus: one row per league step (1-46) of a season, stamped with
+// Ledger of the user's training focus: one row per league position (CALENDAR.isLeaguePosition) of a season, stamped with
 // game.training_focus when the step is written. A missing step counts as balanced.
 export const gameTrainingStep = createTable(
 	"game_training_step",
@@ -567,7 +567,7 @@ export const gamePlayerAttributes = createTable(
 );
 
 // Development of every player of the world at the end of a season (src/server/game/development.ts):
-// written once with the step 49 -> 50, in the same transaction as the attribute update.
+// written once with the move to CALENDAR.SEASON_END_POSITION, in the same transaction as the attribute update.
 export const gamePlayerDevelopment = createTable(
 	"game_player_development",
 	{

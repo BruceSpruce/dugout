@@ -1,15 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
+	CALENDAR,
 	CUP_AFTER_LEAGUE_STEPS,
 	CUP_ROUNDS,
 	calendarOf,
 	nextOwnStep,
-	PLAYOFF_STEPS,
-	playoffRoundOf,
 	roundAtStep,
 	roundsAtStep,
-	SEASON_END_STEP,
 	stepOfRound,
 	WORLD_STEPS,
 } from "./world-calendar";
@@ -97,6 +95,11 @@ describe("pozycje sezonu z pucharem (league-cup p1)", () => {
 			null,
 		]);
 		expect(CUP.positionOfLeagueStep(46)).toBe(53);
+		expect([1, 2, 3].map((r) => CUP.positionOfPlayoffRound(r))).toEqual([
+			54, 55, 56,
+		]);
+		expect(() => CUP.positionOfPlayoffRound(0)).toThrow();
+		expect(() => CUP.positionOfPlayoffRound(4)).toThrow();
 		for (const p of POSITIONS) {
 			const kinds = [
 				CUP.leagueStepOf(p) !== null,
@@ -174,10 +177,14 @@ describe("pozycje sezonu z pucharem (league-cup p1)", () => {
 	});
 
 	it("wariant [] to dzisiejsze numery krokow", () => {
-		expect(EMPTY.PLAYOFF_POSITIONS).toEqual(PLAYOFF_STEPS);
-		expect(EMPTY.SEASON_END_POSITION).toBe(SEASON_END_STEP);
+		expect(EMPTY.PLAYOFF_POSITIONS).toEqual({
+			semi1: 47,
+			semi2: 48,
+			final: 49,
+		});
+		expect(EMPTY.SEASON_END_POSITION).toBe(50);
 		for (const p of POSITIONS) {
-			expect(EMPTY.playoffRoundOf(p)).toBe(playoffRoundOf(p));
+			expect(EMPTY.playoffRoundOf(p)).toBe(p >= 47 && p <= 49 ? p - 46 : null);
 			expect(EMPTY.cupRoundOf(p)).toBeNull();
 			expect(EMPTY.leagueStepOf(p)).toBe(p >= 1 && p <= WORLD_STEPS ? p : null);
 		}
@@ -188,6 +195,16 @@ describe("pozycje sezonu z pucharem (league-cup p1)", () => {
 			}
 		}
 		expect(() => EMPTY.positionOfCupRound(1)).toThrow();
+		expect(EMPTY.playoffRoundOf(47.5)).toBeNull();
+		expect([1, 2, 3].map((r) => EMPTY.positionOfPlayoffRound(r))).toEqual([
+			47, 48, 49,
+		]);
+	});
+
+	it("aktywny kalendarz (league-cup p2) to wariant []", () => {
+		expect(CALENDAR.cupAfter).toEqual([]);
+		expect(CALENDAR.PLAYOFF_POSITIONS).toEqual(EMPTY.PLAYOFF_POSITIONS);
+		expect(CALENDAR.SEASON_END_POSITION).toBe(EMPTY.SEASON_END_POSITION);
 	});
 
 	it("niepoprawne sloty sa odrzucane", () => {

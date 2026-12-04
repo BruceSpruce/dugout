@@ -3,11 +3,7 @@
 import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 
 import { EXTRA_TIME_END, FULL_TIME } from "~/engine/live-match";
-import {
-	PLAYOFF_ROUNDS,
-	PLAYOFF_STEPS,
-	playoffRoundOf,
-} from "~/engine/world-calendar";
+import { CALENDAR, PLAYOFF_ROUNDS } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { AppError } from "~/server/app-error";
 import {
@@ -336,7 +332,7 @@ export async function loadViewContext(
 				and f.competition_season_id = ${career.human.competitionSeasonId}`,
 	);
 	const playoff =
-		playoffRoundOf(career.step) === null
+		CALENDAR.playoffRoundOf(career.step) === null
 			? undefined
 			: career.playoffs.find((c) => c.tier === career.human.tier);
 	return {
@@ -479,7 +475,7 @@ export async function writeRoundFinish(
 				},
 			});
 	}
-	if (finish.next.round === PLAYOFF_STEPS.semi1) {
+	if (finish.next.round === CALENDAR.PLAYOFF_POSITIONS.semi1) {
 		// After the upsert above, so the last step's cards do not overwrite the reset. The
 		// play-offs count their own yellow cards; injuries, bans and form carry over.
 		await db.execute(
@@ -488,7 +484,7 @@ export async function writeRoundFinish(
 		);
 		await createPlayoffSemis(db, gameId, finish.from.seasonNo);
 	}
-	if (finish.next.round === PLAYOFF_STEPS.final) {
+	if (finish.next.round === CALENDAR.PLAYOFF_POSITIONS.final) {
 		await createPlayoffFinals(db, gameId, finish.from.seasonNo);
 	}
 	const advanced = await db.execute(

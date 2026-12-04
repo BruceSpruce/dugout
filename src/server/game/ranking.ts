@@ -6,7 +6,7 @@ import { coachRatingOffset } from "~/engine/coach-effect";
 import { type PointsMatch, pointsOfWrite } from "~/engine/coach-points";
 import { deriveSeed } from "~/engine/live-match";
 import type { MatchModel } from "~/engine/match";
-import { WORLD_STEPS } from "~/engine/world-calendar";
+import { CALENDAR } from "~/engine/world-calendar";
 import type { RoundFinish } from "./match-flow";
 import { POOL_TIER } from "./world";
 
@@ -95,7 +95,9 @@ export function pointsInputOf(
 	for (const m of finish.matches) {
 		const competitionSeasonId =
 			m.competitionSeasonId ??
-			(m.step > WORLD_STEPS ? playoffOf : leagueOf).get(m.homeClubId);
+			(CALENDAR.playoffRoundOf(m.step) !== null ? playoffOf : leagueOf).get(
+				m.homeClubId,
+			);
 		if (competitionSeasonId === undefined) {
 			throw new Error(
 				`coach-ranking: no competition for fixture ${m.fixtureId} of game ${gameId}`,

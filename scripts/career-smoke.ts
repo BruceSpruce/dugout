@@ -43,9 +43,8 @@ import {
 	type CareerLeagueId,
 } from "../src/engine/season-transition";
 import {
+	CALENDAR,
 	PLAYOFF_ROUNDS,
-	PLAYOFF_STEPS,
-	SEASON_END_STEP,
 	stepOfRound,
 	WORLD_STEPS,
 } from "../src/engine/world-calendar";
@@ -114,6 +113,12 @@ const BELOW: Record<number, number[]> = {
 	42: [900001, 900002],
 };
 const LEAGUE_IDS = Object.keys(CAREER_RULES).map(Number) as CareerLeagueId[];
+/** Position of the last league step of a season. */
+const LAST_LEAGUE_POSITION = CALENDAR.positionOfLeagueStep(WORLD_STEPS);
+/** Postgres array literal of the league positions of a season. */
+const leaguePositions = `{${Array.from({ length: WORLD_STEPS }, (_, i) =>
+	CALENDAR.positionOfLeagueStep(i + 1),
+).join(",")}}`;
 
 function arg(name: string, fallback?: string): string | undefined {
 	const i = process.argv.indexOf(`--${name}`);
@@ -181,12 +186,15 @@ async function checkResults(
 			sql`select round, count(*)::int as n from dugout_fixture
 				where competition_season_id = ${c.competition_season_id} group by round`,
 		);
-		// Play-off round r is played in step WORLD_STEPS + r, not on the league calendar.
+		// Play-off round r is played at its play-off position, not on the league calendar.
 		const expected = rounds
-			.filter((r) =>
-				c.stage === "playoff"
-					? r.round <= lastStep - WORLD_STEPS
-					: stepOfRound(r.round, c.total_rounds) <= lastStep,
+			.filter(
+				(r) =>
+					(c.stage === "playoff"
+						? CALENDAR.positionOfPlayoffRound(r.round)
+						: CALENDAR.positionOfLeagueStep(
+								stepOfRound(r.round, c.total_rounds),
+							)) <= lastStep,
 			)
 			.reduce((a, r) => a + r.n, 0);
 		check(
@@ -962,7 +970,7 @@ async function checkCoachOffsets(
 				join ledger o on o.fixture_id = a.fixture_id and o.coach_id <> a.coach_id
 				join start st on st.coach_id = a.coach_id
 				join league l on l.club_id = st.club_id
-				where a.step <= ${WORLD_STEPS}
+				where a.step = any(${leaguePositions}::int[])
 				group by a.coach_id
 			), seat as (
 				select st.coach_id, st.club_id, st.is_human, st.p0, l.league,
@@ -1172,8 +1180,8 @@ async function checkSeasonTwoPoints(db: DbOrTx, check: Check, gameId: number) {
 }
 
 /**
- * Plays step 49 once more after the game moved to step 50: playStageInDb expecting step 49 and,
- * when the user played the final, finishInTx on his finished row put back to live (through
+ * Plays the play-off final (CALENDAR.PLAYOFF_POSITIONS.final) once more after the game moved to
+ * the season end: playStageInDb expecting the final and, when the user played the final, finishInTx on his finished row put back to live (through
  * writeStep, whose position guard throws). Both must give `roundMoved` and change neither the
  * attributes nor the development history.
  */
@@ -1189,7 +1197,7 @@ async function checkRepeatedSeasonEnd(
 	try {
 		await playStageInDb(db, gameId, seed, {
 			seasonNo,
-			round: PLAYOFF_STEPS.final,
+			round: CALENDAR.PLAYOFF_POSITIONS.final,
 		});
 		outcomes.push("stage: no error");
 	} catch (e) {
@@ -1204,7 +1212,7 @@ async function checkRepeatedSeasonEnd(
 				and ${schema.gameLiveMatch.seasonNo} = ${seasonNo}
 				and ${schema.gameLiveMatch.status} = 'finished'`,
 		);
-	if (row?.round === PLAYOFF_STEPS.final) {
+	if (row?.round === CALENDAR.PLAYOFF_POSITIONS.final) {
 		try {
 			await db.transaction(async (tx) => {
 				await tx
@@ -1222,7 +1230,7 @@ async function checkRepeatedSeasonEnd(
 	const after = await developmentDigest(db, gameId);
 	check(
 		outcomes.every((o) => o.endsWith(": roundMoved")) && before === after,
-		`repeated write of step ${PLAYOFF_STEPS.final}: ${outcomes.join(", ")}; ${after}${before === after ? "" : ` (before: ${before})`}`,
+		`repeated write of step ${CALENDAR.PLAYOFF_POSITIONS.final}: ${outcomes.join(", ")}; ${after}${before === after ? "" : ` (before: ${before})`}`,
 	);
 }
 
@@ -1916,7 +1924,7 @@ async function main(): Promise<number> {
 		console.error("Missing DATABASE_URL (add it to .env).");
 		return 1;
 	}
-	const steps = Number(arg("steps", String(WORLD_STEPS)));
+	const steps = Number(arg("steps", String(LAST_LEAGUE_POSITION)));
 	const season2Steps = Number(arg("season2-steps", "3"));
 	const clubArg = arg("club");
 	const clubId = clubArg === undefined ? undefined : Number(clubArg);
@@ -1925,10 +1933,10 @@ async function main(): Promise<number> {
 	if (
 		!Number.isInteger(steps) ||
 		steps < 1 ||
-		steps > PLAYOFF_STEPS.final ||
+		steps > CALENDAR.PLAYOFF_POSITIONS.final ||
 		!Number.isInteger(season2Steps) ||
 		season2Steps < 0 ||
-		season2Steps > WORLD_STEPS ||
+		season2Steps > LAST_LEAGUE_POSITION ||
 		(clubId !== undefined && !Number.isInteger(clubId)) ||
 		!Number.isInteger(seed)
 	) {
@@ -2038,8 +2046,8 @@ async function main(): Promise<number> {
 			const playoffMs: number[] = [];
 			let played = 0;
 			let step = 1;
-			while (played < count && step < SEASON_END_STEP) {
-				const playoffRound = step > WORLD_STEPS ? step - WORLD_STEPS : null;
+			while (played < count && step < CALENDAR.SEASON_END_POSITION) {
+				const playoffRound = CALENDAR.playoffRoundOf(step);
 				const live =
 					playoffRound === null ||
 					(await hasPlayoffMatch(seasonNo, playoffRound));
@@ -2115,16 +2123,16 @@ async function main(): Promise<number> {
 				(playoffRound === null ? leagueMs : playoffMs).push(
 					(start?.ms ?? 0) + finish.ms,
 				);
-				if (summary.nextRound === SEASON_END_STEP) {
+				if (summary.nextRound === CALENDAR.SEASON_END_POSITION) {
 					console.log(
-						`step ${PLAYOFF_STEPS.final} -> ${SEASON_END_STEP} (with the development): ${((start?.ms ?? 0) + finish.ms).toFixed(0)} ms (finish ${finish.ms.toFixed(0)} ms, ${finish.q} queries)`,
+						`step ${CALENDAR.PLAYOFF_POSITIONS.final} -> ${CALENDAR.SEASON_END_POSITION} (with the development): ${((start?.ms ?? 0) + finish.ms).toFixed(0)} ms (finish ${finish.ms.toFixed(0)} ms, ${finish.q} queries)`,
 					);
 				}
 				const label = from === to ? `${to}` : `${from}-${to}`;
 				console.log(
 					`${label.padStart(5)}  ${(start ? start.ms.toFixed(0) : "-").padStart(8)}  ${String(start?.q ?? "-").padStart(7)}  ${finish.ms.toFixed(0).padStart(9)}  ${String(finish.q).padStart(8)}  ${String(summary.results).padStart(7)}  ${String(summary.states).padStart(6)}${note ? `  ${note}` : ""}`,
 				);
-				if (to === WORLD_STEPS) {
+				if (to === LAST_LEAGUE_POSITION) {
 					const [cards] = await db.execute<{ n: number }>(
 						sql`select count(*)::int as n from dugout_game_player_state
 							where game_id = ${id} and yellow_count <> 0`,
@@ -2155,7 +2163,7 @@ async function main(): Promise<number> {
 		};
 
 		let at = await playSteps(1, steps);
-		if (at.step === SEASON_END_STEP) {
+		if (at.step === CALENDAR.SEASON_END_POSITION) {
 			const tables = await loadTables(db, id, 1);
 			const winners = await checkPlayoffs(db, check, id, 1, tables);
 			// Before startSeason: the points and ranks as the last step of the season left them.
@@ -2225,7 +2233,7 @@ async function main(): Promise<number> {
 			if (season2Steps > 0) await checkSeasonTwoPoints(db, check, id);
 		} else {
 			console.log(
-				`season 1 not finished (step ${at.step}): season 2 not started (--steps ${PLAYOFF_STEPS.final})`,
+				`season 1 not finished (step ${at.step}): season 2 not started (--steps ${CALENDAR.PLAYOFF_POSITIONS.final})`,
 			);
 		}
 

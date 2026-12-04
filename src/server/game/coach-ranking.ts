@@ -7,7 +7,7 @@ import { type SQL, sql } from "drizzle-orm";
 
 import { pointsOfWrite, rankCoaches } from "~/engine/coach-points";
 import { FULL_TIME, playLive } from "~/engine/live-match";
-import { SEASON_END_STEP } from "~/engine/world-calendar";
+import { CALENDAR } from "~/engine/world-calendar";
 import { gameCoachMatch } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
 import { loadSeasonMatchModel } from "~/server/engine-input/competition-season";
@@ -309,7 +309,7 @@ export async function applyCoachPoints(
 		inserted = added.length;
 	}
 	const evaluated =
-		finish.next.round === SEASON_END_STEP
+		finish.next.round === CALENDAR.SEASON_END_POSITION
 			? await evaluateSeasonGoals(
 					tx,
 					gameId,

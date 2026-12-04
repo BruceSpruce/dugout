@@ -3,7 +3,7 @@
 import type { FixtureResult, TableRow } from "~/engine/club-strength";
 import { leagueStats } from "~/engine/season";
 import { type ClubMove, transitionWorld } from "~/engine/season-transition";
-import { PLAYOFF_ROUNDS, SEASON_END_STEP } from "~/engine/world-calendar";
+import { CALENDAR, PLAYOFF_ROUNDS } from "~/engine/world-calendar";
 import type { PlayoffFinal, SeasonOutcome } from "./load-transition";
 import { buildStandings } from "./standings";
 import {
@@ -202,11 +202,11 @@ export function gameHistory(input: {
 }
 
 /**
- * Seasons below this number are completed: the current one too once it is finished (step
- * SEASON_END_STEP), before the next season starts.
+ * Seasons below this number are completed: the current one too once it is finished (position
+ * CALENDAR.SEASON_END_POSITION), before the next season starts.
  */
 export const completedBefore = (at: { seasonNo: number; step: number }) =>
-	at.step >= SEASON_END_STEP ? at.seasonNo + 1 : at.seasonNo;
+	at.step >= CALENDAR.SEASON_END_POSITION ? at.seasonNo + 1 : at.seasonNo;
 
 /** A play-off match of the season summary with the clubs' names. */
 export type SummaryPlayoffMatch = {

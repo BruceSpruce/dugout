@@ -7,7 +7,7 @@ import { endMinuteOf, kickoffRatings, playLive } from "~/engine/live-match";
 import { MATCH_MODEL } from "~/engine/match";
 import { freshState, type PlayerState } from "~/engine/player-state";
 import { transitionWorld } from "~/engine/season-transition";
-import { playoffRoundOf } from "~/engine/world-calendar";
+import { CALENDAR } from "~/engine/world-calendar";
 import type { AppErrorData } from "~/server/app-error";
 import { aiProposal, validateAvailability } from "./lineup";
 import {
@@ -1125,14 +1125,12 @@ describe("nextPosition", () => {
 
 describe("playoffRoundOf", () => {
 	it("47->1, 48->2, 49->3, poza barazami null", () => {
-		expect([47, 48, 49].map(playoffRoundOf)).toEqual([1, 2, 3]);
-		expect([1, 46, 50, 0, 47.5].map(playoffRoundOf)).toEqual([
-			null,
-			null,
-			null,
-			null,
-			null,
+		expect([47, 48, 49].map((p) => CALENDAR.playoffRoundOf(p))).toEqual([
+			1, 2, 3,
 		]);
+		expect([1, 46, 50, 0, 47.5].map((p) => CALENDAR.playoffRoundOf(p))).toEqual(
+			[null, null, null, null, null],
+		);
 	});
 });
 

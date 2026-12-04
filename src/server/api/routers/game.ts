@@ -163,7 +163,7 @@ export const gameRouter = createTRPCRouter({
 	 * The round screen; `competitionSeasonId` shows another league of the game's world in the
 	 * table and the last results (`competitionNotInWorld` for a competition outside it).
 	 * `ranking` is the user's part of the coach ranking, null before the game has start points.
-	 * `goal` is the user's board objective of the current season (evaluated from step 50), null
+	 * `goal` is the user's board objective of the current season (evaluated from CALENDAR.SEASON_END_POSITION), null
 	 * without one.
 	 */
 	roundScreen: publicProcedure
@@ -263,7 +263,7 @@ export const gameRouter = createTRPCRouter({
 		}),
 
 	/**
-	 * Starts the season after the finished season `seasonNo` (step 50): the leagues after promotion
+	 * Starts the season after the finished season `seasonNo` (CALENDAR.SEASON_END_POSITION): the leagues after promotion
 	 * and relegation with new schedules, all in one transaction. BAD_REQUEST `roundMoved` when the
 	 * game is not at the end of that season (also on a repeated call).
 	 */
@@ -283,7 +283,7 @@ export const gameRouter = createTRPCRouter({
 		}),
 
 	/**
-	 * Summary of a completed season (the current one from step 50): the user's league, and for the
+	 * Summary of a completed season (the current one from CALENDAR.SEASON_END_POSITION): the user's league, and for the
 	 * whole world the final tables, the promotions and relegations (`moves`) and the play-offs, with
 	 * `overview` = champions, moves per league and the user's league of the next season, and
 	 * `goal` = the user's board objective of that season with its evaluation (null without one).

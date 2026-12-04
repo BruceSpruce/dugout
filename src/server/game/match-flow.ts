@@ -42,14 +42,7 @@ import type {
 import type { PlayerState, RedCard } from "~/engine/player-state";
 import { createRng } from "~/engine/rng";
 import type { FormationId, Role, Style, Tactic } from "~/engine/tactics";
-import {
-	nextOwnStep,
-	PLAYOFF_ROUNDS,
-	playoffRoundOf,
-	SEASON_END_STEP,
-	stepOfRound,
-	WORLD_STEPS,
-} from "~/engine/world-calendar";
+import { CALENDAR, PLAYOFF_ROUNDS, stepOfRound } from "~/engine/world-calendar";
 import { type AppErrorData, appError } from "~/server/app-error";
 import { type ZoneKind, zonesFor } from "./league-zones";
 import {
@@ -267,7 +260,7 @@ export type LiveMatchRow = {
 	fixtureId: number;
 	/** Season of the game the row was started in. */
 	seasonNo: number;
-	/** World step of the user's match (1..WORLD_STEPS). */
+	/** Position of the user's match (a league or play-off position of CALENDAR). */
 	round: number;
 	seed: number;
 	setup: LiveSetup;
@@ -305,7 +298,7 @@ export type StartInput = {
 	clubId: number;
 	/** Current season of the game. */
 	seasonNo: number;
-	/** World step of the game (dugout_game.current_round, 1..WORLD_STEPS). */
+	/** Position of the game (dugout_game.current_round, see CALENDAR). */
 	step: number;
 	/** Competition season of the user's league. */
 	ownCompetitionSeasonId: number;
@@ -542,7 +535,7 @@ function liveRow(
 
 /**
  * Prepares the round: from the game's step `s` to `t`, the next step with a match of the user's
- * league (nextOwnStep), every world match of steps s..t-1 is played in the background step by
+ * league (CALENDAR.nextOwnPosition), every world match of steps s..t-1 is played in the background step by
  * step (simulateBackgroundStep, states carried over), then step t with the user's match
  * (prepareRound: saved lineup or AI from available players, the rival as AI). Each match plays its
  * league's round, match model and rounds. Stores the matches of all steps and the state after them
@@ -554,26 +547,26 @@ export function startRound(
 	input: StartInput,
 ): FlowResult<{ row: LiveMatchRow }> {
 	if (input.existing === "live") return fail("matchInProgress");
-	const playoffRound = playoffRoundOf(input.step);
+	const playoffRound = CALENDAR.playoffRoundOf(input.step);
 	if (playoffRound !== null) return startPlayoffRound(input, playoffRound);
 	const competitions = new Map(
 		input.competitions.map((c) => [c.competitionSeasonId, c]),
 	);
 	const ownCompetition = competitions.get(input.ownCompetitionSeasonId);
-	if (
-		!ownCompetition ||
-		!Number.isInteger(input.step) ||
-		input.step < 1 ||
-		input.step > WORLD_STEPS
-	) {
+	if (!ownCompetition || !CALENDAR.isLeaguePosition(input.step)) {
 		return fail("noOwnFixture");
 	}
-	const lastStep = nextOwnStep(input.step, ownCompetition.totalRounds);
+	const lastStep = CALENDAR.nextOwnPosition(
+		input.step,
+		ownCompetition.totalRounds,
+	);
 	const byStep = new Map<number, EngineFixture[]>();
 	for (const f of input.fixtures) {
 		const c = competitions.get(f.competitionSeasonId);
 		if (!c || f.round < 1 || f.round > c.totalRounds) continue;
-		const step = stepOfRound(f.round, c.totalRounds);
+		const step = CALENDAR.positionOfLeagueStep(
+			stepOfRound(f.round, c.totalRounds),
+		);
 		if (step < input.step || step > lastStep) continue;
 		const list = byStep.get(step) ?? [];
 		list.push({ ...f, model: c.matchModel, totalRounds: c.totalRounds });
@@ -1148,7 +1141,7 @@ export function matchView(
 		},
 	];
 	const played =
-		row.round > WORLD_STEPS
+		CALENDAR.playoffRoundOf(row.round) !== null
 			? results
 			: [...results.filter((r) => !roundFixtures.has(r.fixtureId)), ...current];
 	const table = buildStandings({
@@ -1180,7 +1173,7 @@ export function matchView(
 			live.minute < FULL_TIME || (live.finished && live.minute === FULL_TIME)
 				? FULL_TIME
 				: EXTRA_TIME_END,
-		playoff: row.round > WORLD_STEPS,
+		playoff: CALENDAR.playoffRoundOf(row.round) !== null,
 		neutral: row.setup.knockout?.neutral ?? false,
 		...(firstLeg
 			? {
@@ -1253,13 +1246,13 @@ export function matchView(
 export type GamePosition = { seasonNo: number; round: number };
 
 /**
- * Where the game goes after step `at`: the next step of the same season, up to SEASON_END_STEP
+ * Where the game goes after step `at`: the next step of the same season, up to CALENDAR.SEASON_END_POSITION
  * (the season is finished and waits for `startSeason`, which opens the next one).
  */
 export function nextPosition(at: GamePosition): GamePosition {
 	return {
 		seasonNo: at.seasonNo,
-		round: Math.min(at.round + 1, SEASON_END_STEP),
+		round: Math.min(at.round + 1, CALENDAR.SEASON_END_POSITION),
 	};
 }
 
@@ -1522,7 +1515,7 @@ export function playStage(
 		return fail("roundMoved");
 	}
 	if (input.existing === "live") return fail("matchInProgress");
-	const round = playoffRoundOf(input.step);
+	const round = CALENDAR.playoffRoundOf(input.step);
 	if (round === null) return fail("notPlayoffStage");
 	const stage = playoffStepOf(input, round);
 	if (stage.fixtures.some((f) => involves(f, input.clubId))) {

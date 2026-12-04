@@ -1,5 +1,5 @@
 // Development of a career's world at the end of a season (S-07, FR-030/FR-039): with the write of
-// step 49 -> 50 every player of the game gets developPlayer deltas (age, season ratings, his
+// write that ends the season (the play-off final -> CALENDAR.SEASON_END_POSITION) every player of the game gets developPlayer deltas (age, season ratings, his
 // club's coach, the user's training focus for his club), stored in dugout_game_player_attributes,
 // and the run is recorded in dugout_game_player_development. `developPlayers` and the row helpers
 // are pure; developWorld is thin SQL around them.
@@ -24,7 +24,7 @@ import {
 	type TrainingFocus,
 } from "~/engine/player-development";
 import { createRng } from "~/engine/rng";
-import { WORLD_STEPS } from "~/engine/world-calendar";
+import { CALENDAR } from "~/engine/world-calendar";
 import { POOL_SEASON } from "~/import/world/england";
 import {
 	gamePlayerAttributes,
@@ -249,8 +249,8 @@ export async function loadSeasonCoachMatches(
 		expected: Number(r.expected),
 		score: Number(r.score),
 		delta: Number(r.delta),
-		// Play-offs come after the league steps (the calendar positions replace this, league-cup p2).
-		league: Number(r.step) <= WORLD_STEPS,
+		// Only league positions count (not the play-offs).
+		league: CALENDAR.isLeaguePosition(Number(r.step)),
 	}));
 }
 
@@ -262,7 +262,7 @@ const WRITE_CHUNK = 1000;
 
 /**
  * Develops every player of the game at the end of `seasonNo` and records it; returns the number of
- * players. Run once, in the transaction of the write that moves the game to SEASON_END_STEP, after
+ * players. Run once, in the transaction of the write that moves the game to CALENDAR.SEASON_END_POSITION, after
  * the coach points (the position guard of writeRoundFinish makes a repeat roll back; the history's
  * primary key rejects a second run of the same season).
  */

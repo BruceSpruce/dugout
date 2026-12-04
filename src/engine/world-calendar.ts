@@ -8,22 +8,8 @@
 /** Steps of a world season. */
 export const WORLD_STEPS = 46;
 
-/** Steps of the promotion playoffs, after the last league step. */
-export const PLAYOFF_STEPS = { semi1: 47, semi2: 48, final: 49 } as const;
-
-/** Position of a finished season: nothing is played, the next season waits to be started. */
-export const SEASON_END_STEP = 50;
-
 /** Rounds of a play-off competition: two semi-final legs and the final. */
 export const PLAYOFF_ROUNDS = 3;
-
-/** Play-off round (1..PLAYOFF_ROUNDS) played in world step `step`; null outside the play-offs. */
-export function playoffRoundOf(step: number): number | null {
-	const round = step - WORLD_STEPS;
-	return Number.isInteger(round) && round >= 1 && round <= PLAYOFF_ROUNDS
-		? round
-		: null;
-}
 
 const checkRounds = (totalRounds: number) => {
 	if (
@@ -120,6 +106,8 @@ export type WorldCalendar = {
 	positionOfCupRound(round: number): number;
 	/** Play-off round (1..PLAYOFF_ROUNDS) played at `position`; null outside the play-offs. */
 	playoffRoundOf(position: number): number | null;
+	/** Position of play-off round `round` (1..PLAYOFF_ROUNDS). */
+	positionOfPlayoffRound(round: number): number;
 	/** True when a league step is played at `position`. */
 	isLeaguePosition(position: number): boolean;
 	/**
@@ -152,9 +140,9 @@ export function calendarOf(cupAfter: readonly number[]): WorldCalendar {
 	const cupsBefore = (step: number) => slots.filter((s) => s < step).length;
 	const lastLeague = WORLD_STEPS + cups;
 	const playoffs = {
-		semi1: lastLeague + PLAYOFF_STEPS.semi1 - WORLD_STEPS,
-		semi2: lastLeague + PLAYOFF_STEPS.semi2 - WORLD_STEPS,
-		final: lastLeague + PLAYOFF_STEPS.final - WORLD_STEPS,
+		semi1: lastLeague + 1,
+		semi2: lastLeague + 2,
+		final: lastLeague + PLAYOFF_ROUNDS,
 	} as const;
 	const cupPositions = slots.map((step, i) => step + i + 1);
 
@@ -195,7 +183,7 @@ export function calendarOf(cupAfter: readonly number[]): WorldCalendar {
 	return {
 		cupAfter: slots,
 		PLAYOFF_POSITIONS: playoffs,
-		SEASON_END_POSITION: lastLeague + SEASON_END_STEP - WORLD_STEPS,
+		SEASON_END_POSITION: lastLeague + PLAYOFF_ROUNDS + 1,
 		positionOfLeagueStep,
 		leagueStepOf,
 		cupRoundOf,
@@ -214,7 +202,21 @@ export function calendarOf(cupAfter: readonly number[]): WorldCalendar {
 				? round
 				: null;
 		},
+		positionOfPlayoffRound: (round) => {
+			if (!Number.isInteger(round) || round < 1 || round > PLAYOFF_ROUNDS) {
+				throw new Error(
+					`world-calendar: play-off round ${round} outside 1..${PLAYOFF_ROUNDS}`,
+				);
+			}
+			return lastLeague + round;
+		},
 		isLeaguePosition: (position) => leagueStepOf(position) !== null,
 		nextOwnPosition,
 	};
 }
+
+/**
+ * The active calendar of every career: the whole app reads positions through it. No cup rounds yet,
+ * so its positions equal the world steps (play-offs 47-49, season end 50).
+ */
+export const CALENDAR: WorldCalendar = calendarOf([]);

@@ -34,7 +34,7 @@ export type CareerCompetition = {
 export type Career = {
 	gameId: number;
 	seasonNo: number;
-	/** dugout_game.current_round: the world step 1..WORLD_STEPS (world-calendar.ts). */
+	/** dugout_game.current_round: the position in the season (CALENDAR, world-calendar.ts). */
 	step: number;
 	human: {
 		clubId: number;

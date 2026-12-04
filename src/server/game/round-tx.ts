@@ -4,7 +4,7 @@
 
 import { sql } from "drizzle-orm";
 
-import { SEASON_END_STEP } from "~/engine/world-calendar";
+import { CALENDAR } from "~/engine/world-calendar";
 
 import type { Db } from "~/import/api-football/load";
 import { AppError, isAppError } from "~/server/app-error";
@@ -53,7 +53,7 @@ export async function startInDb(
 export type FinishSummary = {
 	/** World step of the user's match, or the play-off stage played without him. */
 	round: number;
-	/** The game's step after the finish (SEASON_END_STEP after the final). */
+	/** The game's step after the finish (CALENDAR.SEASON_END_POSITION after the final). */
 	nextRound: number;
 	/** Matches written (every match of the steps played). */
 	results: number;
@@ -64,7 +64,7 @@ export type FinishSummary = {
 /**
  * The writes of a played step inside its transaction: the step (its position guard throws
  * `roundMoved` on a repeat), the training focus of its league steps, the coach points, and with
- * the move to SEASON_END_STEP the development of the world.
+ * the move to CALENDAR.SEASON_END_POSITION the development of the world.
  */
 async function writeStep(
 	tx: DbOrTx,
@@ -75,7 +75,7 @@ async function writeStep(
 	await writeRoundFinish(tx, gameId, finish);
 	await stampTrainingSteps(tx, gameId, finish.from, finish.next);
 	await applyCoachPoints(tx, gameId, finish);
-	if (finish.next.round === SEASON_END_STEP) {
+	if (finish.next.round === CALENDAR.SEASON_END_POSITION) {
 		await developWorld(tx, gameId, finish.from.seasonNo);
 	}
 	return {

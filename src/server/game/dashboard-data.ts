@@ -19,7 +19,7 @@ import { POOL_TIER } from "./world";
 /** A match of the coach's club with a result in the game (league or play-off). */
 export type ClubMatchRow = {
 	seasonNo: number;
-	/** World step of the match (game_coach_match.step). */
+	/** Position of the match in the season (game_coach_match.step, CALENDAR). */
 	step: number;
 	fixtureId: number;
 	/** Goals after 90/120 minutes; a shootout does not change them. */

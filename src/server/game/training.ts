@@ -1,5 +1,5 @@
 // Training focus of the user's club (S-07, PRD ad 12): game.training_focus is the current choice;
-// every written league step (1-46) stamps it into dugout_game_training_step, and the development at
+// every written league position (CALENDAR.isLeaguePosition) stamps it into dugout_game_training_step, and the development at
 // the end of the season counts the share of steps per focus. Pure helpers plus thin SQL.
 
 import { eq, sql } from "drizzle-orm";
@@ -8,7 +8,7 @@ import {
 	TRAINING_FOCUS_IDS,
 	type TrainingFocus,
 } from "~/engine/player-development";
-import { WORLD_STEPS } from "~/engine/world-calendar";
+import { CALENDAR, WORLD_STEPS } from "~/engine/world-calendar";
 import { game } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
 import type { GamePosition } from "./match-flow";
@@ -22,17 +22,20 @@ export function isTrainingFocus(value: unknown): value is TrainingFocus {
 }
 
 /**
- * League steps a write covers: [from.round, next.round - 1] ∩ 1..WORLD_STEPS (one write can play
- * several league steps, and a step without matches still counts). Empty for play-off writes.
+ * League positions a write covers: the positions [from.round, next.round - 1] at which a league
+ * step is played (CALENDAR.isLeaguePosition; one write can play several league steps, and a step
+ * without matches still counts). Empty for play-off writes.
  */
 export function leagueStepsOf(
 	from: GamePosition,
 	next: GamePosition,
 ): number[] {
 	const first = Math.max(1, from.round);
-	const last = Math.min(WORLD_STEPS, next.round - 1);
+	const last = next.round - 1;
 	const steps: number[] = [];
-	for (let s = first; s <= last; s++) steps.push(s);
+	for (let p = first; p <= last; p++) {
+		if (CALENDAR.isLeaguePosition(p)) steps.push(p);
+	}
 	return steps;
 }
 

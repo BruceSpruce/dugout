@@ -1,7 +1,7 @@
 // DB layer for the round screen and the club list: thin SQL, the logic lives in round-screen.ts.
 
 import { eq, sql } from "drizzle-orm";
-import { roundAtStep, WORLD_STEPS } from "~/engine/world-calendar";
+import { CALENDAR, roundAtStep, WORLD_STEPS } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { type AppErrorData, appError } from "~/server/app-error";
 import { gameLiveMatch } from "~/server/db/schema";
@@ -222,10 +222,13 @@ export async function loadRoundScreenInput(
 			// The human league's current round at the world step (its next match may be steps away).
 			// Only the league steps map onto rounds; after them every round is over.
 			currentRound:
-				career.step > WORLD_STEPS
+				career.step > CALENDAR.positionOfLeagueStep(WORLD_STEPS)
 					? totalRounds + 1
 					: totalRounds > 0
-						? roundAtStep(career.step, totalRounds)
+						? roundAtStep(
+								CALENDAR.leagueStepOf(career.step) ?? career.step,
+								totalRounds,
+							)
 						: career.step,
 			totalRounds,
 			leagueApiId: human.leagueApiId,

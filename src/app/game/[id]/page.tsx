@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 
-import { SEASON_END_STEP } from "~/engine/world-calendar";
+import { CALENDAR } from "~/engine/world-calendar";
 import { leagueKeyOf } from "~/i18n/labels";
 import { api } from "~/trpc/server";
 import { BoardGoal } from "./_components/board-goal";
@@ -66,9 +66,9 @@ export default async function GamePage({
 	}
 	const { nextMatch, previousRound, previousPlayoff, playoffs, ranking } =
 		screen;
-	// The finished season waiting for the next one (step 50); null while it is played.
+	// The finished season waiting for the next one (CALENDAR.SEASON_END_POSITION); null while it is played.
 	const finished =
-		screen.step >= SEASON_END_STEP
+		screen.step >= CALENDAR.SEASON_END_POSITION
 			? await api.game.season({ gameId, seasonNo: screen.seasonNo })
 			: null;
 	const development = finished

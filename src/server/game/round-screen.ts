@@ -2,8 +2,8 @@
 
 import type { LiveChange } from "~/engine/live-match";
 import {
+	CALENDAR,
 	PLAYOFF_ROUNDS,
-	playoffRoundOf,
 	roundAtStep,
 	WORLD_STEPS,
 } from "~/engine/world-calendar";
@@ -46,7 +46,7 @@ export type RoundScreenInput = {
 	view: LeagueViewInput | null;
 	/** Current season of the game; `results` are of this season only. */
 	seasonNo: number;
-	/** World step of the game (dugout_game.current_round, 1..SEASON_END_STEP). */
+	/** Position of the game (dugout_game.current_round, see CALENDAR). */
 	currentStep: number;
 	/** Round of the user's league at that step: its first round not played yet (roundAtStep). */
 	currentRound: number;
@@ -69,7 +69,7 @@ export type RoundScreenInput = {
 	results: { fixtureId: number; homeGoals: number; awayGoals: number }[];
 	/** Goals of the current season (game_goal); old rounds may have none. */
 	goals: StandingsGoal[];
-	/** Play-off matches of the current season in every league (none before step 47). */
+	/** Play-off matches of the current season in every league (none before the first play-off position). */
 	playoffs: (PlayoffMatch & { kickoffAt: Date })[];
 	/** The clubs of those matches. */
 	playoffClubs: { clubId: number; name: string }[];
@@ -105,13 +105,13 @@ export type RoundScreen = {
 	highlightClubId: number | null;
 	clubName: string;
 	seasonNo: number;
-	/** World step of the game: 1..46 league, 47..49 play-offs, 50 season finished. */
+	/** Position of the game (CALENDAR): league steps, play-offs, season finished. */
 	step: number;
 	round: number;
 	totalRounds: number;
 	/**
-	 * The user's next match: of his league up to step 46, of the current play-off stage in steps
-	 * 47..49 (null = he does not play in it); null at the season end.
+	 * The user's next match: of his league up to the last league position, of the current play-off
+	 * stage at the play-off positions (null = he does not play in it); null at the season end.
 	 */
 	nextMatch: {
 		fixtureId: number;
@@ -123,7 +123,7 @@ export type RoundScreen = {
 		/** League round; in the play-offs the play-off round. */
 		round: number;
 	} | null;
-	/** The play-off stage of steps 47..49 with every league's ladder; null otherwise. */
+	/** The play-off stage at a play-off position with every league's ladder; null otherwise. */
 	playoffs: { stage: PlayoffStage; ladders: SummaryPlayoff[] } | null;
 	/** Every tab and filter of the shown league's table (flashscore layout). */
 	standings: Standings;
@@ -140,7 +140,7 @@ export type RoundScreen = {
 		}[];
 	} | null;
 	/**
-	 * Steps 48..50: the matches of the play-off stage before the current one (semi-final first legs,
+	 * The positions after a play-off round: the matches of the play-off stage before the current one (semi-final first legs,
 	 * second legs, finals) per league, in place of `previousRound`; null in other steps and when
 	 * that stage has no matches (a season without play-offs).
 	 */
@@ -176,7 +176,7 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 	const names = new Map(clubs.map((c) => [c.clubId, c.name]));
 	const nameOf = (id: number) => names.get(id) ?? `#${id}`;
 
-	const playoffRound = playoffRoundOf(input.currentStep);
+	const playoffRound = CALENDAR.playoffRoundOf(input.currentStep);
 	const stage =
 		playoffRound === null ? undefined : PLAYOFF_STAGES[playoffRound - 1];
 
@@ -234,15 +234,15 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 }
 
 /**
- * The play-off stage before the current world step (48 -> round 1, 49 -> 2, 50 -> 3) with its
- * played matches per league; null before step 48 or when that stage has none.
+ * The play-off stage played at the position before the current one (CALENDAR.playoffRoundOf) with
+ * its played matches per league; null when that position is no play-off or the stage has none.
  */
 function previousPlayoffOf(
 	input: RoundScreenInput,
 ): RoundScreen["previousPlayoff"] {
-	const round = input.currentStep - WORLD_STEPS - 1;
-	const stage = PLAYOFF_STAGES[round - 1];
-	if (round < 1 || round > PLAYOFF_ROUNDS || !stage) return null;
+	const round = CALENDAR.playoffRoundOf(input.currentStep - 1);
+	const stage = round === null ? undefined : PLAYOFF_STAGES[round - 1];
+	if (round === null || !stage) return null;
 	const names = new Map(input.playoffClubs.map((c) => [c.clubId, c.name]));
 	const nameOf = (id: number) => names.get(id) ?? `#${id}`;
 	const leagues = new Map<
@@ -279,7 +279,9 @@ function nextLeagueMatch(
 	nameOf: (clubId: number) => string,
 ): RoundScreen["nextMatch"] {
 	const { clubId, currentRound, totalRounds } = input;
-	if (input.currentStep > WORLD_STEPS) return null;
+	if (input.currentStep > CALENDAR.positionOfLeagueStep(WORLD_STEPS)) {
+		return null;
+	}
 	const next = input.fixtures
 		.filter(
 			(f) =>
@@ -330,11 +332,14 @@ function nextPlayoffMatch(
 	};
 }
 
-/** The current round of a league at a world step; 1 for a league without fixtures. */
-function roundOf(step: number, totalRounds: number): number {
-	return totalRounds >= 1 && totalRounds <= WORLD_STEPS
-		? roundAtStep(step, totalRounds)
-		: 1;
+/** The current round of a league at a position; 1 for a league without fixtures. */
+function roundOf(position: number, totalRounds: number): number {
+	if (totalRounds < 1 || totalRounds > WORLD_STEPS) return 1;
+	// After the last league position every round is over.
+	if (position > CALENDAR.positionOfLeagueStep(WORLD_STEPS)) {
+		return totalRounds + 1;
+	}
+	return roundAtStep(CALENDAR.leagueStepOf(position) ?? position, totalRounds);
 }
 
 type LeagueData = Omit<LeagueViewInput, "competitionSeasonId">;
@@ -397,6 +402,13 @@ function unplayed(
 		);
 }
 
+/** The last played position of a season whose last play-off round is `playoffRound` (0 = none). */
+function lastPositionWith(playoffRound: number): number {
+	return playoffRound === 0
+		? CALENDAR.positionOfLeagueStep(WORLD_STEPS)
+		: CALENDAR.positionOfPlayoffRound(playoffRound);
+}
+
 function aiFinishedOf(input: RoundScreenInput): RoundScreen["aiFinished"] {
 	const live = input.liveMatch;
 	// The live row's step is the step before the game's: step 1 of a later season follows the
@@ -406,7 +418,7 @@ function aiFinishedOf(input: RoundScreenInput): RoundScreen["aiFinished"] {
 			? { seasonNo: input.seasonNo, round: input.currentStep - 1 }
 			: {
 					seasonNo: input.seasonNo - 1,
-					round: WORLD_STEPS + input.previousPlayoffRound,
+					round: lastPositionWith(input.previousPlayoffRound),
 				};
 	if (
 		live?.status !== "finished" ||

@@ -1,4 +1,4 @@
-// "Start season N+1": from a finished season (step SEASON_END_STEP) the leagues after promotion
+// "Start season N+1": from a finished season (position CALENDAR.SEASON_END_POSITION) the leagues after promotion
 // and relegation, their competitions and schedules of the game, fresh fitness and card counts and
 // the coaches' goals, in one transaction guarded by the game's position. newSeasonPlans is pure;
 // the rest is the DB layer.
@@ -8,7 +8,7 @@ import { sql } from "drizzle-orm";
 import { previousPlacesAfterMoves } from "~/engine/board-goal";
 import { seasonFixtures } from "~/engine/schedule";
 import { type Transition, transitionWorld } from "~/engine/season-transition";
-import { SEASON_END_STEP } from "~/engine/world-calendar";
+import { CALENDAR } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { careerTierOf } from "~/import/world/england";
 import { AppError } from "~/server/app-error";
@@ -80,7 +80,7 @@ export async function startSeasonInTx(
 	);
 	if (!at) throw new AppError("gameNotFound");
 	if (
-		at.current_round !== SEASON_END_STEP ||
+		at.current_round !== CALENDAR.SEASON_END_POSITION ||
 		(expectedSeasonNo !== undefined && at.season_no !== expectedSeasonNo)
 	) {
 		throw new AppError("roundMoved");
@@ -123,7 +123,7 @@ export async function startSeasonInTx(
 	const advanced = await tx.execute(
 		sql`update dugout_game set season_no = ${next}, current_round = 1
 			where id = ${gameId} and season_no = ${finished}
-				and current_round = ${SEASON_END_STEP}
+				and current_round = ${CALENDAR.SEASON_END_POSITION}
 			returning id`,
 	);
 	if (advanced.length === 0) {

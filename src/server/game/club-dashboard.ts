@@ -7,7 +7,7 @@ import { sql } from "drizzle-orm";
 import type { Position } from "~/engine/attributes";
 import { clubStrength } from "~/engine/club-strength";
 import type { ClubMove } from "~/engine/season-transition";
-import { stepOfRound } from "~/engine/world-calendar";
+import { CALENDAR, stepOfRound } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import {
 	type ClubLeague,
@@ -23,8 +23,6 @@ import { POSITION_ORDER } from "./lineup";
 import { loadFixtures, loadSeasonClubs } from "./load-round-screen";
 import { loadGameSquads } from "./player-attributes";
 
-/** First world step after the 46 league steps: play-off round r is step 46 + r. */
-export const PLAYOFF_STEP_BASE = 46;
 export const TOP_LEADERS = 3;
 /** Minimum of rated appearances to enter the rating leaders. */
 export const LEADER_MIN_RATED_APPS = 5;
@@ -196,7 +194,7 @@ export type ClubFixture = {
 	fixtureId: number;
 	stage: "league" | "playoff";
 	round: number;
-	/** World step: league stepOfRound(round, totalRounds), play-off 46 + round. */
+	/** Position (CALENDAR): of the league step stepOfRound(round, totalRounds), or of the play-off round. */
 	step: number;
 	kickoffAt: Date;
 	home: boolean;
@@ -225,8 +223,8 @@ export function clubFixtures(rows: FixtureRow[]): ClubFixture[] {
 				round: r.round,
 				step:
 					r.stage === "league"
-						? stepOfRound(r.round, r.totalRounds)
-						: PLAYOFF_STEP_BASE + r.round,
+						? CALENDAR.positionOfLeagueStep(stepOfRound(r.round, r.totalRounds))
+						: CALENDAR.positionOfPlayoffRound(r.round),
 				kickoffAt: r.kickoffAt,
 				home: r.home,
 				opponentClubId: r.opponentClubId,

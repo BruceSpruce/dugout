@@ -31,7 +31,7 @@ const round1 = (x: number) => Math.round(x * 10) / 10;
 /** An appearance of the player (game_player_match) with its fixture, the opponent and the club's side. */
 export type PlayerMatchRow = {
 	seasonNo: number;
-	/** World step of the match. */
+	/** Position of the match in the season (CALENDAR). */
 	step: number;
 	fixtureId: number;
 	clubId: number;

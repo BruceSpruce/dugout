@@ -7,11 +7,7 @@ import { leagueTable } from "~/engine/club-strength";
 import { rankCoaches, seedPoints } from "~/engine/coach-points";
 import { DEFAULT_TACTIC } from "~/engine/tactics";
 import type { Tier } from "~/engine/tier-strength";
-import {
-	roundAtStep,
-	SEASON_END_STEP,
-	WORLD_STEPS,
-} from "~/engine/world-calendar";
+import { CALENDAR, roundAtStep, WORLD_STEPS } from "~/engine/world-calendar";
 import {
 	CAREER_TIERS,
 	careerTierOf,
@@ -194,14 +190,15 @@ export function careerStageOf(
 	step: number,
 	totalRounds: number | null,
 ): CareerStage {
-	if (step >= SEASON_END_STEP) return { kind: "seasonEnd" };
-	if (step > WORLD_STEPS) return { kind: "playoffs" };
+	if (step >= CALENDAR.SEASON_END_POSITION) return { kind: "seasonEnd" };
+	if (CALENDAR.playoffRoundOf(step) !== null) return { kind: "playoffs" };
+	const leagueStep = CALENDAR.leagueStepOf(step) ?? step;
 	return {
 		kind: "round",
 		round:
 			totalRounds && totalRounds <= WORLD_STEPS
-				? roundAtStep(step, totalRounds)
-				: step,
+				? roundAtStep(leagueStep, totalRounds)
+				: leagueStep,
 	};
 }
 
