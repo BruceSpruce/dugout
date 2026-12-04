@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 
-import { leagueKeyOf } from "~/i18n/labels";
+import { cupRoundKey, leagueKeyOf } from "~/i18n/labels";
 import type { Leader } from "~/server/game/club-dashboard";
 import { api } from "~/trpc/server";
 import { ClubBadge } from "../../_components/club-badge";
@@ -54,6 +54,7 @@ export default async function ClubDashboardPage({
 	const tl = await getTranslations("career.league");
 	const tm = await getTranslations("history.move");
 	const tp = await getTranslations("round.playoffs");
+	const tcup = await getTranslations("round.cup");
 	const tpos = await getTranslations("labels.position");
 	const tr = await getTranslations("ranking");
 	const format = await getFormatter();
@@ -240,7 +241,11 @@ export default async function ClubDashboardPage({
 										: [];
 									return (
 										<tr className="border-t border-white/10" key={f.fixtureId}>
-											<td className={tdRight}>{f.step}</td>
+											<td className={tdRight}>
+												{f.stage === "cup"
+													? tcup("label", { round: tcup(cupRoundKey(f.round)) })
+													: f.step}
+											</td>
 											<td className={td}>
 												{f.home ? t("fixtures.home") : t("fixtures.away")}
 											</td>

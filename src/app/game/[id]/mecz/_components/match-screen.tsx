@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { EXTRA_TIME_END, FULL_TIME } from "~/engine/live-match";
 import { FORMATIONS, type FormationId, type Style } from "~/engine/tactics";
 import { appErrorOf, type ErrorKey, errorText } from "~/i18n/error-text";
-import { isStyle, STYLE_IDS } from "~/i18n/labels";
+import { cupRoundKey, isStyle, STYLE_IDS } from "~/i18n/labels";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { LeagueTable } from "../../_components/league-table";
 import { deltaClass, deltaFormat } from "../../_components/points-format";
@@ -379,6 +379,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 	const t = useTranslations();
 	const tm = useTranslations("match");
 	const tp = useTranslations("round.playoffs");
+	const tcup = useTranslations("round.cup");
 	const tl = useTranslations("labels");
 	const tr = useTranslations("ranking");
 	const format = useFormatter();
@@ -658,6 +659,11 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 						{view.aggregate ? (
 							<div className="text-sm text-green-100 tabular-nums">
 								{tm("aggregate", view.aggregate)}
+							</div>
+						) : null}
+						{view.cup ? (
+							<div className="text-sm text-green-200">
+								{tcup("header", { round: tcup(cupRoundKey(view.cup.round)) })}
 							</div>
 						) : null}
 						{view.neutral ? (
@@ -983,9 +989,12 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 									{m.homeGoals} : {m.awayGoals}
 								</span>
 								<span>{m.away.name}</span>
-								{m.extraTime ? (
+								{m.extraTime || m.penalties ? (
 									<span className="col-span-3 text-center text-xs text-yellow-300">
-										{[tp("aet"), m.penalties ? tp("pens", m.penalties) : null]
+										{[
+											m.extraTime ? tp("aet") : null,
+											m.penalties ? tp("pens", m.penalties) : null,
+										]
 											.filter((x) => x !== null)
 											.join(", ")}
 									</span>

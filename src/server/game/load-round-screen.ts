@@ -5,6 +5,7 @@ import { CALENDAR, roundAtStep, WORLD_STEPS } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { type AppErrorData, appError } from "~/server/app-error";
 import { gameLiveMatch } from "~/server/db/schema";
+import { loadCupMatches } from "./cup";
 import { loadCareer } from "./load-career";
 import { loadSeasonGoals } from "./load-season";
 import { loadLastPlayoffRound, loadPlayoffMatches } from "./load-transition";
@@ -175,6 +176,8 @@ export async function loadRoundScreenInput(
 		seasonNo > 1 && career.step === 1
 			? await loadLastPlayoffRound(db, gameId, seasonNo - 1)
 			: 0;
+	const cupMatches =
+		career.cup.length > 0 ? await loadCupMatches(db, gameId, seasonNo) : [];
 	const view = viewed
 		? {
 				competitionSeasonId: viewed.competitionSeasonId,
@@ -236,6 +239,7 @@ export async function loadRoundScreenInput(
 			playoffs: playoffs.matches,
 			playoffClubs: playoffs.clubs,
 			previousPlayoffRound,
+			cupMatches,
 			liveMatch: live
 				? {
 						status: live.status as LiveStatus,

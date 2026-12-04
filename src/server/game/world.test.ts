@@ -297,14 +297,14 @@ describe("careerStageOf", () => {
 		// Position 46 is league step 39 (seven cup rounds before it).
 		expect(careerStageOf(46, 46)).toEqual({ kind: "round", round: 39 });
 		expect(careerStageOf(5, null)).toEqual({ kind: "round", round: 4 });
-		// A cup position: the league round to come (cup round 1 follows league step 2).
+		// A cup position: the cup round.
 		expect(careerStageOf(CALENDAR.positionOfCupRound(1), 46)).toEqual({
-			kind: "round",
-			round: 3,
+			kind: "cup",
+			round: 1,
 		});
-		expect(careerStageOf(CALENDAR.positionOfCupRound(1), 38)).toEqual({
-			kind: "round",
-			round: 2,
+		expect(careerStageOf(CALENDAR.positionOfCupRound(7), 38)).toEqual({
+			kind: "cup",
+			round: 7,
 		});
 		for (const step of Object.values(CALENDAR.PLAYOFF_POSITIONS)) {
 			expect(careerStageOf(step, 46)).toEqual({ kind: "playoffs" });

@@ -4,10 +4,11 @@ import { notFound } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 
 import { CALENDAR } from "~/engine/world-calendar";
-import { leagueKeyOf } from "~/i18n/labels";
+import { cupRoundKey, leagueKeyOf } from "~/i18n/labels";
 import { api } from "~/trpc/server";
 import { BoardGoal } from "./_components/board-goal";
 import { CoachRankingTable } from "./_components/coach-ranking-table";
+import { CupFinalSummary, CupMatches } from "./_components/cup-round";
 import { DevelopmentPanel } from "./_components/development-panel";
 import { LeagueTable } from "./_components/league-table";
 import { LeagueTabs } from "./_components/league-tabs";
@@ -64,8 +65,10 @@ export default async function GamePage({
 		if (e instanceof TRPCError && e.code === "NOT_FOUND") notFound();
 		throw e;
 	}
-	const { nextMatch, previousRound, previousPlayoff, playoffs, ranking } =
+	const { nextMatch, previousRound, previousPlayoff, playoffs, ranking, cup } =
 		screen;
+	/** The cup round played at this position; null at the league and play-off positions. */
+	const cupRound = cup?.round ?? null;
 	// The finished season waiting for the next one (CALENDAR.SEASON_END_POSITION); null while it is played.
 	const finished =
 		screen.step >= CALENDAR.SEASON_END_POSITION
@@ -77,6 +80,7 @@ export default async function GamePage({
 	const live = await api.match.view({ gameId });
 	const t = await getTranslations("round");
 	const tc = await getTranslations("common");
+	const tcup = await getTranslations("round.cup");
 	const tl = await getTranslations("career.league");
 	const tabs = screen.tabs.map((x) => {
 		const key = leagueKeyOf(x.leagueApiId);
@@ -95,6 +99,12 @@ export default async function GamePage({
 		format.dateTime(d, { dateStyle: "medium", timeStyle: "short" });
 	const subtitle = () => {
 		if (finished) return t("seasonEnd", { season: screen.seasonNo });
+		if (cupRound !== null) {
+			return t("cup.subtitle", {
+				season: screen.seasonNo,
+				round: tcup(cupRoundKey(cupRound)),
+			});
+		}
 		if (playoffs) {
 			return t("playoffs.header", {
 				season: screen.seasonNo,
@@ -109,6 +119,13 @@ export default async function GamePage({
 	};
 	const nextMatchText = (m: NonNullable<typeof nextMatch>) => {
 		const date = formatDate(m.kickoffAt);
+		if (cupRound !== null) {
+			return t("cup.fixture", {
+				opponent: m.opponent,
+				venue: m.neutral ? "neutral" : m.home ? "home" : "away",
+				date,
+			});
+		}
 		if (playoffs) {
 			return t("playoffs.fixture", {
 				opponent: m.opponent,
@@ -200,6 +217,13 @@ export default async function GamePage({
 							{t("summary")}
 						</Link>
 					</div>
+					{finished.cup ? (
+						<CupFinalSummary
+							cup={finished.cup}
+							gameId={gameId}
+							userClubId={screen.clubId}
+						/>
+					) : null}
 					<SeasonOverview
 						gameId={gameId}
 						overview={finished.overview}
@@ -216,7 +240,11 @@ export default async function GamePage({
 			) : (
 				<section className="w-full max-w-3xl rounded-lg bg-white/10 p-4">
 					{aiNotice}
-					<h2 className="mb-2 text-xl font-bold">{t("nextMatch")}</h2>
+					<h2 className="mb-2 text-xl font-bold">
+						{cupRound !== null
+							? tcup("header", { round: tcup(cupRoundKey(cupRound)) })
+							: t("nextMatch")}
+					</h2>
 					{nextMatch ? (
 						<>
 							<p>{nextMatchText(nextMatch)}</p>
@@ -226,10 +254,23 @@ export default async function GamePage({
 							>
 								{live
 									? t("backToMatch")
-									: playoffs
+									: playoffs || cupRound !== null
 										? t("playoffs.toMatch")
 										: t("playMatch")}
 							</Link>
+						</>
+					) : cupRound !== null ? (
+						<>
+							<p className="mb-3">
+								{cup?.out ? t("cup.out") : t("cup.noOwnMatch")}
+							</p>
+							<PlayStageButton
+								cup
+								gameId={gameId}
+								key={`${screen.seasonNo}-${screen.step}`}
+								seasonNo={screen.seasonNo}
+								step={screen.step}
+							/>
 						</>
 					) : playoffs ? (
 						<>
@@ -247,10 +288,30 @@ export default async function GamePage({
 				</section>
 			)}
 
+			{cup && cupRound !== null ? (
+				<CupMatches
+					gameId={gameId}
+					matches={cup.fixtures}
+					title={t("cup.fixtures", { round: tcup(cupRoundKey(cupRound)) })}
+					userClubId={screen.clubId}
+				/>
+			) : null}
+
 			{playoffs ? (
 				<PlayoffLadders
 					gameId={gameId}
 					ladders={playoffs.ladders}
+					userClubId={screen.clubId}
+				/>
+			) : null}
+
+			{cup?.previous && !finished ? (
+				<CupMatches
+					gameId={gameId}
+					matches={cup.previous.matches}
+					title={t("cup.previous", {
+						round: tcup(cupRoundKey(cup.previous.round)),
+					})}
 					userClubId={screen.clubId}
 				/>
 			) : null}
@@ -300,9 +361,9 @@ export default async function GamePage({
 										{l.matches.map((m) => (
 											<li key={`${m.home}-${m.away}`}>
 												{m.home} {m.homeGoals}:{m.awayGoals} {m.away}
-												{m.extraTime
+												{m.extraTime || m.penalties
 													? ` (${[
-															t("playoffs.aet"),
+															m.extraTime ? t("playoffs.aet") : null,
 															m.penalties
 																? t("playoffs.pens", m.penalties)
 																: null,

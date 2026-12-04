@@ -1,7 +1,7 @@
 "use client";
 
-// The buttons that move the game on without a live match: play a play-off stage the user's club is
-// not in, and start the next season. Each call names the position the page shows, so a stale tab
+// The buttons that move the game on without a live match: play a play-off stage or League Cup round
+// the user's club is not in, and start the next season. Each call names the position the page shows, so a stale tab
 // gets `roundMoved` instead of moving the game on. A button sends once and stays disabled until the
 // page shows the new position (the parent remounts it with a `key` of that position).
 
@@ -67,17 +67,20 @@ export function PlayStageButton({
 	gameId,
 	seasonNo,
 	step,
+	cup = false,
 }: {
 	gameId: number;
 	seasonNo: number;
 	step: number;
+	/** A League Cup round: the button says so. */
+	cup?: boolean;
 }) {
-	const t = useTranslations("round.playoffs");
+	const t = useTranslations("round");
 	const play = api.match.playStage.useMutation();
 	return (
 		<OnceButton
 			fallback="playStageFailed"
-			label={t("playStage")}
+			label={cup ? t("cup.playRound") : t("playoffs.playStage")}
 			send={() => play.mutateAsync({ gameId, seasonNo, step })}
 		/>
 	);

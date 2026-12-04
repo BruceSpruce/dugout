@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { errorText } from "~/i18n/error-text";
-import { leagueKeyOf } from "~/i18n/labels";
+import { cupRoundKey, leagueKeyOf } from "~/i18n/labels";
 import type { CareerStage } from "~/server/game/world";
 import { api } from "~/trpc/react";
 
@@ -35,7 +35,11 @@ export function SavedGames({ games }: { games: SavedGame[] }) {
 	const stageName = ({ stage }: SavedGame) =>
 		stage.kind === "round"
 			? t("home.stage.round", { round: stage.round })
-			: t(`home.stage.${stage.kind}`);
+			: stage.kind === "cup"
+				? t("home.stage.cup", {
+						round: t(`round.cup.${cupRoundKey(stage.round)}`),
+					})
+				: t(`home.stage.${stage.kind}`);
 	const remove = api.game.delete.useMutation({
 		onSuccess: () => {
 			setConfirming(null);

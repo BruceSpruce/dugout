@@ -178,12 +178,13 @@ export function squadSourcesOf(
 /** Where a game position stands, as the saved-games list describes it. */
 export type CareerStage =
 	| { kind: "round"; round: number }
+	| { kind: "cup"; round: number }
 	| { kind: "playoffs" }
 	| { kind: "seasonEnd" };
 
 /**
  * The stage of a game at world position `step`: the round of the user's league (`totalRounds`;
- * null = unknown, the step itself), the play-offs after the last league step, or the finished
+ * null = unknown, the step itself), a League Cup round, the play-offs after the last league step, or the finished
  * season.
  */
 export function careerStageOf(
@@ -192,7 +193,8 @@ export function careerStageOf(
 ): CareerStage {
 	if (step >= CALENDAR.SEASON_END_POSITION) return { kind: "seasonEnd" };
 	if (CALENDAR.playoffRoundOf(step) !== null) return { kind: "playoffs" };
-	// At a cup position the league's next step: its round is the one to come.
+	const cupRound = CALENDAR.cupRoundOf(step);
+	if (cupRound !== null) return { kind: "cup", round: cupRound };
 	const leagueStep = Math.min(CALENDAR.upcomingLeagueStep(step), WORLD_STEPS);
 	return {
 		kind: "round",

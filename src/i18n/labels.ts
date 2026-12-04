@@ -40,3 +40,21 @@ export function leagueKeyOf(leagueApiId: number | string): LeagueKey | null {
 		? (id as LeagueKey)
 		: null;
 }
+
+const CUP_ROUND_KEYS = [
+	"rounds.1",
+	"rounds.2",
+	"rounds.3",
+	"rounds.4",
+	"rounds.5",
+	"rounds.6",
+	"rounds.7",
+] as const;
+
+/** The `round.cup` message key of a League Cup round's name (1st round ... final). */
+export function cupRoundKey(round: number): (typeof CUP_ROUND_KEYS)[number] {
+	return (
+		CUP_ROUND_KEYS[Math.min(Math.max(round, 1), CUP_ROUND_KEYS.length) - 1] ??
+		"rounds.1"
+	);
+}

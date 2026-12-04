@@ -6,6 +6,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { leagueKeyOf } from "~/i18n/labels";
 import { api } from "~/trpc/server";
 import { BoardGoal } from "../../_components/board-goal";
+import { CupFinalSummary } from "../../_components/cup-round";
 import { DevelopmentPanel } from "../../_components/development-panel";
 import { LeagueTable } from "../../_components/league-table";
 import { SeasonOverview } from "../../_components/season-overview";
@@ -100,6 +101,14 @@ export default async function SeasonSummaryPage({
 				</section>
 				{data.goal ? <BoardGoal goal={data.goal} /> : null}
 			</div>
+
+			{data.cup ? (
+				<CupFinalSummary
+					cup={data.cup}
+					gameId={gameId}
+					userClubId={userClubId}
+				/>
+			) : null}
 
 			<section className="w-full max-w-3xl">
 				<h2 className="mb-2 text-xl font-bold">{t("finalTable")}</h2>

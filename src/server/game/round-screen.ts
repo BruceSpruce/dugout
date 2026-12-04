@@ -3,10 +3,12 @@
 import type { LiveChange } from "~/engine/live-match";
 import {
 	CALENDAR,
+	CUP_ROUNDS,
 	PLAYOFF_ROUNDS,
 	roundAtStep,
 	WORLD_STEPS,
 } from "~/engine/world-calendar";
+import type { CupMatchRow } from "./cup";
 import { type ZoneKind, zonesFor } from "./league-zones";
 import { aiTakeover, type LiveStatus } from "./match-flow";
 import { type SummaryPlayoff, summaryPlayoffs } from "./season-summary";
@@ -73,6 +75,8 @@ export type RoundScreenInput = {
 	playoffs: (PlayoffMatch & { kickoffAt: Date })[];
 	/** The clubs of those matches. */
 	playoffClubs: { clubId: number; name: string }[];
+	/** Drawn League Cup matches of the current season with their results (none before round 1). */
+	cupMatches: CupMatchRow[];
 	/**
 	 * Last play-off round with matches in season seasonNo - 1; 0 = it ended with the league.
 	 * Loaded only for step 1 of a season > 1.
@@ -125,6 +129,27 @@ export type RoundScreen = {
 	} | null;
 	/** The play-off stage at a play-off position with every league's ladder; null otherwise. */
 	playoffs: { stage: PlayoffStage; ladders: SummaryPlayoff[] } | null;
+	/**
+	 * The League Cup: `round` = the cup round played at this position (null at other positions),
+	 * `ownFixture` = the user's unplayed match of it (null = he is out or has no match there),
+	 * `fixtures` = the matches of that round, `previous` = the last round with results (aet and
+	 * penalties). Null before the first round is drawn.
+	 */
+	cup: {
+		round: number | null;
+		ownFixture: {
+			fixtureId: number;
+			opponent: string;
+			home: boolean;
+			/** The final is played on a neutral pitch. */
+			neutral: boolean;
+			kickoffAt: Date;
+		} | null;
+		/** The user lost an earlier round and is not in this one (false: he enters later). */
+		out: boolean;
+		fixtures: CupMatchView[];
+		previous: { round: number; matches: CupMatchView[] } | null;
+	} | null;
 	/** Every tab and filter of the shown league's table (flashscore layout). */
 	standings: Standings;
 	/** Zone per table position of the shown league (index 0 = position 1). */
@@ -167,6 +192,16 @@ export type RoundScreen = {
 	} | null;
 };
 
+/** A League Cup match of the round screen. */
+export type CupMatchView = {
+	fixtureId: number;
+	homeClubId: number;
+	awayClubId: number;
+	home: string;
+	away: string;
+	result: CupMatchRow["result"];
+};
+
 /** The play-off rounds in order: both semi-final legs and the final (`round.playoffs.stage.*`). */
 const PLAYOFF_STAGES = ["semi1", "semi2", "final"] as const;
 export type PlayoffStage = (typeof PLAYOFF_STAGES)[number];
@@ -180,6 +215,7 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 	const stage =
 		playoffRound === null ? undefined : PLAYOFF_STAGES[playoffRound - 1];
 
+	const cup = cupOf(input);
 	const view = input.view;
 	const shown = view
 		? leagueScreen(view, roundOf(input.currentStep, view.totalRounds))
@@ -218,10 +254,13 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 		step: input.currentStep,
 		round: currentRound,
 		totalRounds,
+		cup,
 		nextMatch:
-			playoffRound === null
-				? nextLeagueMatch(input, nameOf)
-				: nextPlayoffMatch(input, playoffRound),
+			cup?.round != null
+				? cupNextMatch(cup)
+				: playoffRound === null
+					? nextLeagueMatch(input, nameOf)
+					: nextPlayoffMatch(input, playoffRound),
 		previousPlayoff: previousPlayoffOf(input),
 		playoffs: stage
 			? {
@@ -231,6 +270,68 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 			: null,
 		...shown,
 	};
+}
+
+const cupViewOf = (m: CupMatchRow): CupMatchView => ({
+	fixtureId: m.fixtureId,
+	homeClubId: m.homeClubId,
+	awayClubId: m.awayClubId,
+	home: m.homeName,
+	away: m.awayName,
+	result: m.result,
+});
+
+/** The League Cup part of the screen (see RoundScreen.cup); null while no round is drawn. */
+function cupOf(input: RoundScreenInput): RoundScreen["cup"] {
+	const round = CALENDAR.cupRoundOf(input.currentStep);
+	if (input.cupMatches.length === 0) return null;
+	const { clubId } = input;
+	const sorted = [...input.cupMatches].sort(
+		(a, b) => a.round - b.round || a.fixtureId - b.fixtureId,
+	);
+	const fixtures =
+		round === null ? [] : sorted.filter((m) => m.round === round);
+	const own = fixtures.find(
+		(m) => !m.result && (m.homeClubId === clubId || m.awayClubId === clubId),
+	);
+	const played = sorted.filter((m) => m.result);
+	const lastRound = played.reduce((r, m) => Math.max(r, m.round), 0);
+	const home = own?.homeClubId === clubId;
+	const involves = (m: CupMatchRow) =>
+		m.homeClubId === clubId || m.awayClubId === clubId;
+	return {
+		round,
+		out:
+			round !== null &&
+			!fixtures.some(involves) &&
+			sorted.some((m) => m.round < round && involves(m)),
+		ownFixture: own
+			? {
+					fixtureId: own.fixtureId,
+					opponent: home ? own.awayName : own.homeName,
+					home,
+					neutral: own.round === CUP_ROUNDS,
+					kickoffAt: own.kickoffAt,
+				}
+			: null,
+		fixtures: fixtures.map(cupViewOf),
+		previous:
+			lastRound > 0
+				? {
+						round: lastRound,
+						matches: played.filter((m) => m.round === lastRound).map(cupViewOf),
+					}
+				: null,
+	};
+}
+
+/** The user's next match at a cup position: his cup fixture; null when he has none there. */
+function cupNextMatch(
+	cup: NonNullable<RoundScreen["cup"]>,
+): RoundScreen["nextMatch"] {
+	const own = cup.ownFixture;
+	if (!own || cup.round === null) return null;
+	return { ...own, round: cup.round };
 }
 
 /**

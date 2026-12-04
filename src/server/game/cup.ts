@@ -364,6 +364,78 @@ export async function createCupRound(
 		.onConflictDoNothing({ target: fixture.sourceKey });
 }
 
+/** A cup match of the current season with the clubs' names and its result (null = not played). */
+export type CupMatchRow = {
+	fixtureId: number;
+	round: number;
+	kickoffAt: Date;
+	homeClubId: number;
+	awayClubId: number;
+	homeName: string;
+	awayName: string;
+	result: {
+		/** Goals after 90 or 120 minutes, without the shootout. */
+		homeGoals: number;
+		awayGoals: number;
+		extraTime: boolean;
+		penalties?: { home: number; away: number };
+	} | null;
+};
+
+/** Every drawn match of the cup of a game's season with its result (round screen), by round. */
+export async function loadCupMatches(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+): Promise<CupMatchRow[]> {
+	const rows = await db.execute<{
+		fixture_id: number;
+		round: number;
+		kickoff_at: Date | string;
+		home_club_id: number;
+		away_club_id: number;
+		home_name: string;
+		away_name: string;
+		home_goals: number | null;
+		away_goals: number | null;
+		extra_time: boolean | null;
+		home_pens: number | null;
+		away_pens: number | null;
+	}>(
+		sql`select f.id as fixture_id, f.round, f.kickoff_at, f.home_club_id, f.away_club_id,
+				h.name as home_name, a.name as away_name,
+				r.home_goals, r.away_goals, r.extra_time, r.home_pens, r.away_pens
+			from dugout_game_competition gc
+			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+			join dugout_club h on h.id = f.home_club_id
+			join dugout_club a on a.id = f.away_club_id
+			left join dugout_game_result r
+				on r.game_id = gc.game_id and r.season_no = gc.season_no and r.fixture_id = f.id
+			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'cup'
+			order by f.round, f.id`,
+	);
+	return rows.map((r) => ({
+		fixtureId: r.fixture_id,
+		round: r.round,
+		kickoffAt: new Date(r.kickoff_at),
+		homeClubId: r.home_club_id,
+		awayClubId: r.away_club_id,
+		homeName: r.home_name,
+		awayName: r.away_name,
+		result:
+			r.home_goals !== null && r.away_goals !== null
+				? {
+						homeGoals: r.home_goals,
+						awayGoals: r.away_goals,
+						extraTime: r.extra_time ?? false,
+						...(r.home_pens !== null && r.away_pens !== null
+							? { penalties: { home: r.home_pens, away: r.away_pens } }
+							: {}),
+					}
+				: null,
+	}));
+}
+
 /** A club of a cup final with its name. */
 export type CupFinalClub = { clubId: number; name: string };
 

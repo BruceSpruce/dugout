@@ -379,6 +379,7 @@ export default async function CoachDashboardPage({
 									{a.leagueApiId !== undefined
 										? ` — ${leagueName(a.leagueApiId, a.competitionName ?? "")}`
 										: ""}
+									{a.club ? ` — ${a.club.name}` : ""}
 								</span>
 								<span className="text-green-200">
 									{t("achievements.season", { season: a.seasonNo })}

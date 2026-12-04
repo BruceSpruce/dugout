@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getFormatter, getLocale, getTranslations } from "next-intl/server";
 
-import { leagueKeyOf } from "~/i18n/labels";
+import { cupRoundKey, leagueKeyOf } from "~/i18n/labels";
 import { flagEmoji, nationalityLabel } from "~/i18n/nationality";
 import { api } from "~/trpc/server";
 import { ATTRIBUTE_GROUPS } from "../../_components/attribute-groups";
@@ -55,6 +55,7 @@ export default async function PlayerDashboardPage({
 	const tc = await getTranslations("common");
 	const tl = await getTranslations("career.league");
 	const tp = await getTranslations("round.playoffs");
+	const tcup = await getTranslations("round.cup");
 	const tpos = await getTranslations("labels.position");
 	const ta = await getTranslations("attributes");
 	const tab = await getTranslations("lineup.absence");
@@ -354,7 +355,9 @@ export default async function PlayerDashboardPage({
 														? tp(`stage.${stage}`)
 														: tp("title")
 													: m.stage === "cup"
-														? t("last.cupRoundValue", { round: m.round })
+														? t("last.cupRoundValue", {
+																round: tcup(cupRoundKey(m.round)),
+															})
 														: t("last.roundValue", { round: m.round })}
 											</td>
 											<td className={td}>

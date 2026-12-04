@@ -251,7 +251,8 @@
 		"stage": {
 			"round": "kolejka {round}",
 			"playoffs": "baraże",
-			"seasonEnd": "koniec sezonu"
+			"seasonEnd": "koniec sezonu",
+			"cup": "Puchar Ligi, {round}"
 		},
 		"newGame": "Nowa kariera",
 		"coach": "Trener: {name} · {formation}",
@@ -322,6 +323,28 @@
 			"promoted": "Awans: {club}",
 			"neutral": "boisko neutralne",
 			"finalPending": "Parę finału wyłonią rewanże."
+		},
+		"cup": {
+			"title": "Puchar Ligi",
+			"header": "Puchar Ligi — {round}",
+			"subtitle": "Sezon {season} · Puchar Ligi: {round}",
+			"label": "Puchar Ligi, {round}",
+			"rounds": {
+				"1": "1. runda",
+				"2": "2. runda",
+				"3": "3. runda",
+				"4": "4. runda",
+				"5": "ćwierćfinał",
+				"6": "półfinał",
+				"7": "finał"
+			},
+			"fixture": "{opponent} ({venue, select, home {u siebie} away {na wyjeździe} other {boisko neutralne}}) — {date}",
+			"noOwnMatch": "Twój klub nie gra w tej rundzie.",
+			"out": "Twój klub odpadł z pucharu.",
+			"playRound": "Zagraj rundę",
+			"fixtures": "Mecze: {round}",
+			"previous": "Poprzednia runda: {round}",
+			"winner": "Zdobywca Pucharu Ligi: {club}"
 		}
 	},
 	"ranking": {
@@ -807,7 +830,7 @@
 			"season": "Sezon",
 			"round": "Kolejka",
 			"roundValue": "Kolejka {round}",
-			"cupRoundValue": "Puchar Ligi, runda {round}",
+			"cupRoundValue": "Puchar Ligi, {round}",
 			"venue": "Miejsce",
 			"opponent": "Rywal",
 			"score": "Wynik",

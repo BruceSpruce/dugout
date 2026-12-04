@@ -1,0 +1,159 @@
+// The League Cup on the round screen and in the season summary: the matches of a round, the results
+// of the last played round (aet and penalties, also a 90' + penalties result) and the final with its
+// winner. No state: renders on the server.
+
+import Link from "next/link";
+import { useTranslations } from "next-intl";
+
+import type { CupMatchView } from "~/server/game/round-screen";
+import type { SummaryCup } from "~/server/game/season-summary";
+
+function ClubName({
+	club,
+	gameId,
+}: {
+	club: { clubId: number; name: string };
+	gameId?: number;
+}) {
+	if (gameId === undefined) return <>{club.name}</>;
+	return (
+		<Link
+			className="hover:underline"
+			href={`/game/${gameId}/klub/${club.clubId}`}
+		>
+			{club.name}
+		</Link>
+	);
+}
+
+function MatchLine({
+	match,
+	userClubId,
+	gameId,
+}: {
+	match: CupMatchView;
+	userClubId: number;
+	gameId?: number;
+}) {
+	const t = useTranslations("round.playoffs");
+	const { result } = match;
+	const own =
+		match.homeClubId === userClubId || match.awayClubId === userClubId;
+	// Penalties without extra time (a cup match ends at 90') are shown as well.
+	const status = result
+		? [
+				result.extraTime ? t("aet") : null,
+				result.penalties ? t("pens", result.penalties) : null,
+			]
+				.filter((x) => x !== null)
+				.join(", ")
+		: "";
+	return (
+		<li
+			className={`grid grid-cols-[1fr_3.5rem_1fr] items-center gap-x-2 border-t border-white/10 px-1.5 py-1 ${own ? "bg-white/20" : ""}`}
+		>
+			<span className="text-right">
+				<ClubName
+					club={{ clubId: match.homeClubId, name: match.home }}
+					gameId={gameId}
+				/>
+			</span>
+			<span className="text-center font-bold tabular-nums">
+				{result ? `${result.homeGoals}:${result.awayGoals}` : "–"}
+			</span>
+			<span>
+				<ClubName
+					club={{ clubId: match.awayClubId, name: match.away }}
+					gameId={gameId}
+				/>
+			</span>
+			{status ? (
+				<span className="col-span-3 text-center text-xs text-yellow-300">
+					{status}
+				</span>
+			) : null}
+		</li>
+	);
+}
+
+/** One block of cup matches under a heading: the round's fixtures or the last round's results. */
+export function CupMatches({
+	title,
+	matches,
+	userClubId,
+	gameId,
+}: {
+	title: string;
+	matches: CupMatchView[];
+	userClubId: number;
+	gameId?: number;
+}) {
+	const tc = useTranslations("round.cup");
+	return (
+		<section className="w-full max-w-3xl">
+			<h2 className="mb-2 text-xl font-bold">{tc("title")}</h2>
+			<div className="rounded-lg bg-white/10 p-3 text-sm">
+				<h3 className="mb-1 text-green-200">{title}</h3>
+				<ul>
+					{matches.map((m) => (
+						<MatchLine
+							gameId={gameId}
+							key={m.fixtureId}
+							match={m}
+							userClubId={userClubId}
+						/>
+					))}
+				</ul>
+			</div>
+		</section>
+	);
+}
+
+/** The season's cup final and its winner (season summary). */
+export function CupFinalSummary({
+	cup,
+	userClubId,
+	gameId,
+}: {
+	cup: SummaryCup;
+	userClubId: number;
+	gameId?: number;
+}) {
+	const tc = useTranslations("round.cup");
+	const { final, winnerClubId } = cup;
+	const winner = [final.home, final.away].find(
+		(c) => c.clubId === winnerClubId,
+	);
+	const { result } = final;
+	const penalties =
+		result.homePens !== null && result.awayPens !== null
+			? { home: result.homePens, away: result.awayPens }
+			: undefined;
+	return (
+		<div className="w-full max-w-3xl">
+			<CupMatches
+				gameId={gameId}
+				matches={[
+					{
+						fixtureId: final.fixtureId,
+						homeClubId: final.home.clubId,
+						awayClubId: final.away.clubId,
+						home: final.home.name,
+						away: final.away.name,
+						result: {
+							homeGoals: result.homeGoals,
+							awayGoals: result.awayGoals,
+							extraTime: result.extraTime,
+							...(penalties ? { penalties } : {}),
+						},
+					},
+				]}
+				title={tc("rounds.7")}
+				userClubId={userClubId}
+			/>
+			{winner ? (
+				<p className="mt-2 font-bold">{tc("winner", { club: winner.name })}</p>
+			) : null}
+		</div>
+	);
+}

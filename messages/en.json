@@ -251,7 +251,8 @@
 		"stage": {
 			"round": "round {round}",
 			"playoffs": "play-offs",
-			"seasonEnd": "season over"
+			"seasonEnd": "season over",
+			"cup": "League Cup, {round}"
 		},
 		"newGame": "New career",
 		"coach": "Coach: {name} · {formation}",
@@ -322,6 +323,28 @@
 			"promoted": "Promoted: {club}",
 			"neutral": "neutral venue",
 			"finalPending": "The second legs decide who meets in the final."
+		},
+		"cup": {
+			"title": "League Cup",
+			"header": "League Cup — {round}",
+			"subtitle": "Season {season} · League Cup: {round}",
+			"label": "League Cup, {round}",
+			"rounds": {
+				"1": "1st round",
+				"2": "2nd round",
+				"3": "3rd round",
+				"4": "4th round",
+				"5": "quarter-final",
+				"6": "semi-final",
+				"7": "final"
+			},
+			"fixture": "{opponent} ({venue, select, home {home} away {away} other {neutral venue}}) — {date}",
+			"noOwnMatch": "Your club does not play this round.",
+			"out": "Your club is out of the cup.",
+			"playRound": "Play the round",
+			"fixtures": "Matches: {round}",
+			"previous": "Previous round: {round}",
+			"winner": "League Cup winner: {club}"
 		}
 	},
 	"ranking": {
@@ -807,7 +830,7 @@
 			"season": "Season",
 			"round": "Round",
 			"roundValue": "Round {round}",
-			"cupRoundValue": "League Cup, round {round}",
+			"cupRoundValue": "League Cup, {round}",
 			"venue": "Venue",
 			"opponent": "Opponent",
 			"score": "Score",

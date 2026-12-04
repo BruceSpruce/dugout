@@ -54,6 +54,7 @@ const base: RoundScreenInput = {
 	playoffs: [],
 	playoffClubs: [],
 	previousPlayoffRound: 0,
+	cupMatches: [],
 	liveMatch: null,
 };
 
@@ -589,5 +590,119 @@ describe("buildRoundScreen: play-off steps (season-transition p6)", () => {
 		expect(buildRoundScreen(base).previousPlayoff).toBeNull();
 		// An unplayed stage is not shown.
 		expect(at(END, semis.map(unplayed)).previousPlayoff).toBeNull();
+	});
+});
+
+describe("buildRoundScreen: League Cup", () => {
+	const row = (
+		fixtureId: number,
+		round: number,
+		homeClubId: number,
+		awayClubId: number,
+		result: RoundScreenInput["cupMatches"][number]["result"] = null,
+	): RoundScreenInput["cupMatches"][number] => ({
+		fixtureId,
+		round,
+		kickoffAt: new Date(Date.UTC(2024, 8, round)),
+		homeClubId,
+		awayClubId,
+		homeName: `Club ${homeClubId}`,
+		awayName: `Club ${awayClubId}`,
+		result,
+	});
+	const at = (
+		position: number,
+		cupMatches: RoundScreenInput["cupMatches"],
+		clubId = 1,
+	) =>
+		buildRoundScreen({
+			...base,
+			clubId,
+			currentStep: position,
+			currentRound: 3,
+			cupMatches,
+		});
+	const cup1 = CALENDAR.positionOfCupRound(1);
+	const cup2 = CALENDAR.positionOfCupRound(2);
+	const cupFinal = CALENDAR.positionOfCupRound(7);
+
+	it("no cup before round 1 is drawn", () => {
+		expect(buildRoundScreen(base).cup).toBeNull();
+	});
+
+	it("cup position: the user's fixture is the next match, the round's matches are listed", () => {
+		const s = at(cup1, [row(1, 1, 1, 2), row(2, 1, 3, 4)]);
+		expect(s.cup?.round).toBe(1);
+		expect(s.cup?.fixtures.map((f) => f.fixtureId)).toEqual([1, 2]);
+		expect(s.cup?.previous).toBeNull();
+		expect(s.cup?.ownFixture).toMatchObject({
+			fixtureId: 1,
+			opponent: "Club 2",
+			home: true,
+			neutral: false,
+		});
+		expect(s.nextMatch).toMatchObject({
+			fixtureId: 1,
+			round: 1,
+			opponent: "Club 2",
+		});
+	});
+
+	it("a club out of the cup has no own fixture and no next match at a cup position", () => {
+		const s = at(cup1, [row(1, 1, 5, 6), row(2, 1, 3, 4)]);
+		expect(s.cup?.ownFixture).toBeNull();
+		// Not in round 1 and no earlier round: he enters later, he is not out.
+		expect(s.cup?.out).toBe(false);
+		expect(s.nextMatch).toBeNull();
+		// Lost round 1, absent from round 2: out.
+		const lost = at(cup2, [
+			row(1, 1, 1, 2, { homeGoals: 0, awayGoals: 1, extraTime: false }),
+			row(3, 2, 2, 3),
+		]);
+		expect(lost.cup?.out).toBe(true);
+		expect(lost.cup?.ownFixture).toBeNull();
+	});
+
+	it("later position: previous round with aet and penalties, 90' + penalties without extra time", () => {
+		const matches = [
+			row(1, 1, 1, 2, {
+				homeGoals: 1,
+				awayGoals: 1,
+				extraTime: false,
+				penalties: { home: 4, away: 3 },
+			}),
+			row(2, 1, 3, 4, { homeGoals: 2, awayGoals: 0, extraTime: false }),
+			row(3, 2, 1, 3),
+		];
+		const s = at(cup2, matches);
+		expect(s.cup?.round).toBe(2);
+		expect(s.cup?.ownFixture?.fixtureId).toBe(3);
+		expect(s.cup?.previous?.round).toBe(1);
+		expect(s.cup?.previous?.matches[0]?.result).toEqual({
+			homeGoals: 1,
+			awayGoals: 1,
+			extraTime: false,
+			penalties: { home: 4, away: 3 },
+		});
+		// A league position after the round: no current round, the same previous results.
+		const league = at(CALENDAR.positionOfLeagueStep(3), matches);
+		expect(league.cup?.round).toBeNull();
+		expect(league.cup?.fixtures).toEqual([]);
+		expect(league.cup?.previous?.round).toBe(1);
+		expect(league.nextMatch?.round).not.toBeNull();
+	});
+
+	it("the final is on a neutral pitch with extra time shown in the previous results", () => {
+		const final = row(9, 7, 1, 2);
+		expect(at(cupFinal, [final]).cup?.ownFixture?.neutral).toBe(true);
+		const played = row(9, 7, 1, 2, {
+			homeGoals: 2,
+			awayGoals: 2,
+			extraTime: true,
+			penalties: { home: 3, away: 5 },
+		});
+		expect(at(END, [played]).cup?.previous?.matches[0]?.result?.extraTime).toBe(
+			true,
+		);
 	});
 });
