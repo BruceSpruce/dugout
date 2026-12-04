@@ -394,6 +394,58 @@ describe("assembleClubDashboard", () => {
 		expect(d.fixtures).toHaveLength(1);
 	});
 
+	it("lists the coaches of a club that changed its coach", () => {
+		const d = assembleClubDashboard({
+			club: clubRow,
+			table: null,
+			fixtures: [],
+			squad: [],
+			strengths: [],
+			matches: [],
+			seasons: [],
+			spells: [
+				{
+					coachId: 7,
+					coachName: "New",
+					clubId: 5,
+					clubName: "C",
+					fromSeason: 1,
+					fromPosition: 25,
+					toSeason: null,
+					toPosition: null,
+					endReason: null,
+				},
+				{
+					coachId: 3,
+					coachName: "Old",
+					clubId: 5,
+					clubName: "C",
+					fromSeason: 1,
+					fromPosition: 1,
+					toSeason: 1,
+					toPosition: 24,
+					endReason: "sacked",
+				},
+			],
+		});
+		expect(d.coaches).toEqual([
+			{
+				coachId: 3,
+				name: "Old",
+				fromSeason: 1,
+				toSeason: 1,
+				endReason: "sacked",
+			},
+			{
+				coachId: 7,
+				name: "New",
+				fromSeason: 1,
+				toSeason: null,
+				endReason: null,
+			},
+		]);
+	});
+
 	it("copes with empty data and no league", () => {
 		const d = assembleClubDashboard({
 			club: { ...clubRow, league: null },
@@ -410,5 +462,6 @@ describe("assembleClubDashboard", () => {
 		expect(d.leaders).toEqual({ scorers: [], assisters: [], ratings: [] });
 		expect(d.seasons).toEqual([]);
 		expect(d.fixtures).toEqual([]);
+		expect(d.coaches).toEqual([]);
 	});
 });

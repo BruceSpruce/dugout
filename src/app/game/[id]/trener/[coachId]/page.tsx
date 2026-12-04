@@ -124,7 +124,9 @@ export default async function CoachDashboardPage({
 						{status.isHuman ? t("human") : t("ai")}
 					</span>
 				</div>
-				{/* An unemployed coach has no club line (labelled in the coach-market UI phase). */}
+				{status.club === null ? (
+					<p className="mt-2 font-semibold text-green-200">{t("noClub")}</p>
+				) : null}
 				{status.club ? (
 					<p className="mt-2 flex items-center gap-2 font-semibold">
 						<ClubBadge
@@ -357,6 +359,54 @@ export default async function CoachDashboardPage({
 										</td>
 										<td className={td}>
 											{s.finalPlace === null ? "–" : moveName(s.move)}
+										</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
+				)}
+			</section>
+
+			<section className="w-full max-w-3xl">
+				<h2 className="mb-2 text-xl font-bold">{t("spells.title")}</h2>
+				{data.spells.length === 0 ? (
+					empty(t("spells.none"))
+				) : (
+					<div className="overflow-x-auto">
+						<table className="w-full text-sm">
+							<thead className="text-green-200">
+								<tr>
+									<th className={th}>{t("spells.club")}</th>
+									<th className={th}>{t("spells.from")}</th>
+									<th className={th}>{t("spells.to")}</th>
+									<th className={th}>{t("spells.end")}</th>
+								</tr>
+							</thead>
+							<tbody>
+								{data.spells.map((s) => (
+									<tr
+										className="border-t border-white/10"
+										key={`${s.clubId}-${s.fromSeason}`}
+									>
+										<td className={td}>
+											<Link
+												className="hover:underline"
+												href={`/game/${id}/klub/${s.clubId}`}
+											>
+												{s.name}
+											</Link>
+										</td>
+										<td className={`${td} tabular-nums`}>
+											{t("spells.season", { season: s.fromSeason })}
+										</td>
+										<td className={`${td} tabular-nums`}>
+											{s.toSeason === null
+												? t("spells.current")
+												: t("spells.season", { season: s.toSeason })}
+										</td>
+										<td className={td}>
+											{s.endReason ? t(`spells.endReason.${s.endReason}`) : "–"}
 										</td>
 									</tr>
 								))}

@@ -378,9 +378,11 @@
 			"2": "Championship",
 			"3": "League One",
 			"4": "League Two",
-			"5": "Pula"
+			"5": "Pula",
+			"0": "Bez klubu"
 		},
-		"notYet": "Ranking pojawi się po zakończeniu najbliższej kolejki."
+		"notYet": "Ranking pojawi się po zakończeniu najbliższej kolejki.",
+		"noClub": "Bez klubu"
 	},
 	"coach": {
 		"title": "Trener",
@@ -443,6 +445,21 @@
 				"top10": "Miejsce {value} w rankingu trenerów",
 				"boardGoal": "Cel zarządu zrealizowany"
 			}
+		},
+		"noClub": "Bez klubu",
+		"spells": {
+			"title": "Kariera w klubach",
+			"none": "Brak okresów pracy.",
+			"club": "Klub",
+			"from": "Od",
+			"to": "Do",
+			"end": "Zakończenie",
+			"season": "sezon {season}",
+			"current": "obecnie",
+			"endReason": {
+				"sacked": "Zwolniony",
+				"poached": "Przeszedł do innego klubu"
+			}
 		}
 	},
 	"club": {
@@ -492,6 +509,19 @@
 			"points": "Pkt",
 			"move": "Ruch",
 			"coach": "Trener"
+		},
+		"coaches": {
+			"title": "Trenerzy klubu",
+			"coach": "Trener",
+			"from": "Od",
+			"to": "Do",
+			"end": "Zakończenie",
+			"season": "sezon {season}",
+			"current": "obecnie",
+			"endReason": {
+				"sacked": "Zwolniony",
+				"poached": "Odszedł do innego klubu"
+			}
 		}
 	},
 	"match": {
@@ -855,6 +885,33 @@
 			"assists": "Asysty",
 			"rating": "Ocena",
 			"overall": "Overall"
+		}
+	},
+	"coachWindow": {
+		"title": {
+			"winter": "Okno transferowe trenerów (zima, sezon {season})",
+			"summer": "Okno transferowe trenerów (lato, sezon {season})"
+		},
+		"sacked": "Zwolnieni",
+		"hired": "Zatrudnieni",
+		"noneSacked": "Nikt nie został zwolniony.",
+		"noneHired": "Brak nowych zatrudnień.",
+		"col": {
+			"coach": "Trener",
+			"club": "Klub",
+			"reason": "Powód",
+			"source": "Skąd"
+		},
+		"reason": {
+			"losses": "Seria porażek",
+			"relegation": "Spadek z ligi",
+			"cupUpset": "Odpadnięcie z Pucharu Ligi z niżej notowanym",
+			"random": "Decyzja zarządu"
+		},
+		"source": {
+			"unemployed": "Bez klubu",
+			"poached": "Z klubu",
+			"new": "Nowy trener"
 		}
 	}
 }

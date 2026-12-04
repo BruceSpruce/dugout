@@ -15,7 +15,8 @@ import {
 } from "./points-format";
 
 /** Tiers of the career world in the order of the ranking tabs. */
-export const TIER_KEYS = ["1", "2", "3", "4", "5"] as const;
+// "0" = coaches without a club.
+export const TIER_KEYS = ["1", "2", "3", "4", "5", "0"] as const;
 type TierKey = (typeof TIER_KEYS)[number];
 
 /** The message key of a tier (`ranking.tier.<key>`); null for anything else. */
@@ -106,9 +107,8 @@ export function CoachRankingTable({
 									</Link>
 								</td>
 								<td className={left}>
-									{/* An unemployed coach has no club (labelled in the coach-market UI phase). */}
 									{r.clubId === null ? (
-										"—"
+										<span className="text-green-200">{t("noClub")}</span>
 									) : (
 										<span className="flex items-center gap-2">
 											<ClubBadge
@@ -128,7 +128,11 @@ export function CoachRankingTable({
 								</td>
 								{tierColumn ? (
 									<td className={`${left} whitespace-nowrap`}>
-										{tier ? t(`tier.${tier}`) : r.tier}
+										{r.clubId === null
+											? "–"
+											: tier
+												? t(`tier.${tier}`)
+												: r.tier}
 									</td>
 								) : null}
 								<td className={right}>

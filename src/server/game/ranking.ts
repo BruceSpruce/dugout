@@ -264,6 +264,22 @@ export function rankingOf(seats: RankingSeatRow[]): Ranking {
 	};
 }
 
+/** Ranking filter value for coaches without a club. */
+export const NO_CLUB_TIER = 0;
+
+/**
+ * Rows of one level by the current club's tier (places stay global); `NO_CLUB_TIER` = the
+ * unemployed; undefined = everyone.
+ */
+export function filterRankingByTier(
+	rows: RankingRow[],
+	tier: number | undefined,
+): RankingRow[] {
+	if (tier === undefined) return rows;
+	if (tier === NO_CLUB_TIER) return rows.filter((r) => r.clubId === null);
+	return rows.filter((r) => r.clubId !== null && r.tier === tier);
+}
+
 /** Places shown above and below the user in the mini table of the round screen. */
 export const AROUND_RADIUS = 10;
 

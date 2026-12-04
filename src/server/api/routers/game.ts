@@ -18,6 +18,7 @@ import { game, gameLineup } from "~/server/db/schema";
 import { loadClubDashboard } from "~/server/game/club-dashboard";
 import { loadCoachDashboard } from "~/server/game/coach-dashboard";
 import { loadPlayerGoal, loadPlayerGoals } from "~/server/game/coach-goals";
+import { loadCoachWindow } from "~/server/game/coach-history";
 import { loadRanking } from "~/server/game/coach-ranking";
 import { loadCupFinals } from "~/server/game/cup";
 import { loadDevelopment } from "~/server/game/development";
@@ -53,7 +54,7 @@ import {
 	loadSeasonOutcome,
 } from "~/server/game/load-transition";
 import { loadPlayerDashboard } from "~/server/game/player-dashboard";
-import { rankingSummary } from "~/server/game/ranking";
+import { filterRankingByTier, rankingSummary } from "~/server/game/ranking";
 import { buildRoundScreen } from "~/server/game/round-screen";
 import { startSeason } from "~/server/game/season-start";
 import {
@@ -185,28 +186,31 @@ export const gameRouter = createTRPCRouter({
 				...buildRoundScreen(loaded.input),
 				ranking: ranking ? rankingSummary(ranking) : null,
 				goal: await loadPlayerGoal(ctx.db, input.gameId, loaded.input.seasonNo),
+				// Latest coach window of the season until the next league step after it.
+				coachWindow: await loadCoachWindow(
+					ctx.db,
+					input.gameId,
+					loaded.input.seasonNo,
+					loaded.input.currentStep,
+				),
 			};
 		}),
 
 	/**
-	 * The coach ranking of the game's world by place, `tier` = only the coaches of one level (the
+	 * The coach ranking of the game's world by place, `tier` = only the coaches of one level (0 = no club; the
 	 * places stay global); empty before the game has start points.
 	 */
 	ranking: publicProcedure
 		.input(
-			z.object({ gameId, tier: z.number().int().min(1).max(5).optional() }),
+			z.object({ gameId, tier: z.number().int().min(0).max(5).optional() }),
 		)
 		.query(async ({ ctx, input }) => {
 			const ranking = await loadRanking(ctx.db, input.gameId);
 			if (!ranking) {
 				throw gameNotFound();
 			}
-			return input.tier === undefined
-				? ranking.rows
-				: // An unemployed coach (no club) belongs to no level.
-					ranking.rows.filter(
-						(r) => r.clubId !== null && r.tier === input.tier,
-					);
+			// An unemployed coach (no club) belongs to no level: tier 0 lists exactly them.
+			return filterRankingByTier(ranking.rows, input.tier);
 		}),
 
 	/**

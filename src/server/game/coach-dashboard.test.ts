@@ -621,6 +621,58 @@ describe("assembleCoachDashboard", () => {
 		});
 	});
 
+	it("shows the career spells of a moved coach, in order, with how each ended", () => {
+		const d = assembleCoachDashboard({
+			coach: coachRow({ clubId: 4, clubName: "Gamma" }),
+			table: null,
+			goal: null,
+			matches: [],
+			ledger: [],
+			seasons: [],
+			players: [],
+			spells: [
+				{
+					coachId: 1,
+					coachName: "A",
+					clubId: 4,
+					clubName: "Gamma",
+					fromSeason: 2,
+					fromPosition: 1,
+					toSeason: null,
+					toPosition: null,
+					endReason: null,
+				},
+				{
+					coachId: 1,
+					coachName: "A",
+					clubId: 3,
+					clubName: "Club",
+					fromSeason: 1,
+					fromPosition: 1,
+					toSeason: 1,
+					toPosition: 25,
+					endReason: "poached",
+				},
+			],
+		});
+		expect(d.spells).toEqual([
+			{
+				clubId: 3,
+				name: "Club",
+				fromSeason: 1,
+				toSeason: 1,
+				endReason: "poached",
+			},
+			{
+				clubId: 4,
+				name: "Gamma",
+				fromSeason: 2,
+				toSeason: null,
+				endReason: null,
+			},
+		]);
+	});
+
 	it("empty data and a career without start points", () => {
 		const d = assembleCoachDashboard({
 			coach: coachRow({

@@ -68,6 +68,7 @@ import * as schema from "../src/server/db/schema";
 import type { DbOrTx } from "../src/server/db/types";
 import { loadClubDashboard } from "../src/server/game/club-dashboard";
 import { loadCoachDashboard } from "../src/server/game/coach-dashboard";
+import { loadCoachWindow } from "../src/server/game/coach-history";
 import { loadRanking } from "../src/server/game/coach-ranking";
 import {
 	createCupRound,
@@ -98,6 +99,7 @@ import {
 	loadGameSquads,
 } from "../src/server/game/player-attributes";
 import { loadPlayerDashboard } from "../src/server/game/player-dashboard";
+import { filterRankingByTier, NO_CLUB_TIER } from "../src/server/game/ranking";
 import {
 	dropStaleRowOnRoundMoved,
 	exitInTx,
@@ -1902,6 +1904,136 @@ async function checkRepeatedWindowWrite(db: Db, check: Check, gameId: number) {
 	);
 }
 
+/**
+ * Dashboards after coach windows, against the spell and move tables: a coach who moved (sacked or
+ * poached, or hired) has one dashboard spell per game_coach_spell row, the closed ones with their
+ * end reason and the open one = his current club (null club = unemployed); a club with two or more
+ * coaches lists them all, the open one last = the header coach; the ranking lists the unemployed
+ * with no club and the "no club" filter returns exactly them; the round screen window panel is
+ * visible exactly while the current position has not passed the latest window's position, with
+ * the moves of that window.
+ */
+async function checkCoachMarketDashboards(
+	db: Db,
+	check: Check,
+	gameId: number,
+	label: string,
+) {
+	const moved = await db.execute<{ coach_id: number }>(
+		sql`select distinct m.coach_id from dugout_game_coach_move m
+			where m.game_id = ${gameId} order by m.coach_id`,
+	);
+	const sackedFirst = await db.execute<{ coach_id: number }>(
+		sql`select m.coach_id from dugout_game_coach_move m
+			where m.game_id = ${gameId} order by (m.kind = 'sacked') desc, m.seq, m.coach_id limit 1`,
+	);
+	const pick = [
+		...new Set([
+			...sackedFirst.map((r) => r.coach_id),
+			...moved.slice(0, 3).map((r) => r.coach_id),
+		]),
+	];
+	for (const coachId of pick) {
+		const d = await loadCoachDashboard(db, gameId, coachId);
+		const spells = await db.execute<{
+			club_id: number;
+			to_season: number | null;
+			end_reason: string | null;
+		}>(
+			sql`select club_id, to_season, end_reason from dugout_game_coach_spell
+				where game_id = ${gameId} and coach_id = ${coachId}
+				order by from_season, from_position`,
+		);
+		const [cur] = await db.execute<{ club_id: number | null }>(
+			sql`select club_id from dugout_game_coach where id = ${coachId}`,
+		);
+		const open = spells.filter((s) => s.to_season === null);
+		check(
+			d !== null &&
+				d.spells.length === spells.length &&
+				d.spells.every(
+					(x, i) =>
+						x.clubId === spells[i]?.club_id &&
+						x.toSeason === (spells[i]?.to_season ?? null) &&
+						x.endReason === (spells[i]?.end_reason ?? null),
+				) &&
+				d.status.club?.id === (cur?.club_id ?? undefined) &&
+				(cur?.club_id === null
+					? open.length === 0 && d.status.club === null
+					: open.length === 1 && open[0]?.club_id === cur?.club_id),
+			`${label}: moved coach ${coachId}: ${d?.spells.length ?? "?"} dashboard spells = ${spells.length} spell rows, current club ${cur?.club_id ?? "none (unemployed)"} = the open spell`,
+		);
+	}
+	const multi = await db.execute<{ club_id: number; n: number }>(
+		sql`select club_id, count(*)::int as n from dugout_game_coach_spell
+			where game_id = ${gameId} group by club_id having count(*) >= 2
+			order by n desc, club_id limit 2`,
+	);
+	for (const m of multi) {
+		const d = await loadClubDashboard(db, gameId, m.club_id);
+		const spells = await db.execute<{ coach_id: number }>(
+			sql`select coach_id from dugout_game_coach_spell
+				where game_id = ${gameId} and club_id = ${m.club_id}
+				order by from_season, from_position`,
+		);
+		check(
+			d !== null &&
+				d.coaches.length === m.n &&
+				d.coaches.map((c) => c.coachId).join() ===
+					spells.map((s) => s.coach_id).join() &&
+				d.coaches.filter((c) => c.toSeason === null).length === 1 &&
+				d.coaches[d.coaches.length - 1]?.coachId === d.header.coach.coachId,
+			`${label}: club ${m.club_id} with ${m.n} coaches: ${d?.coaches.length ?? "?"} listed, the open one last = header coach ${d?.header.coach.coachId ?? "?"}`,
+		);
+	}
+	if (multi.length === 0) {
+		console.log(`${label}: no club with two coaches yet (nothing to check)`);
+	}
+	const ranking = await loadRanking(db, gameId);
+	const [un] = await db.execute<{ n: number }>(
+		sql`select count(*)::int as n from dugout_game_coach
+			where game_id = ${gameId} and club_id is null and rank is not null`,
+	);
+	const noClub = ranking ? filterRankingByTier(ranking.rows, NO_CLUB_TIER) : [];
+	check(
+		noClub.length === un?.n &&
+			noClub.every((r) => r.clubId === null) &&
+			(ranking?.rows.filter((r) => r.clubId === null).length ?? 0) === un?.n,
+		`${label}: ranking lists ${noClub.length} coaches with no club = ${un?.n ?? "?"} unemployed, the "no club" filter returns exactly them`,
+	);
+	// The round screen panel.
+	const [pos] = await db.execute<{ season_no: number; current_round: number }>(
+		sql`select season_no, current_round from dugout_game where id = ${gameId}`,
+	);
+	if (!pos) return;
+	const winterRows = await db.execute<{ n: number }>(
+		sql`select count(*)::int as n from dugout_game_coach_move
+			where game_id = ${gameId} and season_no = ${pos.season_no} and "window" = 'winter'`,
+	);
+	const win = await loadCoachWindow(
+		db,
+		gameId,
+		pos.season_no,
+		pos.current_round,
+	);
+	const winter = (winterRows[0]?.n ?? 0) > 0;
+	const [first] = await db.execute<{ position: number; n: number }>(
+		sql`select min(position) as position, count(*)::int as n from dugout_game_coach_move
+			where game_id = ${gameId} and season_no = ${pos.season_no}
+				and "window" = ${winter ? "winter" : "summer"}`,
+	);
+	const shouldShow =
+		first !== undefined && first.n > 0 && pos.current_round <= first.position;
+	check(
+		shouldShow
+			? win !== null &&
+					win.window === (winter ? "winter" : "summer") &&
+					win.moves.length === first?.n
+			: win === null,
+		`${label}: round screen coach window at position ${pos.current_round}: ${win ? `${win.window}, ${win.moves.length} moves` : "none"} (expected ${shouldShow ? `${winter ? "winter" : "summer"}, ${first?.n} moves` : "none"})`,
+	);
+}
+
 /** Rolls a replayed step write back. */
 class Rollback extends Error {}
 
@@ -2892,6 +3024,12 @@ async function main(): Promise<number> {
 						created.clubId,
 						`season ${seasonNo} winter`,
 					);
+					await checkCoachMarketDashboards(
+						db,
+						check,
+						id,
+						`season ${seasonNo} winter`,
+					);
 					await checkPoints(db, check, id);
 				}
 				// A replay with the position after the write: not when that is a cup position (its
@@ -3032,6 +3170,7 @@ async function main(): Promise<number> {
 				`startSeason (with the summer coach window): ${started.ms.toFixed(0)} ms, ${started.q} queries, ${started.value.fixtures} fixtures of season ${started.value.seasonNo}; at risk: loss run ${summer.atRisk.losses}, cup upset ${summer.atRisk.cupUpset}, relegated ${summer.atRisk.relegated}; sacked ${summer.sacked.length} (${summer.sacked.map((x) => x.reason).join(", ") || "-"}), hired ${summer.hires.length} (${summer.hires.map((h) => h.source).join(", ") || "-"})`,
 			);
 			await checkCoachMarket(db, check, id, created.clubId, "season 2 summer");
+			await checkCoachMarketDashboards(db, check, id, "season 2 summer");
 			await checkPoints(db, check, id);
 			const once = await worldCounts(db, id);
 			let again = "no error";
@@ -3211,6 +3350,12 @@ async function main(): Promise<number> {
 			check,
 			id,
 			created.clubId,
+			`season ${at.seasonNo} step ${at.step}`,
+		);
+		await checkCoachMarketDashboards(
+			db,
+			check,
+			id,
 			`season ${at.seasonNo} step ${at.step}`,
 		);
 		dashboardMs.push(

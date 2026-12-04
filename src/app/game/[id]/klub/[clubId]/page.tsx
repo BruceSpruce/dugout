@@ -58,7 +58,7 @@ export default async function ClubDashboardPage({
 	const tpos = await getTranslations("labels.position");
 	const tr = await getTranslations("ranking");
 	const format = await getFormatter();
-	const { header, table, fixtures, squad, leaders, seasons } = data;
+	const { header, table, fixtures, squad, leaders, seasons, coaches } = data;
 	const num = (v: number, digits: number) =>
 		format.number(v, {
 			minimumFractionDigits: digits,
@@ -378,6 +378,49 @@ export default async function ClubDashboardPage({
 						</table>
 					</div>
 				)}
+			</section>
+			<section className="w-full max-w-3xl">
+				<h2 className="mb-2 text-xl font-bold">{t("coaches.title")}</h2>
+				<div className="overflow-x-auto">
+					<table className="w-full text-sm">
+						<thead className="text-green-200">
+							<tr>
+								<th className={th}>{t("coaches.coach")}</th>
+								<th className={th}>{t("coaches.from")}</th>
+								<th className={th}>{t("coaches.to")}</th>
+								<th className={th}>{t("coaches.end")}</th>
+							</tr>
+						</thead>
+						<tbody>
+							{[...coaches].reverse().map((c) => (
+								<tr
+									className="border-t border-white/10"
+									key={`${c.coachId}-${c.fromSeason}-${c.toSeason}`}
+								>
+									<td className={td}>
+										<Link
+											className="hover:underline"
+											href={`/game/${id}/trener/${c.coachId}`}
+										>
+											{c.name || tr("unnamedCoach")}
+										</Link>
+									</td>
+									<td className={`${td} tabular-nums`}>
+										{t("coaches.season", { season: c.fromSeason })}
+									</td>
+									<td className={`${td} tabular-nums`}>
+										{c.toSeason === null
+											? t("coaches.current")
+											: t("coaches.season", { season: c.toSeason })}
+									</td>
+									<td className={td}>
+										{c.endReason ? t(`coaches.endReason.${c.endReason}`) : "–"}
+									</td>
+								</tr>
+							))}
+						</tbody>
+					</table>
+				</div>
 			</section>
 		</main>
 	);

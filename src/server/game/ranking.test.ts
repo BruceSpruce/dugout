@@ -12,6 +12,8 @@ import { CALENDAR, WORLD_STEPS } from "~/engine/world-calendar";
 import {
 	coachEffectOf,
 	coachOffsetsOf,
+	filterRankingByTier,
+	NO_CLUB_TIER,
 	nextBestRank,
 	type PointsFinish,
 	pointsInputOf,
@@ -280,6 +282,26 @@ describe("rankingOf / rankingSummary", () => {
 			seasonPoints: 0,
 		});
 		expect(rankingSummary(ranking)?.total).toBe(3);
+	});
+
+	it("filters by the current tier; 0 lists exactly the unemployed (also not under the pool tier)", () => {
+		const { rows } = rankingOf([
+			seat(1, { tier: 1 }),
+			seat(2, { tier: null }),
+			seat(3, {
+				club_id: null,
+				club_name: null,
+				code: null,
+				logo_url: null,
+				tier: null,
+			}),
+		]);
+		const ids = (t: number | undefined) =>
+			filterRankingByTier(rows, t).map((r) => r.coachId);
+		expect(ids(undefined)).toEqual([1, 2, 3]);
+		expect(ids(1)).toEqual([1]);
+		expect(ids(5)).toEqual([2]);
+		expect(ids(NO_CLUB_TIER)).toEqual([3]);
 	});
 
 	it("is empty before the game has start points", () => {

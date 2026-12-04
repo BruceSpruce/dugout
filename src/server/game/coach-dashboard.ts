@@ -6,6 +6,12 @@ import { sql } from "drizzle-orm";
 
 import type { Db } from "~/import/api-football/load";
 import { type GoalView, loadPlayerGoal } from "./coach-goals";
+import {
+	type CoachSpell,
+	coachSpells,
+	loadCoachSpells,
+	type SpellRow,
+} from "./coach-history";
 import { type CupFinal, cupFinalWinner, loadCupFinals } from "./cup";
 import {
 	type ClubLeague,
@@ -391,6 +397,8 @@ export type CoachDashboard = {
 	bestLeaguePlace: SeasonRow | null;
 	achievements: Achievement[];
 	seasons: SeasonRow[];
+	/** Career spells at clubs in order (club, seasons, how it ended); the open one is current. */
+	spells: CoachSpell[];
 };
 
 export type DashboardRows = {
@@ -403,6 +411,8 @@ export type DashboardRows = {
 	players: PlayerRow[];
 	/** Cup finals of the game (every season); missing = none. */
 	cupFinals?: CupFinal[];
+	/** Spells of the coach (game_coach_spell); missing = none. */
+	spells?: SpellRow[];
 };
 
 /** Puts the rows of one coach together into the dashboard (pure). */
@@ -459,6 +469,7 @@ export function assembleCoachDashboard(rows: DashboardRows): CoachDashboard {
 			cupWins: coachCupWins(rows.cupFinals ?? [], rows.matches),
 		}),
 		seasons,
+		spells: coachSpells(rows.spells ?? []),
 	};
 }
 
@@ -564,21 +575,29 @@ export async function loadCoachDashboard(
 ): Promise<CoachDashboard | null> {
 	const coach = await loadCoachRow(db, gameId, coachId);
 	if (!coach) return null;
-	const [table, goal, { matches, ledger }, seasons, players, cupFinals] =
-		await Promise.all([
-			coach.clubId === null
-				? null
-				: loadTableStanding(db, gameId, {
-						clubId: coach.clubId,
-						seasonNo: coach.seasonNo,
-						league: coach.league,
-					}),
-			loadPlayerGoal(db, gameId, coach.seasonNo, coach.coachId),
-			loadMatches(db, gameId, { coachId: coach.coachId }),
-			loadSeasons(db, gameId, { coachId: coach.coachId }),
-			loadPlayers(db, gameId, coach.coachId),
-			loadCupFinals(db, gameId),
-		]);
+	const [
+		table,
+		goal,
+		{ matches, ledger },
+		seasons,
+		players,
+		cupFinals,
+		spells,
+	] = await Promise.all([
+		coach.clubId === null
+			? null
+			: loadTableStanding(db, gameId, {
+					clubId: coach.clubId,
+					seasonNo: coach.seasonNo,
+					league: coach.league,
+				}),
+		loadPlayerGoal(db, gameId, coach.seasonNo, coach.coachId),
+		loadMatches(db, gameId, { coachId: coach.coachId }),
+		loadSeasons(db, gameId, { coachId: coach.coachId }),
+		loadPlayers(db, gameId, coach.coachId),
+		loadCupFinals(db, gameId),
+		loadCoachSpells(db, gameId, coach.coachId),
+	]);
 	return assembleCoachDashboard({
 		coach,
 		table,
@@ -588,5 +607,6 @@ export async function loadCoachDashboard(
 		seasons,
 		players,
 		cupFinals,
+		spells,
 	});
 }

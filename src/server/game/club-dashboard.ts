@@ -10,6 +10,12 @@ import type { ClubMove } from "~/engine/season-transition";
 import { CALENDAR, stepOfRound } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import {
+	type ClubCoach,
+	clubCoaches,
+	loadClubSpells,
+	type SpellRow,
+} from "./coach-history";
+import {
 	type ClubLeague,
 	type ClubMatchRow,
 	loadClubLeague,
@@ -291,6 +297,8 @@ export type ClubDashboardRows = {
 	/** League, play-off and cup matches of the club with a result, all seasons. */
 	matches: ClubMatchRow[];
 	seasons: SeasonRow[];
+	/** Spells at the club (game_coach_spell); missing = none. */
+	spells?: SpellRow[];
 };
 
 export type ClubDashboard = {
@@ -312,6 +320,8 @@ export type ClubDashboard = {
 	squad: SquadPlayerRow[];
 	leaders: ClubLeaders;
 	seasons: ClubSeasonRow[];
+	/** Every coach the club had in the game, oldest first; the last open one is the current. */
+	coaches: ClubCoach[];
 };
 
 /** Puts the rows of one club together into the dashboard (pure). */
@@ -337,6 +347,7 @@ export function assembleClubDashboard(rows: ClubDashboardRows): ClubDashboard {
 		squad: squadRows(rows.squad),
 		leaders: clubLeaders(rows.squad),
 		seasons: seasonHistory(rows.seasons, rows.matches),
+		coaches: clubCoaches(rows.spells ?? []),
 	};
 }
 
@@ -548,7 +559,7 @@ export async function loadClubDashboard(
 	const strengthIds = [
 		...new Set([club.clubId, ...leagueClubs.map((c) => c.clubId)]),
 	];
-	const [table, fixtures, squad, strengths, { matches }, seasons] =
+	const [table, fixtures, squad, strengths, { matches }, seasons, spells] =
 		await Promise.all([
 			loadTableStanding(db, gameId, {
 				clubId: club.clubId,
@@ -560,6 +571,7 @@ export async function loadClubDashboard(
 			loadStrengths(db, gameId, strengthIds),
 			loadMatches(db, gameId, { clubId: club.clubId }),
 			loadSeasons(db, gameId, { clubId: club.clubId }),
+			loadClubSpells(db, gameId, club.clubId),
 		]);
 	return assembleClubDashboard({
 		club,
@@ -569,5 +581,6 @@ export async function loadClubDashboard(
 		strengths,
 		matches,
 		seasons,
+		spells,
 	});
 }

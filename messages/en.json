@@ -378,9 +378,11 @@
 			"2": "Championship",
 			"3": "League One",
 			"4": "League Two",
-			"5": "Pool"
+			"5": "Pool",
+			"0": "No club"
 		},
-		"notYet": "The ranking appears after the next round is finished."
+		"notYet": "The ranking appears after the next round is finished.",
+		"noClub": "No club"
 	},
 	"coach": {
 		"title": "Coach",
@@ -443,6 +445,21 @@
 				"top10": "Place {value} in the coach ranking",
 				"boardGoal": "Board goal achieved"
 			}
+		},
+		"noClub": "No club",
+		"spells": {
+			"title": "Club career",
+			"none": "No spells.",
+			"club": "Club",
+			"from": "From",
+			"to": "To",
+			"end": "Ended",
+			"season": "season {season}",
+			"current": "current",
+			"endReason": {
+				"sacked": "Sacked",
+				"poached": "Moved to another club"
+			}
 		}
 	},
 	"club": {
@@ -492,6 +509,19 @@
 			"points": "Pts",
 			"move": "Move",
 			"coach": "Coach"
+		},
+		"coaches": {
+			"title": "Club coaches",
+			"coach": "Coach",
+			"from": "From",
+			"to": "To",
+			"end": "Ended",
+			"season": "season {season}",
+			"current": "current",
+			"endReason": {
+				"sacked": "Sacked",
+				"poached": "Left for another club"
+			}
 		}
 	},
 	"match": {
@@ -855,6 +885,33 @@
 			"assists": "Assists",
 			"rating": "Rating",
 			"overall": "Overall"
+		}
+	},
+	"coachWindow": {
+		"title": {
+			"winter": "Coach window (winter, season {season})",
+			"summer": "Coach window (summer, season {season})"
+		},
+		"sacked": "Sacked",
+		"hired": "Hired",
+		"noneSacked": "Nobody was sacked.",
+		"noneHired": "No new hires.",
+		"col": {
+			"coach": "Coach",
+			"club": "Club",
+			"reason": "Reason",
+			"source": "From"
+		},
+		"reason": {
+			"losses": "Run of defeats",
+			"relegation": "Relegation",
+			"cupUpset": "Knocked out of the League Cup by a lower-ranked club",
+			"random": "Board decision"
+		},
+		"source": {
+			"unemployed": "Unemployed",
+			"poached": "From club",
+			"new": "New coach"
 		}
 	}
 }

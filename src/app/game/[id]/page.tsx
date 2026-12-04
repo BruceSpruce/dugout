@@ -8,6 +8,7 @@ import { cupRoundKey, leagueKeyOf } from "~/i18n/labels";
 import { api } from "~/trpc/server";
 import { BoardGoal } from "./_components/board-goal";
 import { CoachRankingTable } from "./_components/coach-ranking-table";
+import { CoachWindow } from "./_components/coach-window";
 import { CupFinalSummary, CupMatches } from "./_components/cup-round";
 import { DevelopmentPanel } from "./_components/development-panel";
 import { LeagueTable } from "./_components/league-table";
@@ -200,6 +201,8 @@ export default async function GamePage({
 					<BoardGoal goal={screen.goal} />
 				</div>
 			) : null}
+
+			<CoachWindow gameId={gameId} window={screen.coachWindow} />
 
 			{finished ? (
 				<>
