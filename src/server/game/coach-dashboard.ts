@@ -591,7 +591,10 @@ export async function loadCoachDashboard(
 					seasonNo: coach.seasonNo,
 					league: coach.league,
 				}),
-		loadPlayerGoal(db, gameId, coach.seasonNo, coach.coachId),
+		// an unemployed coach holds no goal (a row he left is never evaluated)
+		coach.clubId === null
+			? null
+			: loadPlayerGoal(db, gameId, coach.seasonNo, coach.coachId),
 		loadMatches(db, gameId, { coachId: coach.coachId }),
 		loadSeasons(db, gameId, { coachId: coach.coachId }),
 		loadPlayers(db, gameId, coach.coachId),

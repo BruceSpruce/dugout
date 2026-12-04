@@ -39,6 +39,15 @@ const move = (over: Partial<MoveRow>): MoveRow => ({
 });
 
 describe("coachSpells / clubCoaches", () => {
+	it("a spell closed by the summer window ends with the previous season", () => {
+		const rows = [
+			spell({ toSeason: 2, toPosition: 1, endReason: "sacked" }),
+			spell({ fromSeason: 2, fromPosition: 29, toSeason: 2, toPosition: 29 }),
+		];
+		expect(coachSpells(rows).map((r) => r.toSeason)).toEqual([1, 2]);
+		expect(clubCoaches(rows).map((r) => r.toSeason)).toEqual([1, 2]);
+	});
+
 	it("orders a coach's spells chronologically with the end reason, the open one last", () => {
 		const rows = [
 			spell({ clubId: 11, clubName: "Beta", fromSeason: 2, fromPosition: 1 }),
@@ -70,7 +79,7 @@ describe("coachSpells / clubCoaches", () => {
 				clubId: 12,
 				name: "Gamma",
 				fromSeason: 1,
-				toSeason: 2,
+				toSeason: 1, // closed by the summer window of season 2
 				endReason: "poached",
 			},
 			{

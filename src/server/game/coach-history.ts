@@ -47,13 +47,22 @@ const byStart = (
 	b: { fromSeason: number; fromPosition: number },
 ): number => a.fromSeason - b.fromSeason || a.fromPosition - b.fromPosition;
 
+/**
+ * Last season of a spell as shown: a spell closed by the summer window (position 1 of the new
+ * season) ended with the previous season, since no match of the new one was played.
+ */
+function lastSeasonOf(r: SpellRow): number | null {
+	if (r.toSeason === null) return null;
+	return r.toPosition === 1 ? r.toSeason - 1 : r.toSeason;
+}
+
 /** The spells of a coach in chronological order (pure). */
 export function coachSpells(rows: SpellRow[]): CoachSpell[] {
 	return [...rows].sort(byStart).map((r) => ({
 		clubId: r.clubId,
 		name: r.clubName,
 		fromSeason: r.fromSeason,
-		toSeason: r.toSeason,
+		toSeason: lastSeasonOf(r),
 		endReason: r.endReason,
 	}));
 }
@@ -64,7 +73,7 @@ export function clubCoaches(rows: SpellRow[]): ClubCoach[] {
 		coachId: r.coachId,
 		name: r.coachName,
 		fromSeason: r.fromSeason,
-		toSeason: r.toSeason,
+		toSeason: lastSeasonOf(r),
 		endReason: r.endReason,
 	}));
 }

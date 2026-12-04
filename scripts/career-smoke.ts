@@ -1940,7 +1940,11 @@ async function checkCoachMarketDashboards(
 			to_season: number | null;
 			end_reason: string | null;
 		}>(
-			sql`select club_id, to_season, end_reason from dugout_game_coach_spell
+			// shown season: a spell closed by the summer window (position 1) ended the season before
+			sql`select club_id,
+					case when to_position = 1 then to_season - 1 else to_season end as to_season,
+					end_reason
+				from dugout_game_coach_spell
 				where game_id = ${gameId} and coach_id = ${coachId}
 				order by from_season, from_position`,
 		);
