@@ -19,6 +19,7 @@ import { loadClubDashboard } from "~/server/game/club-dashboard";
 import { loadCoachDashboard } from "~/server/game/coach-dashboard";
 import { loadPlayerGoal, loadPlayerGoals } from "~/server/game/coach-goals";
 import { loadRanking } from "~/server/game/coach-ranking";
+import { loadCupFinals } from "~/server/game/cup";
 import { loadDevelopment } from "~/server/game/development";
 import { zonesFor } from "~/server/game/league-zones";
 import {
@@ -286,7 +287,8 @@ export const gameRouter = createTRPCRouter({
 	 * Summary of a completed season (the current one from CALENDAR.SEASON_END_POSITION): the user's league, and for the
 	 * whole world the final tables, the promotions and relegations (`moves`) and the play-offs, with
 	 * `overview` = champions, moves per league and the user's league of the next season, and
-	 * `goal` = the user's board objective of that season with its evaluation (null without one).
+	 * `goal` = the user's board objective of that season with its evaluation (null without one),
+	 * `cup` = the League Cup winner and final (null without a played final).
 	 */
 	season: publicProcedure
 		.input(z.object({ gameId, seasonNo: id }))
@@ -316,11 +318,17 @@ export const gameRouter = createTRPCRouter({
 				input.seasonNo,
 				g.competitionSeasonId,
 			);
+			const [cupFinal] = await loadCupFinals(
+				ctx.db,
+				input.gameId,
+				input.seasonNo,
+			);
 			const summary = seasonSummary({
 				seasonNo: input.seasonNo,
 				clubs: g.clubs,
 				results,
 				userClubId: g.clubId,
+				cupFinal,
 			});
 			// Finished season: no nextFixtures, so no "?" in the form.
 			const standings = buildStandings({

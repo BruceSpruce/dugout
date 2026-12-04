@@ -108,7 +108,7 @@ const match = (
 	seasonNo: number,
 	goalsFor: number,
 	goalsAgainst: number,
-	stage: "league" | "playoff" = "league",
+	stage: "league" | "playoff" | "cup" = "league",
 ): ClubMatchRow => ({
 	seasonNo,
 	step: 1,
@@ -146,6 +146,8 @@ describe("seasonHistory", () => {
 				match(1, 1, 1),
 				match(1, 0, 3),
 				match(1, 5, 0, "playoff"),
+				match(1, 4, 0, "cup"),
+				match(1, 1, 1, "cup"),
 				match(2, 1, 0),
 			],
 			coach,
@@ -300,6 +302,34 @@ describe("clubFixtures", () => {
 			[2, CALENDAR.positionOfLeagueStep(6)],
 		]);
 		expect(out.map((f) => f.step)).toEqual([6, 7, 8]);
+	});
+
+	it("gives a cup match its round, extra time and the shootout from the club's side", () => {
+		const [f] = clubFixtures([
+			fixture({
+				fixtureId: 1,
+				stage: "cup",
+				round: 7,
+				home: false,
+				result: {
+					homeGoals: 1,
+					awayGoals: 1,
+					extraTime: true,
+					homePens: 3,
+					awayPens: 4,
+				},
+			}),
+		]);
+		expect(f?.stage).toBe("cup");
+		expect(f?.round).toBe(7);
+		expect(f?.step).toBe(CALENDAR.positionOfCupRound(7));
+		expect(f?.result).toEqual({
+			goalsFor: 1,
+			goalsAgainst: 1,
+			outcome: "D",
+			extraTime: true,
+			pens: { for: 4, against: 3 },
+		});
 	});
 
 	it("is empty without fixtures", () => {

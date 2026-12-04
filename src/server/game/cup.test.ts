@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 
+import { cupBonus } from "~/engine/board-goal";
 import { cupWinner } from "~/engine/league-cup";
 import { CALENDAR, stepOfRound } from "~/engine/world-calendar";
 import {
+	type CupFinal,
 	type CupLeagueFixture,
 	cupClubsByTier,
+	cupFinalWinner,
 	cupKickoff,
 	cupRoundMatches,
 	cupSourceKey,
+	cupTrophyBonus,
 } from "./cup";
 
 const DAY = 86_400_000;
@@ -143,5 +147,63 @@ describe("cupRoundMatches", () => {
 		const r1 = roundOf(1, []);
 		const level = played(r1).map((m) => ({ ...m, awayGoals: 1 }));
 		expect(() => roundOf(2, level)).toThrow();
+	});
+});
+
+describe("cupFinalWinner / cupTrophyBonus (league-cup p4)", () => {
+	const final = (result: CupFinal["result"]): CupFinal => ({
+		seasonNo: 1,
+		fixtureId: 1,
+		home: { clubId: 10, name: "Home" },
+		away: { clubId: 20, name: "Away" },
+		result,
+	});
+	const seats = [
+		{ coachId: 1, clubId: 10, tier: 4 },
+		{ coachId: 2, clubId: 20, tier: 1 },
+		{ coachId: 3, clubId: 30, tier: null },
+	];
+
+	it("the winner comes from the goals, else the shootout; none before the final", () => {
+		const level = {
+			homeGoals: 1,
+			awayGoals: 1,
+			extraTime: true,
+			homePens: 5,
+			awayPens: 4,
+		};
+		expect(cupFinalWinner(final(level))).toBe(10);
+		expect(cupFinalWinner(final({ ...level, homePens: 2 }))).toBe(20);
+		expect(
+			cupFinalWinner(
+				final({ ...level, awayGoals: 2, homePens: null, awayPens: null }),
+			),
+		).toBe(20);
+		expect(cupFinalWinner(final(null))).toBeNull();
+	});
+
+	it("gives the winner's coach 3 stakes of his league tier, without luck", () => {
+		const won = (home: number, away: number) =>
+			final({
+				homeGoals: home,
+				awayGoals: away,
+				extraTime: false,
+				homePens: null,
+				awayPens: null,
+			});
+		// Tier 4: 200 x 0.01 x 3 = 6; tier 1 = cupBonus(1).
+		expect(cupTrophyBonus(won(2, 0), seats)).toEqual({
+			coachId: 1,
+			cupDelta: 6,
+		});
+		expect(cupTrophyBonus(won(0, 1), seats)).toEqual({
+			coachId: 2,
+			cupDelta: cupBonus(1),
+		});
+		expect(cupTrophyBonus(final(null), seats)).toBeNull();
+		expect(cupTrophyBonus(won(2, 0), [])).toBeNull();
+		expect(() =>
+			cupTrophyBonus(won(2, 0), [{ coachId: 1, clubId: 10, tier: null }]),
+		).toThrow();
 	});
 });

@@ -4,6 +4,7 @@ import type { FixtureResult, TableRow } from "~/engine/club-strength";
 import { leagueStats } from "~/engine/season";
 import { type ClubMove, transitionWorld } from "~/engine/season-transition";
 import { CALENDAR, PLAYOFF_ROUNDS } from "~/engine/world-calendar";
+import { type CupFinal, cupFinalWinner } from "./cup";
 import type { PlayoffFinal, SeasonOutcome } from "./load-transition";
 import { buildStandings } from "./standings";
 import {
@@ -27,6 +28,22 @@ export type SummaryRow = TableRow & {
 	goalsAgainst: number;
 };
 
+/** The League Cup of a season: its winner and its final; null without a played final. */
+export type SummaryCup = {
+	winnerClubId: number;
+	final: CupFinal & { result: NonNullable<CupFinal["result"]> };
+};
+
+/** The summary part of a season's cup final (null before it is played or without a cup). */
+export function summaryCup(
+	final: CupFinal | null | undefined,
+): SummaryCup | null {
+	if (!final?.result) return null;
+	const winnerClubId = cupFinalWinner(final);
+	if (winnerClubId === null) return null;
+	return { winnerClubId, final: { ...final, result: final.result } };
+}
+
 export type SeasonSummary = {
 	seasonNo: number;
 	champion: string;
@@ -47,6 +64,8 @@ export type SeasonSummary = {
 		drawPct: number;
 		awayWinPct: number;
 	};
+	/** The League Cup winner and final of the season; null without a played final. */
+	cup: SummaryCup | null;
 };
 
 export type GameHistory = {
@@ -78,12 +97,16 @@ export type GameHistory = {
 	}[];
 };
 
-/** Table (same order as the round screen), champion, the user's line and league stats. */
+/**
+ * Table (same order as the round screen), champion, the user's line, league stats and the League
+ * Cup (`cupFinal`: the season's final, loadCupFinals; missing = no cup).
+ */
 export function seasonSummary(input: {
 	seasonNo: number;
 	clubs: Club[];
 	results: FixtureResult[];
 	userClubId: number;
+	cupFinal?: CupFinal | null;
 }): SeasonSummary {
 	const { seasonNo, clubs, results, userClubId } = input;
 	// Same model as the round screen; results carry no fixture ids here, so number them.
@@ -133,6 +156,7 @@ export function seasonSummary(input: {
 			drawPct: s.drawPct,
 			awayWinPct: s.awayWinPct,
 		},
+		cup: summaryCup(input.cupFinal),
 	};
 }
 

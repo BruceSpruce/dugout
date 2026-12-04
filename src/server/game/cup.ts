@@ -5,6 +5,7 @@
 
 import { sql } from "drizzle-orm";
 
+import { cupBonus } from "~/engine/board-goal";
 import {
 	CUP_TIER_SIZES,
 	type CupResult,
@@ -361,4 +362,136 @@ export async function createCupRound(
 			})),
 		)
 		.onConflictDoNothing({ target: fixture.sourceKey });
+}
+
+/** A club of a cup final with its name. */
+export type CupFinalClub = { clubId: number; name: string };
+
+/** The final (round 7) of a season's cup with its result, as the summary and the dashboards read it. */
+export type CupFinal = {
+	seasonNo: number;
+	fixtureId: number;
+	home: CupFinalClub;
+	away: CupFinalClub;
+	/** Goals after 90 or 120 minutes, extra time and the shootout; null = not played. */
+	result: {
+		homeGoals: number;
+		awayGoals: number;
+		extraTime: boolean;
+		homePens: number | null;
+		awayPens: number | null;
+	} | null;
+};
+
+/** Club id of the winner of a cup final (cupWinner); null before it is played. */
+export function cupFinalWinner(final: CupFinal): number | null {
+	const r = final.result;
+	if (!r) return null;
+	return cupWinner({
+		home: final.home.clubId,
+		away: final.away.clubId,
+		homeGoals: r.homeGoals,
+		awayGoals: r.awayGoals,
+		...(r.homePens !== null && r.awayPens !== null
+			? { penalties: { home: r.homePens, away: r.awayPens } }
+			: {}),
+	});
+}
+
+/**
+ * The trophy bonus of a played cup final: the winner's coach seat and cupBonus of the tier of his
+ * club's league in that season (seats as loadSeats reads them). Null before the final is played
+ * or when the winner has no seat; throws for a winner's seat without a league tier (the cup is
+ * played by the clubs of tiers 1-4 only).
+ */
+export function cupTrophyBonus(
+	final: CupFinal,
+	seats: readonly { coachId: number; clubId: number; tier: number | null }[],
+): { coachId: number; cupDelta: number } | null {
+	const winner = cupFinalWinner(final);
+	if (winner === null) return null;
+	const seat = seats.find((s) => s.clubId === winner);
+	if (!seat) return null;
+	if (seat.tier === null) {
+		throw new Error(`cup: winner ${winner} has no league in the season`);
+	}
+	return { coachId: seat.coachId, cupDelta: cupBonus(seat.tier) };
+}
+
+/** The cup finals of a game (every season, or only `seasonNo`), with their results; by season. */
+export async function loadCupFinals(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo?: number,
+): Promise<CupFinal[]> {
+	const rows = await db.execute<{
+		season_no: number;
+		fixture_id: number;
+		home_club_id: number;
+		home_name: string;
+		away_club_id: number;
+		away_name: string;
+		home_goals: number | null;
+		away_goals: number | null;
+		extra_time: boolean | null;
+		home_pens: number | null;
+		away_pens: number | null;
+	}>(
+		sql`select gc.season_no, f.id as fixture_id, f.home_club_id, h.name as home_name,
+				f.away_club_id, a.name as away_name, r.home_goals, r.away_goals, r.extra_time,
+				r.home_pens, r.away_pens
+			from dugout_game_competition gc
+			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+				and f.round = ${CUP_ROUNDS}
+			join dugout_club h on h.id = f.home_club_id
+			join dugout_club a on a.id = f.away_club_id
+			left join dugout_game_result r
+				on r.game_id = gc.game_id and r.season_no = gc.season_no and r.fixture_id = f.id
+			where gc.game_id = ${gameId} and gc.stage = 'cup'
+				and (${seasonNo ?? null}::int is null or gc.season_no = ${seasonNo ?? null}::int)
+			order by gc.season_no, f.id`,
+	);
+	return rows.map((r) => ({
+		seasonNo: r.season_no,
+		fixtureId: r.fixture_id,
+		home: { clubId: r.home_club_id, name: r.home_name },
+		away: { clubId: r.away_club_id, name: r.away_name },
+		result:
+			r.home_goals !== null && r.away_goals !== null
+				? {
+						homeGoals: r.home_goals,
+						awayGoals: r.away_goals,
+						extraTime: r.extra_time ?? false,
+						homePens: r.home_pens,
+						awayPens: r.away_pens,
+					}
+				: null,
+	}));
+}
+
+/**
+ * The trophy bonus of season `seasonNo`, in the transaction of the step write that leaves the cup
+ * final's position (after its result is written): cup_delta = cupTrophyBonus on the winner coach's
+ * season row. Like the goal and move bonuses it lives on that row only (a seat without one gets
+ * none). Returns the number of rows changed; 0 on a repeated call (the value is already stored).
+ */
+export async function awardCupBonus(
+	tx: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+	seats: readonly { coachId: number; clubId: number; tier: number | null }[],
+): Promise<number> {
+	const [final] = await loadCupFinals(tx, gameId, seasonNo);
+	if (!final) {
+		throw new Error(`cup: game ${gameId} season ${seasonNo} has no final`);
+	}
+	const bonus = cupTrophyBonus(final, seats);
+	if (!bonus) return 0;
+	const updated = await tx.execute(
+		sql`update dugout_game_coach_season set cup_delta = ${bonus.cupDelta}::float8
+			where game_id = ${gameId} and season_no = ${seasonNo} and coach_id = ${bonus.coachId}
+				and cup_delta is distinct from ${bonus.cupDelta}::float8
+			returning coach_id`,
+	);
+	return updated.length;
 }

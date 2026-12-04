@@ -7,11 +7,12 @@ import { type SQL, sql } from "drizzle-orm";
 
 import { pointsOfWrite, rankCoaches } from "~/engine/coach-points";
 import { FULL_TIME, playLive } from "~/engine/live-match";
-import { CALENDAR } from "~/engine/world-calendar";
+import { CALENDAR, CUP_ROUNDS } from "~/engine/world-calendar";
 import { gameCoachMatch } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
 import { loadSeasonMatchModel } from "~/server/engine-input/competition-season";
 import { evaluateSeasonGoals } from "./coach-goals";
+import { awardCupBonus } from "./cup";
 import {
 	type LiveRowLite,
 	previewFinish,
@@ -211,7 +212,7 @@ export async function loadRanking(
 			)
 			select h.id as coach_id, h.name, h.is_human, h.club_id, c.name as club_name, c.code,
 				c.logo_url, h.points, h.rank, h.prev_rank, w.tier,
-				coalesce(s.season_points, 0) + coalesce(b.goal_delta + b.move_delta, 0)
+				coalesce(s.season_points, 0) + coalesce(b.goal_delta + b.move_delta + b.cup_delta, 0)
 					as season_points,
 				l.delta as last_delta, l.expected as last_expected
 			from g
@@ -246,9 +247,9 @@ export async function loadRanking(
 }
 
 /**
- * Points by coach id from the tables: seed_points + the ledger's sum + the bonuses of every season,
- * never below zero (the bonuses are cut to that, a sum in another order may miss it by a float's
- * rounding).
+ * Points by coach id from the tables: seed_points + the ledger's sum + the bonuses of every season
+ * (goal, move and League Cup trophy), never below zero (the bonuses are cut to that, a sum in
+ * another order may miss it by a float's rounding).
  */
 async function loadPointSums(
 	tx: DbOrTx,
@@ -264,7 +265,8 @@ async function loadPointSums(
 				group by coach_id
 			) m on m.coach_id = h.id
 			left join (
-				select coach_id, sum(goal_delta + move_delta) as delta from dugout_game_coach_season
+				select coach_id, sum(goal_delta + move_delta + cup_delta) as delta
+				from dugout_game_coach_season
 				where game_id = ${gameId}
 				group by coach_id
 			) b on b.coach_id = h.id
@@ -277,7 +279,8 @@ async function loadPointSums(
  * The coach points of a step write, inside its transaction (after writeRoundFinish): start points
  * when the game has none, the deltas of every match of the write (pointsOfWrite) appended to the
  * ledger (on conflict do nothing), at the write that ends the season the goal evaluation and its
- * bonuses (cut against the points after those matches), then prev_rank = rank, points =
+ * bonuses (cut against the points after those matches), at the write that leaves the cup final the
+ * winner's trophy bonus (awardCupBonus), then prev_rank = rank, points =
  * loadPointSums and the new rank of every seat, once for the matches and the bonuses. Models come
  * from the row; a competition without one (older rows) is read from its version. Any error rolls
  * the whole step write back.
@@ -312,6 +315,21 @@ export async function applyCoachPoints(
 			.returning({ coachId: gameCoachMatch.coachId });
 		inserted = added.length;
 	}
+	// The write that leaves the cup final: the trophy bonus of the winner's coach (before the
+	// season-end evaluation, which never touches cup_delta).
+	const awarded =
+		CALENDAR.cupRoundOf(finish.from.round) === CUP_ROUNDS
+			? await awardCupBonus(
+					tx,
+					gameId,
+					seasonNo,
+					seats.map((s) => ({
+						coachId: s.coach_id,
+						clubId: s.club_id,
+						tier: s.tier,
+					})),
+				)
+			: 0;
 	const evaluated =
 		finish.next.round === CALENDAR.SEASON_END_POSITION
 			? await evaluateSeasonGoals(
@@ -321,9 +339,9 @@ export async function applyCoachPoints(
 					await loadPointSums(tx, gameId),
 				)
 			: 0;
-	// A write that added nothing (all conflicts) and evaluated nothing changes no points: keep the
-	// ranks and rank changes.
-	if (inserted === 0 && evaluated === 0) return;
+	// A write that added nothing (all conflicts), awarded and evaluated nothing changes no points:
+	// keep the ranks and rank changes.
+	if (inserted === 0 && awarded === 0 && evaluated === 0) return;
 
 	// Summed from the tables, not incremented: a repeated write cannot count anything twice.
 	const pointsOf = await loadPointSums(tx, gameId);

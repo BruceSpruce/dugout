@@ -9,6 +9,7 @@ import {
 	biggestWin,
 	type ClubMatchRow,
 	type CoachRow,
+	cupWinsOf,
 	type LedgerRow,
 	longestRuns,
 	matchOutcomes,
@@ -16,6 +17,7 @@ import {
 	type SeasonRow,
 	topPlayers,
 } from "./coach-dashboard";
+import type { CupFinal } from "./cup";
 
 let fx = 0;
 const match = (
@@ -60,6 +62,20 @@ const ledger = (over: Partial<LedgerRow>): LedgerRow => ({
 	delta: 1,
 	opponentClubId: 1,
 	opponentName: "Opp",
+	...over,
+});
+
+/** A cup final of `seasonNo` between clubs 3 (home) and 4. */
+const cupFinal = (
+	seasonNo: number,
+	result: CupFinal["result"],
+	over: Partial<CupFinal> = {},
+): CupFinal => ({
+	seasonNo,
+	fixtureId: ++fx,
+	home: { clubId: 3, name: "Club" },
+	away: { clubId: 4, name: "Other" },
+	result,
 	...over,
 });
 
@@ -326,6 +342,33 @@ describe("achievements", () => {
 			{ id: "wins5", seasonNo: 2, value: 10 },
 		]);
 	});
+	it("a League Cup comes with its season and club, after title and promotions (league-cup p4)", () => {
+		const r = achievements({
+			...none,
+			seasons: [
+				season(1, { finalPlace: 1, move: "promoted", outcome: "met" }),
+				season(2, { move: null, outcome: "met", finalPlace: 10 }),
+			],
+			cupWins: [
+				{ seasonNo: 2, clubId: 3, name: "Club" },
+				{ seasonNo: 1, clubId: 3, name: "Club" },
+			],
+		});
+		expect(r.map((a) => [a.seasonNo, a.id])).toEqual([
+			[1, "title"],
+			[1, "promotion"],
+			[1, "leagueCup"],
+			[1, "boardGoal"],
+			[2, "leagueCup"],
+			[2, "survival"],
+			[2, "boardGoal"],
+		]);
+		expect(r.find((a) => a.id === "leagueCup")).toEqual({
+			id: "leagueCup",
+			seasonNo: 1,
+			club: { clubId: 3, name: "Club" },
+		});
+	});
 	it("short runs and rank 11 give nothing", () => {
 		const r = achievements({
 			matches: results(
@@ -336,6 +379,51 @@ describe("achievements", () => {
 			bestRankSeason: 1,
 		});
 		expect(r).toEqual([{ id: "wins5", seasonNo: 1, value: 9 }]);
+	});
+});
+
+describe("cupWinsOf", () => {
+	it("keeps the played finals won by the club, by goals or the shootout, in season order", () => {
+		const finals = [
+			cupFinal(3, {
+				homeGoals: 1,
+				awayGoals: 1,
+				extraTime: true,
+				homePens: 2,
+				awayPens: 4,
+			}),
+			cupFinal(2, {
+				homeGoals: 0,
+				awayGoals: 0,
+				extraTime: true,
+				homePens: 5,
+				awayPens: 3,
+			}),
+			cupFinal(1, {
+				homeGoals: 1,
+				awayGoals: 2,
+				extraTime: false,
+				homePens: null,
+				awayPens: null,
+			}),
+			cupFinal(4, null),
+			cupFinal(5, {
+				homeGoals: 2,
+				awayGoals: 0,
+				extraTime: false,
+				homePens: null,
+				awayPens: null,
+			}),
+		];
+		expect(cupWinsOf(finals, 3)).toEqual([
+			{ seasonNo: 2, clubId: 3, name: "Club" },
+			{ seasonNo: 5, clubId: 3, name: "Club" },
+		]);
+		expect(cupWinsOf(finals, 4).map((w) => [w.seasonNo, w.name])).toEqual([
+			[1, "Other"],
+			[3, "Other"],
+		]);
+		expect(cupWinsOf(finals, 9)).toEqual([]);
 	});
 });
 
@@ -411,6 +499,35 @@ describe("assembleCoachDashboard", () => {
 			"promotion",
 			"boardGoal",
 			"top10",
+		]);
+	});
+	it("counts cup matches like play-off matches and shows the cup won by the club", () => {
+		const d = assembleCoachDashboard({
+			coach: coachRow({ bestRank: null, bestRankSeason: null }),
+			table: null,
+			goal: null,
+			matches: [
+				match(1, 2, 1, 0),
+				match(1, 3, 5, 0, { stage: "cup" }),
+				match(1, 43, 1, 1, { stage: "cup" }),
+			],
+			ledger: [],
+			seasons: [season(1)],
+			players: [],
+			cupFinals: [
+				cupFinal(1, {
+					homeGoals: 1,
+					awayGoals: 1,
+					extraTime: true,
+					homePens: 4,
+					awayPens: 2,
+				}),
+			],
+		});
+		expect(d.matchCount).toBe(3);
+		expect(d.biggestWin?.goalsFor).toBe(5);
+		expect(d.achievements).toEqual([
+			{ id: "leagueCup", seasonNo: 1, club: { clubId: 3, name: "Club" } },
 		]);
 	});
 	it("empty data and a career without start points", () => {

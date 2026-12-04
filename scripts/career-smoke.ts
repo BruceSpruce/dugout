@@ -25,6 +25,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { ATTRIBUTE_IDS } from "../src/engine/attributes";
 import {
+	cupBonus,
 	evaluateGoal,
 	type GoalId,
 	type GoalOutcome,
@@ -64,7 +65,11 @@ import type { DbOrTx } from "../src/server/db/types";
 import { loadClubDashboard } from "../src/server/game/club-dashboard";
 import { loadCoachDashboard } from "../src/server/game/coach-dashboard";
 import { loadRanking } from "../src/server/game/coach-ranking";
-import { createCupRound } from "../src/server/game/cup";
+import {
+	createCupRound,
+	cupFinalWinner,
+	loadCupFinals,
+} from "../src/server/game/cup";
 import {
 	loadSeasonStartPoints,
 	sumTenths,
@@ -554,6 +559,51 @@ async function checkCup(
 }
 
 /**
+ * The League Cup trophy bonus of a season after its final: the winner's coach has cup_delta =
+ * cupBonus(tier of his club's league in that season), every other season row 0.
+ */
+async function checkCupBonus(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	seasonNo: number,
+) {
+	const [final] = await loadCupFinals(db, gameId, seasonNo);
+	const winner = final ? cupFinalWinner(final) : null;
+	const [seat] = await db.execute<{ coach_id: number; tier: number | null }>(
+		sql`select h.id as coach_id, (
+					select gc.tier from dugout_game_competition gc
+					join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+					where gc.game_id = h.game_id and gc.season_no = ${seasonNo}
+						and gc.stage = 'league'
+						and (f.home_club_id = h.club_id or f.away_club_id = h.club_id)
+					limit 1
+				) as tier
+			from dugout_game_coach h
+			where h.game_id = ${gameId} and h.club_id = ${winner ?? -1}`,
+	);
+	const expected =
+		seat?.tier === null || seat?.tier === undefined
+			? null
+			: cupBonus(seat.tier);
+	const rows = await db.execute<{ coach_id: number; cup_delta: number }>(
+		sql`select coach_id, cup_delta::float8 as cup_delta from dugout_game_coach_season
+			where game_id = ${gameId} and season_no = ${seasonNo}`,
+	);
+	const own = rows.find((r) => r.coach_id === seat?.coach_id);
+	const others = rows.filter(
+		(r) => r.coach_id !== seat?.coach_id && Number(r.cup_delta) !== 0,
+	).length;
+	check(
+		expected !== null &&
+			own !== undefined &&
+			Math.abs(Number(own.cup_delta) - expected) < 1e-9 &&
+			others === 0,
+		`season ${seasonNo} cup trophy bonus: winner club ${winner ?? "?"} (coach ${seat?.coach_id ?? "?"}, tier ${seat?.tier ?? "?"}) cup_delta ${own ? Number(own.cup_delta) : "?"} = cupBonus ${expected ?? "?"}; ${others} other season rows with cup_delta != 0 of ${rows.length}`,
+	);
+}
+
+/**
  * The write of a played cup position once more (its finish, from the finished live row): the
  * position guard gives `roundMoved` and rolls it back; then the creation of the next round again
  * (inside a rolled-back transaction) adds no fixture. Cup fixtures and results are unchanged.
@@ -790,7 +840,8 @@ async function checkGoals(
 }
 
 /**
- * Every seat's points = seed_points + the ledger + the bonuses (to a float's rounding), that sum
+ * Every seat's points = seed_points + the ledger + the bonuses (goal, move and League Cup trophy;
+ * to a float's rounding), that sum
  * not below zero beyond the same rounding, and no stored points below zero.
  */
 async function checkPoints(db: DbOrTx, check: Check, gameId: number) {
@@ -811,7 +862,8 @@ async function checkPoints(db: DbOrTx, check: Check, gameId: number) {
 				where game_id = ${gameId} group by coach_id
 			) m on m.coach_id = h.id
 			left join (
-				select coach_id, sum(goal_delta + move_delta) as delta from dugout_game_coach_season
+				select coach_id, sum(goal_delta + move_delta + cup_delta) as delta
+				from dugout_game_coach_season
 				where game_id = ${gameId} group by coach_id
 			) b on b.coach_id = h.id
 			cross join lateral (
@@ -821,7 +873,7 @@ async function checkPoints(db: DbOrTx, check: Check, gameId: number) {
 	);
 	check(
 		sums !== undefined && sums.seats > 0 && sums.wrong === 0,
-		`points = seed_points + sum of deltas + bonuses: ${sums?.wrong ?? "?"} wrong of ${sums?.seats ?? 0} seats`,
+		`points = seed_points + sum of deltas + bonuses (goal, move, cup): ${sums?.wrong ?? "?"} wrong of ${sums?.seats ?? 0} seats`,
 	);
 	check(
 		sums?.below === 0,
@@ -1165,7 +1217,8 @@ async function checkCoachOffsets(
 						+ coalesce((select sum(m.delta) from dugout_game_coach_match m
 							where m.game_id = h.game_id and m.coach_id = h.id
 								and m.season_no < ${seasonNo}), 0)
-						+ coalesce((select sum(b.goal_delta + b.move_delta) from dugout_game_coach_season b
+						+ coalesce((select sum(b.goal_delta + b.move_delta + b.cup_delta)
+							from dugout_game_coach_season b
 							where b.game_id = h.game_id and b.coach_id = h.id
 								and b.season_no < ${seasonNo}), 0))::float8 as p0
 				from dugout_game_coach h where h.game_id = ${gameId}
@@ -1676,8 +1729,9 @@ async function worldCounts(db: DbOrTx, gameId: number): Promise<string> {
 /**
  * The coach dashboard of the human coach and three AI coaches of different tiers against the
  * tables: points and rank = loadRanking, matches = the club's results, top players with >= 10 rated
- * appearances in order, title / promotion / board goal achievements = the coach's season rows;
- * and best_rank set and <= rank for every coach. Returns the slowest loadCoachDashboard in ms.
+ * appearances in order, title / promotion / board goal achievements = the coach's season rows,
+ * leagueCup achievements = the cup finals won by his club (the cup winner's coach is always one of
+ * the coaches checked); and best_rank set and <= rank for every coach. Returns the slowest loadCoachDashboard in ms.
  */
 async function checkDashboards(
 	db: Db,
@@ -1709,7 +1763,20 @@ async function checkDashboards(
 		const row = ai.find((r) => r.tier === t);
 		return row ? [row] : [];
 	});
-	const chosen = [...ranking.rows.filter((r) => r.isHuman), ...new Set(picked)];
+	const cupFinals = await loadCupFinals(db, gameId);
+	const cupWinners = new Set(
+		cupFinals.flatMap((f) => {
+			const w = cupFinalWinner(f);
+			return w === null ? [] : [w];
+		}),
+	);
+	const chosen = [
+		...new Set([
+			...ranking.rows.filter((r) => r.isHuman),
+			...picked,
+			...ranking.rows.filter((r) => cupWinners.has(r.clubId)),
+		]),
+	];
 	let maxMs = 0;
 	for (const row of chosen) {
 		const t0 = performance.now();
@@ -1780,9 +1847,22 @@ async function checkDashboards(
 			got("boardGoal"),
 			seasonsOf((r) => r.outcome === "met" || r.outcome === "exceeded"),
 		);
+		const cupSeasons = cupFinals
+			.filter((f) => cupFinalWinner(f) === row.clubId)
+			.map((f) => f.seasonNo);
+		const cup =
+			same(got("leagueCup"), cupSeasons) &&
+			d.achievements
+				.filter((a) => a.id === "leagueCup")
+				.every((a) => a.club?.clubId === row.clubId);
 		check(
-			title && promotion && playoff && goal && d.seasons.length === rows.length,
-			`${who}: achievements ${d.achievements.map((a) => a.id).join(",") || "none"} match ${rows.length} season rows (title ${title}, promotion ${promotion}, play-off ${playoff}, board goal ${goal})`,
+			title &&
+				promotion &&
+				playoff &&
+				goal &&
+				cup &&
+				d.seasons.length === rows.length,
+			`${who}: achievements ${d.achievements.map((a) => a.id).join(",") || "none"} match ${rows.length} season rows (title ${title}, promotion ${promotion}, play-off ${playoff}, board goal ${goal}) and ${cupSeasons.length} cups won (${cup})`,
 		);
 	}
 	return maxMs;
@@ -1791,7 +1871,7 @@ async function checkDashboards(
 /**
  * The club dashboard of the user's club and three AI clubs of different tiers (the lowest, a
  * middle one and the highest tier, i.e. a pool club) against independent SQL: matches of the
- * season = the club's fixtures in the game's competitions of the season (league + play-offs),
+ * season = the club's fixtures in the game's competitions of the season (league, play-offs, cup),
  * played = game_result rows, squad = attribute rows, sum of apps = game_player_match rows, finished
  * seasons: points = finalTables(loadSeasonOutcome), place = coach_season.final_place; coach = seat;
  * strength within the squad's overall range, strength rank within the league's club count.
@@ -1846,9 +1926,7 @@ async function checkClubDashboards(
 					and (f.home_club_id = ${row.clubId} or f.away_club_id = ${row.clubId})
 				left join dugout_game_result r on r.game_id = gc.game_id
 					and r.season_no = gc.season_no and r.fixture_id = f.id
-				-- The cup joins the club's season list with league-cup phase 4.
-				where gc.game_id = ${gameId} and gc.season_no = ${seasonNo}
-					and gc.stage in ('league', 'playoff')`,
+				where gc.game_id = ${gameId} and gc.season_no = ${seasonNo}`,
 		);
 		const playedHere = d.fixtures.filter((f) => f.result !== null).length;
 		check(
@@ -2482,6 +2560,7 @@ async function main(): Promise<number> {
 			const tables = await loadTables(db, id, 1);
 			const winners = await checkPlayoffs(db, check, id, 1, tables);
 			await checkCup(db, check, id, 1);
+			await checkCupBonus(db, check, id, 1);
 			// Before startSeason: the points and ranks as the last step of the season left them.
 			await checkEvaluation(db, check, id, 1, tables, winners);
 			await checkPoints(db, check, id);

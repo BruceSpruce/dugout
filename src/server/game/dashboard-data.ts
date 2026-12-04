@@ -16,7 +16,7 @@ import {
 } from "./standings";
 import { POOL_TIER } from "./world";
 
-/** A match of the coach's club with a result in the game (league or play-off). */
+/** A match of the coach's club with a result in the game (league, play-off or League Cup). */
 export type ClubMatchRow = {
 	seasonNo: number;
 	/** Position of the match in the season (game_coach_match.step, CALENDAR). */
@@ -172,7 +172,8 @@ export async function loadTableStanding(
 }
 
 /**
- * The matches of the coach's club with a result in the game (league and play-offs, every season)
+ * The matches of the coach's club with a result in the game (league, play-offs and League Cup,
+ * every season)
  * and the coach's ledger rows of the same matches, in one query. Scores are the game's results
  * (not the fixtures' real-world goals); the step comes only from the coach's ledger.
  */

@@ -413,6 +413,7 @@
 				"title": "League title",
 				"promotion": "Promotion",
 				"playoffPromotion": "Play-off promotion",
+				"leagueCup": "League Cup winner",
 				"survival": "Survived after promotion",
 				"unbeaten10": "Unbeaten run: {value} matches",
 				"wins5": "Winning run: {value} matches",

@@ -92,6 +92,56 @@ describe("seasonSummary", () => {
 		expect(s.stats.homeWinPct).toBeCloseTo(50);
 		expect(s.stats.drawPct).toBeCloseTo(100 / 3);
 		expect(s.stats.awayWinPct).toBeCloseTo(100 / 6);
+		expect(s.cup).toBeNull();
+	});
+
+	it("League Cup: the winner of the played final, after the shootout too (league-cup p4)", () => {
+		const final = {
+			seasonNo: 1,
+			fixtureId: 900,
+			home: { clubId: 7, name: "Wrexham" },
+			away: { clubId: 1, name: "Delta" },
+			result: {
+				homeGoals: 2,
+				awayGoals: 2,
+				extraTime: true,
+				homePens: 3,
+				awayPens: 4,
+			},
+		};
+		const s = seasonSummary({
+			seasonNo: 1,
+			clubs,
+			results: season1,
+			userClubId: 1,
+			cupFinal: final,
+		});
+		expect(s.cup).toEqual({ winnerClubId: 1, final });
+		const won = seasonSummary({
+			seasonNo: 1,
+			clubs,
+			results: season1,
+			userClubId: 1,
+			cupFinal: {
+				...final,
+				result: {
+					...final.result,
+					homeGoals: 3,
+					homePens: null,
+					awayPens: null,
+				},
+			},
+		});
+		expect(won.cup?.winnerClubId).toBe(7);
+		expect(
+			seasonSummary({
+				seasonNo: 1,
+				clubs,
+				results: season1,
+				userClubId: 1,
+				cupFinal: { ...final, result: null },
+			}).cup,
+		).toBeNull();
 	});
 });
 

@@ -6,6 +6,7 @@ import { sql } from "drizzle-orm";
 
 import type { Db } from "~/import/api-football/load";
 import { type GoalView, loadPlayerGoal } from "./coach-goals";
+import { type CupFinal, cupFinalWinner, loadCupFinals } from "./cup";
 import {
 	type ClubLeague,
 	type ClubMatchRow,
@@ -179,6 +180,7 @@ export type AchievementId =
 	| "title"
 	| "promotion"
 	| "playoffPromotion"
+	| "leagueCup"
 	| "survival"
 	| "unbeaten10"
 	| "wins5"
@@ -193,13 +195,31 @@ export type Achievement = {
 	competitionName?: string;
 	/** Length of the series (unbeaten10, wins5) or the rank (top10). */
 	value?: number;
+	/** The club that won the League Cup (leagueCup only). */
+	club?: { clubId: number; name: string };
 };
+
+/** A League Cup won by a club: the season and the club. */
+export type CupWin = { seasonNo: number; clubId: number; name: string };
+
+/** The played cup finals won by `clubId`, by season. */
+export function cupWinsOf(finals: CupFinal[], clubId: number): CupWin[] {
+	return finals
+		.filter((f) => cupFinalWinner(f) === clubId)
+		.map((f) => ({
+			seasonNo: f.seasonNo,
+			clubId,
+			name: f.home.clubId === clubId ? f.home.name : f.away.name,
+		}))
+		.sort((a, b) => a.seasonNo - b.seasonNo);
+}
 
 /** Fixed order of ids within a season. */
 const ACHIEVEMENT_ORDER: AchievementId[] = [
 	"title",
 	"promotion",
 	"playoffPromotion",
+	"leagueCup",
 	"survival",
 	"boardGoal",
 	"unbeaten10",
@@ -209,11 +229,13 @@ const ACHIEVEMENT_ORDER: AchievementId[] = [
 
 /**
  * Achievements of a coach, sorted by season, then by the fixed order title, promotion,
- * playoffPromotion, survival, boardGoal, unbeaten10, wins5, top10.
+ * playoffPromotion, leagueCup, survival, boardGoal, unbeaten10, wins5, top10.
  * - title: final place 1 (pool groups too); promotion / playoffPromotion: the season's move;
+ * - leagueCup: every League Cup won by the coach's club (`cupWins`), with the season and the club;
  * - survival: reported in season N+1 when season N had a promotion (either kind), N+1 is evaluated
  *   (outcome not null) and its move is not relegated;
- * - unbeaten10 / wins5: the longest run, if long enough, in the season of its last match;
+ * - unbeaten10 / wins5: the longest run, if long enough, in the season of its last match (league,
+ *   play-off and cup matches alike, by the goals after 90/120 minutes);
  * - top10: best ranking place <= 10, in the season it was reached;
  * - boardGoal: every season with outcome met or exceeded.
  */
@@ -222,6 +244,8 @@ export function achievements(input: {
 	seasons: SeasonRow[];
 	bestRank: number | null;
 	bestRankSeason: number | null;
+	/** League Cups won by the coach's club; none when missing. */
+	cupWins?: CupWin[];
 }): Achievement[] {
 	const out: Achievement[] = [];
 	const seasons = [...input.seasons].sort((a, b) => a.seasonNo - b.seasonNo);
@@ -248,6 +272,13 @@ export function achievements(input: {
 		if (s.outcome === "met" || s.outcome === "exceeded") {
 			out.push({ id: "boardGoal", seasonNo: s.seasonNo });
 		}
+	}
+	for (const w of input.cupWins ?? []) {
+		out.push({
+			id: "leagueCup",
+			seasonNo: w.seasonNo,
+			club: { clubId: w.clubId, name: w.name },
+		});
 	}
 	const { unbeaten, wins } = longestRuns(matchOutcomes(input.matches));
 	if (unbeaten && unbeaten.length >= UNBEATEN_ACHIEVEMENT) {
@@ -331,7 +362,7 @@ export type CoachDashboard = {
 		bestRank: number | null;
 		bestRankSeason: number | null;
 	};
-	/** Matches of the club with a result in the game (league and play-offs, all seasons). */
+	/** Matches of the club with a result in the game (league, play-offs and cup, all seasons). */
 	matchCount: number;
 	biggestWin: ClubMatchRow | null;
 	biggestDefeat: ClubMatchRow | null;
@@ -350,6 +381,8 @@ export type DashboardRows = {
 	ledger: LedgerRow[];
 	seasons: SeasonRow[];
 	players: PlayerRow[];
+	/** Cup finals of the game (every season); missing = none. */
+	cupFinals?: CupFinal[];
 };
 
 /** Puts the rows of one coach together into the dashboard (pure). */
@@ -400,6 +433,7 @@ export function assembleCoachDashboard(rows: DashboardRows): CoachDashboard {
 			seasons,
 			bestRank: coach.bestRank,
 			bestRankSeason: coach.bestRankSeason,
+			cupWins: cupWinsOf(rows.cupFinals ?? [], coach.clubId),
 		}),
 		seasons,
 	};
@@ -495,13 +529,14 @@ export async function loadCoachDashboard(
 ): Promise<CoachDashboard | null> {
 	const coach = await loadCoachRow(db, gameId, coachId);
 	if (!coach) return null;
-	const [table, goal, { matches, ledger }, seasons, players] =
+	const [table, goal, { matches, ledger }, seasons, players, cupFinals] =
 		await Promise.all([
 			loadTableStanding(db, gameId, coach),
 			loadPlayerGoal(db, gameId, coach.seasonNo, coach.coachId),
 			loadMatches(db, gameId, coach),
 			loadSeasons(db, gameId, coach.coachId),
 			loadPlayers(db, gameId, coach.clubId),
+			loadCupFinals(db, gameId),
 		]);
 	return assembleCoachDashboard({
 		coach,
@@ -511,5 +546,6 @@ export async function loadCoachDashboard(
 		ledger,
 		seasons,
 		players,
+		cupFinals,
 	});
 }

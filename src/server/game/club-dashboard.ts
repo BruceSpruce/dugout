@@ -129,7 +129,7 @@ export type ClubSeasonRow = {
 	coachId: number;
 };
 
-/** Seasons of the club in order, points 3W + D from league matches only (play-offs ignored). */
+/** Seasons of the club in order, points 3W + D from league matches only (play-offs and cup ignored). */
 export function seasonHistory(
 	seasons: SeasonRow[],
 	matches: ClubMatchRow[],
@@ -289,7 +289,7 @@ export type ClubDashboardRows = {
 	squad: SquadPlayerRow[];
 	/** Strength of the clubs of the league (the club itself included, also without a league). */
 	strengths: { clubId: number; strength: number }[];
-	/** League and play-off matches of the club with a result, all seasons. */
+	/** League, play-off and cup matches of the club with a result, all seasons. */
 	matches: ClubMatchRow[];
 	seasons: SeasonRow[];
 };
@@ -424,8 +424,8 @@ async function loadSquad(
 }
 
 /**
- * Fixtures of the club in the current season: its league's (loadFixtures) and the play-off
- * competitions of this game, left joined with the game's results.
+ * Fixtures of the club in the current season: its league's (loadFixtures) and the play-off and
+ * League Cup competitions of this game, left joined with the game's results.
  */
 async function loadClubFixtures(
 	db: Db,
@@ -434,26 +434,28 @@ async function loadClubFixtures(
 	leagueClubs: { clubId: number; name: string }[],
 ): Promise<FixtureRow[]> {
 	const names = new Map(leagueClubs.map((c) => [c.clubId, c.name]));
-	const [league, playoff, results] = await Promise.all([
+	const [league, knockout, results] = await Promise.all([
 		club.league
 			? loadFixtures(db, club.league.competitionSeasonId)
 			: Promise.resolve({ fixtures: [], totalRounds: 0 }),
 		db.execute<{
 			fixture_id: number;
+			stage: "playoff" | "cup";
 			round: number;
 			kickoff_at: Date;
 			home_club_id: number;
 			away_club_id: number;
 			opponent_name: string;
 		}>(
-			sql`select f.id as fixture_id, f.round, f.kickoff_at, f.home_club_id, f.away_club_id,
-					o.name as opponent_name
+			sql`select f.id as fixture_id, gc.stage, f.round, f.kickoff_at, f.home_club_id,
+					f.away_club_id, o.name as opponent_name
 				from dugout_game_competition gc
 				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 					and (f.home_club_id = ${club.clubId} or f.away_club_id = ${club.clubId})
 				join dugout_club o
 					on o.id = case when f.home_club_id = ${club.clubId} then f.away_club_id else f.home_club_id end
-				where gc.game_id = ${gameId} and gc.season_no = ${club.seasonNo} and gc.stage = 'playoff'`,
+				where gc.game_id = ${gameId} and gc.season_no = ${club.seasonNo}
+					and gc.stage in ('playoff', 'cup')`,
 		),
 		db.execute<{
 			fixture_id: number;
@@ -499,11 +501,11 @@ async function loadClubFixtures(
 			result: resultOf.get(f.fixtureId) ?? null,
 		});
 	}
-	for (const f of playoff) {
+	for (const f of knockout) {
 		const home = f.home_club_id === club.clubId;
 		rows.push({
 			fixtureId: f.fixture_id,
-			stage: "playoff",
+			stage: f.stage,
 			round: f.round,
 			totalRounds: 0,
 			kickoffAt: new Date(f.kickoff_at),

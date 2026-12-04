@@ -413,6 +413,7 @@
 				"title": "Mistrzostwo ligi",
 				"promotion": "Awans",
 				"playoffPromotion": "Awans z baraży",
+				"leagueCup": "Zdobycie Pucharu Ligi",
 				"survival": "Utrzymanie po awansie",
 				"unbeaten10": "Seria meczów bez porażki: {value}",
 				"wins5": "Seria zwycięstw: {value}",

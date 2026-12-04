@@ -213,6 +213,24 @@ describe("lastMatches", () => {
 		expect(home?.result?.pens).toEqual({ for: 3, against: 5 });
 	});
 
+	it("keeps the stage and round of a cup match for its label (league-cup p4)", () => {
+		const [m] = lastMatches([
+			match({ seasonNo: 1, step: 3, stage: "cup", round: 1 }),
+			match({
+				seasonNo: 1,
+				step: 2,
+				result: {
+					homeGoals: 1,
+					awayGoals: 1,
+					extraTime: false,
+					homePens: 4,
+					awayPens: 5,
+				},
+			}),
+		]);
+		expect(m).toMatchObject({ stage: "cup", round: 1, step: 3 });
+	});
+
 	it("handles a missing result and empty input", () => {
 		expect(lastMatches([match({ result: null })])[0]?.result).toBeNull();
 		expect(lastMatches([])).toEqual([]);
