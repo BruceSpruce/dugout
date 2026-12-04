@@ -162,6 +162,11 @@ const median = (xs: number[]): number => {
 
 type Check = (pass: boolean, line: string) => void;
 
+/** A ranking row of a coach who holds a club (an unemployed coach has clubId null). */
+const employed = <T extends { clubId: number | null }>(
+	r: T,
+): r is T & { clubId: number } => r.clubId !== null;
+
 let nationalitiesMissing = 0;
 
 type Timed<T> = { value: T; ms: number; q: number };
@@ -559,8 +564,9 @@ async function checkCup(
 }
 
 /**
- * The League Cup trophy bonus of a season after its final: the winner's coach has cup_delta =
- * cupBonus(tier of his club's league in that season), every other season row 0.
+ * The League Cup trophy bonus of a season after its final: the season row of the winner club's
+ * current coach with that club has cup_delta = cupBonus(tier of the club's league in that season),
+ * every other season row 0.
  */
 async function checkCupBonus(
 	db: DbOrTx,
@@ -579,6 +585,7 @@ async function checkCupBonus(
 						and (f.home_club_id = h.club_id or f.away_club_id = h.club_id)
 					limit 1
 				) as tier
+			-- The winner club's current coach.
 			from dugout_game_coach h
 			where h.game_id = ${gameId} and h.club_id = ${winner ?? -1}`,
 	);
@@ -586,13 +593,19 @@ async function checkCupBonus(
 		seat?.tier === null || seat?.tier === undefined
 			? null
 			: cupBonus(seat.tier);
-	const rows = await db.execute<{ coach_id: number; cup_delta: number }>(
-		sql`select coach_id, cup_delta::float8 as cup_delta from dugout_game_coach_season
+	const rows = await db.execute<{
+		coach_id: number;
+		club_id: number;
+		cup_delta: number;
+	}>(
+		sql`select coach_id, club_id, cup_delta::float8 as cup_delta from dugout_game_coach_season
 			where game_id = ${gameId} and season_no = ${seasonNo}`,
 	);
-	const own = rows.find((r) => r.coach_id === seat?.coach_id);
+	const isOwn = (r: { coach_id: number; club_id: number }) =>
+		r.coach_id === seat?.coach_id && r.club_id === winner;
+	const own = rows.find(isOwn);
 	const others = rows.filter(
-		(r) => r.coach_id !== seat?.coach_id && Number(r.cup_delta) !== 0,
+		(r) => !isOwn(r) && Number(r.cup_delta) !== 0,
 	).length;
 	check(
 		expected !== null &&
@@ -766,11 +779,14 @@ async function checkGoals(
 	gameId: number,
 	seasonNo: number,
 ) {
+	// One open season row (no left_position) per employed coach, with his current club.
 	const [seats] = await db.execute<{ n: number }>(
-		sql`select count(*)::int as n from dugout_game_coach where game_id = ${gameId}`,
+		sql`select count(*)::int as n from dugout_game_coach
+			where game_id = ${gameId} and club_id is not null`,
 	);
 	const rows = await db.execute<{
 		club_id: number;
+		current_club_id: number | null;
 		league_api_id: number;
 		expected_place: number;
 		goal: GoalId;
@@ -779,18 +795,26 @@ async function checkGoals(
 		prev_goal: GoalId | null;
 		prev_outcome: GoalOutcome | null;
 	}>(
-		sql`select h.club_id, s.league_api_id, s.expected_place, s.goal, s.extra_goal,
-				p.league_api_id as prev_league_api_id, p.goal as prev_goal,
+		sql`select s.club_id, h.club_id as current_club_id, s.league_api_id, s.expected_place,
+				s.goal, s.extra_goal, p.league_api_id as prev_league_api_id, p.goal as prev_goal,
 				p.outcome as prev_outcome
 			from dugout_game_coach_season s
 			join dugout_game_coach h on h.id = s.coach_id and h.game_id = s.game_id
 			left join dugout_game_coach_season p on p.game_id = s.game_id
 				and p.season_no = s.season_no - 1 and p.coach_id = s.coach_id
-			where s.game_id = ${gameId} and s.season_no = ${seasonNo}`,
+				and p.left_position is null
+			where s.game_id = ${gameId} and s.season_no = ${seasonNo}
+				and s.left_position is null`,
 	);
+	const notCurrent = rows.filter((r) => r.club_id !== r.current_club_id).length;
+	const clubs = new Set(rows.map((r) => r.club_id)).size;
 	check(
-		seats !== undefined && seats.n > 0 && rows.length === seats.n,
-		`season ${seasonNo} goals: ${rows.length} rows for ${seats?.n ?? "?"} coaching seats`,
+		seats !== undefined &&
+			seats.n > 0 &&
+			rows.length === seats.n &&
+			clubs === rows.length &&
+			notCurrent === 0,
+		`season ${seasonNo} goals: ${rows.length} open rows for ${seats?.n ?? "?"} employed coaches, ${clubs} clubs, ${notCurrent} not with the coach's current club`,
 	);
 	const leagueOf = new Map(
 		(await loadMembership(db, gameId, seasonNo)).map((m) => [
@@ -881,13 +905,44 @@ async function checkPoints(db: DbOrTx, check: Check, gameId: number) {
 	);
 }
 
-/** The ranks of the seats are 1..`expected`. */
+/**
+ * Every club of the world (`clubs`, by count) has exactly one coach, each coach of a club has
+ * exactly one open spell and it is at that club, an unemployed coach has none; and every coach of
+ * the game, employed or not, is ranked 1..N with distinct ranks.
+ */
 async function checkRanks(
 	db: DbOrTx,
 	check: Check,
 	gameId: number,
-	expected: number,
+	clubs: number,
 ) {
+	const [c] = await db.execute<{
+		coaches: number;
+		employed: number;
+		distinct_clubs: number;
+		bad_spells: number;
+	}>(
+		sql`select count(*)::int as coaches,
+				count(h.club_id)::int as employed,
+				count(distinct h.club_id)::int as distinct_clubs,
+				count(*) filter (where (
+					select count(*) from dugout_game_coach_spell s
+					where s.game_id = h.game_id and s.coach_id = h.id and s.to_season is null
+						and s.club_id = h.club_id
+				) <> (case when h.club_id is null then 0 else 1 end)
+					or (
+					select count(*) from dugout_game_coach_spell s
+					where s.game_id = h.game_id and s.coach_id = h.id and s.to_season is null
+				) <> (case when h.club_id is null then 0 else 1 end))::int as bad_spells
+			from dugout_game_coach h where h.game_id = ${gameId}`,
+	);
+	check(
+		c !== undefined &&
+			c.employed === clubs &&
+			c.distinct_clubs === clubs &&
+			c.bad_spells === 0,
+		`every club has exactly one coach: ${c?.distinct_clubs ?? "?"} clubs with ${c?.employed ?? "?"} coaches of ${clubs} clubs (${c?.coaches ?? "?"} coaches in the game), ${c?.bad_spells ?? "?"} without exactly one open spell at their club`,
+	);
 	const [ranks] = await db.execute<{
 		seats: number;
 		distinct_ranks: number;
@@ -899,11 +954,13 @@ async function checkRanks(
 			from dugout_game_coach where game_id = ${gameId}`,
 	);
 	check(
-		ranks?.seats === expected &&
+		ranks !== undefined &&
+			ranks.seats === c?.coaches &&
+			ranks.seats >= clubs &&
 			ranks.distinct_ranks === ranks.seats &&
 			ranks.min_rank === 1 &&
 			ranks.max_rank === ranks.seats,
-		`ranks 1..${expected}: ${ranks?.distinct_ranks ?? 0} distinct of ${ranks?.seats ?? 0} seats, ${ranks?.min_rank ?? "-"}..${ranks?.max_rank ?? "-"}`,
+		`ranks 1..${ranks?.seats ?? "?"}: ${ranks?.distinct_ranks ?? 0} distinct of ${ranks?.seats ?? 0} coaches, ${ranks?.min_rank ?? "-"}..${ranks?.max_rank ?? "-"}`,
 	);
 }
 
@@ -931,11 +988,12 @@ async function checkEvaluation(
 		goal_delta: number;
 		move_delta: number;
 	}>(
-		sql`select h.club_id, s.league_api_id, s.goal, s.extra_goal, s.final_place, s.outcome,
+		// Rows of a club the coach left during the season are never evaluated.
+		sql`select s.club_id, s.league_api_id, s.goal, s.extra_goal, s.final_place, s.outcome,
 				s.move, s.goal_delta, s.move_delta
 			from dugout_game_coach_season s
-			join dugout_game_coach h on h.id = s.coach_id and h.game_id = s.game_id
-			where s.game_id = ${gameId} and s.season_no = ${seasonNo}`,
+			where s.game_id = ${gameId} and s.season_no = ${seasonNo}
+				and s.left_position is null`,
 	);
 	const open = rows.filter(
 		(r) => r.outcome === null || r.final_place === null,
@@ -1228,7 +1286,7 @@ async function checkCoachOffsets(
 				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 				where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'league'
 			), ledger as (
-				select m.fixture_id, m.coach_id, m.step, m.expected::float8 as expected,
+				select m.fixture_id, m.coach_id, m.club_id, m.step, m.expected::float8 as expected,
 					m.score::float8 as score,
 					greatest(0, st.p0 + coalesce(sum(m.delta) over (
 						partition by m.coach_id order by m.step
@@ -1237,22 +1295,23 @@ async function checkCoachOffsets(
 				join start st on st.coach_id = m.coach_id
 				where m.game_id = ${gameId} and m.season_no = ${seasonNo}
 			), result as (
-				select a.coach_id,
+				-- Per club: the league rows played for it, by whichever coach.
+				select a.club_id,
 					sum(a.score - (a.expected - ${rs}::float8 / (1 + power(10::float8,
 						-(a.before - o.before) / (${scale}::float8 * ${weight}))))
 						/ (1 - ${rs}::float8)) as r
 				from ledger a
 				join ledger o on o.fixture_id = a.fixture_id and o.coach_id <> a.coach_id
-				join start st on st.coach_id = a.coach_id
-				join league l on l.club_id = st.club_id
+				join league l on l.club_id = a.club_id
 				where a.step = any(${leaguePositions}::int[])
-				group by a.coach_id
+				group by a.club_id
 			), seat as (
-				select st.coach_id, st.club_id, st.is_human, st.p0, l.league,
+				-- Every club of a league with its current coach.
+				select st.coach_id, l.club_id, st.is_human, st.p0, l.league,
 					coalesce(r.r, 0)::float8 as r
-				from start st
-				join league l on l.club_id = st.club_id
-				left join result r on r.coach_id = st.coach_id
+				from league l
+				join start st on st.club_id = l.club_id
+				left join result r on r.club_id = l.club_id
 			), ranked as (
 				select seat.*,
 					rank() over (partition by league order by r)::float8
@@ -1728,10 +1787,12 @@ async function worldCounts(db: DbOrTx, gameId: number): Promise<string> {
 
 /**
  * The coach dashboard of the human coach and three AI coaches of different tiers against the
- * tables: points and rank = loadRanking, matches = the club's results, top players with >= 10 rated
- * appearances in order, title / promotion / board goal achievements = the coach's season rows,
- * leagueCup achievements = the cup finals won by his club (the cup winner's coach is always one of
- * the coaches checked); and best_rank set and <= rank for every coach. Returns the slowest loadCoachDashboard in ms.
+ * tables: points and rank = loadRanking, matches = the coach's ledger rows with a result (and, for a
+ * coach who never changed clubs, = the club's results), top players with >= 10 rated appearances
+ * in order, title / promotion / board goal achievements = the coach's season rows, leagueCup
+ * achievements = the cup finals in which he led the winner (the cup winner's coach is always one
+ * of the coaches checked); and best_rank set and <= rank for every coach. Returns the slowest
+ * loadCoachDashboard in ms.
  */
 async function checkDashboards(
 	db: Db,
@@ -1753,7 +1814,7 @@ async function checkDashboards(
 		bad?.n === 0,
 		`${label}: best_rank set and <= rank for every coach: ${bad?.n ?? "?"} wrong`,
 	);
-	const ai = ranking.rows.filter((r) => !r.isHuman);
+	const ai = ranking.rows.filter((r) => !r.isHuman).filter(employed);
 	const tiers = [...new Set(ai.map((r) => r.tier))].sort((a, b) => a - b);
 	const picked = [
 		tiers[0],
@@ -1774,7 +1835,7 @@ async function checkDashboards(
 		...new Set([
 			...ranking.rows.filter((r) => r.isHuman),
 			...picked,
-			...ranking.rows.filter((r) => cupWinners.has(r.clubId)),
+			...ranking.rows.filter(employed).filter((r) => cupWinners.has(r.clubId)),
 		]),
 	];
 	let maxMs = 0;
@@ -1797,15 +1858,30 @@ async function checkDashboards(
 				d.status.league?.tier === row.tier,
 			`${who}: points ${d.ranking.points.toFixed(1)} and rank equal the ranking (${row.points.toFixed(1)}, ${row.rank})`,
 		);
-		const [results] = await db.execute<{ n: number }>(
-			sql`select count(*)::int as n from dugout_game_result r
-				join dugout_fixture f on f.id = r.fixture_id
-				where r.game_id = ${gameId}
-					and (f.home_club_id = ${row.clubId} or f.away_club_id = ${row.clubId})`,
+		const [results] = await db.execute<{
+			ledger: number;
+			club: number | null;
+			spells: number;
+		}>(
+			sql`select
+					(select count(*) from dugout_game_coach_match m
+						join dugout_game_result r on r.game_id = m.game_id
+							and r.season_no = m.season_no and r.fixture_id = m.fixture_id
+						where m.game_id = ${gameId} and m.coach_id = ${row.coachId})::int as ledger,
+					(select count(*) from dugout_game_result r
+						join dugout_fixture f on f.id = r.fixture_id
+						where r.game_id = ${gameId}
+							and (f.home_club_id = ${row.clubId ?? -1}
+								or f.away_club_id = ${row.clubId ?? -1}))::int as club,
+					(select count(*) from dugout_game_coach_spell
+						where game_id = ${gameId} and coach_id = ${row.coachId})::int as spells`,
 		);
+		// A coach who never changed clubs: his matches are also all the club's results.
+		const oneSpell = results?.spells === 1;
 		check(
-			d.matchCount === results?.n,
-			`${who}: ${d.matchCount} matches = ${results?.n ?? "?"} results of the club`,
+			d.matchCount === results?.ledger &&
+				(!oneSpell || d.matchCount === results.club),
+			`${who}: ${d.matchCount} matches = ${results?.ledger ?? "?"} ledger rows of the coach with a result${oneSpell ? ` = ${results?.club ?? "?"} results of his only club` : ` (${results?.spells ?? "?"} spells)`}`,
 		);
 		const top = d.topPlayers;
 		check(
@@ -1847,14 +1923,26 @@ async function checkDashboards(
 			got("boardGoal"),
 			seasonsOf((r) => r.outcome === "met" || r.outcome === "exceeded"),
 		);
-		const cupSeasons = cupFinals
-			.filter((f) => cupFinalWinner(f) === row.clubId)
-			.map((f) => f.seasonNo);
+		// The finals in which the coach's ledger row is for the winning club.
+		const finalRows = await db.execute<{ fixture_id: number; club_id: number }>(
+			sql`select fixture_id, club_id from dugout_game_coach_match
+				where game_id = ${gameId} and coach_id = ${row.coachId}`,
+		);
+		const sideOf = new Map(
+			finalRows.map((m) => [Number(m.fixture_id), Number(m.club_id)]),
+		);
+		const won = cupFinals.filter(
+			(f) =>
+				cupFinalWinner(f) !== null &&
+				sideOf.get(f.fixtureId) === cupFinalWinner(f),
+		);
+		const cupSeasons = won.map((f) => f.seasonNo);
+		const winnerOf = new Map(won.map((f) => [f.seasonNo, cupFinalWinner(f)]));
 		const cup =
 			same(got("leagueCup"), cupSeasons) &&
 			d.achievements
 				.filter((a) => a.id === "leagueCup")
-				.every((a) => a.club?.clubId === row.clubId);
+				.every((a) => a.club?.clubId === winnerOf.get(a.seasonNo));
 		check(
 			title &&
 				promotion &&
@@ -1888,7 +1976,7 @@ async function checkClubDashboards(
 		check(false, `${label}: ranking loaded for the club dashboards`);
 		return 0;
 	}
-	const ai = ranking.rows.filter((r) => !r.isHuman);
+	const ai = ranking.rows.filter((r) => !r.isHuman).filter(employed);
 	const tiers = [...new Set(ai.map((r) => r.tier))].sort((a, b) => a - b);
 	const picked = [
 		tiers[0],
@@ -1898,7 +1986,10 @@ async function checkClubDashboards(
 		const row = ai.find((r) => r.tier === t);
 		return row ? [row] : [];
 	});
-	const chosen = [...ranking.rows.filter((r) => r.isHuman), ...new Set(picked)];
+	const chosen = [
+		...ranking.rows.filter((r) => r.isHuman).filter(employed),
+		...new Set(picked),
+	];
 	const [cur] = await db.execute<{ season_no: number }>(
 		sql`select season_no from dugout_game where id = ${gameId}`,
 	);
@@ -1945,15 +2036,17 @@ async function checkClubDashboards(
 				d.squad.reduce((n, p) => n + p.apps, 0) === sq?.apps,
 			`${who}: squad ${d.squad.length} = ${sq?.n ?? "?"} attribute rows, appearances ${d.squad.reduce((n, p) => n + p.apps, 0)} = ${sq?.apps ?? "?"} player-match rows`,
 		);
-		const [seat] = await db.execute<{ id: number; name: string }>(
+		const seats = await db.execute<{ id: number; name: string }>(
 			sql`select id, name from dugout_game_coach
 				where game_id = ${gameId} and club_id = ${row.clubId}`,
 		);
+		const [seat] = seats;
 		check(
-			seat !== undefined &&
+			seats.length === 1 &&
+				seat !== undefined &&
 				d.header.coach.coachId === seat.id &&
 				d.header.coach.name === seat.name,
-			`${who}: header coach ${d.header.coach.coachId} is the club's seat ${seat?.id ?? "?"}`,
+			`${who}: header coach ${d.header.coach.coachId} is the club's only current coach ${seat?.id ?? "?"} (${seats.length} coaches)`,
 		);
 		const squad = (await loadGameSquads(db, gameId, [row.clubId])).get(
 			row.clubId,
@@ -1989,7 +2082,7 @@ async function checkClubDashboards(
 			final_place: number | null;
 		}>(
 			sql`select season_no, final_place from dugout_game_coach_season
-				where game_id = ${gameId} and coach_id = ${seat?.id ?? 0}`,
+				where game_id = ${gameId} and club_id = ${row.clubId} and left_position is null`,
 		);
 		const bad: string[] = [];
 		for (const s of finished) {
@@ -2049,8 +2142,8 @@ async function checkPlayerDashboards(
 		sql`select season_no from dugout_game where id = ${gameId}`,
 	);
 	const seasonNo = cur?.season_no ?? 1;
-	const human = ranking.rows.find((r) => r.isHuman);
-	const ai = ranking.rows.filter((r) => !r.isHuman);
+	const human = ranking.rows.filter(employed).find((r) => r.isHuman);
+	const ai = ranking.rows.filter((r) => !r.isHuman).filter(employed);
 	const poolTier = Math.max(...ai.map((r) => r.tier));
 	const poolClub = ai.find((r) => r.tier === poolTier);
 	const aiClub = ai.find((r) => r.tier < poolTier) ?? ai[0];
@@ -2699,6 +2792,22 @@ async function main(): Promise<number> {
 				) x`,
 		);
 		check(pairs?.n === 0, `matches with two deltas: ${pairs?.n ?? "?"} wrong`);
+		// The two ledger rows of a match carry the clubs of its two sides.
+		const [sides] = await db.execute<{ n: number }>(
+			sql`select count(*)::int as n from (
+					select m.season_no, m.fixture_id
+					from dugout_game_coach_match m
+					join dugout_fixture f on f.id = m.fixture_id
+					where m.game_id = ${id}
+					group by m.season_no, m.fixture_id, f.home_club_id, f.away_club_id
+					having count(*) filter (where m.club_id = f.home_club_id) <> 1
+						or count(*) filter (where m.club_id = f.away_club_id) <> 1
+				) x`,
+		);
+		check(
+			sides?.n === 0,
+			`ledger rows of a match carry the club of each side: ${sides?.n ?? "?"} wrong`,
+		);
 		const low = 1 - COACH_POINTS.luck;
 		const high = 1 + COACH_POINTS.luck;
 		// A cup match weighs with the higher tier (lower number) of the two clubs' leagues.
@@ -2778,14 +2887,14 @@ async function main(): Promise<number> {
 		const ranking = await db.execute<{
 			rank: number | null;
 			name: string;
-			club_name: string;
+			club_name: string | null;
 			is_human: boolean;
 			points: number;
 			seed_points: number;
 		}>(
 			sql`select h.rank, h.name, c.name as club_name, h.is_human, h.points, h.seed_points
 				from dugout_game_coach h
-				join dugout_club c on c.id = h.club_id
+				left join dugout_club c on c.id = h.club_id
 				where h.game_id = ${id}
 				order by h.rank`,
 		);
@@ -2795,7 +2904,7 @@ async function main(): Promise<number> {
 			`human starts with 0 points: seed_points ${human?.seed_points ?? "?"}`,
 		);
 		const rankLine = (r: (typeof ranking)[number]) =>
-			`${String(r.rank ?? "-").padStart(3)}. ${r.name || "(no name)"} (${r.club_name}): ${Number(r.points).toFixed(1)} pts, start ${Number(r.seed_points).toFixed(1)}`;
+			`${String(r.rank ?? "-").padStart(3)}. ${r.name || "(no name)"} (${r.club_name ?? "no club"}): ${Number(r.points).toFixed(1)} pts, start ${Number(r.seed_points).toFixed(1)}`;
 		console.log("ranking top 5:");
 		for (const r of ranking.slice(0, 5)) console.log(rankLine(r));
 		if (human) {

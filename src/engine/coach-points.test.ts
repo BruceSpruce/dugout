@@ -239,6 +239,20 @@ describe("pointsOfWrite", () => {
 		playoff: false,
 	});
 
+	it("each delta carries the club its coach played for", () => {
+		const out = pointsOfWrite({
+			matches: [m(1, 1, 10, 20, 1, 0)],
+			seats,
+			models,
+			tiers,
+			seed: 5,
+		});
+		expect(out.deltas.map((d) => [d.coachId, d.clubId])).toEqual([
+			[1, 10],
+			[2, 20],
+		]);
+	});
+
 	it("the second step starts from the points after the first", () => {
 		// club 10 plays in steps 1 and 2; its second match must see the points won in the first
 		const matches = [m(2, 2, 10, 30, 0, 0), m(1, 1, 10, 20, 1, 0)];

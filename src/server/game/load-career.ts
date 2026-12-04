@@ -7,7 +7,13 @@ import { inArray, sql } from "drizzle-orm";
 import type { PlayerAttributes } from "~/engine/attributes";
 import type { Db } from "~/import/api-football/load";
 import { AppError, type AppErrorData, appError } from "~/server/app-error";
-import { coach, game, gameCoach, gameCompetition } from "~/server/db/schema";
+import {
+	coach,
+	game,
+	gameCoach,
+	gameCoachSpell,
+	gameCompetition,
+} from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
 import { assignSeasonGoals, squadMinutes } from "./coach-goals";
 import { seedCoachPoints } from "./coach-ranking";
@@ -91,6 +97,7 @@ export async function loadCareer(
 						and (f.home_club_id = h.club_id or f.away_club_id = h.club_id)
 				) as is_human_league
 			from dugout_game g
+			-- The human's current club (null only if he were unemployed: no career view then).
 			left join dugout_game_coach h on h.game_id = g.id and h.is_human
 			join dugout_game_competition gc on gc.game_id = g.id and gc.season_no = g.season_no
 			join dugout_competition_season cs on cs.id = gc.competition_season_id
@@ -189,6 +196,7 @@ export async function loadCareerList(db: DbOrTx): Promise<CareerListItem[]> {
 		sql`select g.id as game_id, h.name as coach_name, c.name as club_name, l.name as league_name,
 				l.league_api_id, l.total_rounds, g.season_no, g.current_round, g.created_at
 			from dugout_game g
+			-- The human's current club (he never changes clubs yet).
 			join dugout_game_coach h on h.game_id = g.id and h.is_human
 			join dugout_club c on c.id = h.club_id
 			left join lateral (
@@ -336,9 +344,26 @@ export async function createCareer(
 					competitionSeasonId: c.competitionSeasonId,
 				})),
 			);
-			await tx
+			const coaches = await tx
 				.insert(gameCoach)
-				.values(seats.map((s) => ({ gameId: created.id, ...s })));
+				.values(seats.map((s) => ({ gameId: created.id, ...s })))
+				.returning({ id: gameCoach.id, clubId: gameCoach.clubId });
+			// Every coach starts a spell at his club with the career.
+			await tx.insert(gameCoachSpell).values(
+				coaches.flatMap((h) =>
+					h.clubId === null
+						? []
+						: [
+								{
+									gameId: created.id,
+									coachId: h.id,
+									clubId: h.clubId,
+									fromSeason: 1,
+									fromPosition: 1,
+								},
+							],
+				),
+			);
 			// The world's attributes, stored once. Every club of the world keeps >= 11 players after
 			// the world's player assignment, or the career would fail at its first start;
 			// worldSquadTooSmall rolls the creation back.

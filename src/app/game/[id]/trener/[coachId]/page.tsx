@@ -124,21 +124,24 @@ export default async function CoachDashboardPage({
 						{status.isHuman ? t("human") : t("ai")}
 					</span>
 				</div>
-				<p className="mt-2 flex items-center gap-2 font-semibold">
-					<ClubBadge
-						clubId={status.club.id}
-						code={status.club.code}
-						logoUrl={status.club.logoUrl}
-						name={status.club.name}
-						size={28}
-					/>
-					<Link
-						className="hover:underline"
-						href={`/game/${id}/klub/${status.club.id}`}
-					>
-						{status.club.name}
-					</Link>
-				</p>
+				{/* An unemployed coach has no club line (labelled in the coach-market UI phase). */}
+				{status.club ? (
+					<p className="mt-2 flex items-center gap-2 font-semibold">
+						<ClubBadge
+							clubId={status.club.id}
+							code={status.club.code}
+							logoUrl={status.club.logoUrl}
+							name={status.club.name}
+							size={28}
+						/>
+						<Link
+							className="hover:underline"
+							href={`/game/${id}/klub/${status.club.id}`}
+						>
+							{status.club.name}
+						</Link>
+					</p>
+				) : null}
 				{status.league ? (
 					<p className="text-green-100">
 						{t("leagueLine", {

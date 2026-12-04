@@ -57,6 +57,7 @@ export async function seedCoachPoints(
 		club_name: string;
 		source_key: string | null;
 	}>(
+		// Current club: at career creation every coach holds one (nobody is unemployed yet).
 		sql`select h.id as coach_id, h.club_id, h.is_human, c.name as club_name, c.source_key
 			from dugout_game_coach h
 			join dugout_club c on c.id = h.club_id
@@ -107,7 +108,9 @@ export async function seedCoachPoints(
 }
 
 /**
- * Every seat of a game with its points, its club's league competition and tier in `seasonNo`, the
+ * Every employed coach of a game (the current coach of each club: the inner join on the club
+ * leaves the unemployed out on purpose, they play no matches) with his points, his club's league
+ * competition and tier in `seasonNo`, the
  * play-off competition of that league (null before it exists), the season's League Cup (null
  * before round 1 is drawn), and whether the game has its start points.
  */
@@ -212,12 +215,12 @@ export async function loadRanking(
 			)
 			select h.id as coach_id, h.name, h.is_human, h.club_id, c.name as club_name, c.code,
 				c.logo_url, h.points, h.rank, h.prev_rank, w.tier,
-				coalesce(s.season_points, 0) + coalesce(b.goal_delta + b.move_delta + b.cup_delta, 0)
-					as season_points,
+				coalesce(s.season_points, 0) + coalesce(b.delta, 0) as season_points,
 				l.delta as last_delta, l.expected as last_expected
 			from g
 			join dugout_game_coach h on h.game_id = g.id
-			join dugout_club c on c.id = h.club_id
+			-- The current club: null for an unemployed coach (no club, no tier).
+			left join dugout_club c on c.id = h.club_id
 			left join (
 				select distinct f.home_club_id as club_id, gc.tier
 				from g
@@ -231,9 +234,13 @@ export async function loadRanking(
 				join dugout_game_coach_match m on m.game_id = g.id and m.season_no = g.season_no
 				group by m.coach_id
 			) s on s.coach_id = h.id
-			-- At most one row per seat (the primary key): zero until the season is evaluated.
-			left join dugout_game_coach_season b
-				on b.game_id = g.id and b.season_no = g.season_no and b.coach_id = h.id
+			-- One row per club the coach led in the season: zero until the season is evaluated.
+			left join (
+				select b.coach_id, sum(b.goal_delta + b.move_delta + b.cup_delta) as delta
+				from g
+				join dugout_game_coach_season b on b.game_id = g.id and b.season_no = g.season_no
+				group by b.coach_id
+			) b on b.coach_id = h.id
 			-- One index probe per seat: the cost stays flat as the ledger grows with the seasons.
 			left join lateral (
 				select delta, expected
@@ -278,10 +285,10 @@ async function loadPointSums(
 /**
  * The coach points of a step write, inside its transaction (after writeRoundFinish): start points
  * when the game has none, the deltas of every match of the write (pointsOfWrite) appended to the
- * ledger (on conflict do nothing), at the write that ends the season the goal evaluation and its
- * bonuses (cut against the points after those matches), at the write that leaves the cup final the
- * winner's trophy bonus (awardCupBonus), then prev_rank = rank, points =
- * loadPointSums and the new rank of every seat, once for the matches and the bonuses. Models come
+ * ledger with the club each coach led (on conflict do nothing), at the write that ends the season
+ * the goal evaluation and its bonuses (cut against the points after those matches), at the write
+ * that leaves the cup final the winner's trophy bonus (awardCupBonus), then rerankCoaches (every
+ * coach of the game, the unemployed too), once for the matches and the bonuses. Models come
  * from the row; a competition without one (older rows) is read from its version. Any error rolls
  * the whole step write back.
  */
@@ -343,13 +350,45 @@ export async function applyCoachPoints(
 	// keep the ranks and rank changes.
 	if (inserted === 0 && awarded === 0 && evaluated === 0) return;
 
-	// Summed from the tables, not incremented: a repeated write cannot count anything twice.
+	await rerankCoaches(tx, gameId, seasonNo);
+}
+
+/**
+ * Points and ranks of every coach of a game, employed or not (an unemployed coach keeps his frozen
+ * points and is ranked after the employed ones of equal points): prev_rank = rank, points =
+ * loadPointSums (summed from the tables, not incremented: a repeated write cannot count anything
+ * twice), the new rank (rankCoaches with the tier of the current club's league in `seasonNo`) and
+ * best_rank. Used by the step write and the coach windows.
+ */
+export async function rerankCoaches(
+	tx: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+): Promise<void> {
+	const coaches = await tx.execute<{
+		coach_id: number;
+		tier: number | null;
+		club_name: string | null;
+	}>(
+		sql`select h.id as coach_id, w.tier, c.name as club_name
+			from dugout_game_coach h
+			left join dugout_club c on c.id = h.club_id
+			left join (
+				select distinct f.home_club_id as club_id, gc.tier
+				from dugout_game_competition gc
+				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+				where gc.game_id = ${gameId} and gc.season_no = ${seasonNo}
+					and gc.stage = 'league'
+			) w on w.club_id = h.club_id
+			where h.game_id = ${gameId}`,
+	);
 	const pointsOf = await loadPointSums(tx, gameId);
-	const rows = seats.map((s) => ({
+	const rows = coaches.map((s) => ({
 		coachId: s.coach_id,
 		points: pointsOf.get(s.coach_id) ?? 0,
-		tier: s.tier ?? POOL_TIER,
-		clubName: s.club_name,
+		// An unemployed coach sorts after every tier at equal points.
+		tier: s.club_name === null ? POOL_TIER + 1 : (s.tier ?? POOL_TIER),
+		clubName: s.club_name ?? "",
 	}));
 	if (rows.length === 0) return;
 	const ranks = rankCoaches(rows);

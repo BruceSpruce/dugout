@@ -97,7 +97,8 @@ export type CoachSeat = {
 };
 
 /**
- * One coaching seat per club of the world (duplicates ignored, input order kept): AI seats take
+ * The coaches of a new career, one per club of the world (duplicates ignored, input order kept),
+ * each at his club from the start (createCareer opens their spells): AI seats take
  * the name and formation of the club's global coach (no coach = DEFAULT_TACTIC formation, empty
  * name); the human's club gets the human seat with `humanName` and its former AI coach's
  * formation as the starting one. Throws when the human's club is not in `clubIds`.

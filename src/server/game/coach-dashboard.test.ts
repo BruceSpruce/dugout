@@ -9,6 +9,7 @@ import {
 	biggestWin,
 	type ClubMatchRow,
 	type CoachRow,
+	coachCupWins,
 	cupWinsOf,
 	type LedgerRow,
 	longestRuns,
@@ -28,6 +29,7 @@ const match = (
 	over: Partial<ClubMatchRow> = {},
 ): ClubMatchRow => ({
 	seasonNo,
+	clubId: 3,
 	step,
 	fixtureId: ++fx,
 	goalsFor,
@@ -43,6 +45,8 @@ const season = (
 	over: Partial<SeasonRow> = {},
 ): SeasonRow => ({
 	seasonNo,
+	coachId: 7,
+	coachName: "",
 	leagueApiId: 39,
 	tier: 1,
 	competitionName: "L",
@@ -382,6 +386,54 @@ describe("achievements", () => {
 	});
 });
 
+describe("coachCupWins", () => {
+	it("keeps the finals in which the coach led the winner, whichever club he holds now", () => {
+		const won = cupFinal(1, {
+			homeGoals: 2,
+			awayGoals: 1,
+			extraTime: false,
+			homePens: null,
+			awayPens: null,
+		});
+		const lost = cupFinal(2, {
+			homeGoals: 0,
+			awayGoals: 1,
+			extraTime: false,
+			homePens: null,
+			awayPens: null,
+		});
+		const other = cupFinal(3, {
+			homeGoals: 1,
+			awayGoals: 0,
+			extraTime: false,
+			homePens: null,
+			awayPens: null,
+		});
+		const rows = [
+			// Club 3 (home) won season 1 with him.
+			match(1, 43, 2, 1, { stage: "cup", fixtureId: won.fixtureId }),
+			// He led club 3 (home) in the season-2 final, which club 4 won.
+			match(2, 43, 0, 1, { stage: "cup", fixtureId: lost.fixtureId }),
+		];
+		// Season 3: club 3 won without him (no row of his).
+		expect(coachCupWins([other, lost, won], rows)).toEqual([
+			{ seasonNo: 1, clubId: 3, name: "Club" },
+		]);
+		// Season 2 as the away coach (club 4) is a win.
+		const away = [
+			match(2, 43, 1, 0, {
+				stage: "cup",
+				fixtureId: lost.fixtureId,
+				clubId: 4,
+			}),
+		];
+		expect(coachCupWins([lost], away)).toEqual([
+			{ seasonNo: 2, clubId: 4, name: "Other" },
+		]);
+		expect(coachCupWins([won], [])).toEqual([]);
+	});
+});
+
 describe("cupWinsOf", () => {
 	it("keeps the played finals won by the club, by goals or the shootout, in season order", () => {
 		const finals = [
@@ -502,6 +554,13 @@ describe("assembleCoachDashboard", () => {
 		]);
 	});
 	it("counts cup matches like play-off matches and shows the cup won by the club", () => {
+		const final = cupFinal(1, {
+			homeGoals: 1,
+			awayGoals: 1,
+			extraTime: true,
+			homePens: 4,
+			awayPens: 2,
+		});
 		const d = assembleCoachDashboard({
 			coach: coachRow({ bestRank: null, bestRankSeason: null }),
 			table: null,
@@ -509,20 +568,12 @@ describe("assembleCoachDashboard", () => {
 			matches: [
 				match(1, 2, 1, 0),
 				match(1, 3, 5, 0, { stage: "cup" }),
-				match(1, 43, 1, 1, { stage: "cup" }),
+				match(1, 43, 1, 1, { stage: "cup", fixtureId: final.fixtureId }),
 			],
 			ledger: [],
 			seasons: [season(1)],
 			players: [],
-			cupFinals: [
-				cupFinal(1, {
-					homeGoals: 1,
-					awayGoals: 1,
-					extraTime: true,
-					homePens: 4,
-					awayPens: 2,
-				}),
-			],
+			cupFinals: [final],
 		});
 		expect(d.matchCount).toBe(3);
 		expect(d.biggestWin?.goalsFor).toBe(5);
@@ -530,6 +581,46 @@ describe("assembleCoachDashboard", () => {
 			{ id: "leagueCup", seasonNo: 1, club: { clubId: 3, name: "Club" } },
 		]);
 	});
+	it("an unemployed coach: no club, no league, his record and cups from his former club", () => {
+		const final = cupFinal(1, {
+			homeGoals: 2,
+			awayGoals: 0,
+			extraTime: false,
+			homePens: null,
+			awayPens: null,
+		});
+		const d = assembleCoachDashboard({
+			coach: coachRow({
+				clubId: null,
+				clubName: null,
+				league: null,
+				bestRank: null,
+				bestRankSeason: null,
+			}),
+			table: null,
+			goal: null,
+			matches: [
+				match(1, 2, 4, 0),
+				match(1, 43, 2, 0, { stage: "cup", fixtureId: final.fixtureId }),
+			],
+			ledger: [ledger({ delta: 3 })],
+			seasons: [season(1, { finalPlace: 5, outcome: "met" })],
+			players: [],
+			cupFinals: [final],
+		});
+		expect(d.status.club).toBeNull();
+		expect(d.status.league).toBeNull();
+		// Without a league the effect is shown at the pool tier, like a club without a league.
+		expect(d.status.coachEffect).not.toBeNaN();
+		expect(d.matchCount).toBe(2);
+		expect(d.biggestWin?.goalsFor).toBe(4);
+		expect(d.bestPointsWin?.delta).toBe(3);
+		expect(d.achievements.map((a) => a.id)).toEqual(["leagueCup", "boardGoal"]);
+		expect(d.achievements[0]).toMatchObject({
+			club: { clubId: 3, name: "Club" },
+		});
+	});
+
 	it("empty data and a career without start points", () => {
 		const d = assembleCoachDashboard({
 			coach: coachRow({

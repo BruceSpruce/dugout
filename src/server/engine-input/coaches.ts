@@ -36,13 +36,17 @@ export async function loadCoachTactics(
 	return new Map(rows.map((r) => [r.club_id, coachTactic(r.formation)]));
 }
 
-/** Tactic per club id from the coaching seats of a game (dugout_game_coach), human seat included. */
+/**
+ * Tactic per club id from the current coaches of a game (dugout_game_coach), the human included;
+ * an unemployed coach has no club and no tactic (the formation follows the coach to a new club).
+ */
 export async function loadGameCoachTactics(
 	db: Db,
 	gameId: number,
 ): Promise<Map<number, Tactic>> {
 	const rows = await db.execute<{ club_id: number; formation: string }>(
-		sql`select club_id, formation from dugout_game_coach where game_id = ${gameId}`,
+		sql`select club_id, formation from dugout_game_coach
+			where game_id = ${gameId} and club_id is not null`,
 	);
 	return new Map(rows.map((r) => [r.club_id, coachTactic(r.formation)]));
 }

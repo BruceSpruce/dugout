@@ -19,6 +19,8 @@ import { POOL_TIER } from "./world";
 /** A match of the coach's club with a result in the game (league, play-off or League Cup). */
 export type ClubMatchRow = {
 	seasonNo: number;
+	/** The club of the row's side (the club the coach led in the match). */
+	clubId: number;
 	/** Position of the match in the season (game_coach_match.step, CALENDAR). */
 	step: number;
 	fixtureId: number;
@@ -44,9 +46,12 @@ export type LedgerRow = {
 	opponentName: string;
 };
 
-/** A season of the coach (game_coach_season) with the tier of his league. */
+/** A season row (game_coach_season) of a coach at a club, with the tier of its league. */
 export type SeasonRow = {
 	seasonNo: number;
+	/** The coach of the row and his name (empty = unnamed). */
+	coachId: number;
+	coachName: string;
 	leagueApiId: number;
 	/** 1 = top flight; pool groups carry POOL_TIER. */
 	tier: number;
@@ -172,20 +177,21 @@ export async function loadTableStanding(
 }
 
 /**
- * The matches of the coach's club with a result in the game (league, play-offs and League Cup,
- * every season)
- * and the coach's ledger rows of the same matches, in one query. Scores are the game's results
- * (not the fixtures' real-world goals); the step comes only from the coach's ledger.
+ * Matches with a result in the game (league, play-offs and League Cup, every season) and their
+ * ledger rows, in one query: those of a coach (`coachId`: every club he led, the side = the row's
+ * club) or those of a club (`clubId`: by whichever coach). Scores are the game's results (not the
+ * fixtures' real-world goals); the step comes from the ledger.
  */
 export async function loadMatches(
 	db: Db,
 	gameId: number,
-	seat: { clubId: number; coachId: number },
+	by: { coachId: number } | { clubId: number },
 ): Promise<{ matches: ClubMatchRow[]; ledger: LedgerRow[] }> {
 	const rows = await db.execute<{
 		season_no: number;
 		step: number;
 		fixture_id: number;
+		club_id: number;
 		goals_for: number;
 		goals_against: number;
 		opponent_id: number;
@@ -195,27 +201,28 @@ export async function loadMatches(
 		score: number;
 		delta: number;
 	}>(
-		sql`select r.season_no, m.step, f.id as fixture_id,
-				case when f.home_club_id = ${seat.clubId} then r.home_goals else r.away_goals end
+		sql`select m.season_no, m.step, f.id as fixture_id, m.club_id,
+				case when f.home_club_id = m.club_id then r.home_goals else r.away_goals end
 					as goals_for,
-				case when f.home_club_id = ${seat.clubId} then r.away_goals else r.home_goals end
+				case when f.home_club_id = m.club_id then r.away_goals else r.home_goals end
 					as goals_against,
 				o.id as opponent_id, o.name as opponent_name, gc.stage,
 				m.expected, m.score, m.delta
-			from dugout_game_competition gc
-			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
-				and (f.home_club_id = ${seat.clubId} or f.away_club_id = ${seat.clubId})
-			join dugout_game_result r on r.game_id = gc.game_id and r.season_no = gc.season_no
-				and r.fixture_id = f.id
-			join dugout_game_coach_match m on m.game_id = r.game_id and m.season_no = r.season_no
-				and m.fixture_id = r.fixture_id and m.coach_id = ${seat.coachId}
+			from dugout_game_coach_match m
+			join dugout_game_result r on r.game_id = m.game_id and r.season_no = m.season_no
+				and r.fixture_id = m.fixture_id
+			join dugout_fixture f on f.id = m.fixture_id
+			join dugout_game_competition gc on gc.game_id = m.game_id
+				and gc.season_no = m.season_no and gc.competition_season_id = f.competition_season_id
 			join dugout_club o
-				on o.id = case when f.home_club_id = ${seat.clubId} then f.away_club_id else f.home_club_id end
-			where gc.game_id = ${gameId}`,
+				on o.id = case when f.home_club_id = m.club_id then f.away_club_id else f.home_club_id end
+			where m.game_id = ${gameId}
+				and ${"coachId" in by ? sql`m.coach_id = ${by.coachId}` : sql`m.club_id = ${by.clubId}`}`,
 	);
 	return {
 		matches: rows.map((r) => ({
 			seasonNo: r.season_no,
+			clubId: r.club_id,
 			step: r.step,
 			fixtureId: r.fixture_id,
 			goalsFor: r.goals_for,
@@ -237,14 +244,20 @@ export async function loadMatches(
 	};
 }
 
-/** The coach's seasons with the game's league competition (name, tier) of each. */
+/**
+ * Season rows with the game's league competition (name, tier) of each: those of a coach
+ * (`coachId`: every club he led, a club he left during a season first) or those of a club
+ * (`clubId`: per season the row of the coach who holds it or ended the season with it).
+ */
 export async function loadSeasons(
 	db: Db,
 	gameId: number,
-	coachId: number,
+	by: { coachId: number } | { clubId: number },
 ): Promise<SeasonRow[]> {
 	const rows = await db.execute<{
 		season_no: number;
+		coach_id: number;
+		coach_name: string;
 		league_api_id: number;
 		tier: number;
 		name: string;
@@ -253,18 +266,26 @@ export async function loadSeasons(
 		move: ClubMove["kind"] | null;
 		goal: string;
 	}>(
-		sql`select s.season_no, s.league_api_id, gc.tier, cs.name, s.final_place, s.outcome, s.move,
-				s.goal
+		sql`select s.season_no, s.coach_id, h.name as coach_name, s.league_api_id, gc.tier, cs.name,
+				s.final_place, s.outcome, s.move, s.goal
 			from dugout_game_coach_season s
+			join dugout_game_coach h on h.id = s.coach_id
 			join dugout_game_competition gc
 				on gc.game_id = s.game_id and gc.season_no = s.season_no and gc.stage = 'league'
 			join dugout_competition_season cs
 				on cs.id = gc.competition_season_id and cs.league_api_id = s.league_api_id
-			where s.game_id = ${gameId} and s.coach_id = ${coachId}
-			order by s.season_no`,
+			where s.game_id = ${gameId}
+				and ${
+					"coachId" in by
+						? sql`s.coach_id = ${by.coachId}`
+						: sql`s.club_id = ${by.clubId} and s.left_position is null`
+				}
+			order by s.season_no, s.left_position nulls last`,
 	);
 	return rows.map((r) => ({
 		seasonNo: r.season_no,
+		coachId: r.coach_id,
+		coachName: r.coach_name,
 		leagueApiId: r.league_api_id,
 		tier: r.tier,
 		competitionName: r.name,

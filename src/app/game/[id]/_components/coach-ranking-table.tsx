@@ -106,20 +106,25 @@ export function CoachRankingTable({
 									</Link>
 								</td>
 								<td className={left}>
-									<span className="flex items-center gap-2">
-										<ClubBadge
-											clubId={r.clubId}
-											code={r.clubCode}
-											logoUrl={r.clubLogoUrl}
-											name={r.clubName}
-										/>
-										<Link
-											className="truncate hover:underline"
-											href={`/game/${gameId}/klub/${r.clubId}`}
-										>
-											{r.clubName}
-										</Link>
-									</span>
+									{/* An unemployed coach has no club (labelled in the coach-market UI phase). */}
+									{r.clubId === null ? (
+										"—"
+									) : (
+										<span className="flex items-center gap-2">
+											<ClubBadge
+												clubId={r.clubId}
+												code={r.clubCode}
+												logoUrl={r.clubLogoUrl}
+												name={r.clubName ?? ""}
+											/>
+											<Link
+												className="truncate hover:underline"
+												href={`/game/${gameId}/klub/${r.clubId}`}
+											>
+												{r.clubName}
+											</Link>
+										</span>
+									)}
 								</td>
 								{tierColumn ? (
 									<td className={`${left} whitespace-nowrap`}>

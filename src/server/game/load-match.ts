@@ -259,6 +259,7 @@ export async function loadStartInput(
 		lineup: saved ?? null,
 		existing: (existing?.status as LiveStatus | undefined) ?? null,
 		tactics: await loadGameCoachTactics(db, gameId),
+		// Employed coaches only (loadSeats): the rating shift of each club's current coach.
 		ratingOffsets: coachOffsetsOf([
 			...(await loadSeats(db, gameId, career.seasonNo)),
 		]),

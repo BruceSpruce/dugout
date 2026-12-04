@@ -13,7 +13,7 @@ import {
 	type PlayerAttributes,
 	type PlayerAttributeValues,
 } from "~/engine/attributes";
-import { seasonSquadResults } from "~/engine/coach-points";
+import { seasonSquadResultsByClub } from "~/engine/coach-points";
 import { deriveSeed } from "~/engine/live-match";
 import {
 	ageAt,
@@ -136,6 +136,8 @@ export function developPlayers(input: DevelopWorldInput): DevelopedPlayer[] {
 export type CoachMatchRow = {
 	fixtureId: number;
 	coachId: number;
+	/** The club the coach led in the match. */
+	clubId: number;
 	step: number;
 	expected: number;
 	score: number;
@@ -145,11 +147,12 @@ export type CoachMatchRow = {
 };
 
 /**
- * Development coach offsets per club id of a season: each seat's season result over the squad
- * part of the expected score (seasonSquadResults from the register rows and the start points),
- * ranked among the seats of the same league (coachDevelopmentOffsets). Undefined in a career
- * without start points (`seeded` false), as the match effect; a seat whose club plays in none of
- * the season's leagues gets no entry (0).
+ * Development coach offsets per club id of a season: each club's season result over the squad
+ * part of the expected score (seasonSquadResultsByClub: the register rows played for that club,
+ * by whichever coach, with each coach's own start points), ranked among the clubs of the same
+ * league (coachDevelopmentOffsets). `seats` = the employed coaches (loadSeats), which name the
+ * clubs and their leagues. Undefined in a career without start points (`seeded` false), as the
+ * match effect; a club that plays in none of the season's leagues gets no entry (0).
  */
 export function developmentCoachOffsets(input: {
 	seats: {
@@ -175,22 +178,20 @@ export function developmentCoachOffsets(input: {
 					},
 				],
 	);
-	const leagueCoaches = new Set(leagueSeats.map((s) => s.coachId));
-	const results = seasonSquadResults({
-		rows: input.rows.filter((r) => leagueCoaches.has(r.coachId)),
+	const leagueClubs = new Set(leagueSeats.map((s) => s.clubId));
+	const rows = input.rows.filter((r) => leagueClubs.has(r.clubId));
+	const results = seasonSquadResultsByClub({
+		rows,
 		startPoints: new Map(
-			leagueSeats.map((s) => [
-				s.coachId,
-				input.startPoints.get(s.coachId) ?? 0,
-			]),
+			rows.map((r) => [r.coachId, input.startPoints.get(r.coachId) ?? 0]),
 		),
-		tiers: new Map(leagueSeats.map((s) => [s.coachId, s.tier])),
+		tiers: new Map(leagueSeats.map((s) => [s.clubId, s.tier])),
 	});
 	return coachDevelopmentOffsets(
 		leagueSeats.map((s) => ({
 			clubId: s.clubId,
 			league: s.league,
-			seasonResult: results.get(s.coachId) ?? 0,
+			seasonResult: results.get(s.clubId) ?? 0,
 		})),
 	);
 }
@@ -235,18 +236,20 @@ export async function loadSeasonCoachMatches(
 	const rows = await db.execute<{
 		fixture_id: number;
 		coach_id: number;
+		club_id: number;
 		step: number;
 		expected: number;
 		score: number;
 		delta: number;
 	}>(
-		sql`select fixture_id, coach_id, step, expected, score, delta
+		sql`select fixture_id, coach_id, club_id, step, expected, score, delta
 			from dugout_game_coach_match
 			where game_id = ${gameId} and season_no = ${seasonNo}`,
 	);
 	return rows.map((r) => ({
 		fixtureId: Number(r.fixture_id),
 		coachId: Number(r.coach_id),
+		clubId: Number(r.club_id),
 		step: Number(r.step),
 		expected: Number(r.expected),
 		score: Number(r.score),
@@ -293,7 +296,8 @@ export async function developWorld(
 			group by player_id`,
 	);
 	const seats = await loadSeats(tx, gameId, seasonNo);
-	const [human] = await tx.execute<{ club_id: number }>(
+	// The human's current club (S-17 never moves him; null only if he were unemployed).
+	const [human] = await tx.execute<{ club_id: number | null }>(
 		sql`select club_id from dugout_game_coach where game_id = ${gameId} and is_human`,
 	);
 	const steps = await loadTrainingSteps(tx, gameId, seasonNo);
@@ -317,7 +321,7 @@ export async function developWorld(
 			rows: await loadSeasonCoachMatches(tx, gameId, seasonNo),
 			startPoints: await loadSeasonStartPoints(tx, gameId, seasonNo),
 		}),
-		humanClubId: human ? Number(human.club_id) : null,
+		humanClubId: human && human.club_id !== null ? Number(human.club_id) : null,
 		humanShares: focusShares(steps),
 	});
 
@@ -439,6 +443,7 @@ export async function loadDevelopment(
 		sql`select d.player_id, p.name, a.position, d.age, d.avg_rating, d.rated_apps,
 				d.overall_before, d.overall_after, d.deltas
 			from dugout_game_player_development d
+			-- The human's current club: the development of his squad.
 			join dugout_game_coach c
 				on c.game_id = d.game_id and c.is_human and c.club_id = d.club_id
 			join dugout_player p on p.id = d.player_id

@@ -471,15 +471,15 @@ export function cupFinalWinner(final: CupFinal): number | null {
 }
 
 /**
- * The trophy bonus of a played cup final: the winner's coach seat and cupBonus of the tier of his
- * club's league in that season (seats as loadSeats reads them). Null before the final is played
- * or when the winner has no seat; throws for a winner's seat without a league tier (the cup is
- * played by the clubs of tiers 1-4 only).
+ * The trophy bonus of a played cup final: the winner club's current coach (seats as loadSeats
+ * reads them: employed coaches only) and cupBonus of the tier of the club's league in that season.
+ * Null before the final is played or when the winner has no coach; throws for a winner without a
+ * league tier (the cup is played by the clubs of tiers 1-4 only).
  */
 export function cupTrophyBonus(
 	final: CupFinal,
 	seats: readonly { coachId: number; clubId: number; tier: number | null }[],
-): { coachId: number; cupDelta: number } | null {
+): { coachId: number; clubId: number; cupDelta: number } | null {
 	const winner = cupFinalWinner(final);
 	if (winner === null) return null;
 	const seat = seats.find((s) => s.clubId === winner);
@@ -487,7 +487,11 @@ export function cupTrophyBonus(
 	if (seat.tier === null) {
 		throw new Error(`cup: winner ${winner} has no league in the season`);
 	}
-	return { coachId: seat.coachId, cupDelta: cupBonus(seat.tier) };
+	return {
+		coachId: seat.coachId,
+		clubId: winner,
+		cupDelta: cupBonus(seat.tier),
+	};
 }
 
 /** The cup finals of a game (every season, or only `seasonNo`), with their results; by season. */
@@ -543,9 +547,9 @@ export async function loadCupFinals(
 
 /**
  * The trophy bonus of season `seasonNo`, in the transaction of the step write that leaves the cup
- * final's position (after its result is written): cup_delta = cupTrophyBonus on the winner coach's
- * season row. Like the goal and move bonuses it lives on that row only (a seat without one gets
- * none). Returns the number of rows changed; 0 on a repeated call (the value is already stored).
+ * final's position (after its result is written): cup_delta = cupTrophyBonus on the season row of
+ * the winner club's current coach with that club. Like the goal and move bonuses it lives on that
+ * row only (a coach without one gets none). Returns the number of rows changed; 0 on a repeated call (the value is already stored).
  */
 export async function awardCupBonus(
 	tx: DbOrTx,
@@ -562,7 +566,7 @@ export async function awardCupBonus(
 	const updated = await tx.execute(
 		sql`update dugout_game_coach_season set cup_delta = ${bonus.cupDelta}::float8
 			where game_id = ${gameId} and season_no = ${seasonNo} and coach_id = ${bonus.coachId}
-				and cup_delta is distinct from ${bonus.cupDelta}::float8
+				and club_id = ${bonus.clubId} and cup_delta is distinct from ${bonus.cupDelta}::float8
 			returning coach_id`,
 	);
 	return updated.length;

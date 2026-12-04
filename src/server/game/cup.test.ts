@@ -194,10 +194,12 @@ describe("cupFinalWinner / cupTrophyBonus (league-cup p4)", () => {
 		// Tier 4: 200 x 0.01 x 3 = 6; tier 1 = cupBonus(1).
 		expect(cupTrophyBonus(won(2, 0), seats)).toEqual({
 			coachId: 1,
+			clubId: 10,
 			cupDelta: 6,
 		});
 		expect(cupTrophyBonus(won(0, 1), seats)).toEqual({
 			coachId: 2,
+			clubId: 20,
 			cupDelta: cupBonus(1),
 		});
 		expect(cupTrophyBonus(final(null), seats)).toBeNull();

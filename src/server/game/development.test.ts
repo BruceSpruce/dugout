@@ -247,10 +247,13 @@ describe("developmentCoachOffsets", () => {
 		coachId: number,
 		squad: number,
 		score: number,
+		clubId = 100 + coachId,
+		step = 1,
 	) => ({
 		fixtureId,
 		coachId,
-		step: 1,
+		clubId,
+		step,
 		expected: 0.8 * squad + 0.1,
 		score,
 		delta: 0,
@@ -278,6 +281,30 @@ describe("developmentCoachOffsets", () => {
 		expect(offsets?.get(103)).toBeCloseTo(0, 12);
 		expect(offsets?.get(104)).toBe(0);
 		expect(offsets?.has(105)).toBe(false);
+	});
+
+	it("counts a club's rows of every coach it had in the season, not the coach's other club", () => {
+		// Coach 6 led club 101 at step 1 and is unemployed now (no seat); coach 1 leads it at
+		// step 2. Coach 2 won at step 1 for club 103, then led club 102 at step 2.
+		const offsets = developmentCoachOffsets({
+			seats: [seat(1, 10), seat(2, 10), seat(3, 10)],
+			rows: [
+				row(1, 6, 0.5, 1, 101, 1),
+				row(1, 2, 0.5, 0, 103, 1),
+				row(2, 1, 0.5, 1, 101, 2),
+				row(2, 2, 0.5, 0, 102, 2),
+			],
+			startPoints: new Map([
+				[1, 0],
+				[2, 0],
+				[3, 0],
+				[6, 0],
+			]),
+		});
+		// Club 101: +0.5 +0.5 = 1; 102: -0.5; 103: -0.5 (coach 2's earlier row) -> 101 first.
+		expect(offsets?.get(101)).toBeCloseTo(1, 12);
+		expect(offsets?.get(102)).toBeLessThan(0);
+		expect(offsets?.get(103)).toBeLessThan(0);
 	});
 
 	it("a career without start points: no map", () => {

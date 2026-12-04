@@ -111,6 +111,7 @@ const match = (
 	stage: "league" | "playoff" | "cup" = "league",
 ): ClubMatchRow => ({
 	seasonNo,
+	clubId: 3,
 	step: 1,
 	fixtureId: ++id,
 	goalsFor,
@@ -125,6 +126,8 @@ const season = (
 	over: Partial<SeasonRow> = {},
 ): SeasonRow => ({
 	seasonNo,
+	coachId: 7,
+	coachName: "Kowal",
 	leagueApiId: 42,
 	tier: 4,
 	competitionName: "League Two",
@@ -134,8 +137,6 @@ const season = (
 	goal: "promotion",
 	...over,
 });
-
-const coach = { coachId: 7, name: "Kowal" };
 
 describe("seasonHistory", () => {
 	it("counts 3 per win and 1 per draw from league matches only", () => {
@@ -150,7 +151,6 @@ describe("seasonHistory", () => {
 				match(1, 1, 1, "cup"),
 				match(2, 1, 0),
 			],
-			coach,
 		);
 		expect(rows).toHaveLength(1);
 		expect(rows[0]?.points).toBe(4);
@@ -158,7 +158,7 @@ describe("seasonHistory", () => {
 	});
 
 	it("leaves the current season without a place, with points so far", () => {
-		const [row] = seasonHistory([season(2)], [match(2, 1, 0)], coach);
+		const [row] = seasonHistory([season(2)], [match(2, 1, 0)]);
 		expect(row?.finalPlace).toBeNull();
 		expect(row?.points).toBe(3);
 		expect(row?.move).toBeNull();
@@ -174,7 +174,6 @@ describe("seasonHistory", () => {
 				season(5, { outcome: null, move: null }),
 			],
 			[],
-			coach,
 		);
 		expect(rows.map((r) => [r.seasonNo, r.move, r.points])).toEqual([
 			[1, "promoted", 0],
@@ -185,8 +184,22 @@ describe("seasonHistory", () => {
 		]);
 	});
 
+	it("names the coach of each season, not the club's current one", () => {
+		const rows = seasonHistory(
+			[
+				season(1, { coachId: 5, coachName: "Nowak", outcome: "met" }),
+				season(2),
+			],
+			[],
+		);
+		expect(rows.map((r) => [r.seasonNo, r.coachId, r.coachName])).toEqual([
+			[1, 5, "Nowak"],
+			[2, 7, "Kowal"],
+		]);
+	});
+
 	it("handles no seasons", () => {
-		expect(seasonHistory([], [], coach)).toEqual([]);
+		expect(seasonHistory([], [])).toEqual([]);
 	});
 });
 

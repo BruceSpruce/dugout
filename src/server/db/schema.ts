@@ -304,8 +304,9 @@ export const gameCompetition = createTable(
 	],
 );
 
-// Coaching seats of a game: one per club of the world, AI or the human (at most one per game).
-// The formation of an AI seat drives its club's tactic; the human's is his starting formation.
+// Coaches of a game: at most one per club of the world (the club's current coach), AI or the
+// human (at most one per game); club_id null = unemployed. Club history is in game_coach_spell.
+// The formation of an AI coach drives his club's tactic; the human's is his starting formation.
 export const gameCoach = createTable(
 	"game_coach",
 	{
@@ -313,9 +314,8 @@ export const gameCoach = createTable(
 		gameId: integer("game_id")
 			.notNull()
 			.references(() => game.id, { onDelete: "cascade" }),
-		clubId: integer("club_id")
-			.notNull()
-			.references(() => club.id),
+		// Current club; null = unemployed.
+		clubId: integer("club_id").references(() => club.id),
 		isHuman: boolean("is_human").notNull().default(false),
 		name: text().notNull(),
 		formation: text().notNull(),
@@ -336,7 +336,9 @@ export const gameCoach = createTable(
 			.defaultNow(),
 	},
 	(t) => [
-		unique("game_coach_game_club_uq").on(t.gameId, t.clubId),
+		uniqueIndex("game_coach_game_club_uq")
+			.on(t.gameId, t.clubId)
+			.where(sql`${t.clubId} is not null`),
 		uniqueIndex("game_coach_one_human_uq")
 			.on(t.gameId)
 			.where(sql`${t.isHuman}`),
@@ -358,6 +360,10 @@ export const gameCoachMatch = createTable(
 		coachId: integer("coach_id")
 			.notNull()
 			.references(() => gameCoach.id, { onDelete: "cascade" }),
+		// The club the coach led in this match (his side of the fixture).
+		clubId: integer("club_id")
+			.notNull()
+			.references(() => club.id),
 		// World step the match was played in.
 		step: integer().notNull(),
 		// Expected result of this coach, 0..1.
@@ -393,6 +399,13 @@ export const gameCoachSeason = createTable(
 		coachId: integer("coach_id")
 			.notNull()
 			.references(() => gameCoach.id, { onDelete: "cascade" }),
+		// The club of this row: one row per coach and club in a season.
+		clubId: integer("club_id")
+			.notNull()
+			.references(() => club.id),
+		// Position at which the coach left the club during the season (null = still there or the
+		// season ended with him); such a row is never evaluated and gets no bonus.
+		leftPosition: integer("left_position"),
 		// League of the club in the season.
 		leagueApiId: integer("league_api_id").notNull(),
 		expectedPlace: integer("expected_place").notNull(),
@@ -410,7 +423,7 @@ export const gameCoachSeason = createTable(
 		cupDelta: doublePrecision("cup_delta").notNull().default(0),
 	},
 	(t) => [
-		primaryKey({ columns: [t.gameId, t.seasonNo, t.coachId] }),
+		primaryKey({ columns: [t.gameId, t.seasonNo, t.coachId, t.clubId] }),
 		index("game_coach_season_coach_idx").on(t.coachId),
 		check(
 			"game_coach_season_outcome_ck",
@@ -419,6 +432,39 @@ export const gameCoachSeason = createTable(
 		check(
 			"game_coach_season_move_ck",
 			sql`${t.move} in ('promoted', 'playoff', 'relegated')`,
+		),
+	],
+);
+
+// A coach's spell at a club: opened when he takes the club (career start, hire), closed when he
+// leaves it (to_* set, end_reason). Positions are CALENDAR positions of the season.
+export const gameCoachSpell = createTable(
+	"game_coach_spell",
+	{
+		gameId: integer("game_id")
+			.notNull()
+			.references(() => game.id, { onDelete: "cascade" }),
+		coachId: integer("coach_id")
+			.notNull()
+			.references(() => gameCoach.id, { onDelete: "cascade" }),
+		clubId: integer("club_id")
+			.notNull()
+			.references(() => club.id),
+		fromSeason: integer("from_season").notNull(),
+		fromPosition: integer("from_position").notNull(),
+		// Null while the spell is open.
+		toSeason: integer("to_season"),
+		toPosition: integer("to_position"),
+		endReason: text("end_reason").$type<"sacked" | "poached">(),
+	},
+	(t) => [
+		primaryKey({
+			columns: [t.gameId, t.coachId, t.fromSeason, t.fromPosition],
+		}),
+		index("game_coach_spell_game_club_idx").on(t.gameId, t.clubId),
+		check(
+			"game_coach_spell_end_reason_ck",
+			sql`${t.endReason} in ('sacked', 'poached')`,
 		),
 	],
 );

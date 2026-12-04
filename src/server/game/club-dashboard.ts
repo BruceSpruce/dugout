@@ -124,7 +124,7 @@ export type ClubSeasonRow = {
 	/** 3 per win, 1 per draw from the club's league matches of the season (so far in the current). */
 	points: number;
 	move: SeasonMove;
-	/** Name of the club's coach seat (empty = unnamed). */
+	/** The coach who holds the club in the season or ended it with the club (empty name = unnamed). */
 	coachName: string;
 	coachId: number;
 };
@@ -133,7 +133,6 @@ export type ClubSeasonRow = {
 export function seasonHistory(
 	seasons: SeasonRow[],
 	matches: ClubMatchRow[],
-	coach: { coachId: number; name: string },
 ): ClubSeasonRow[] {
 	const points = new Map<number, number>();
 	for (const m of matches) {
@@ -152,8 +151,8 @@ export function seasonHistory(
 			finalPlace: s.finalPlace,
 			points: points.get(s.seasonNo) ?? 0,
 			move: s.outcome === null ? null : (s.move ?? "stayed"),
-			coachName: coach.name,
-			coachId: coach.coachId,
+			coachName: s.coachName,
+			coachId: s.coachId,
 		}));
 }
 
@@ -337,11 +336,15 @@ export function assembleClubDashboard(rows: ClubDashboardRows): ClubDashboard {
 		fixtures: clubFixtures(rows.fixtures),
 		squad: squadRows(rows.squad),
 		leaders: clubLeaders(rows.squad),
-		seasons: seasonHistory(rows.seasons, rows.matches, club.coach),
+		seasons: seasonHistory(rows.seasons, rows.matches),
 	};
 }
 
-/** The club's seat, its club and the game's season; null when the club has no seat in that game. */
+/**
+ * The club, its current coach and the game's season; null when the club has no coach in that game
+ * (a "current club" read: the inner join on h.club_id finds the club's coach now, never a former
+ * or unemployed one).
+ */
 async function loadClubRow(
 	db: Db,
 	gameId: number,
@@ -555,11 +558,8 @@ export async function loadClubDashboard(
 			loadClubFixtures(db, gameId, club, leagueClubs),
 			loadSquad(db, gameId, club.clubId, club.seasonNo),
 			loadStrengths(db, gameId, strengthIds),
-			loadMatches(db, gameId, {
-				clubId: club.clubId,
-				coachId: club.coach.coachId,
-			}),
-			loadSeasons(db, gameId, club.coach.coachId),
+			loadMatches(db, gameId, { clubId: club.clubId }),
+			loadSeasons(db, gameId, { clubId: club.clubId }),
 		]);
 	return assembleClubDashboard({
 		club,

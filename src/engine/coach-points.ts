@@ -120,32 +120,70 @@ export function squadExpected(input: {
  * when he has a start-points entry.
  */
 export function seasonSquadResults(input: {
-	rows: {
-		fixtureId: number;
-		coachId: number;
-		step: number;
-		expected: number;
-		score: number;
-		delta: number;
-		/** A league match (counted); false = play-off or cup match. */
-		league: boolean;
-	}[];
+	rows: SquadResultRow[];
 	startPoints: Map<number, number>;
 	tiers: Map<number, number>;
 }): Map<number, number> {
+	return squadResults(
+		input.rows,
+		input.startPoints,
+		[...input.startPoints.keys()],
+		(r) => r.coachId,
+		(r) => input.tiers.get(r.coachId),
+	);
+}
+
+/**
+ * seasonSquadResults per club instead of per coach: each league row counts for the club it was
+ * played for (`clubId`), so a club that changed coaches in the season sums the rows of all of
+ * them, and the points before a step are still each coach's own. `tiers` = tier of the club's
+ * league by club id (the clubs listed get 0 without league rows); `startPoints` per coach.
+ */
+export function seasonSquadResultsByClub(input: {
+	rows: (SquadResultRow & { clubId: number })[];
+	startPoints: Map<number, number>;
+	tiers: Map<number, number>;
+}): Map<number, number> {
+	return squadResults(
+		input.rows,
+		input.startPoints,
+		[...input.tiers.keys()],
+		(r) => r.clubId,
+		(r) => input.tiers.get(r.clubId),
+	);
+}
+
+type SquadResultRow = {
+	fixtureId: number;
+	coachId: number;
+	step: number;
+	expected: number;
+	score: number;
+	delta: number;
+	/** A league match (counted); false = play-off or cup match. */
+	league: boolean;
+};
+
+function squadResults<R extends SquadResultRow>(
+	allRows: R[],
+	startPoints: Map<number, number>,
+	keys: number[],
+	keyOf: (r: R) => number,
+	tierOf: (r: R) => number | undefined,
+): Map<number, number> {
 	const results = new Map<number, number>();
-	for (const coachId of input.startPoints.keys()) results.set(coachId, 0);
-	const points = new Map(input.startPoints);
+	for (const key of keys) results.set(key, 0);
+	const points = new Map(startPoints);
 	const pointsOf = (coachId: number) => Math.max(0, points.get(coachId) ?? 0);
-	const byStep = new Map<number, typeof input.rows>();
-	for (const r of input.rows) {
+	const byStep = new Map<number, R[]>();
+	for (const r of allRows) {
 		const list = byStep.get(r.step) ?? [];
 		list.push(r);
 		byStep.set(r.step, list);
 	}
 	for (const step of [...byStep.keys()].sort((a, b) => a - b)) {
 		const rows = byStep.get(step) ?? [];
-		const byFixture = new Map<number, typeof rows>();
+		const byFixture = new Map<number, R[]>();
 		for (const r of rows) {
 			const list = byFixture.get(r.fixtureId) ?? [];
 			list.push(r);
@@ -157,7 +195,7 @@ export function seasonSquadResults(input: {
 				.get(r.fixtureId)
 				?.find((o) => o.coachId !== r.coachId);
 			if (!opponent) continue;
-			const tier = input.tiers.get(r.coachId);
+			const tier = tierOf(r);
 			if (tier === undefined) {
 				throw new Error(`coach-points: no tier for coach ${r.coachId}`);
 			}
@@ -167,7 +205,8 @@ export function seasonSquadResults(input: {
 				opponentPoints: pointsOf(opponent.coachId),
 				tier,
 			});
-			results.set(r.coachId, (results.get(r.coachId) ?? 0) + (r.score - squad));
+			const key = keyOf(r);
+			results.set(key, (results.get(key) ?? 0) + (r.score - squad));
 		}
 		for (const r of rows) {
 			points.set(r.coachId, (points.get(r.coachId) ?? 0) + r.delta);
@@ -306,6 +345,8 @@ export type PointsMatch = {
 export type PointsDelta = {
 	fixtureId: number;
 	coachId: number;
+	/** The club the coach led in the match (his side of the fixture). */
+	clubId: number;
 	step: number;
 	/** Expected result of this coach (the away coach: 1 - home's). */
 	expected: number;
@@ -382,6 +423,7 @@ export function pointsOfWrite(input: {
 				{
 					fixtureId: m.fixtureId,
 					coachId: home.coachId,
+					clubId: m.homeClubId,
 					step,
 					expected,
 					score,
@@ -390,6 +432,7 @@ export function pointsOfWrite(input: {
 				{
 					fixtureId: m.fixtureId,
 					coachId: away.coachId,
+					clubId: m.awayClubId,
 					step,
 					expected: 1 - expected,
 					score: 1 - score,

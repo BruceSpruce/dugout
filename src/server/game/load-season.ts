@@ -50,6 +50,7 @@ export async function loadHumanLeagues(
 		sql`select distinct on (gc.season_no) gc.season_no, gc.competition_season_id, cs.league_api_id
 			from dugout_game_competition gc
 			join dugout_competition_season cs on cs.id = gc.competition_season_id
+			-- The human's current club: he never changes clubs (no offers or sacking for him yet).
 			join dugout_game_coach h on h.game_id = gc.game_id and h.is_human
 			where gc.game_id = ${gameId} and gc.stage = 'league'
 				and (${seasonNo ?? null}::int is null or gc.season_no = ${seasonNo ?? null}::int)

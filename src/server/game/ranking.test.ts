@@ -257,6 +257,31 @@ describe("rankingOf / rankingSummary", () => {
 		});
 	});
 
+	it("keeps an unemployed coach: no club, pool tier, his frozen points and rank", () => {
+		const ranking = rankingOf([
+			seat(1),
+			seat(2, {
+				club_id: null,
+				club_name: null,
+				code: null,
+				logo_url: null,
+				tier: null,
+				points: 40,
+				season_points: null,
+			}),
+			seat(3, { is_human: true }),
+		]);
+		expect(ranking.rows.map((r) => r.coachId)).toEqual([1, 2, 3]);
+		expect(ranking.rows[1]).toMatchObject({
+			clubId: null,
+			clubName: null,
+			tier: 5,
+			points: 40,
+			seasonPoints: 0,
+		});
+		expect(rankingSummary(ranking)?.total).toBe(3);
+	});
+
 	it("is empty before the game has start points", () => {
 		const ranking = rankingOf([
 			seat(1, { rank: null, prev_rank: null, is_human: true }),

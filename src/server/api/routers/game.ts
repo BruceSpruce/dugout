@@ -203,7 +203,10 @@ export const gameRouter = createTRPCRouter({
 			}
 			return input.tier === undefined
 				? ranking.rows
-				: ranking.rows.filter((r) => r.tier === input.tier);
+				: // An unemployed coach (no club) belongs to no level.
+					ranking.rows.filter(
+						(r) => r.clubId !== null && r.tier === input.tier,
+					);
 		}),
 
 	/**

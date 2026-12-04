@@ -10,7 +10,10 @@ import { CALENDAR } from "~/engine/world-calendar";
 import type { RoundFinish } from "./match-flow";
 import { POOL_TIER } from "./world";
 
-/** A coaching seat as the points read it: its club's league competition and tier in the season. */
+/**
+ * An employed coach as the points read it (loadSeats): his current club's league competition and
+ * tier in the season.
+ */
 export type SeatRow = {
 	coach_id: number;
 	club_id: number;
@@ -165,13 +168,14 @@ export function deltaOfClub(
 	);
 }
 
-/** A seat joined with its ledger, as loadRanking reads it. */
+/** A coach joined with his current club and his ledger, as loadRanking reads it. */
 export type RankingSeatRow = {
 	coach_id: number;
 	name: string;
 	is_human: boolean;
-	club_id: number;
-	club_name: string;
+	/** Current club; null (with its name, code and logo) for an unemployed coach. */
+	club_id: number | null;
+	club_name: string | null;
 	code: string | null;
 	logo_url: string | null;
 	points: number;
@@ -194,10 +198,12 @@ export type RankingRow = {
 	/** Empty for a seat without a coach name (the UI shows a placeholder). */
 	name: string;
 	isHuman: boolean;
-	clubId: number;
-	clubName: string;
+	/** Current club; null for an unemployed coach. */
+	clubId: number | null;
+	clubName: string | null;
 	clubCode: string | null;
 	clubLogoUrl: string | null;
+	/** Tier of the current club's league (POOL_TIER without a league or a club). */
 	tier: number;
 	points: number;
 	seasonPoints: number;

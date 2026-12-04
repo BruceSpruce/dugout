@@ -63,6 +63,8 @@ export type PreviousGoal = {
 
 export type SeasonGoalRow = {
 	coachId: number;
+	/** The club the row belongs to (the coach's club when the season starts). */
+	clubId: number;
 	leagueApiId: number;
 	expectedPlace: number;
 	goal: GoalId;
@@ -115,6 +117,7 @@ export function seasonGoalRows(
 			return [
 				{
 					coachId,
+					clubId,
 					leagueApiId,
 					expectedPlace,
 					...goalFor({
@@ -143,9 +146,10 @@ export async function loadSeasonMinutes(
 }
 
 /**
- * Writes the goals of season `seasonNo`, one row per coaching seat of a club in a league of the
- * season, from the input and the evaluated goals of the season before. Rows that exist already are
- * left alone.
+ * Writes the goals of season `seasonNo`, one row per employed coach of a club in a league of the
+ * season (with that club), from the input and the evaluated goals of the season before (the row
+ * the coach finished it with: rows he left during the season are never evaluated). Rows that exist
+ * already are left alone. An unemployed coach gets no row.
  */
 export async function assignSeasonGoals(
 	tx: DbOrTx,
@@ -153,8 +157,10 @@ export async function assignSeasonGoals(
 	seasonNo: number,
 	input: SeasonGoalsInput,
 ): Promise<void> {
+	// Current club: an unemployed coach has no season row.
 	const seats = await tx.execute<{ coach_id: number; club_id: number }>(
-		sql`select id as coach_id, club_id from dugout_game_coach where game_id = ${gameId}`,
+		sql`select id as coach_id, club_id from dugout_game_coach
+			where game_id = ${gameId} and club_id is not null`,
 	);
 	// A goal that is not evaluated does not count as the season before.
 	const previous = await tx.execute<{
@@ -164,7 +170,8 @@ export async function assignSeasonGoals(
 		outcome: GoalOutcome;
 	}>(
 		sql`select coach_id, league_api_id, goal, outcome from dugout_game_coach_season
-			where game_id = ${gameId} and season_no = ${seasonNo - 1} and outcome is not null`,
+			where game_id = ${gameId} and season_no = ${seasonNo - 1} and outcome is not null
+				and left_position is null`,
 	);
 	const rows = seasonGoalRows({
 		...input,
@@ -186,11 +193,12 @@ export async function assignSeasonGoals(
 				gameCoachSeason.gameId,
 				gameCoachSeason.seasonNo,
 				gameCoachSeason.coachId,
+				gameCoachSeason.clubId,
 			],
 		});
 }
 
-/** A season row of a coach as the evaluation reads it, with the club of his seat. */
+/** A season row of a coach as the evaluation reads it, with the club of the row. */
 export type EvaluationRow = {
 	coachId: number;
 	clubId: number;
@@ -203,6 +211,7 @@ export type EvaluationRow = {
 
 export type SeasonEvaluation = {
 	coachId: number;
+	clubId: number;
 	/** Place in the league table; play-off matches do not change it. */
 	finalPlace: number;
 	outcome: GoalOutcome;
@@ -259,6 +268,7 @@ export function evaluationsOf(input: {
 			const move = moveOfClub(leagueApiId, finalPlace, wonPlayoff);
 			return {
 				coachId,
+				clubId,
 				finalPlace,
 				outcome,
 				move,
@@ -286,10 +296,10 @@ export async function evaluateSeasonGoals(
 		goal: GoalId;
 		extra_goal: GoalId;
 	}>(
-		sql`select s.coach_id, h.club_id, s.league_api_id, s.goal, s.extra_goal
+		sql`select s.coach_id, s.club_id, s.league_api_id, s.goal, s.extra_goal
 			from dugout_game_coach_season s
-			join dugout_game_coach h on h.id = s.coach_id and h.game_id = s.game_id
-			where s.game_id = ${gameId} and s.season_no = ${seasonNo} and s.outcome is null`,
+			where s.game_id = ${gameId} and s.season_no = ${seasonNo} and s.outcome is null
+				and s.left_position is null`,
 	);
 	if (rows.length === 0) return 0;
 	const evaluations = evaluationsOf({
@@ -307,7 +317,7 @@ export async function evaluateSeasonGoals(
 	const values = sql.join(
 		evaluations.map(
 			(e) =>
-				sql`(${e.coachId}::int, ${e.finalPlace}::int, ${e.outcome}::text, ${e.move}::text, ${e.goalDelta}::float8, ${e.moveDelta}::float8)`,
+				sql`(${e.coachId}::int, ${e.clubId}::int, ${e.finalPlace}::int, ${e.outcome}::text, ${e.move}::text, ${e.goalDelta}::float8, ${e.moveDelta}::float8)`,
 		),
 		sql`, `,
 	);
@@ -316,9 +326,9 @@ export async function evaluateSeasonGoals(
 			set final_place = v.final_place, outcome = v.outcome, move = v.move,
 				goal_delta = v.goal_delta, move_delta = v.move_delta
 			from (values ${values})
-				as v(coach_id, final_place, outcome, move, goal_delta, move_delta)
+				as v(coach_id, club_id, final_place, outcome, move, goal_delta, move_delta)
 			where s.game_id = ${gameId} and s.season_no = ${seasonNo} and s.coach_id = v.coach_id
-				and s.outcome is null
+				and s.club_id = v.club_id and s.outcome is null and s.left_position is null
 			returning s.coach_id`,
 	);
 	return updated.length;
@@ -443,7 +453,8 @@ export function goalView(record: GoalRecord): GoalView {
 
 /**
  * The season rows of one coach of the game (default: the human seat; `coachId` picks another),
- * by season; one season only when `seasonNo` is given.
+ * by season; one season only when `seasonNo` is given. Within a season the row he holds (no
+ * left_position) comes first, then rows of clubs he left.
  */
 export async function loadPlayerGoals(
 	db: DbOrTx,
@@ -475,7 +486,7 @@ export async function loadPlayerGoals(
 			where h.game_id = ${gameId}
 					and ${coachId === undefined ? sql`h.is_human` : sql`h.id = ${coachId}`}
 				and (${seasonNo ?? null}::int is null or s.season_no = ${seasonNo ?? null}::int)
-			order by s.season_no`,
+			order by s.season_no, s.left_position desc nulls first`,
 	);
 	return rows.map((r) => ({
 		seasonNo: r.season_no,
