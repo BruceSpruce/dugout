@@ -111,6 +111,11 @@ export type WorldCalendar = {
 	/** True when a league step is played at `position`. */
 	isLeaguePosition(position: number): boolean;
 	/**
+	 * The league step at `position`, at a cup position the league step after it, after the last
+	 * league position WORLD_STEPS + 1 (the step a league's current round is read at); throws below 1.
+	 */
+	upcomingLeagueStep(position: number): number;
+	/**
 	 * The nearest league position >= `position` (a league position) at which a league with
 	 * `ownTotalRounds` rounds plays. It never crosses a cup position: throws when the league has
 	 * no match before the next cup round (calendar tests prove it cannot happen for 38 and 46).
@@ -211,12 +216,22 @@ export function calendarOf(cupAfter: readonly number[]): WorldCalendar {
 			return lastLeague + round;
 		},
 		isLeaguePosition: (position) => leagueStepOf(position) !== null,
+		upcomingLeagueStep: (position) => {
+			if (!Number.isInteger(position) || position < 1) {
+				throw new Error(`world-calendar: position ${position} below 1`);
+			}
+			for (let p = position; p <= lastLeague; p++) {
+				const step = leagueStepOf(p);
+				if (step !== null) return step;
+			}
+			return WORLD_STEPS + 1;
+		},
 		nextOwnPosition,
 	};
 }
 
 /**
- * The active calendar of every career: the whole app reads positions through it. No cup rounds yet,
- * so its positions equal the world steps (play-offs 47-49, season end 50).
+ * The active calendar of every career: the whole app reads positions through it. League Cup rounds
+ * after CUP_AFTER_LEAGUE_STEPS (positions 3, 7, 12, 19, 27, 36, 43), play-offs 54-56, season end 57.
  */
-export const CALENDAR: WorldCalendar = calendarOf([]);
+export const CALENDAR: WorldCalendar = calendarOf(CUP_AFTER_LEAGUE_STEPS);

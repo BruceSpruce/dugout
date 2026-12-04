@@ -339,7 +339,7 @@ function roundOf(position: number, totalRounds: number): number {
 	if (position > CALENDAR.positionOfLeagueStep(WORLD_STEPS)) {
 		return totalRounds + 1;
 	}
-	return roundAtStep(CALENDAR.leagueStepOf(position) ?? position, totalRounds);
+	return roundAtStep(CALENDAR.upcomingLeagueStep(position), totalRounds);
 }
 
 type LeagueData = Omit<LeagueViewInput, "competitionSeasonId">;

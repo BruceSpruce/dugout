@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { stepOfRound } from "~/engine/world-calendar";
+import { CALENDAR, stepOfRound } from "~/engine/world-calendar";
 import {
 	assembleClubDashboard,
 	type ClubRow,
@@ -248,7 +248,9 @@ describe("clubFixtures", () => {
 			pens: null,
 		});
 		expect(out[1]?.result).toBeNull();
-		expect(out[0]?.step).toBe(stepOfRound(1, 46));
+		expect(out[0]?.step).toBe(
+			CALENDAR.positionOfLeagueStep(stepOfRound(1, 46)),
+		);
 	});
 
 	it("flags extra time and shootouts from the club's side; goals decide W/D/L", () => {
@@ -273,17 +275,31 @@ describe("clubFixtures", () => {
 		});
 	});
 
-	it("puts play-offs at step 46 + round, after the league", () => {
+	it("puts play-offs at their positions (54, 55), after the league (53)", () => {
 		const out = clubFixtures([
 			fixture({ fixtureId: 1, stage: "playoff", round: 1 }),
 			fixture({ fixtureId: 2, stage: "playoff", round: 2 }),
 			fixture({ fixtureId: 3, round: 46 }),
 		]);
 		expect(out.map((f) => [f.fixtureId, f.step])).toEqual([
-			[3, 46],
-			[1, 47],
-			[2, 48],
+			[3, 53],
+			[1, 54],
+			[2, 55],
 		]);
+	});
+
+	it("puts a cup match at its cup position, between the league steps (league-cup p3)", () => {
+		const out = clubFixtures([
+			fixture({ fixtureId: 1, stage: "cup", round: 2 }),
+			fixture({ fixtureId: 2, round: 6 }),
+			fixture({ fixtureId: 3, round: 5 }),
+		]);
+		expect(out.map((f) => [f.fixtureId, f.step])).toEqual([
+			[3, CALENDAR.positionOfLeagueStep(5)],
+			[1, CALENDAR.positionOfCupRound(2)],
+			[2, CALENDAR.positionOfLeagueStep(6)],
+		]);
+		expect(out.map((f) => f.step)).toEqual([6, 7, 8]);
 	});
 
 	it("is empty without fixtures", () => {

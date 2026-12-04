@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { CALENDAR } from "~/engine/world-calendar";
 import { AppError } from "~/server/app-error";
 import type { LeagueAggregate } from "./leagues";
 import {
@@ -285,13 +286,32 @@ describe("squadSourcesOf", () => {
 describe("careerStageOf", () => {
 	it("maps a league step onto the league's round, then play-offs and season end", () => {
 		// A 38-round league pauses in step 1, so step 3 is its round 2.
-		expect(careerStageOf(3, 38)).toEqual({ kind: "round", round: 2 });
-		expect(careerStageOf(46, 46)).toEqual({ kind: "round", round: 46 });
-		expect(careerStageOf(5, null)).toEqual({ kind: "round", round: 5 });
-		for (const step of [47, 48, 49]) {
+		expect(careerStageOf(CALENDAR.positionOfLeagueStep(3), 38)).toEqual({
+			kind: "round",
+			round: 2,
+		});
+		expect(careerStageOf(CALENDAR.positionOfLeagueStep(46), 46)).toEqual({
+			kind: "round",
+			round: 46,
+		});
+		// Position 46 is league step 39 (seven cup rounds before it).
+		expect(careerStageOf(46, 46)).toEqual({ kind: "round", round: 39 });
+		expect(careerStageOf(5, null)).toEqual({ kind: "round", round: 4 });
+		// A cup position: the league round to come (cup round 1 follows league step 2).
+		expect(careerStageOf(CALENDAR.positionOfCupRound(1), 46)).toEqual({
+			kind: "round",
+			round: 3,
+		});
+		expect(careerStageOf(CALENDAR.positionOfCupRound(1), 38)).toEqual({
+			kind: "round",
+			round: 2,
+		});
+		for (const step of Object.values(CALENDAR.PLAYOFF_POSITIONS)) {
 			expect(careerStageOf(step, 46)).toEqual({ kind: "playoffs" });
 		}
-		expect(careerStageOf(50, 46)).toEqual({ kind: "seasonEnd" });
+		expect(careerStageOf(CALENDAR.SEASON_END_POSITION, 46)).toEqual({
+			kind: "seasonEnd",
+		});
 	});
 });
 

@@ -112,6 +112,7 @@
 		"savedLineupInvalid": "Zapisany skład: {reason}",
 		"roundMoved": "Kolejka została już zapisana (gra jest w innej kolejce).",
 		"notPlayoffStage": "Gra nie jest na etapie baraży.",
+		"notStagePosition": "Gra nie jest na etapie baraży ani rundy Pucharu Ligi.",
 		"stageHasOwnMatch": "Twój klub gra w tym etapie baraży — rozegraj mecz.",
 		"unknownFormation": "Nieznana formacja.",
 		"unknownStyle": "Nieznany styl gry.",
@@ -269,6 +270,7 @@
 			"40": "Championship",
 			"41": "League One",
 			"42": "League Two",
+			"48": "Puchar Ligi",
 			"900001": "Pula spoza ligi A",
 			"900002": "Pula spoza ligi B"
 		}
@@ -804,6 +806,7 @@
 			"season": "Sezon",
 			"round": "Kolejka",
 			"roundValue": "Kolejka {round}",
+			"cupRoundValue": "Puchar Ligi, runda {round}",
 			"venue": "Miejsce",
 			"opponent": "Rywal",
 			"score": "Wynik",

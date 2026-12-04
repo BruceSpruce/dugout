@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { TRAINING_FOCUS_IDS } from "~/engine/player-development";
+import { CALENDAR, WORLD_STEPS } from "~/engine/world-calendar";
 import { focusShares, isTrainingFocus, leagueStepsOf } from "./training";
 
 describe("isTrainingFocus", () => {
@@ -20,14 +21,26 @@ describe("leagueStepsOf", () => {
 	});
 
 	it("covers every step of a write that plays several (steps without matches too)", () => {
-		expect(leagueStepsOf(at(3), at(7))).toEqual([3, 4, 5, 6]);
+		expect(leagueStepsOf(at(8), at(12))).toEqual([8, 9, 10, 11]);
+		expect(leagueStepsOf(at(4), at(7))).toEqual([4, 5, 6]);
+	});
+
+	it("is empty for a cup write (league-cup p3: cup positions are no league steps)", () => {
+		for (const round of [1, 2, 3, 4, 5, 6, 7]) {
+			const p = CALENDAR.positionOfCupRound(round);
+			expect(leagueStepsOf(at(p), at(p + 1))).toEqual([]);
+		}
 	});
 
 	it("stops at the last league step and is empty for play-off writes", () => {
-		expect(leagueStepsOf(at(45), at(48))).toEqual([45, 46]);
-		expect(leagueStepsOf(at(46), at(47))).toEqual([46]);
-		expect(leagueStepsOf(at(47), at(48))).toEqual([]);
-		expect(leagueStepsOf(at(49), at(50))).toEqual([]);
+		const last = CALENDAR.positionOfLeagueStep(WORLD_STEPS);
+		const { semi1, semi2, final } = CALENDAR.PLAYOFF_POSITIONS;
+		expect(leagueStepsOf(at(last - 1), at(semi2))).toEqual([last - 1, last]);
+		expect(leagueStepsOf(at(last), at(semi1))).toEqual([last]);
+		expect(leagueStepsOf(at(semi1), at(semi2))).toEqual([]);
+		expect(leagueStepsOf(at(final), at(CALENDAR.SEASON_END_POSITION))).toEqual(
+			[],
+		);
 	});
 });
 

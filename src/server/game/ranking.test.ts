@@ -7,6 +7,8 @@ import {
 	PLAYOFF_WEIGHT_FACTOR,
 	pointsOfWrite,
 } from "~/engine/coach-points";
+import { MATCH_MODEL } from "~/engine/match";
+import { CALENDAR, WORLD_STEPS } from "~/engine/world-calendar";
 import {
 	coachEffectOf,
 	coachOffsetsOf,
@@ -75,7 +77,7 @@ describe("pointsInputOf", () => {
 	): PointsFinish["matches"][number] => ({
 		fixtureId: 1,
 		competitionSeasonId: PLAYOFF,
-		step: 47,
+		step: CALENDAR.PLAYOFF_POSITIONS.semi1,
 		homeClubId: 1,
 		awayClubId: 2,
 		homeGoals: 1,
@@ -92,23 +94,125 @@ describe("pointsInputOf", () => {
 			playoff: true,
 		});
 		expect(input.tiers.get(PLAYOFF)).toBe(2);
-		const league = inputOf(match({ competitionSeasonId: LEAGUE, step: 46 }));
+		const league = inputOf(
+			match({
+				competitionSeasonId: LEAGUE,
+				step: CALENDAR.positionOfLeagueStep(WORLD_STEPS),
+			}),
+		);
 		expect(league.matches[0]?.playoff).toBe(false);
 		expect(pointsOfWrite(input).deltas[0]?.delta).toBeCloseTo(
 			PLAYOFF_WEIGHT_FACTOR * (pointsOfWrite(league).deltas[0]?.delta ?? 0),
 		);
 	});
 
-	it("the user's match (no competition): the play-off after step 46, else the league", () => {
+	it("the user's match (no competition): the play-off after the last league step, else the league", () => {
 		const own = (step: number) =>
 			inputOf(match({ competitionSeasonId: null, step })).matches[0];
-		expect(own(49)).toMatchObject({
+		expect(own(CALENDAR.PLAYOFF_POSITIONS.final)).toMatchObject({
 			competitionSeasonId: PLAYOFF,
 			playoff: true,
 		});
-		expect(own(46)).toMatchObject({
+		expect(own(CALENDAR.positionOfLeagueStep(WORLD_STEPS))).toMatchObject({
 			competitionSeasonId: LEAGUE,
 			playoff: false,
+		});
+	});
+
+	describe("cup matches (league-cup p3)", () => {
+		const CUP = 4800;
+		// Clubs 1-2 Championship, 3-4 PL, 5 League Two; every seat sees the season's cup.
+		const cupSeats: SeatRow[] = [
+			...seats,
+			{
+				coach_id: 105,
+				club_id: 5,
+				points: 0,
+				competition_season_id: 42,
+				tier: 4,
+				playoff_competition_season_id: null,
+			},
+		].map((s) => ({ ...s, cup_competition_season_id: CUP }));
+		const cupStep = CALENDAR.positionOfCupRound(2);
+		const leagueModel = { ...MATCH_MODEL, homeAdvantage: 0.11 };
+		const cupModel = { ...MATCH_MODEL, homeAdvantage: 0.33 };
+		const cupInput = (
+			matches: PointsFinish["matches"],
+			ownModel?: typeof MATCH_MODEL,
+		) =>
+			pointsInputOf(7, 1, cupSeats, {
+				matches,
+				models: { [LEAGUE]: leagueModel, [CUP]: cupModel },
+				...(ownModel ? { ownModel } : {}),
+			});
+
+		it("the user's cup match maps to the cup with the cup model; the league model is untouched", () => {
+			const ownCupModel = { ...cupModel, homeAdvantage: 0.2 };
+			const input = cupInput(
+				[match({ competitionSeasonId: null, step: cupStep })],
+				ownCupModel,
+			);
+			expect(input.matches[0]).toMatchObject({
+				competitionSeasonId: CUP,
+				playoff: false,
+				tier: 2,
+			});
+			expect(input.models.get(CUP)).toEqual(ownCupModel);
+			expect(input.models.get(LEAGUE)).toEqual(leagueModel);
+			// The same club at a league position still maps to its league.
+			const league = cupInput([
+				match({
+					competitionSeasonId: null,
+					step: CALENDAR.positionOfLeagueStep(3),
+				}),
+			]);
+			expect(league.matches[0]).toMatchObject({ competitionSeasonId: LEAGUE });
+			expect(league.matches[0]?.tier).toBeUndefined();
+		});
+
+		it("an L2 vs PL cup match counts with tier 1 (the higher tier of the two)", () => {
+			const input = cupInput([
+				match({
+					competitionSeasonId: CUP,
+					step: cupStep,
+					homeClubId: 5,
+					awayClubId: 3,
+				}),
+			]);
+			expect(input.matches[0]).toMatchObject({ tier: 1, playoff: false });
+			expect(input.tiers.has(CUP)).toBe(false);
+			const [home] = pointsOfWrite(input).deltas;
+			// L2 beats PL 1-0: stake of a tier-1 match, without the play-off factor.
+			const stake = COACH_POINTS.base * matchWeight(1);
+			expect(home?.delta).toBeGreaterThan(
+				stake * (1 - (home?.expected ?? 0)) * (1 - COACH_POINTS.luck) - 1e-9,
+			);
+			// The user's cup match of an L2 club against a Championship club: tier 2.
+			const own = cupInput([
+				match({
+					competitionSeasonId: null,
+					step: cupStep,
+					homeClubId: 1,
+					awayClubId: 5,
+				}),
+			]);
+			expect(own.matches[0]).toMatchObject({
+				competitionSeasonId: CUP,
+				tier: 2,
+			});
+		});
+
+		it("throws for a cup match of a club without a league tier", () => {
+			expect(() =>
+				cupInput([
+					match({
+						competitionSeasonId: CUP,
+						step: cupStep,
+						homeClubId: 1,
+						awayClubId: 99,
+					}),
+				]),
+			).toThrow("no league tier");
 		});
 	});
 

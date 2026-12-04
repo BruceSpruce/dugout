@@ -36,7 +36,7 @@ export type PlayerMatchRow = {
 	fixtureId: number;
 	clubId: number;
 	clubName: string;
-	stage: "league" | "playoff";
+	stage: "league" | "playoff" | "cup";
 	/** fixture.round (league round or play-off round). */
 	round: number;
 	home: boolean;
@@ -159,7 +159,7 @@ export type LastMatch = {
 	seasonNo: number;
 	step: number;
 	fixtureId: number;
-	stage: "league" | "playoff";
+	stage: "league" | "playoff" | "cup";
 	round: number;
 	opponentClubId: number;
 	opponentName: string;
@@ -508,7 +508,7 @@ export async function loadPlayerDashboard(
 				fixture_id: number;
 				club_id: number;
 				club_name: string;
-				stage: "league" | "playoff";
+				stage: "league" | "playoff" | "cup";
 				round: number;
 				home: boolean;
 				opponent_id: number;

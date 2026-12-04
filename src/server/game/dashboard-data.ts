@@ -27,7 +27,7 @@ export type ClubMatchRow = {
 	goalsAgainst: number;
 	opponentClubId: number;
 	opponentName: string;
-	stage: "league" | "playoff";
+	stage: "league" | "playoff" | "cup";
 };
 
 /** A row of the coach points ledger with the opponent of the fixture. */
@@ -189,7 +189,7 @@ export async function loadMatches(
 		goals_against: number;
 		opponent_id: number;
 		opponent_name: string;
-		stage: "league" | "playoff";
+		stage: "league" | "playoff" | "cup";
 		expected: number;
 		score: number;
 		delta: number;

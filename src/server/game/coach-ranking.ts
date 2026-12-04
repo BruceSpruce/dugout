@@ -107,8 +107,8 @@ export async function seedCoachPoints(
 
 /**
  * Every seat of a game with its points, its club's league competition and tier in `seasonNo`, the
- * play-off competition of that league (null before it exists), and whether the game has its start
- * points.
+ * play-off competition of that league (null before it exists), the season's League Cup (null
+ * before round 1 is drawn), and whether the game has its start points.
  */
 export async function loadSeats(tx: DbOrTx, gameId: number, seasonNo: number) {
 	return tx.execute<{
@@ -119,11 +119,13 @@ export async function loadSeats(tx: DbOrTx, gameId: number, seasonNo: number) {
 		competition_season_id: number | null;
 		tier: number | null;
 		playoff_competition_season_id: number | null;
+		cup_competition_season_id: number | null;
 		seeded: boolean;
 	}>(
 		sql`select h.id as coach_id, h.club_id, h.points, c.name as club_name,
 				w.competition_season_id, w.tier,
 				p.competition_season_id as playoff_competition_season_id,
+				k.competition_season_id as cup_competition_season_id,
 				g.ranking_seeded_at is not null as seeded
 			from dugout_game g
 			join dugout_game_coach h on h.game_id = g.id
@@ -138,6 +140,8 @@ export async function loadSeats(tx: DbOrTx, gameId: number, seasonNo: number) {
 			left join dugout_game_competition p
 				on p.game_id = g.id and p.season_no = ${seasonNo} and p.stage = 'playoff'
 					and p.tier = w.tier
+			left join dugout_game_competition k
+				on k.game_id = g.id and k.season_no = ${seasonNo} and k.stage = 'cup'
 			where g.id = ${gameId}`,
 	);
 }

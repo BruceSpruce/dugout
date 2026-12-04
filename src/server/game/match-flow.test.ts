@@ -3,11 +3,12 @@ import { flatValues } from "~/engine/__fixtures__/attribute-values";
 
 import type { PlayerAttributes, Position } from "~/engine/attributes";
 import { pointsOfWrite } from "~/engine/coach-points";
+import { cupMatchKind } from "~/engine/league-cup";
 import { endMinuteOf, kickoffRatings, playLive } from "~/engine/live-match";
 import { MATCH_MODEL } from "~/engine/match";
 import { freshState, type PlayerState } from "~/engine/player-state";
 import { transitionWorld } from "~/engine/season-transition";
-import { CALENDAR } from "~/engine/world-calendar";
+import { CALENDAR, CUP_ROUNDS, WORLD_STEPS } from "~/engine/world-calendar";
 import type { AppErrorData } from "~/server/app-error";
 import { aiProposal, validateAvailability } from "./lineup";
 import {
@@ -105,6 +106,10 @@ const OWN = 1;
 const CS = 1;
 /** The user's league has 46 rounds in the plain test world: step = round. */
 const TOTAL_ROUNDS = 46;
+/** Positions of the season (CALENDAR with the cup rounds): last league step, play-offs, end. */
+const LAST = CALENDAR.positionOfLeagueStep(WORLD_STEPS);
+const { semi1: S1, semi2: S2, final: FIN } = CALENDAR.PLAYOFF_POSITIONS;
+const END = CALENDAR.SEASON_END_POSITION;
 
 /**
  * 20 clubs, rounds `a` and `b` with 10 fixtures each (ids 100.. and 200..); the user's club 1 plays
@@ -754,15 +759,18 @@ describe("finishRound", () => {
 		expect(next.ok && next.row.setup.userSide).toBe("away");
 	});
 
-	it("po kroku 46: nastepna pozycja to polfinaly (krok 47) tego samego sezonu", () => {
+	it("po kroku 46 (pozycja 53): nastepna pozycja to polfinaly (54) tego samego sezonu", () => {
 		const w = world(45, 46);
-		const row = atMinute(started(baseInput(w, { seasonNo: 3, step: 46 })), 90);
+		const row = atMinute(
+			started(baseInput(w, { seasonNo: 3, step: LAST })),
+			90,
+		);
 		expect(row.seasonNo).toBe(3);
-		expect(row.round).toBe(46);
+		expect(row.round).toBe(LAST);
 		const r = finishRound(row);
 		if (!r.ok) throw new Error(r.error.code);
-		expect(r.from).toEqual({ seasonNo: 3, round: 46 });
-		expect(r.next).toEqual({ seasonNo: 3, round: 47 });
+		expect(r.from).toEqual({ seasonNo: 3, round: LAST });
+		expect(r.next).toEqual({ seasonNo: 3, round: S1 });
 		expect(r.results).toHaveLength(10);
 	});
 });
@@ -1102,12 +1110,12 @@ describe("statystyki i oceny w wystepach (match-simulation p4)", () => {
 });
 
 describe("nextPosition", () => {
-	it("kroki ligowe i barazy w tym samym sezonie: 1->2, 46->47->48->49->50", () => {
+	it("kroki ligowe, puchar i barazy w tym samym sezonie: 1->2->3, 52->53->54->55->56->57", () => {
 		expect(nextPosition({ seasonNo: 2, round: 1 })).toEqual({
 			seasonNo: 2,
 			round: 2,
 		});
-		for (const round of [45, 46, 47, 48, 49]) {
+		for (const round of [2, 3, LAST - 1, LAST, S1, S2, FIN]) {
 			expect(nextPosition({ seasonNo: 1, round })).toEqual({
 				seasonNo: 1,
 				round: round + 1,
@@ -1115,22 +1123,23 @@ describe("nextPosition", () => {
 		}
 	});
 
-	it("50 = sezon zakonczony: pozycja nie idzie dalej", () => {
-		expect(nextPosition({ seasonNo: 1, round: 50 })).toEqual({
+	it("57 = sezon zakonczony: pozycja nie idzie dalej", () => {
+		expect(END).toBe(57);
+		expect(nextPosition({ seasonNo: 1, round: END })).toEqual({
 			seasonNo: 1,
-			round: 50,
+			round: END,
 		});
 	});
 });
 
 describe("playoffRoundOf", () => {
-	it("47->1, 48->2, 49->3, poza barazami null", () => {
-		expect([47, 48, 49].map((p) => CALENDAR.playoffRoundOf(p))).toEqual([
+	it("54->1, 55->2, 56->3, poza barazami null", () => {
+		expect([54, 55, 56].map((p) => CALENDAR.playoffRoundOf(p))).toEqual([
 			1, 2, 3,
 		]);
-		expect([1, 46, 50, 0, 47.5].map((p) => CALENDAR.playoffRoundOf(p))).toEqual(
-			[null, null, null, null, null],
-		);
+		expect(
+			[1, 3, LAST, END, 0, S1 + 0.5].map((p) => CALENDAR.playoffRoundOf(p)),
+		).toEqual([null, null, null, null, null, null]);
 	});
 });
 
@@ -1422,12 +1431,12 @@ describe("krok swiata (career-world-l2 p3)", () => {
 		expect(matchView(row, w.clubs, []).others).toHaveLength(14);
 	});
 
-	it("po kroku 46: liga 38 konczy w kroku 46, potem barazy w tym samym sezonie", () => {
+	it("po kroku 46: liga 38 konczy w kroku 46 (pozycja 53), potem barazy w tym samym sezonie", () => {
 		const w = world(37, 38);
 		const row = atMinute(
 			started(
 				baseInput(w, {
-					step: 46,
+					step: LAST,
 					competitions: [
 						{
 							competitionSeasonId: CS,
@@ -1440,12 +1449,12 @@ describe("krok swiata (career-world-l2 p3)", () => {
 			90,
 		);
 		// Round 38 of 38 is step 46 (round 37 is step 45).
-		expect(row.round).toBe(46);
+		expect(row.round).toBe(LAST);
 		expect(row.setup.round).toBe(38);
 		const r = finishRound(row);
 		if (!r.ok) throw new Error(r.error.code);
-		expect(r.from).toEqual({ seasonNo: 1, round: 46 });
-		expect(r.next).toEqual({ seasonNo: 1, round: 47 });
+		expect(r.from).toEqual({ seasonNo: 1, round: LAST });
+		expect(r.next).toEqual({ seasonNo: 1, round: S1 });
 		expect(r.results).toHaveLength(10);
 	});
 });
@@ -1511,19 +1520,19 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 			...over,
 		});
 
-	it("krok 47: tylko mecze 1. kolejki barazy, mecz gracza bez dogrywki", () => {
-		const row = started(input(47));
-		expect(row.round).toBe(47);
-		expect(row.background.fromStep).toBe(47);
+	it("semi1 (54): tylko mecze 1. kolejki barazy, mecz gracza bez dogrywki", () => {
+		const row = started(input(S1));
+		expect(row.round).toBe(S1);
+		expect(row.background.fromStep).toBe(S1);
 		expect(row.fixtureId).toBe(1000);
 		expect(row.setup.round).toBe(1);
 		expect(row.setup.totalRounds).toBe(3);
 		expect(row.setup.knockout).toBeUndefined();
 		expect(row.setup.matchModel).toEqual(MATCH_MODEL);
 		expect(row.background.matches.map((m) => [m.fixtureId, m.step])).toEqual([
-			[1001, 47],
-			[1100, 47],
-			[1101, 47],
+			[1001, S1],
+			[1100, S1],
+			[1101, S1],
 		]);
 		// Only the clubs of the step: 8 clubs of 25 players.
 		expect(row.background.states).toHaveLength(8 * 25);
@@ -1537,7 +1546,7 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 
 	it("inne mecze: dogrywka i karne tla dopiero gdy zegar dojdzie do 120", () => {
 		for (let seed = 1; seed <= 300; seed++) {
-			const row = started(input(48, { seed }));
+			const row = started(input(S2, { seed }));
 			if (atMinute(row, 120).minute !== 120) continue;
 			const other = row.background.matches[0];
 			if (!other) throw new Error("fixture");
@@ -1567,7 +1576,7 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 
 	it("inne mecze: po koncu meczu gracza w 90' pelny wynik meczu z dogrywka", () => {
 		for (let seed = 1; seed <= 300; seed++) {
-			const row = started(input(48, { seed }));
+			const row = started(input(S2, { seed }));
 			const done = atMinute(row, 120);
 			if (done.minute !== 90) continue;
 			const other = row.background.matches[0];
@@ -1607,7 +1616,7 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 	it("rewanz: pierwszy mecz z wyniku, koniec 90 albo 120, finishRound dopiero na koncu", () => {
 		const ends = new Set<number>();
 		for (let seed = 1; seed <= 200 && ends.size < 2; seed++) {
-			const row = started(input(48, { seed }));
+			const row = started(input(S2, { seed }));
 			expect(row.fixtureId).toBe(1010);
 			// Home of the second leg is club 2, which lost the first one 2:0.
 			expect(row.setup.knockout).toEqual({ firstLeg: { home: 0, away: 2 } });
@@ -1623,7 +1632,7 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 			}
 			const r = finishRound(done);
 			if (!r.ok) throw new Error(r.error.code);
-			expect(r.next).toEqual({ seasonNo: 1, round: 49 });
+			expect(r.next).toEqual({ seasonNo: 1, round: FIN });
 			expect(r.results[0]?.extraTime ?? false).toBe(done.minute === 120);
 		}
 		expect([...ends].sort((a, b) => a - b)).toEqual([90, 120]);
@@ -1632,14 +1641,14 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 	it("final: neutralny model dla meczu i punktow, dogrywka i karne zapisane do 120'", () => {
 		let pens = false;
 		for (let seed = 1; seed <= 300 && !pens; seed++) {
-			const row = started(input(49, { seed }));
+			const row = started(input(FIN, { seed }));
 			expect(row.setup.knockout).toEqual({ neutral: true });
 			expect(row.setup.matchModel?.homeAdvantage).toBe(0);
 			expect(row.background.models?.[PO]?.homeAdvantage).toBe(0);
 			const done = atMinute(row, 120);
 			const r = finishRound(done);
 			if (!r.ok) throw new Error(r.error.code);
-			expect(r.next).toEqual({ seasonNo: 1, round: 50 });
+			expect(r.next).toEqual({ seasonNo: 1, round: END });
 			expect(r.ownModel?.homeAdvantage).toBe(0);
 			const own = r.results[0];
 			if (own?.homePens === undefined) continue;
@@ -1660,7 +1669,7 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 
 	it("wyjscie w meczu barazowym: koniec meczu 90 albo 120 i jedno przejecie AI", () => {
 		for (let seed = 1; seed <= 40; seed++) {
-			const row = atMinute(started(input(49, { seed })), 37);
+			const row = atMinute(started(input(FIN, { seed })), 37);
 			const r = exitMatch(row);
 			if (!r.ok) throw new Error(r.error.code);
 			const done = { ...row, minute: r.minute, changes: r.changes };
@@ -1673,7 +1682,7 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 	it("matchView of a second leg: aggregate of the shown minute, end known from 90", () => {
 		const ends = new Set<number>();
 		for (let seed = 1; seed <= 200 && ends.size < 2; seed++) {
-			const row = started(input(48, { seed }));
+			const row = started(input(S2, { seed }));
 			const clubs = playoffWorld().clubs;
 			const early = matchView(atMinute(row, 89), clubs, []);
 			// Before minute 90 nothing tells whether extra time follows.
@@ -1697,7 +1706,7 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 	it("matchView of a final: shootout kicks only at 120', neutral pitch, no aggregate", () => {
 		let pens = false;
 		for (let seed = 1; seed <= 300 && !pens; seed++) {
-			const row = started(input(49, { seed }));
+			const row = started(input(FIN, { seed }));
 			const clubs = playoffWorld().clubs;
 			const done = atMinute(row, 120);
 			const view = matchView(done, clubs, []);
@@ -1728,27 +1737,27 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 		expect(pens).toBe(true);
 	});
 
-	it("krok 50 i gracz bez meczu w etapie: startRound noOwnFixture", () => {
-		expect(errorOf(startRound(input(50)))).toEqual({ code: "noOwnFixture" });
-		expect(errorOf(startRound(input(47, { clubId: 9 })))).toEqual({
+	it("koniec sezonu (57) i gracz bez meczu w etapie: startRound noOwnFixture", () => {
+		expect(errorOf(startRound(input(END)))).toEqual({ code: "noOwnFixture" });
+		expect(errorOf(startRound(input(S1, { clubId: 9 })))).toEqual({
 			code: "noOwnFixture",
 		});
 	});
 
 	it("playStage: wszystkie mecze etapu w tle, zapis jednym krokiem", () => {
-		const data = input(48, { clubId: 9 });
+		const data = input(S2, { clubId: 9 });
 		const r = playStage(data);
 		if (!r.ok) throw new Error(r.error.code);
-		expect(r.from).toEqual({ seasonNo: 1, round: 48 });
-		expect(r.next).toEqual({ seasonNo: 1, round: 49 });
+		expect(r.from).toEqual({ seasonNo: 1, round: S2 });
+		expect(r.next).toEqual({ seasonNo: 1, round: FIN });
 		expect(r.results.map((x) => x.fixtureId)).toEqual([1010, 1011, 1110, 1111]);
-		expect(r.matches.every((m) => m.step === 48)).toBe(true);
+		expect(r.matches.every((m) => m.step === S2)).toBe(true);
 		expect(r.states).toHaveLength(8 * 25);
 		expect(r.played).toEqual([]);
 		expect(r.ownModel).toBeUndefined();
 		for (const x of r.matches) {
 			const rows = r.appearances.filter((a) => a.fixtureId === x.fixtureId);
-			expect(rows.every((a) => a.step === 48)).toBe(true);
+			expect(rows.every((a) => a.step === S2)).toBe(true);
 			for (const clubId of [x.homeClubId, x.awayClubId]) {
 				const side = rows.filter((a) => a.clubId === clubId);
 				const extra = r.results.find(
@@ -1763,7 +1772,7 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 			);
 		}
 		expect(playStage(data)).toEqual(r);
-		const final = playStage(input(49, { clubId: 9 }));
+		const final = playStage(input(FIN, { clubId: 9 }));
 		expect(final.ok && final.models?.[PO]?.homeAdvantage).toBe(0);
 	});
 
@@ -1778,10 +1787,10 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 			[23, 0.1],
 			[24, -0.1],
 		]);
-		const row = started(input(47, { ratingOffsets: offsets }));
+		const row = started(input(S1, { ratingOffsets: offsets }));
 		expect(row.setup.home.ratingOffset).toBe(0.5);
 		expect(row.setup.away.ratingOffset).toBe(-0.5);
-		const plainRow = started(input(47));
+		const plainRow = started(input(S1));
 		for (const m of row.background.matches) {
 			const before = plainRow.background.matches.find(
 				(x) => x.fixtureId === m.fixtureId,
@@ -1792,9 +1801,9 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 			);
 		}
 		const shiftedStage = playStage(
-			input(48, { clubId: 9, ratingOffsets: offsets }),
+			input(S2, { clubId: 9, ratingOffsets: offsets }),
 		);
-		const plainStage = playStage(input(48, { clubId: 9 }));
+		const plainStage = playStage(input(S2, { clubId: 9 }));
 		if (!shiftedStage.ok || !plainStage.ok) throw new Error("playStage");
 		expect(shiftedStage.matches).toHaveLength(4);
 		for (const m of shiftedStage.matches) {
@@ -1809,11 +1818,11 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 	});
 
 	it("playStage: inna pozycja niz widziana przez gracza -> roundMoved", () => {
-		const data = input(48, { clubId: 9 });
-		expect(playStage(data, { seasonNo: 1, round: 48 }).ok).toBe(true);
+		const data = input(S2, { clubId: 9 });
+		expect(playStage(data, { seasonNo: 1, round: S2 }).ok).toBe(true);
 		for (const expected of [
-			{ seasonNo: 1, round: 47 },
-			{ seasonNo: 2, round: 48 },
+			{ seasonNo: 1, round: S1 },
+			{ seasonNo: 2, round: S2 },
 		]) {
 			expect(errorOf(playStage(data, expected))).toEqual({
 				code: "roundMoved",
@@ -1822,15 +1831,250 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 	});
 
 	it("playStage: poza barazami i z meczem gracza -> blad", () => {
-		expect(errorOf(playStage(input(46, { clubId: 9 })))).toEqual({
-			code: "notPlayoffStage",
+		expect(errorOf(playStage(input(LAST, { clubId: 9 })))).toEqual({
+			code: "notStagePosition",
 		});
-		expect(errorOf(playStage(input(50, { clubId: 9 })))).toEqual({
-			code: "notPlayoffStage",
+		expect(errorOf(playStage(input(END, { clubId: 9 })))).toEqual({
+			code: "notStagePosition",
 		});
-		expect(errorOf(playStage(input(47)))).toEqual({
+		expect(errorOf(playStage(input(S1)))).toEqual({
 			code: "stageHasOwnMatch",
 		});
+	});
+});
+
+describe("puchar ligi: startRound / playStage / matchView (league-cup p3)", () => {
+	const CUP = 48;
+	const round2 = CALENDAR.positionOfCupRound(2);
+	const finalPos = CALENDAR.positionOfCupRound(CUP_ROUNDS);
+	/** The test world plus cup round 2 (10 pairs, user's club 1 at home to 2) and a final (1 v 3). */
+	const cupWorld = () => {
+		const w = world(1, 2);
+		const fixtures: FlowFixture[] = [...w.fixtures];
+		for (let i = 0; i < 10; i++) {
+			fixtures.push({
+				fixtureId: 3000 + i,
+				round: 2,
+				homeClubId: 2 * i + 1,
+				awayClubId: 2 * i + 2,
+				competitionSeasonId: CUP,
+			});
+		}
+		fixtures.push({
+			fixtureId: 3100,
+			round: CUP_ROUNDS,
+			homeClubId: 1,
+			awayClubId: 3,
+			competitionSeasonId: CUP,
+		});
+		return { ...w, fixtures };
+	};
+	const input = (step: number, over: Partial<StartInput> = {}) =>
+		baseInput(cupWorld(), {
+			step,
+			cup: [
+				{
+					competitionSeasonId: CUP,
+					totalRounds: CUP_ROUNDS,
+					matchModel: MATCH_MODEL,
+				},
+			],
+			...over,
+		});
+
+	it("pozycja rundy: mecz gracza na zywo bez dogrywki, w tle tylko mecze tej rundy", () => {
+		const row = started(input(round2));
+		expect(row.round).toBe(round2);
+		expect(row.background.fromStep).toBe(round2);
+		expect(row.fixtureId).toBe(3000);
+		expect(row.setup.round).toBe(2);
+		expect(row.setup.knockout).toEqual(cupMatchKind(2));
+		expect(row.setup.knockout).toEqual({
+			extraTime: false,
+			countYellows: false,
+		});
+		expect(row.background.matches.map((m) => m.fixtureId)).toEqual(
+			Array.from({ length: 9 }, (_, i) => 3001 + i),
+		);
+		expect(row.background.matches.every((m) => m.step === round2)).toBe(true);
+		expect(
+			row.background.matches.every((m) => m.competitionSeasonId === CUP),
+		).toBe(true);
+		expect(row.background.models?.[CUP]).toEqual(MATCH_MODEL);
+		expect(endOfMatch(row)).toBe(90);
+		expect(atMinute(row, 120).minute).toBe(90);
+	});
+
+	it("remis po 90': karne od razu, koniec meczu w 90', finishRound zapisuje karne bez dogrywki", () => {
+		const seen = { pens: false, plain: false };
+		for (let seed = 1; seed <= 300 && !(seen.pens && seen.plain); seed++) {
+			const row = started(input(round2, { seed }));
+			const done = atMinute(row, 120);
+			expect(done.minute).toBe(90);
+			const r = finishRound(done);
+			if (!r.ok) throw new Error(r.error.code);
+			expect(r.from).toEqual({ seasonNo: 1, round: round2 });
+			expect(r.next).toEqual({ seasonNo: 1, round: round2 + 1 });
+			expect(r.results.every((x) => x.extraTime === undefined)).toBe(true);
+			for (const x of r.results) {
+				const level = x.homeGoals === x.awayGoals;
+				expect(x.homePens !== undefined, `fixture ${x.fixtureId}`).toBe(level);
+				if (level) expect(x.homePens).not.toBe(x.awayPens);
+			}
+			const own = r.results[0];
+			if (!own) throw new Error("no result");
+			if (own.homePens === undefined) {
+				seen.plain = true;
+				continue;
+			}
+			seen.pens = true;
+			expect(r.matches[0]?.penalties).toEqual({
+				home: own.homePens,
+				away: own.awayPens,
+			});
+			const clubs = cupWorld().clubs;
+			const before = matchView(atMinute(row, 89), clubs, [], 39, CUP);
+			expect(before.penalties).toBeUndefined();
+			const view = matchView(done, clubs, [], 39, CUP);
+			expect(view.finished).toBe(true);
+			expect(view.endMinute).toBe(90);
+			expect(view.penalties).toMatchObject({
+				home: own.homePens,
+				away: own.awayPens,
+			});
+		}
+		expect(seen).toEqual({ pens: true, plain: true });
+	});
+
+	it("matchView: runda pucharu, bez tabeli i stref, inne mecze rundy z karnymi od 90'", () => {
+		const row = started(input(round2));
+		const other = row.background.matches[0];
+		if (!other) throw new Error("fixture");
+		const patched: LiveMatchRow = {
+			...row,
+			background: {
+				...row.background,
+				matches: [
+					{
+						...other,
+						homeGoals: 1,
+						awayGoals: 1,
+						penalties: { home: 5, away: 4 },
+						goals: [
+							{ minute: 10, side: "home", playerId: null },
+							{ minute: 80, side: "away", playerId: null },
+						],
+					},
+					...row.background.matches.slice(1),
+				],
+			},
+		};
+		const clubs = cupWorld().clubs;
+		const results = [
+			{
+				fixtureId: 100,
+				homeClubId: 1,
+				awayClubId: 2,
+				homeGoals: 1,
+				awayGoals: 0,
+			},
+		];
+		const early = matchView(atMinute(patched, 89), clubs, results, 39, CUP);
+		expect(early.cup).toEqual({ round: 2 });
+		expect(early.playoff).toBe(false);
+		expect(early.table).toEqual([]);
+		expect(early.zones).toEqual([]);
+		expect(early.others).toHaveLength(9);
+		const shown = (v: typeof early) =>
+			v.others.find((o) => o.fixtureId === other.fixtureId);
+		expect(shown(early)?.penalties).toBeUndefined();
+		const end = matchView(atMinute(patched, 90), clubs, results, 39, CUP);
+		expect(shown(end)).toMatchObject({
+			homeGoals: 1,
+			awayGoals: 1,
+			penalties: { home: 5, away: 4 },
+		});
+		expect(shown(end)?.extraTime).toBeUndefined();
+		// A league position: no cup, a table.
+		const league = matchView(
+			atMinute(started(baseInput(world())), 90),
+			clubs,
+			[],
+			39,
+			CS,
+		);
+		expect(league.cup).toBeNull();
+		expect(league.table).toHaveLength(20);
+	});
+
+	it("final pucharu: neutralny teren, dogrywka i karne do 120'", () => {
+		const ends = new Set<number>();
+		for (let seed = 1; seed <= 300 && ends.size < 2; seed++) {
+			const row = started(input(finalPos, { seed }));
+			expect(row.fixtureId).toBe(3100);
+			expect(row.setup.knockout).toEqual({
+				neutral: true,
+				countYellows: false,
+			});
+			expect(row.setup.matchModel?.homeAdvantage).toBe(0);
+			expect(row.background.matches).toEqual([]);
+			const done = atMinute(row, 120);
+			ends.add(done.minute);
+			const r = finishRound(done);
+			if (!r.ok) throw new Error(r.error.code);
+			expect(r.results[0]?.extraTime ?? false).toBe(done.minute === 120);
+			expect(r.next).toEqual({ seasonNo: 1, round: finalPos + 1 });
+		}
+		expect([...ends].sort((a, b) => a - b)).toEqual([90, 120]);
+	});
+
+	it("wyjscie w meczu pucharowym w 37': koniec w 90', jedno przejecie AI", () => {
+		for (let seed = 1; seed <= 20; seed++) {
+			const row = atMinute(started(input(round2, { seed })), 37);
+			const r = exitMatch(row);
+			if (!r.ok) throw new Error(r.error.code);
+			expect(r.minute).toBe(90);
+			expect(r.changes.filter((c) => c.kind === "takeover")).toHaveLength(1);
+			const done = { ...row, minute: r.minute, changes: r.changes };
+			expect(finishRound(done).ok).toBe(true);
+		}
+	});
+
+	it("gracz bez meczu w rundzie: noOwnFixture, playStage gra wszystkie mecze rundy", () => {
+		const out = input(round2, { clubId: 99 });
+		expect(errorOf(startRound(out))).toEqual({ code: "noOwnFixture" });
+		const r = playStage(out);
+		if (!r.ok) throw new Error(r.error.code);
+		expect(r.from).toEqual({ seasonNo: 1, round: round2 });
+		expect(r.next).toEqual({ seasonNo: 1, round: round2 + 1 });
+		expect(r.results.map((x) => x.fixtureId)).toEqual(
+			Array.from({ length: 10 }, (_, i) => 3000 + i),
+		);
+		expect(r.matches.every((m) => m.step === round2)).toBe(true);
+		expect(r.results.every((x) => x.extraTime === undefined)).toBe(true);
+		for (const x of r.results) {
+			expect(x.homePens !== undefined).toBe(x.homeGoals === x.awayGoals);
+		}
+		expect(playStage(out)).toEqual(r);
+		expect(errorOf(playStage(input(round2)))).toEqual({
+			code: "stageHasOwnMatch",
+		});
+		// Round 1 has no matches here: the user is not in it, the stage has nothing to play.
+		expect(errorOf(startRound(input(CALENDAR.positionOfCupRound(1))))).toEqual({
+			code: "noOwnFixture",
+		});
+		expect(errorOf(playStage(input(1, { clubId: 99 })))).toEqual({
+			code: "notStagePosition",
+		});
+	});
+
+	it("pozycja ligi: mecze pucharu nie wchodza do tla ani do kalendarza ligi", () => {
+		const row = started(input(1));
+		expect(row.fixtureId).toBe(100);
+		expect(
+			row.background.matches.every((m) => m.competitionSeasonId === CS),
+		).toBe(true);
+		expect(row.background.models?.[CUP]).toBeUndefined();
 	});
 });
 

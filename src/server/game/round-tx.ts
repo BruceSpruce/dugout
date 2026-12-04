@@ -105,8 +105,8 @@ export async function finishInTx(
 }
 
 /**
- * A play-off stage without the user's match: loads the world input, plays every play-off match of
- * the game's step and writes them in one transaction, without a live row. `gameNotFound`, a
+ * A play-off or cup stage without the user's match: loads the world input, plays every match of
+ * the stage at the game's step and writes them in one transaction, without a live row. `gameNotFound`, a
  * playStage code, or `roundMoved` when the position is not `expected` (the one the caller saw) or
  * moved since the input was read.
  */

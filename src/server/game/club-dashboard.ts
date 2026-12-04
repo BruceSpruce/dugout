@@ -173,9 +173,9 @@ export function strengthRank(
 /** A fixture of the club in the current season before it is turned into a dashboard row. */
 export type FixtureRow = {
 	fixtureId: number;
-	stage: "league" | "playoff";
+	stage: "league" | "playoff" | "cup";
 	round: number;
-	/** Rounds of the club's league (steps of league fixtures); ignored for play-offs. */
+	/** Rounds of the club's league (steps of league fixtures); ignored for play-offs and the cup. */
 	totalRounds: number;
 	kickoffAt: Date;
 	home: boolean;
@@ -192,9 +192,9 @@ export type FixtureRow = {
 
 export type ClubFixture = {
 	fixtureId: number;
-	stage: "league" | "playoff";
+	stage: "league" | "playoff" | "cup";
 	round: number;
-	/** Position (CALENDAR): of the league step stepOfRound(round, totalRounds), or of the play-off round. */
+	/** Position (CALENDAR): of the league step stepOfRound(round, totalRounds), of the cup round or of the play-off round. */
 	step: number;
 	kickoffAt: Date;
 	home: boolean;
@@ -224,7 +224,9 @@ export function clubFixtures(rows: FixtureRow[]): ClubFixture[] {
 				step:
 					r.stage === "league"
 						? CALENDAR.positionOfLeagueStep(stepOfRound(r.round, r.totalRounds))
-						: CALENDAR.positionOfPlayoffRound(r.round),
+						: r.stage === "cup"
+							? CALENDAR.positionOfCupRound(r.round)
+							: CALENDAR.positionOfPlayoffRound(r.round),
 				kickoffAt: r.kickoffAt,
 				home: r.home,
 				opponentClubId: r.opponentClubId,

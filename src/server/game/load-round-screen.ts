@@ -225,10 +225,7 @@ export async function loadRoundScreenInput(
 				career.step > CALENDAR.positionOfLeagueStep(WORLD_STEPS)
 					? totalRounds + 1
 					: totalRounds > 0
-						? roundAtStep(
-								CALENDAR.leagueStepOf(career.step) ?? career.step,
-								totalRounds,
-							)
+						? roundAtStep(CALENDAR.upcomingLeagueStep(career.step), totalRounds)
 						: career.step,
 			totalRounds,
 			leagueApiId: human.leagueApiId,

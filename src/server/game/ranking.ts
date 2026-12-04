@@ -19,6 +19,8 @@ export type SeatRow = {
 	tier: number | null;
 	/** Play-off competition of the club's league in the season; missing or null = none. */
 	playoff_competition_season_id?: number | null;
+	/** The season's League Cup competition (the same in every seat); missing or null = none yet. */
+	cup_competition_season_id?: number | null;
 };
 
 /**
@@ -61,11 +63,13 @@ export type PointsFinish = Pick<RoundFinish, "matches" | "models" | "ownModel">;
 
 /**
  * The input of pointsOfWrite for the matches of `finish`: the user's match (no competition in the
- * row) gets its home club's one (after the league steps: the play-off competition) and the model
- * it was started with. A match of a play-off competition counts with the tier of its league and
- * `playoff: true`. `models` holds only what the row knows; the caller adds the missing ones. The
- * luck seed comes from the game and the season, so the preview and the write agree. Throws for a
- * match without a competition.
+ * row) gets its home club's one (after the league steps: the play-off competition; at a cup
+ * position: the cup) and the model it was started with. A match of a play-off competition counts
+ * with the tier of its league and `playoff: true`; a cup match with its own `tier`, the higher
+ * tier (lower number) of the two clubs' leagues. `models` holds only what the row knows; the
+ * caller adds the missing ones. The luck seed comes from the game and the season, so the preview
+ * and the write agree. Throws for a match without a competition, and for a cup match of a club
+ * without a league tier.
  */
 export function pointsInputOf(
 	gameId: number,
@@ -77,8 +81,13 @@ export function pointsInputOf(
 	const playoffOf = new Map<number, number>();
 	const tiers = new Map<number, number>();
 	const playoffs = new Set<number>();
+	/** League tier per club id (cup matches). */
+	const clubTier = new Map<number, number>();
+	let cup: number | undefined;
 	for (const s of seats) {
+		cup ??= s.cup_competition_season_id ?? undefined;
 		if (s.competition_season_id === null || s.tier === null) continue;
+		clubTier.set(s.club_id, s.tier);
 		leagueOf.set(s.club_id, s.competition_season_id);
 		tiers.set(s.competition_season_id, s.tier);
 		const playoff = s.playoff_competition_season_id;
@@ -95,9 +104,11 @@ export function pointsInputOf(
 	for (const m of finish.matches) {
 		const competitionSeasonId =
 			m.competitionSeasonId ??
-			(CALENDAR.playoffRoundOf(m.step) !== null ? playoffOf : leagueOf).get(
-				m.homeClubId,
-			);
+			(CALENDAR.cupRoundOf(m.step) !== null
+				? cup
+				: (CALENDAR.playoffRoundOf(m.step) !== null ? playoffOf : leagueOf).get(
+						m.homeClubId,
+					));
 		if (competitionSeasonId === undefined) {
 			throw new Error(
 				`coach-ranking: no competition for fixture ${m.fixtureId} of game ${gameId}`,
@@ -107,10 +118,22 @@ export function pointsInputOf(
 		if (m.competitionSeasonId === null && finish.ownModel) {
 			models.set(competitionSeasonId, finish.ownModel);
 		}
+		let tier: number | undefined;
+		if (competitionSeasonId === cup) {
+			const home = clubTier.get(m.homeClubId);
+			const away = clubTier.get(m.awayClubId);
+			if (home === undefined || away === undefined) {
+				throw new Error(
+					`coach-ranking: no league tier for cup fixture ${m.fixtureId} of game ${gameId}`,
+				);
+			}
+			tier = Math.min(home, away);
+		}
 		matches.push({
 			...m,
 			competitionSeasonId,
 			playoff: playoffs.has(competitionSeasonId),
+			...(tier === undefined ? {} : { tier }),
 		});
 	}
 	return {

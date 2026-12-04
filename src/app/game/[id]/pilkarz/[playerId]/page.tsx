@@ -353,7 +353,9 @@ export default async function PlayerDashboardPage({
 													? stage
 														? tp(`stage.${stage}`)
 														: tp("title")
-													: t("last.roundValue", { round: m.round })}
+													: m.stage === "cup"
+														? t("last.cupRoundValue", { round: m.round })
+														: t("last.roundValue", { round: m.round })}
 											</td>
 											<td className={td}>
 												{clubLink(m.opponentClubId, m.opponentName)}

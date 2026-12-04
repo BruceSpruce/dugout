@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 
+import { CALENDAR, WORLD_STEPS } from "~/engine/world-calendar";
 import { zonesFor } from "./league-zones";
 import { buildRoundScreen, type RoundScreenInput } from "./round-screen";
+
+const P = CALENDAR.PLAYOFF_POSITIONS;
+const END = CALENDAR.SEASON_END_POSITION;
+/** The last league position (league step 46). */
+const LAST = CALENDAR.positionOfLeagueStep(WORLD_STEPS);
 
 // 4 clubs, 6 rounds (double round robin), club 1 is the player.
 const clubs = [
@@ -197,8 +203,8 @@ describe("aiFinished", () => {
 		liveMatch: {
 			status: "finished",
 			seasonNo: 1,
-			// The last world step of season 1.
-			round: 46,
+			// The last league position of season 1.
+			round: LAST,
 			fixtureId: 5,
 			changes: [{ minute: 60, by: "ai", kind: "takeover" }],
 			result: { home: "Delta", away: "Bravo", homeGoals: 1, awayGoals: 3 },
@@ -216,22 +222,24 @@ describe("aiFinished", () => {
 		expect(s.previousRound).toBeNull();
 	});
 
-	it("step 1 after play-offs: only a row of the final (step 49) is reported", () => {
+	it("step 1 after play-offs: only a row of the final (position 56) is reported", () => {
 		const live = seasonTurn.liveMatch;
 		if (!live) throw new Error("fixture");
 		const withPlayoffs = { ...seasonTurn, previousPlayoffRound: 3 };
 		// The last league step is not the end of that season any more.
 		expect(buildRoundScreen(withPlayoffs).aiFinished).toBeNull();
 		expect(
-			buildRoundScreen({ ...withPlayoffs, liveMatch: { ...live, round: 49 } })
-				.aiFinished,
+			buildRoundScreen({
+				...withPlayoffs,
+				liveMatch: { ...live, round: P.final },
+			}).aiFinished,
 		).toMatchObject({ home: "Delta", away: "Bravo", fromMinute: 60 });
 	});
 
 	it("play-off steps and the season end: the row of the step before, clubs from the row", () => {
 		const live = afterRound1.liveMatch;
 		if (!live) throw new Error("fixture");
-		for (const step of [47, 48, 49, 50]) {
+		for (const step of [P.semi1, P.semi2, P.final, END]) {
 			const s = buildRoundScreen({
 				...base,
 				currentStep: step,
@@ -317,7 +325,7 @@ describe("buildRoundScreen: zakladki lig swiata (career-world-l2 p4)", () => {
 	const world: RoundScreenInput = {
 		...base,
 		competitions,
-		currentStep: 17,
+		currentStep: CALENDAR.positionOfLeagueStep(17),
 		currentRound: 2,
 		results: [
 			{ fixtureId: 1, homeGoals: 2, awayGoals: 0 },
@@ -455,9 +463,9 @@ describe("buildRoundScreen: play-off steps (season-transition p6)", () => {
 		result: null,
 	});
 
-	it("step 47: the user's first leg is the next match", () => {
-		const s = at(47, semis.filter((m) => m.round === 1).map(unplayed));
-		expect(s.step).toBe(47);
+	it("semi1 (54): the user's first leg is the next match", () => {
+		const s = at(P.semi1, semis.filter((m) => m.round === 1).map(unplayed));
+		expect(s.step).toBe(P.semi1);
 		expect(s.playoffs?.stage).toBe("semi1");
 		expect(s.nextMatch).toEqual({
 			fixtureId: 1000,
@@ -469,9 +477,9 @@ describe("buildRoundScreen: play-off steps (season-transition p6)", () => {
 		});
 	});
 
-	it("step 48: the second leg, not the played first one", () => {
+	it("semi2 (55): the second leg, not the played first one", () => {
 		const s = at(
-			48,
+			P.semi2,
 			semis.map((m) => (m.round === 2 ? unplayed(m) : m)),
 		);
 		expect(s.playoffs?.stage).toBe("semi2");
@@ -483,24 +491,25 @@ describe("buildRoundScreen: play-off steps (season-transition p6)", () => {
 	});
 
 	it("a match of the current stage that has a result is not the next one", () => {
-		expect(at(47, semis).nextMatch).toBeNull();
+		expect(at(P.semi1, semis).nextMatch).toBeNull();
 	});
 
-	it("step 49: the final on a neutral pitch; a knocked-out club has no match", () => {
+	it("final (56): the final on a neutral pitch; a knocked-out club has no match", () => {
 		const matches = [...semis, match(1200, 40, 3, 1, 3)];
-		const s = at(49, matches);
+		const s = at(P.final, matches);
 		expect(s.playoffs?.stage).toBe("final");
 		expect(s.nextMatch).toMatchObject({
 			fixtureId: 1200,
 			opponent: "Club 3",
 			neutral: true,
 		});
-		expect(at(49, matches, 2).nextMatch).toBeNull();
-		expect(at(49, matches, 9).nextMatch).toBeNull();
+		expect(at(P.final, matches, 2).nextMatch).toBeNull();
+		expect(at(P.final, matches, 9).nextMatch).toBeNull();
 	});
 
 	it("ladders per league: legs, aggregate, winners and the pending final", () => {
-		const [championship, leagueOne] = at(48, semis).playoffs?.ladders ?? [];
+		const [championship, leagueOne] =
+			at(P.semi2, semis).playoffs?.ladders ?? [];
 		expect(championship?.leagueApiId).toBe(40);
 		expect(leagueOne?.leagueApiId).toBe(41);
 		const [own, other] = championship?.semis ?? [];
@@ -516,26 +525,27 @@ describe("buildRoundScreen: play-off steps (season-transition p6)", () => {
 		expect(leagueOne?.semis[0]?.aggregate).toEqual({ home: 0, away: 0 });
 		expect(leagueOne?.semis[0]?.winnerClubId).toBeNull();
 		expect(
-			at(47, semis.map(unplayed)).playoffs?.ladders[0]?.semis[0]?.aggregate,
+			at(P.semi1, semis.map(unplayed)).playoffs?.ladders[0]?.semis[0]
+				?.aggregate,
 		).toBeNull();
 	});
 
-	it("league steps and the season end: no play-off stage; at 50 no next match", () => {
+	it("league steps and the season end: no play-off stage; at the season end (57) no next match", () => {
 		expect(buildRoundScreen(base).playoffs).toBeNull();
-		const s = at(50, semis);
-		expect(s.step).toBe(50);
+		const s = at(END, semis);
+		expect(s.step).toBe(END);
 		expect(s.playoffs).toBeNull();
 		expect(s.nextMatch).toBeNull();
 	});
 
-	it("previousPlayoff: steps 48-50 show the stage before, per league, with marks", () => {
+	it("previousPlayoff: positions 55-57 show the stage before, per league, with marks", () => {
 		const finals = [
 			match(1200, 40, 3, 1, 3, [1, 1], { home: 4, away: 3 }),
 			match(1300, 41, 3, 22, 24, [2, 0]),
 		];
 		const all = [...semis, ...finals];
-		expect(at(47, all).previousPlayoff).toBeNull();
-		const s48 = at(48, all).previousPlayoff;
+		expect(at(P.semi1, all).previousPlayoff).toBeNull();
+		const s48 = at(P.semi2, all).previousPlayoff;
 		expect(s48?.stage).toBe("semi1");
 		expect(s48?.leagues.map((l) => l.leagueApiId)).toEqual([40, 41]);
 		expect(s48?.leagues[0]?.matches).toEqual([
@@ -554,7 +564,7 @@ describe("buildRoundScreen: play-off steps (season-transition p6)", () => {
 				extraTime: false,
 			},
 		]);
-		const s49 = at(49, all).previousPlayoff;
+		const s49 = at(P.final, all).previousPlayoff;
 		expect(s49?.stage).toBe("semi2");
 		expect(s49?.leagues[0]?.matches[0]).toEqual({
 			home: "Club 1",
@@ -564,7 +574,7 @@ describe("buildRoundScreen: play-off steps (season-transition p6)", () => {
 			extraTime: true,
 			penalties: { home: 5, away: 4 },
 		});
-		const s50 = at(50, all).previousPlayoff;
+		const s50 = at(END, all).previousPlayoff;
 		expect(s50?.stage).toBe("final");
 		expect(s50?.leagues[0]?.matches[0]).toMatchObject({
 			extraTime: true,
@@ -573,11 +583,11 @@ describe("buildRoundScreen: play-off steps (season-transition p6)", () => {
 		expect(s50?.leagues[1]?.matches).toHaveLength(1);
 	});
 
-	it("previousPlayoff: null without play-offs (old season at step 50) and in league steps", () => {
-		expect(at(50, []).previousPlayoff).toBeNull();
-		expect(at(48, []).previousPlayoff).toBeNull();
+	it("previousPlayoff: null without play-offs (old season at the season end) and in league steps", () => {
+		expect(at(END, []).previousPlayoff).toBeNull();
+		expect(at(P.semi2, []).previousPlayoff).toBeNull();
 		expect(buildRoundScreen(base).previousPlayoff).toBeNull();
 		// An unplayed stage is not shown.
-		expect(at(50, semis.map(unplayed)).previousPlayoff).toBeNull();
+		expect(at(END, semis.map(unplayed)).previousPlayoff).toBeNull();
 	});
 });

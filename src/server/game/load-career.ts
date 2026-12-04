@@ -52,6 +52,11 @@ export type Career = {
 	competitions: CareerCompetition[];
 	/** The play-off competitions of the current season (none before its last league step). */
 	playoffs: CareerCompetition[];
+	/**
+	 * The League Cup of the current season (none before its first round is drawn). Never part of
+	 * `competitions`: its fixtures are not league rounds.
+	 */
+	cup: CareerCompetition[];
 };
 
 /**
@@ -64,7 +69,7 @@ export async function loadCareer(
 	gameId: number,
 ): Promise<Career | null> {
 	const rows = await db.execute<{
-		stage: "league" | "playoff";
+		stage: "league" | "playoff" | "cup";
 		season_no: number;
 		current_round: number;
 		coach_id: number | null;
@@ -94,7 +99,7 @@ export async function loadCareer(
 	);
 	const first = rows[0];
 	const own = rows.find((r) => r.stage === "league" && r.is_human_league);
-	const ofStage = (stage: "league" | "playoff"): CareerCompetition[] =>
+	const ofStage = (stage: "league" | "playoff" | "cup"): CareerCompetition[] =>
 		rows
 			.filter((r) => r.stage === stage)
 			.map((r) => ({
@@ -127,6 +132,7 @@ export async function loadCareer(
 		},
 		competitions: ofStage("league"),
 		playoffs: ofStage("playoff"),
+		cup: ofStage("cup"),
 	};
 }
 

@@ -3,7 +3,7 @@
 import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 
 import { EXTRA_TIME_END, FULL_TIME } from "~/engine/live-match";
-import { CALENDAR, PLAYOFF_ROUNDS } from "~/engine/world-calendar";
+import { CALENDAR, CUP_ROUNDS, PLAYOFF_ROUNDS } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { AppError } from "~/server/app-error";
 import {
@@ -19,6 +19,7 @@ import type { DbOrTx } from "~/server/db/types";
 import { loadGameCoachTactics } from "~/server/engine-input/coaches";
 import { loadSeasonMatchModel } from "~/server/engine-input/competition-season";
 import { loadSeats } from "./coach-ranking";
+import { CUP_LEAGUE_TIERS, createCupRound } from "./cup";
 import { loadPlayerStates } from "./lineup";
 import { loadCareer, loadTotalRounds, loadWorldSquads } from "./load-career";
 import { loadSeasonClubs } from "./load-round-screen";
@@ -136,7 +137,7 @@ export async function lockLiveRowAged(
 /**
  * Everything startRound and playStage need except the seed, for the whole world of the game's
  * season: per league its fixtures, rounds and match model, the same for the play-offs once they
- * exist (with the results of their played matches); the squads with attributes from the squad
+ * exist (with the results of their played matches) and for the League Cup (its drawn rounds); the squads with attributes from the squad
  * sources of season 1 (loadWorldSquads); the coaching seats' tactics and rating shifts (coach
  * points and the club's league tier in the season, coachOffsetsOf) and the game's player states.
  * Null when the game is missing; throws AppError `worldNotLoaded` (params.leagues:
@@ -176,6 +177,15 @@ export async function loadStartInput(
 			matchModel: await loadSeasonMatchModel(db, c.competitionSeasonId),
 		});
 	}
+	const cup: FlowCompetition[] = [];
+	for (const c of career.cup) {
+		cup.push({
+			competitionSeasonId: c.competitionSeasonId,
+			// All rounds, also before the later ones are drawn.
+			totalRounds: CUP_ROUNDS,
+			matchModel: await loadSeasonMatchModel(db, c.competitionSeasonId),
+		});
+	}
 	const playoffIds = playoffs.map((c) => c.competitionSeasonId);
 	const playoffResults =
 		playoffIds.length === 0
@@ -198,6 +208,7 @@ export async function loadStartInput(
 	const ids = [
 		...career.competitions.map((c) => c.competitionSeasonId),
 		...playoffIds,
+		...cup.map((c) => c.competitionSeasonId),
 	];
 	const fixtureRows = await db.execute<{
 		id: number;
@@ -241,6 +252,7 @@ export async function loadStartInput(
 		competitions,
 		playoffs,
 		playoffResults,
+		cup,
 		fixtures,
 		squads,
 		states: await loadPlayerStates(db, gameId),
@@ -305,7 +317,8 @@ export async function updateLiveProgress(
 /**
  * Clubs of the human's league and the game's results of the current season (for the live table);
  * `competitionSeasonId` is the competition of the "other matches": the human's league, in the
- * play-off steps the play-off of that league.
+ * play-off steps the play-off of that league, at a cup position the cup (then `clubs` holds every
+ * club of tiers 1-4, so the other cup matches have names; matchView shows no table there).
  */
 export async function loadViewContext(
 	db: Db,
@@ -318,7 +331,17 @@ export async function loadViewContext(
 } | null> {
 	const career = await loadCareer(db, gameId);
 	if (!career) return null;
-	const clubs = await loadSeasonClubs(db, career.human.competitionSeasonId);
+	const cup =
+		CALENDAR.cupRoundOf(career.step) === null ? undefined : career.cup[0];
+	const clubs = cup
+		? (
+				await Promise.all(
+					career.competitions
+						.filter((c) => c.tier <= CUP_LEAGUE_TIERS)
+						.map((c) => loadSeasonClubs(db, c.competitionSeasonId)),
+				)
+			).flat()
+		: await loadSeasonClubs(db, career.human.competitionSeasonId);
 	const rows = await db.execute<{
 		fixture_id: number;
 		home_club_id: number;
@@ -339,7 +362,9 @@ export async function loadViewContext(
 		clubs,
 		leagueApiId: career.human.leagueApiId,
 		competitionSeasonId:
-			playoff?.competitionSeasonId ?? career.human.competitionSeasonId,
+			cup?.competitionSeasonId ??
+			playoff?.competitionSeasonId ??
+			career.human.competitionSeasonId,
 		results: rows.map((r) => ({
 			fixtureId: r.fixture_id,
 			homeClubId: r.home_club_id,
@@ -386,8 +411,9 @@ const APPEARANCE_CHUNK = Math.min(
  * Writes a step (of a live row or of playStage): results, goals and appearances of every match of
  * its steps in `finish.from.seasonNo` (on conflict do nothing), player states (upsert in chunks);
  * after the last league step yellow cards 0 for every player state of the game and the play-offs
- * with their semi-finals, after the second legs the finals; then moves the game to `finish.next`
- * guarded by `finish.from` (the step it started at).
+ * with their semi-finals, after the second legs the finals; before the first cup position cup
+ * round 1, after cup round k < 7 round k + 1; then moves the game to `finish.next` guarded by
+ * `finish.from` (the step it started at).
  */
 export async function writeRoundFinish(
 	db: DbOrTx,
@@ -486,6 +512,15 @@ export async function writeRoundFinish(
 	}
 	if (finish.next.round === CALENDAR.PLAYOFF_POSITIONS.final) {
 		await createPlayoffFinals(db, gameId, finish.from.seasonNo);
+	}
+	// The League Cup: round 1 before its position, every later round in the write of the round
+	// before (after its results above, which decide the winners).
+	if (CALENDAR.cupRoundOf(finish.next.round) === 1) {
+		await createCupRound(db, gameId, finish.from.seasonNo, 1);
+	}
+	const cupRound = CALENDAR.cupRoundOf(finish.from.round);
+	if (cupRound !== null && cupRound < CUP_ROUNDS) {
+		await createCupRound(db, gameId, finish.from.seasonNo, cupRound + 1);
 	}
 	const advanced = await db.execute(
 		sql`update dugout_game

@@ -62,7 +62,7 @@ function playoffResultOf(r: {
 	};
 }
 
-/** Every match of season `seasonNo` of a game with its result, in one query. */
+/** Every league and play-off match of season `seasonNo` of a game with its result, in one query (no cup). */
 export async function loadSeasonOutcome(
 	db: DbOrTx,
 	gameId: number,
@@ -98,6 +98,8 @@ export async function loadSeasonOutcome(
 			left join dugout_game_result r
 				on r.game_id = gc.game_id and r.season_no = gc.season_no and r.fixture_id = f.id
 			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo}
+				-- The League Cup (tier 1) is neither a league nor a play-off.
+				and gc.stage in ('league', 'playoff')
 			order by f.id`,
 	);
 	const outcome: SeasonOutcome = {
@@ -308,7 +310,7 @@ export type GameCompetitionPlan = {
 };
 
 /** `competition_season.season` of season `seasonNo` of a game (its start year). */
-const yearOf = (seasonNo: number) => POOL_SEASON + seasonNo - 1;
+export const yearOf = (seasonNo: number) => POOL_SEASON + seasonNo - 1;
 
 const dayOf = (d: Date) => d.toISOString().slice(0, 10);
 

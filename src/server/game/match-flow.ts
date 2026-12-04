@@ -2,11 +2,12 @@
 // step of the world calendar (world-calendar.ts): `startRound` plays every world match of the
 // steps up to the user's next match and builds the game_live_match row, `advanceMatch` / `applyChange` compute its next state,
 // `matchView` is what the match screen shows, `finishRound` is what the end of the round writes.
-// In the play-off steps only the play-off matches of the step are played; `playStage` plays such a
-// step without a match of the user. The SQL layer is load-match.ts.
+// In the play-off steps and at the League Cup positions only that stage's matches are played;
+// `playStage` plays such a step without a match of the user. The SQL layer is load-match.ts.
 
 import type { PlayerAttributes } from "~/engine/attributes";
 import type { PointsMatch } from "~/engine/coach-points";
+import { cupMatchKind } from "~/engine/league-cup";
 import {
 	EXTRA_TIME_END,
 	endMinuteOf,
@@ -19,6 +20,7 @@ import {
 	type LiveEventKind,
 	type LiveSetup,
 	type LiveSideView,
+	lastMinuteOf,
 	playLive,
 	type Side,
 	validateChange,
@@ -42,7 +44,12 @@ import type {
 import type { PlayerState, RedCard } from "~/engine/player-state";
 import { createRng } from "~/engine/rng";
 import type { FormationId, Role, Style, Tactic } from "~/engine/tactics";
-import { CALENDAR, PLAYOFF_ROUNDS, stepOfRound } from "~/engine/world-calendar";
+import {
+	CALENDAR,
+	CUP_ROUNDS,
+	PLAYOFF_ROUNDS,
+	stepOfRound,
+} from "~/engine/world-calendar";
 import { type AppErrorData, appError } from "~/server/app-error";
 import { type ZoneKind, zonesFor } from "./league-zones";
 import {
@@ -306,13 +313,18 @@ export type StartInput = {
 	competitions: FlowCompetition[];
 	/** The play-off competitions of the season; played in the play-off steps only. */
 	playoffs?: FlowCompetition[];
+	/**
+	 * The League Cup of the season (its drawn rounds); played at the cup positions only, never part
+	 * of `competitions`.
+	 */
+	cup?: FlowCompetition[];
 	/** Results of the play-off matches already played (the first legs of the second legs). */
 	playoffResults?: {
 		fixtureId: number;
 		homeGoals: number;
 		awayGoals: number;
 	}[];
-	/** Fixtures of the world season (or only of the steps to play), play-offs included. */
+	/** Fixtures of the world season (or only of the steps to play), play-offs and cup included. */
 	fixtures: FlowFixture[];
 	/** Squad per club (base attributes), one club per player (worldSquads). */
 	squads: Map<number, PlayerAttributes[]>;
@@ -445,12 +457,17 @@ const modelsOf = (competitions: FlowCompetition[]) =>
 		competitions.map((c) => [c.competitionSeasonId, c.matchModel]),
 	);
 
-/** The matches of one play-off step and the match model of every play-off competition there. */
-type PlayoffStep = {
-	/** By fixture id; second legs and finals carry their knockout description. */
+/**
+ * The matches of one stage step (a play-off round or a cup round) and the match model of every
+ * competition of the stage there.
+ */
+type StageStep = {
+	/** By fixture id; knockout matches carry their knockout description. */
 	fixtures: EngineFixture[];
-	/** Per play-off competition; without home advantage for the final (neutral pitch). */
+	/** Per competition; without home advantage for a final (neutral pitch). */
 	models: Record<number, MatchModel>;
+	/** Rounds of the stage (yellow-card ban cutoffs of the stage's matches). */
+	totalRounds: number;
 };
 
 /**
@@ -458,7 +475,7 @@ type PlayoffStep = {
  * A second leg gets the goals its clubs scored in the first one (throws when that one has no
  * result), the final is played on a neutral pitch.
  */
-function playoffStepOf(input: StartInput, round: number): PlayoffStep {
+function playoffStepOf(input: StartInput, round: number): StageStep {
 	const competitions = new Map(
 		(input.playoffs ?? []).map((c) => [c.competitionSeasonId, c]),
 	);
@@ -505,7 +522,49 @@ function playoffStepOf(input: StartInput, round: number): PlayoffStep {
 				final ? { ...c, matchModel: neutralModel(c.matchModel) } : c,
 			),
 		),
+		totalRounds: PLAYOFF_ROUNDS,
 	};
+}
+
+/**
+ * Cup round `round` of the season: its matches with the knockout of the round (cupMatchKind:
+ * penalties after 90', the final on a neutral pitch with extra time; cup yellows do not count).
+ */
+function cupStepOf(input: StartInput, round: number): StageStep {
+	const competitions = new Map(
+		(input.cup ?? []).map((c) => [c.competitionSeasonId, c]),
+	);
+	const knockout = cupMatchKind(round);
+	const fixtures: EngineFixture[] = [];
+	for (const f of input.fixtures) {
+		const c = competitions.get(f.competitionSeasonId);
+		if (!c || f.round !== round) continue;
+		fixtures.push({
+			...f,
+			model: c.matchModel,
+			totalRounds: c.totalRounds,
+			knockout,
+		});
+	}
+	fixtures.sort((a, b) => a.fixtureId - b.fixtureId);
+	return {
+		fixtures,
+		models: modelsOf(
+			[...competitions.values()].map((c) =>
+				knockout.neutral ? { ...c, matchModel: neutralModel(c.matchModel) } : c,
+			),
+		),
+		totalRounds: CUP_ROUNDS,
+	};
+}
+
+/** The stage played at the game's position (a play-off or cup round); null at a league position. */
+function stageStepOf(input: StartInput): StageStep | null {
+	const playoffRound = CALENDAR.playoffRoundOf(input.step);
+	if (playoffRound !== null) return playoffStepOf(input, playoffRound);
+	const cupRound = CALENDAR.cupRoundOf(input.step);
+	if (cupRound !== null) return cupStepOf(input, cupRound);
+	return null;
 }
 
 const involves = (f: FlowFixture, clubId: number) =>
@@ -540,15 +599,16 @@ function liveRow(
  * (prepareRound: saved lineup or AI from available players, the rival as AI). Each match plays its
  * league's round, match model and rounds. Stores the matches of all steps and the state after them
  * of every squad player of the clubs that played. In a play-off step only that step's play-off
- * matches are played (s = t), and `noOwnFixture` means the user has none (playStage plays it).
+ * matches are played (s = t), and the same at a cup position with that cup round's matches;
+ * `noOwnFixture` means the user has none there (playStage plays it).
  * Errors are codes (AppErrorData).
  */
 export function startRound(
 	input: StartInput,
 ): FlowResult<{ row: LiveMatchRow }> {
 	if (input.existing === "live") return fail("matchInProgress");
-	const playoffRound = CALENDAR.playoffRoundOf(input.step);
-	if (playoffRound !== null) return startPlayoffRound(input, playoffRound);
+	const stage = stageStepOf(input);
+	if (stage !== null) return startStageRound(input, stage);
 	const competitions = new Map(
 		input.competitions.map((c) => [c.competitionSeasonId, c]),
 	);
@@ -643,14 +703,13 @@ export function startRound(
 	};
 }
 
-/** startRound of a play-off step: no league calendar, one step, the user's tie live. */
-function startPlayoffRound(
+/** startRound of a play-off or cup step: no league calendar, one step, the user's tie live. */
+function startStageRound(
 	input: StartInput,
-	round: number,
+	stage: StageStep,
 ): FlowResult<{ row: LiveMatchRow }> {
-	const stage = playoffStepOf(input, round);
 	const own = stage.fixtures.find((f) => involves(f, input.clubId));
-	// The final's model has no home advantage, for the match and its coach points alike.
+	// A final's model has no home advantage, for the match and its coach points alike.
 	const ownModel = own ? stage.models[own.competitionSeasonId] : undefined;
 	if (!own || !ownModel) return fail("noOwnFixture");
 
@@ -668,7 +727,7 @@ function startPlayoffRound(
 		{
 			tactics: input.tactics,
 			ratingOffsets: input.ratingOffsets,
-			totalRounds: PLAYOFF_ROUNDS,
+			totalRounds: stage.totalRounds,
 		},
 	);
 
@@ -685,8 +744,9 @@ function startPlayoffRound(
 // --- advance / change -------------------------------------------------------------------------
 
 /**
- * Last minute of the row's match with its changes so far: 90, or 120 for a knockout match level
- * (on aggregate) after 90 minutes. Final once the row's minute has reached 90.
+ * Last minute of the row's match with its changes so far: 90, or 120 for a knockout match with
+ * extra time level (on aggregate) after 90 minutes (a cup match without it ends at 90, its
+ * shootout included). Final once the row's minute has reached 90.
  */
 export function endOfMatch(
 	row: Pick<LiveMatchRow, "setup" | "seed" | "changes">,
@@ -709,7 +769,7 @@ export function advanceMatch(
 ): FlowResult<{ minute: number; changes: LiveChange[] }> {
 	if (row.status !== "live") return fail("matchNotLive");
 	const target = Math.min(
-		row.setup.knockout ? EXTRA_TIME_END : FULL_TIME,
+		lastMinuteOf(row.setup),
 		Math.max(row.minute, Math.floor(toMinute)),
 	);
 	const changes = injuryAutoSubs(row.setup, row.seed, row.changes, target);
@@ -762,7 +822,7 @@ export function aiTakeover(changes: LiveChange[]): number | null {
 
 /**
  * The user leaves the match: the AI takes over at the current minute and the clock goes to the end
- * of the match (90, or 120 after extra time). The takeover is appended before the advance, so the
+ * of the match (90, or 120 after extra time; advanceMatch cuts the target to it). The takeover is appended before the advance, so the
  * AI fills injury vacancies from that minute. At the end of the match nothing is appended (there
  * is nothing left to coach).
  */
@@ -923,13 +983,15 @@ export type MatchView = {
 	endMinute: number;
 	/** Play-off match (world step after the league): the round ends a stage, not a league round. */
 	playoff: boolean;
+	/** League Cup match: its round; null outside the cup positions. */
+	cup: { round: number } | null;
 	/** Play-off final: neutral pitch. */
 	neutral: boolean;
 	/** Second leg of a tie: `score` plus the first leg, for this match's home and away club. */
 	aggregate?: { home: number; away: number };
 	/**
-	 * The shootout, only once the clock is at its minute (120): its score and the kicks in order.
-	 * The screen reveals them one by one.
+	 * The shootout, only once the match has ended (at 120, or at 90 in a cup match without extra
+	 * time): its score and the kicks in order. The screen reveals them one by one.
 	 */
 	penalties?: { home: number; away: number; kicks: MatchViewKick[] };
 	home: MatchViewSide;
@@ -949,9 +1011,9 @@ export type MatchView = {
 		extraTime?: boolean;
 		penalties?: { home: number; away: number };
 	}[];
-	/** Live table: earlier rounds plus the current scores of this round. */
+	/** Live table: earlier rounds plus the current scores of this round; empty at a cup position. */
 	table: StandingRow[];
-	/** Zone per table position (index 0 = position 1). */
+	/** Zone per table position (index 0 = position 1); empty at a cup position. */
 	zones: (ZoneKind | null)[];
 };
 
@@ -996,7 +1058,8 @@ function sideStats(
  * The match screen at the row's minute: pure replay, no side effects. "Other matches" and the live
  * table hold only the matches of the row's step in the user's league (`competitionSeasonId`; null
  * = every competition of that step). In a play-off step `competitionSeasonId` is the play-off of
- * his league and the table is the final one: play-off matches do not count in it.
+ * his league and the table is the final one: play-off matches do not count in it. At a cup position
+ * `competitionSeasonId` is the cup and there is no table (nor zones).
  */
 export function matchView(
 	row: LiveRowLite,
@@ -1105,6 +1168,8 @@ export function matchView(
 	const clock = live.finished ? EXTRA_TIME_END : live.minute;
 	const others = ownStep.map((m) => {
 		const goals = m.goals.filter((g) => g.minute <= clock);
+		// A match ends at 120 after extra time, else at 90 (a cup shootout straight after 90').
+		const over = clock >= (m.extraTime ? EXTRA_TIME_END : FULL_TIME);
 		return {
 			fixtureId: m.fixtureId,
 			home: club(m.homeClubId),
@@ -1112,11 +1177,9 @@ export function matchView(
 			homeGoals: goals.filter((g) => g.side === "home").length,
 			awayGoals: goals.filter((g) => g.side === "away").length,
 			goals,
-			// A match with extra time ends at EXTRA_TIME_END: its marks show only from then on.
-			...(m.extraTime && clock >= EXTRA_TIME_END ? { extraTime: true } : {}),
-			...(m.penalties && clock >= EXTRA_TIME_END
-				? { penalties: m.penalties }
-				: {}),
+			// Its marks show only once the match is over.
+			...(m.extraTime && over ? { extraTime: true } : {}),
+			...(m.penalties && over ? { penalties: m.penalties } : {}),
 		};
 	});
 
@@ -1140,22 +1203,26 @@ export function matchView(
 			awayGoals: live.score.away,
 		},
 	];
+	const cupRound = CALENDAR.cupRoundOf(row.round);
 	const played =
 		CALENDAR.playoffRoundOf(row.round) !== null
 			? results
 			: [...results.filter((r) => !roundFixtures.has(r.fixtureId)), ...current];
-	const table = buildStandings({
-		clubs: clubs.map((c) => ({
-			clubId: c.clubId,
-			name: c.name,
-			code: c.code ?? null,
-			logoUrl: c.logoUrl ?? null,
-		})),
-		// Round order does not matter here: the live table shows no form.
-		fixtures: played.map((r) => ({ ...r, round: 0 })),
-		results: played,
-		goals: [],
-	}).table.all;
+	const table =
+		cupRound !== null
+			? []
+			: buildStandings({
+					clubs: clubs.map((c) => ({
+						clubId: c.clubId,
+						name: c.name,
+						code: c.code ?? null,
+						logoUrl: c.logoUrl ?? null,
+					})),
+					// Round order does not matter here: the live table shows no form.
+					fixtures: played.map((r) => ({ ...r, round: 0 })),
+					results: played,
+					goals: [],
+				}).table.all;
 
 	const firstLeg = row.setup.knockout?.firstLeg;
 	const shootout = live.outcome?.penalties;
@@ -1174,6 +1241,7 @@ export function matchView(
 				? FULL_TIME
 				: EXTRA_TIME_END,
 		playoff: CALENDAR.playoffRoundOf(row.round) !== null,
+		cup: cupRound === null ? null : { round: cupRound },
 		neutral: row.setup.knockout?.neutral ?? false,
 		...(firstLeg
 			? {
@@ -1236,7 +1304,10 @@ export function matchView(
 			.reverse(),
 		others,
 		table,
-		zones: leagueApiId === null ? [] : zonesFor(leagueApiId, clubs.length),
+		zones:
+			leagueApiId === null || cupRound !== null
+				? []
+				: zonesFor(leagueApiId, clubs.length),
 	};
 }
 
@@ -1498,11 +1569,11 @@ export function finishRound(row: LiveMatchRow): FlowResult<RoundFinish> {
 }
 
 /**
- * A play-off step without a match of the user: every play-off match of the step played in the
- * background, written as one step (no live row). `notPlayoffStage` outside the play-off steps,
- * `stageHasOwnMatch` when the user has a match there (startRound plays it). `roundMoved` when
- * `expected` (the position the caller saw) is no longer the game's. Throws when the step has no
- * play-off matches.
+ * A play-off or cup step without a match of the user: every match of the stage at the step played
+ * in the background, written as one step (no live row). `notStagePosition` outside the play-off
+ * and cup positions, `stageHasOwnMatch` when the user has a match there (startRound plays it).
+ * `roundMoved` when `expected` (the position the caller saw) is no longer the game's. Throws when
+ * the step has no matches of its stage.
  */
 export function playStage(
 	input: StartInput,
@@ -1515,15 +1586,14 @@ export function playStage(
 		return fail("roundMoved");
 	}
 	if (input.existing === "live") return fail("matchInProgress");
-	const round = CALENDAR.playoffRoundOf(input.step);
-	if (round === null) return fail("notPlayoffStage");
-	const stage = playoffStepOf(input, round);
+	const stage = stageStepOf(input);
+	if (stage === null) return fail("notStagePosition");
 	if (stage.fixtures.some((f) => involves(f, input.clubId))) {
 		return fail("stageHasOwnMatch");
 	}
 	if (stage.fixtures.length === 0) {
 		throw new Error(
-			`match-flow: no play-off matches in step ${input.step} of game ${input.gameId}`,
+			`match-flow: no stage matches in step ${input.step} of game ${input.gameId}`,
 		);
 	}
 	const played = simulateBackgroundStep(
@@ -1535,7 +1605,7 @@ export function playStage(
 		{
 			tactics: input.tactics,
 			ratingOffsets: input.ratingOffsets,
-			totalRounds: PLAYOFF_ROUNDS,
+			totalRounds: stage.totalRounds,
 		},
 	);
 	const stored = storedStep(input.step, played.matches);

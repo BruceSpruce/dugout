@@ -36,6 +36,7 @@ export const APP_ERROR_CODES = [
 	"savedLineupInvalid",
 	"roundMoved",
 	"notPlayoffStage",
+	"notStagePosition",
 	"stageHasOwnMatch",
 	// lineup
 	"unknownStyle",

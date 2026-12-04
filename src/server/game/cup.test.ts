@@ -1,0 +1,147 @@
+import { describe, expect, it } from "vitest";
+
+import { cupWinner } from "~/engine/league-cup";
+import { CALENDAR, stepOfRound } from "~/engine/world-calendar";
+import {
+	type CupLeagueFixture,
+	cupClubsByTier,
+	cupKickoff,
+	cupRoundMatches,
+	cupSourceKey,
+} from "./cup";
+
+const DAY = 86_400_000;
+const START = Date.UTC(2024, 7, 1);
+
+/** One fixture per round of a league of `clubs` (ids from `first`) and `rounds` rounds, a week apart. */
+const league = (
+	tier: number,
+	competitionSeasonId: number,
+	first: number,
+	clubs: number,
+	rounds: number,
+): CupLeagueFixture[] => {
+	const out: CupLeagueFixture[] = [];
+	for (let r = 1; r <= rounds; r++) {
+		for (let i = 0; i < clubs; i += 2) {
+			out.push({
+				tier,
+				competitionSeasonId,
+				round: r,
+				kickoffAt: new Date(
+					START + (stepOfRound(r, rounds) - 1) * 7 * DAY + tier * 3_600_000,
+				),
+				homeClubId: first + i,
+				awayClubId: first + i + 1,
+			});
+		}
+	}
+	return out;
+};
+
+const world = (): CupLeagueFixture[] => [
+	...league(1, 39, 100, 20, 38),
+	...league(2, 40, 200, 24, 46),
+	...league(3, 41, 300, 24, 46),
+	...league(4, 42, 400, 24, 46),
+	// A pool group: never in the cup.
+	...league(5, 900001, 500, 24, 46),
+];
+
+describe("cupClubsByTier", () => {
+	it("collects the clubs of tiers 1-4 from the league fixtures, without the pool", () => {
+		const byTier = cupClubsByTier(world());
+		expect([...byTier.keys()].sort()).toEqual([1, 2, 3, 4]);
+		expect(byTier.get(1)).toHaveLength(20);
+		expect(byTier.get(4)).toHaveLength(24);
+	});
+});
+
+describe("cupKickoff", () => {
+	it("halfway between the league step of the slot and the next one", () => {
+		const fixtures = world();
+		for (const [i, after] of CALENDAR.cupAfter.entries()) {
+			const at = cupKickoff(fixtures, i + 1).getTime();
+			const before = Math.max(
+				...fixtures
+					.filter((f) => f.tier <= 4)
+					.map((f) => f.kickoffAt.getTime())
+					.filter((t) => t <= START + (after - 1) * 7 * DAY + 5 * 3_600_000),
+			);
+			expect(at).toBeGreaterThan(before);
+			expect(at).toBeLessThan(START + after * 7 * DAY);
+		}
+		expect(() => cupKickoff(fixtures, 8)).toThrow();
+		expect(() => cupKickoff([], 1)).toThrow();
+	});
+});
+
+describe("cupRoundMatches", () => {
+	const clubsByTier = cupClubsByTier(world());
+	const kickoffAt = new Date(START);
+	const roundOf = (
+		round: number,
+		previous: Parameters<typeof cupRoundMatches>[0]["previous"],
+	) =>
+		cupRoundMatches({
+			gameId: 7,
+			seasonNo: 2,
+			round,
+			clubsByTier,
+			previous,
+			kickoffAt,
+		});
+	/** Home wins every match (round 1) or penalties to the away club when `pens`. */
+	const played = (matches: ReturnType<typeof roundOf>, pens = false) =>
+		matches.map((m) => ({
+			home: m.home,
+			away: m.away,
+			homeGoals: 1,
+			awayGoals: pens ? 1 : 0,
+			...(pens ? { penalties: { home: 3, away: 4 } } : {}),
+		}));
+
+	it("round 1: 28 matches of tiers 3-4 and 8 tier-2 clubs; stable keys", () => {
+		const r1 = roundOf(1, []);
+		expect(r1).toHaveLength(28);
+		expect(roundOf(1, [])).toEqual(r1);
+		const clubs = r1.flatMap((m) => [m.home, m.away]);
+		expect(new Set(clubs).size).toBe(56);
+		expect(clubs.filter((c) => c >= 200 && c < 300)).toHaveLength(8);
+		expect(clubs.some((c) => c < 200)).toBe(false);
+		expect(r1[0]?.sourceKey).toBe(cupSourceKey(7, 2, 1, r1[0]?.home ?? 0));
+		expect(r1[0]?.sourceKey).toMatch(/^game:7:2:48:cup:1:\d+$/);
+	});
+
+	it("rounds 2-7: winners advance with the other clubs; every tier 1-4 club in round 1 or 2 once", () => {
+		const r1 = roundOf(1, []);
+		const r2 = roundOf(2, played(r1));
+		expect(r2).toHaveLength(32);
+		const r2Clubs = r2.flatMap((m) => [m.home, m.away]);
+		const winners1 = played(r1).map(cupWinner);
+		for (const w of winners1) expect(r2Clubs).toContain(w);
+		const entered = [...r1.flatMap((m) => [m.home, m.away]), ...r2Clubs].filter(
+			(c) => !winners1.includes(c),
+		);
+		expect(new Set(entered).size).toBe(92 - 28);
+		expect(entered.length + 28).toBe(92);
+		// Later rounds: penalties decide; counts halve to the final.
+		let previous = roundOf(2, played(r1));
+		const sizes = [previous.length];
+		for (let round = 3; round <= 7; round++) {
+			const results = played(previous, true);
+			const next = roundOf(round, results);
+			const clubs = next.flatMap((m) => [m.home, m.away]).sort();
+			expect(clubs).toEqual(results.map(cupWinner).sort());
+			sizes.push(next.length);
+			previous = next;
+		}
+		expect(sizes).toEqual([32, 16, 8, 4, 2, 1]);
+	});
+
+	it("throws when a previous match has no winner", () => {
+		const r1 = roundOf(1, []);
+		const level = played(r1).map((m) => ({ ...m, awayGoals: 1 }));
+		expect(() => roundOf(2, level)).toThrow();
+	});
+});

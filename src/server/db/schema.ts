@@ -53,8 +53,9 @@ export const competitionSeason = createTable(
 		strengthBeta: doublePrecision("strength_beta"),
 		logBaseGoals: doublePrecision("log_base_goals"),
 		// Null = an imported (global) competition. Set = a competition of one game, deleted with
-		// it: squad_source "game" (a league of season N+1) or "game_playoff" (the play-offs of
-		// season N). Import, calibration and reports read global rows only.
+		// it: squad_source "game" (a league of season N+1), "game_playoff" (the play-offs of
+		// season N) or "game_cup" (the League Cup of season N, league_api_id 48). Import,
+		// calibration and reports read global rows only.
 		gameId: integer("game_id").references(() => game.id, {
 			onDelete: "cascade",
 		}),
@@ -232,9 +233,10 @@ export const fixture = createTable(
 
 export const game = createTable("game", {
 	id: integer().primaryKey().generatedByDefaultAsIdentity(),
-	// Position in the season (CALENDAR in src/engine/world-calendar.ts): the league steps of the
-	// world calendar (every league maps its rounds onto them), then the promotion play-offs
-	// (CALENDAR.PLAYOFF_POSITIONS) and the finished season (CALENDAR.SEASON_END_POSITION).
+	// Position in the season, 1..57 (CALENDAR in src/engine/world-calendar.ts): the 46 league steps
+	// of the world calendar (every league maps its rounds onto them) with the 7 League Cup rounds
+	// between them, then the promotion play-offs (CALENDAR.PLAYOFF_POSITIONS, 54-56) and the
+	// finished season (CALENDAR.SEASON_END_POSITION, 57).
 	currentRound: integer("current_round").notNull().default(1),
 	// Season of the game, from 1; season N+1 has its own competitions (startSeason).
 	seasonNo: integer("season_no").notNull().default(1),
@@ -269,7 +271,8 @@ export const gameTrainingStep = createTable(
 );
 
 // The career world of a game per season: one row per competition (tiers 1-4 = leagues, tier 5 =
-// the two non-league pool groups; a play-off competition carries the tier of its league). Squads
+// the two non-league pool groups; a play-off competition carries the tier of its league, the League
+// Cup (stage "cup") tier 1, so a query by tier must also filter by stage). Squads
 // of every season come from the league rows of season 1.
 export const gameCompetition = createTable(
 	"game_competition",
@@ -283,7 +286,10 @@ export const gameCompetition = createTable(
 		competitionSeasonId: integer("competition_season_id")
 			.notNull()
 			.references(() => competitionSeason.id),
-		stage: text().$type<"league" | "playoff">().notNull().default("league"),
+		stage: text()
+			.$type<"league" | "playoff" | "cup">()
+			.notNull()
+			.default("league"),
 	},
 	(t) => [
 		primaryKey({
@@ -293,7 +299,7 @@ export const gameCompetition = createTable(
 		check("game_competition_tier_ck", sql`${t.tier} between 1 and 5`),
 		check(
 			"game_competition_stage_ck",
-			sql`${t.stage} in ('league', 'playoff')`,
+			sql`${t.stage} in ('league', 'playoff', 'cup')`,
 		),
 	],
 );
@@ -400,6 +406,8 @@ export const gameCoachSeason = createTable(
 		// Bonus points as applied (a penalty already cut so that points do not drop below zero).
 		goalDelta: doublePrecision("goal_delta").notNull().default(0),
 		moveDelta: doublePrecision("move_delta").notNull().default(0),
+		// Trophy bonus of the League Cup winner's coach (0 for every other seat).
+		cupDelta: doublePrecision("cup_delta").notNull().default(0),
 	},
 	(t) => [
 		primaryKey({ columns: [t.gameId, t.seasonNo, t.coachId] }),

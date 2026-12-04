@@ -112,6 +112,7 @@
 		"savedLineupInvalid": "Saved lineup: {reason}",
 		"roundMoved": "The round has already been saved (the game is in another round).",
 		"notPlayoffStage": "The game is not at a play-off stage.",
+		"notStagePosition": "The game is not at a play-off or League Cup round.",
 		"stageHasOwnMatch": "Your club plays in this play-off stage: play the match.",
 		"unknownFormation": "Unknown formation.",
 		"unknownStyle": "Unknown playing style.",
@@ -269,6 +270,7 @@
 			"40": "Championship",
 			"41": "League One",
 			"42": "League Two",
+			"48": "League Cup",
 			"900001": "Non-League A",
 			"900002": "Non-League B"
 		}
@@ -804,6 +806,7 @@
 			"season": "Season",
 			"round": "Round",
 			"roundValue": "Round {round}",
+			"cupRoundValue": "League Cup, round {round}",
 			"venue": "Venue",
 			"opponent": "Opponent",
 			"score": "Score",

@@ -138,7 +138,7 @@ export function pickRandomClub(clubIds: number[], rng: () => number): number {
 /** A competition of a game's world joined with its competition_season. */
 export type GameCompetitionRow = {
 	seasonNo: number;
-	/** game_competition.stage: "league" or "playoff". */
+	/** game_competition.stage: "league", "playoff" or "cup". */
 	stage: string;
 	/** competition_season.game_id: null = an imported (global) competition. */
 	ownerGameId: number | null;
@@ -192,7 +192,8 @@ export function careerStageOf(
 ): CareerStage {
 	if (step >= CALENDAR.SEASON_END_POSITION) return { kind: "seasonEnd" };
 	if (CALENDAR.playoffRoundOf(step) !== null) return { kind: "playoffs" };
-	const leagueStep = CALENDAR.leagueStepOf(step) ?? step;
+	// At a cup position the league's next step: its round is the one to come.
+	const leagueStep = Math.min(CALENDAR.upcomingLeagueStep(step), WORLD_STEPS);
 	return {
 		kind: "round",
 		round:

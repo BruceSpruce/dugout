@@ -162,6 +162,13 @@
       "when": 1796296444053,
       "tag": "0022_certain_anita_blake",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796366263246,
+      "tag": "0023_sloppy_blindfold",
+      "breakpoints": true
     }
   ]
 }

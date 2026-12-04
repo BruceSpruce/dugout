@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { FixtureResult } from "~/engine/club-strength";
+import { CALENDAR } from "~/engine/world-calendar";
 import type { PlayoffFinal } from "./load-transition";
 import {
 	completedBefore,
@@ -262,10 +263,15 @@ describe("gameHistory with the user's league per season", () => {
 });
 
 describe("completedBefore", () => {
-	it("the current season counts from step 50", () => {
+	it("the current season counts from the season end (position 57)", () => {
+		expect(CALENDAR.SEASON_END_POSITION).toBe(57);
 		expect(completedBefore({ seasonNo: 2, step: 1 })).toBe(2);
-		expect(completedBefore({ seasonNo: 2, step: 49 })).toBe(2);
-		expect(completedBefore({ seasonNo: 2, step: 50 })).toBe(3);
+		expect(
+			completedBefore({ seasonNo: 2, step: CALENDAR.PLAYOFF_POSITIONS.final }),
+		).toBe(2);
+		expect(
+			completedBefore({ seasonNo: 2, step: CALENDAR.SEASON_END_POSITION }),
+		).toBe(3);
 	});
 });
 
