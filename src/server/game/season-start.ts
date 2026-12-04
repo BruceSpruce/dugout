@@ -1,7 +1,7 @@
 // "Start season N+1": from a finished season (position CALENDAR.SEASON_END_POSITION) the leagues after promotion
-// and relegation, their competitions and schedules of the game, fresh fitness and card counts and
-// the coaches' goals, in one transaction guarded by the game's position. newSeasonPlans is pure;
-// the rest is the DB layer.
+// and relegation, their competitions and schedules of the game, the summer coach window, fresh
+// fitness and card counts and the coaches' goals, in one transaction guarded by the game's
+// position. newSeasonPlans is pure; the rest is the DB layer.
 
 import { sql } from "drizzle-orm";
 
@@ -14,6 +14,7 @@ import { careerTierOf } from "~/import/world/england";
 import { AppError } from "~/server/app-error";
 import type { DbOrTx } from "~/server/db/types";
 import { assignSeasonGoals, loadSeasonMinutes } from "./coach-goals";
+import { runCoachWindow, type WindowResult } from "./coach-market";
 import { loadWorldSquads } from "./load-career";
 import {
 	type GameCompetitionPlan,
@@ -62,6 +63,8 @@ export type SeasonStart = {
 	seasonNo: number;
 	/** League fixtures created for it. */
 	fixtures: number;
+	/** The summer coach window. */
+	coachWindow: WindowResult;
 };
 
 /**
@@ -104,6 +107,14 @@ export async function startSeasonInTx(
 		await loadLeagueTemplates(tx, gameId),
 		plans,
 	);
+	// The summer coach window: after promotion and relegation (the new season's competitions
+	// exist), before the goals, so the hired coaches get the new season's rows.
+	const coachWindow = await runCoachWindow(tx, gameId, next, "summer", {
+		position: 1,
+		relegated: new Set(
+			moves.filter((m) => m.kind === "relegated").map((m) => m.clubId),
+		),
+	});
 	// Injuries, bans and form carry over to the new season.
 	await tx.execute(
 		sql`update dugout_game_player_state set fitness = 100, yellow_count = 0
@@ -133,6 +144,7 @@ export async function startSeasonInTx(
 	return {
 		seasonNo: next,
 		fixtures: plans.reduce((n, p) => n + p.matches.length, 0),
+		coachWindow,
 	};
 }
 

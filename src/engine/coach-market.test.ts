@@ -47,6 +47,26 @@ describe("sackings", () => {
 		expect(out).toEqual([{ coachId: 1003, reason: "losses" }]);
 	});
 
+	it("sacks a club relegated into the pool by its previous tier", () => {
+		const relegated = seat({
+			clubId: 1,
+			tier: 5,
+			previousTier: 4,
+			relegated: true,
+		});
+		const out = (window: "summer" | "winter", s: MarketSeat) =>
+			sackings({ window, seats: [s], rng: constant(0) });
+		expect(out("summer", relegated)).toEqual([
+			{ coachId: 1001, reason: "relegation" },
+		]);
+		// A pool club that was in the pool before stays untouchable.
+		expect(out("summer", { ...relegated, previousTier: 5 })).toEqual([]);
+		// A club promoted from the pool is judged by its new tier.
+		expect(
+			out("summer", seat({ clubId: 2, tier: 4, previousTier: 5 })),
+		).toEqual([{ coachId: 1002, reason: "random" }]);
+	});
+
 	it("applies each criterion at its threshold", () => {
 		const below = (p: number) => constant(p - 1e-9);
 		const at = (p: number) => constant(p);

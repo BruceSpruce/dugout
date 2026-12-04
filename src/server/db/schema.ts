@@ -469,6 +469,58 @@ export const gameCoachSpell = createTable(
 	],
 );
 
+// Log of the coach windows (src/server/game/coach-market.ts): one row per sacking and per hire,
+// in the order the window made them (seq). `position` is the CALENDAR position from which the
+// move holds (the first position of the new coach; 1 for the summer window).
+export const gameCoachMove = createTable(
+	"game_coach_move",
+	{
+		gameId: integer("game_id")
+			.notNull()
+			.references(() => game.id, { onDelete: "cascade" }),
+		seasonNo: integer("season_no").notNull(),
+		window: text().$type<"summer" | "winter">().notNull(),
+		seq: integer().notNull(),
+		position: integer().notNull(),
+		coachId: integer("coach_id")
+			.notNull()
+			.references(() => gameCoach.id, { onDelete: "cascade" }),
+		// The club sacking or hiring.
+		clubId: integer("club_id")
+			.notNull()
+			.references(() => club.id),
+		kind: text().$type<"sacked" | "hired">().notNull(),
+		// Sacked: why.
+		reason: text().$type<"losses" | "relegation" | "cupUpset" | "random">(),
+		// Hired: where from (poached: fromClubId is the club he left).
+		source: text().$type<"unemployed" | "poached" | "new">(),
+		fromClubId: integer("from_club_id").references(() => club.id),
+	},
+	(t) => [
+		primaryKey({ columns: [t.gameId, t.seasonNo, t.window, t.seq] }),
+		// A coach is sacked or hired at most once per window.
+		unique("game_coach_move_once_uq").on(
+			t.gameId,
+			t.seasonNo,
+			t.window,
+			t.coachId,
+			t.kind,
+		),
+		index("game_coach_move_coach_idx").on(t.coachId),
+		check(
+			"game_coach_move_window_ck",
+			sql`${t.window} in ('summer', 'winter')`,
+		),
+		check("game_coach_move_kind_ck", sql`${t.kind} in ('sacked', 'hired')`),
+		check(
+			"game_coach_move_detail_ck",
+			sql`(${t.kind} = 'sacked' and ${t.reason} in ('losses', 'relegation', 'cupUpset', 'random') and ${t.source} is null and ${t.fromClubId} is null)
+				or (${t.kind} = 'hired' and ${t.reason} is null and ${t.source} in ('unemployed', 'poached', 'new')
+					and (${t.source} = 'poached') = (${t.fromClubId} is not null))`,
+		),
+	],
+);
+
 export const gameResult = createTable(
 	"game_result",
 	{

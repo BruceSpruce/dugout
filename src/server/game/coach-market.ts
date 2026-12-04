@@ -1,0 +1,493 @@
+// The coach windows of a career (S-17): the summer window inside startSeason (after promotion
+// and relegation, before the new season's goals) and the winter window in the step write that
+// leaves league step WINTER_WINDOW_AFTER_LEAGUE_STEP (after the coach points). The rules are the
+// engine's (~/engine/coach-market.ts); planCoachWindow is the pure assembly of their inputs and
+// of the new coaches, runCoachWindow the DB layer: it loads the inputs, applies the plan (spells,
+// club of the coach, season rows, new coaches), logs every move in game_coach_move and re-ranks.
+
+import { sql } from "drizzle-orm";
+
+import {
+	COACH_MARKET,
+	type CoachWindow,
+	hiringChain,
+	longestLossRun,
+	median,
+	newCoachPoints,
+	SACKING_MAX_TIER,
+	type SackReason,
+	sackings,
+} from "~/engine/coach-market";
+import { deriveSeed } from "~/engine/live-match";
+import { createRng, hashString } from "~/engine/rng";
+import {
+	CALENDAR,
+	WINTER_WINDOW_AFTER_LEAGUE_STEP,
+} from "~/engine/world-calendar";
+import { generateCoach } from "~/import/synthetic/generate";
+import { gameCoach, gameCoachMove, gameCoachSpell } from "~/server/db/schema";
+import type { DbOrTx } from "~/server/db/types";
+import { rerankCoaches } from "./coach-ranking";
+import { yearOf } from "./load-transition";
+
+/** Position of the last league step before the winter window. */
+export const WINTER_WINDOW_LAST_POSITION = CALENDAR.positionOfLeagueStep(
+	WINTER_WINDOW_AFTER_LEAGUE_STEP,
+);
+
+/** Seed of a window's draws: one stream per game, season and window. */
+export const coachWindowSeed = (
+	gameId: number,
+	seasonNo: number,
+	window: CoachWindow,
+): number =>
+	deriveSeed(
+		hashString("coach-market"),
+		gameId,
+		seasonNo,
+		window === "summer" ? 1 : 2,
+	);
+
+/** A coach who holds a club when the window opens. */
+export type WindowSeat = {
+	coachId: number;
+	clubId: number;
+	isHuman: boolean;
+	points: number;
+	/** Tier of the club in the season the window belongs to (summer: the new season). */
+	tier: number;
+	/** Summer: the club's tier in the season just finished (null in winter). */
+	previousTier: number | null;
+	/** Summer: relegated at the end of the finished season. */
+	relegated: boolean;
+};
+
+/** A ledger row since the last window (league and cup matches only). */
+export type WindowLedgerRow = {
+	coachId: number;
+	clubId: number;
+	/** CALENDAR position of the match. */
+	step: number;
+	/** 1 / 0.5 / 0; after a shootout 0.75 / 0.25. */
+	score: number;
+	stage: "league" | "cup";
+	opponentClubId: number;
+};
+
+export type NewCoach = {
+	/** `game:<g>:coach:<n>`: the generator's key, so a replay gives the same coach. */
+	clubKey: string;
+	name: string;
+	formation: string;
+	points: number;
+};
+
+export type WindowHire = {
+	clubId: number;
+	coach: { coachId: number } | { new: NewCoach };
+	source: "unemployed" | "poached" | "new";
+	/** Poached: the club he leaves. */
+	fromClubId: number | null;
+};
+
+export type WindowPlan = {
+	sacked: { coachId: number; clubId: number; reason: SackReason }[];
+	hires: WindowHire[];
+	/** Loss run and cup upset of every seat (by coach id). */
+	inputs: Map<number, { lossRun: number; cupUpset: boolean }>;
+};
+
+/**
+ * Loss run and cup upset of every seat from the ledger rows since the last window: only the rows
+ * of the seat's coach at the seat's club count; the run is the longest of consecutive league losses
+ * (score 0) in position order; an upset is a cup tie lost (score < 0.5) against a club of a lower
+ * tier (a higher tier number in `ledgerTiers`, the tiers of the ledger's season).
+ */
+export function windowInputs(
+	seats: readonly WindowSeat[],
+	ledger: readonly WindowLedgerRow[],
+	ledgerTiers: ReadonlyMap<number, number>,
+): Map<number, { lossRun: number; cupUpset: boolean }> {
+	const out = new Map<number, { lossRun: number; cupUpset: boolean }>();
+	for (const s of seats) {
+		const own = ledger
+			.filter((r) => r.coachId === s.coachId && r.clubId === s.clubId)
+			.sort((a, b) => a.step - b.step);
+		const lossRun = longestLossRun(
+			own.filter((r) => r.stage === "league").map((r) => r.score === 0),
+		);
+		const ownTier = ledgerTiers.get(s.clubId);
+		const cupUpset = own.some(
+			(r) =>
+				r.stage === "cup" &&
+				r.score < 0.5 &&
+				ownTier !== undefined &&
+				(ledgerTiers.get(r.opponentClubId) ?? 0) > ownTier,
+		);
+		out.set(s.coachId, { lossRun, cupUpset });
+	}
+	return out;
+}
+
+/**
+ * The plan of one window: sackings (engine rules, seeded by coachWindowSeed) and the hiring
+ * chain (vacancies of the sacked coaches; candidates: the unemployed, AI coaches of lower-tier
+ * clubs above the share of the tier's median points among the coaches who stay); a new coach is
+ * generated as `game:<gameId>:coach:<coachCount + k>` for the k-th new coach of the window.
+ */
+export function planCoachWindow(input: {
+	gameId: number;
+	seasonNo: number;
+	window: CoachWindow;
+	/** Season year of the generator (yearOf(seasonNo)). */
+	year: number;
+	seats: readonly WindowSeat[];
+	ledger: readonly WindowLedgerRow[];
+	ledgerTiers: ReadonlyMap<number, number>;
+	unemployed: readonly { coachId: number; points: number }[];
+	/** Coaches of the game before the window (numbers the new ones). */
+	coachCount: number;
+}): WindowPlan {
+	const inputs = windowInputs(input.seats, input.ledger, input.ledgerTiers);
+	const sacked = sackings({
+		window: input.window,
+		seats: input.seats.map((s) => {
+			const x = inputs.get(s.coachId);
+			return {
+				coachId: s.coachId,
+				clubId: s.clubId,
+				tier: s.tier,
+				...(s.previousTier === null ? {} : { previousTier: s.previousTier }),
+				isHuman: s.isHuman,
+				lossRunSinceLastWindow: x?.lossRun ?? 0,
+				cupUpsetSinceLastWindow: x?.cupUpset ?? false,
+				relegated: s.relegated,
+			};
+		}),
+		rng: createRng(coachWindowSeed(input.gameId, input.seasonNo, input.window)),
+	});
+	const seatOf = new Map(input.seats.map((s) => [s.coachId, s]));
+	const sackedIds = new Set(sacked.map((x) => x.coachId));
+	const stay = input.seats.filter((s) => !sackedIds.has(s.coachId));
+	const tierMedians: Record<number, number> = {};
+	for (const tier of new Set(stay.map((s) => s.tier))) {
+		tierMedians[tier] = median(
+			stay.filter((s) => s.tier === tier).map((s) => s.points),
+		);
+	}
+	const hires = hiringChain({
+		vacancies: sacked.map((x) => {
+			const s = seatOf.get(x.coachId) as WindowSeat;
+			return { clubId: s.clubId, tier: s.tier };
+		}),
+		unemployed: input.unemployed.map((u) => ({ ...u })),
+		employed: stay.map((s) => ({
+			coachId: s.coachId,
+			clubId: s.clubId,
+			tier: s.tier,
+			points: s.points,
+			isHuman: s.isHuman,
+		})),
+		tierMedians,
+		newCoachPoints,
+		moved: sackedIds,
+	});
+	let created = 0;
+	return {
+		sacked: sacked.map((x) => ({
+			coachId: x.coachId,
+			clubId: (seatOf.get(x.coachId) as WindowSeat).clubId,
+			reason: x.reason,
+		})),
+		hires: hires.map((h): WindowHire => {
+			if (typeof h.coachId === "number") {
+				const poached = typeof h.from === "object";
+				return {
+					clubId: h.clubId,
+					coach: { coachId: h.coachId },
+					source: poached ? "poached" : "unemployed",
+					fromClubId: typeof h.from === "object" ? h.from.clubId : null,
+				};
+			}
+			created++;
+			const clubKey = `game:${input.gameId}:coach:${input.coachCount + created}`;
+			const g = generateCoach({
+				clubKey,
+				country: "England",
+				season: input.year,
+			});
+			return {
+				clubId: h.clubId,
+				coach: {
+					new: {
+						clubKey,
+						name: g.name,
+						formation: g.formation,
+						points: h.coachId.points,
+					},
+				},
+				source: "new",
+				fromClubId: null,
+			};
+		}),
+		inputs,
+	};
+}
+
+/** Club -> tier of the league clubs of one season of a game. */
+async function loadLeagueTiers(
+	tx: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+): Promise<Map<number, number>> {
+	const rows = await tx.execute<{ club_id: number; tier: number }>(
+		sql`select distinct f.home_club_id as club_id, gc.tier
+			from dugout_game_competition gc
+			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'league'`,
+	);
+	return new Map(rows.map((r) => [r.club_id, r.tier]));
+}
+
+export type WindowResult = {
+	window: CoachWindow;
+	/** AI seats of tiers 1-4 at risk: loss run >= COACH_MARKET.lossRun, cup upset, relegated. */
+	atRisk: { losses: number; cupUpset: number; relegated: number };
+	sacked: WindowPlan["sacked"];
+	hires: WindowHire[];
+};
+
+/**
+ * Runs one coach window of season `seasonNo` inside the caller's transaction.
+ * - winter: in the step write leaving WINTER_WINDOW_LAST_POSITION, after the coach points;
+ *   `position` = the write's next position (the first one of the new coaches); inputs from the
+ *   ledger of the season up to WINTER_WINDOW_LAST_POSITION.
+ * - summer: in startSeason of `seasonNo`, after its competitions exist and before its goals;
+ *   `position` = 1; inputs from the ledger of the season before after WINTER_WINDOW_LAST_POSITION,
+ *   `relegated` = the clubs relegated by the transition (eligibility by the old tier).
+ * Applies the plan: closes the spells of sacked and poached coaches, the sacked lose their club, new
+ * coaches are inserted (seed points = newCoachPoints of the tier), the hired take the club and open
+ * a spell; in winter the leaving coach's season row gets left_position and the incoming coach a
+ * row of the club with its goal. Logs every move, then re-ranks every coach (rank changes of the
+ * step kept). The caller's position guard makes a repeat throw `roundMoved` and roll back.
+ */
+export async function runCoachWindow(
+	tx: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+	window: CoachWindow,
+	opts: { position: number; relegated?: ReadonlySet<number> },
+): Promise<WindowResult> {
+	const { position } = opts;
+	const ledgerSeason = window === "winter" ? seasonNo : seasonNo - 1;
+	const tiers = await loadLeagueTiers(tx, gameId, seasonNo);
+	const ledgerTiers =
+		window === "winter"
+			? tiers
+			: await loadLeagueTiers(tx, gameId, ledgerSeason);
+	const coaches = await tx.execute<{
+		coach_id: number;
+		club_id: number | null;
+		is_human: boolean;
+		points: number;
+	}>(
+		sql`select id as coach_id, club_id, is_human, points from dugout_game_coach
+			where game_id = ${gameId}`,
+	);
+	const seats: WindowSeat[] = [];
+	const unemployed: { coachId: number; points: number }[] = [];
+	for (const c of coaches) {
+		if (c.club_id === null) {
+			unemployed.push({ coachId: c.coach_id, points: Number(c.points) });
+			continue;
+		}
+		const tier = tiers.get(c.club_id);
+		if (tier === undefined) {
+			throw new Error(
+				`coach-market: club ${c.club_id} is in no league of season ${seasonNo}`,
+			);
+		}
+		seats.push({
+			coachId: c.coach_id,
+			clubId: c.club_id,
+			isHuman: c.is_human,
+			points: Number(c.points),
+			tier,
+			previousTier:
+				window === "summer" ? (ledgerTiers.get(c.club_id) ?? null) : null,
+			relegated:
+				window === "summer" && (opts.relegated?.has(c.club_id) ?? false),
+		});
+	}
+	const range =
+		window === "winter"
+			? sql`m.step <= ${WINTER_WINDOW_LAST_POSITION}`
+			: sql`m.step > ${WINTER_WINDOW_LAST_POSITION}`;
+	// The current coach's rows at his current club (a coach who moved has none of the old club).
+	const ledger = await tx.execute<{
+		coach_id: number;
+		club_id: number;
+		step: number;
+		score: number;
+		stage: "league" | "cup";
+		opponent_club_id: number;
+	}>(
+		sql`select m.coach_id, m.club_id, m.step, m.score, gc.stage,
+				case when f.home_club_id = m.club_id then f.away_club_id else f.home_club_id end
+					as opponent_club_id
+			from dugout_game_coach_match m
+			join dugout_game_coach h on h.id = m.coach_id and h.club_id = m.club_id
+			join dugout_fixture f on f.id = m.fixture_id
+			join dugout_game_competition gc on gc.game_id = m.game_id
+				and gc.season_no = m.season_no and gc.competition_season_id = f.competition_season_id
+			where m.game_id = ${gameId} and m.season_no = ${ledgerSeason}
+				and gc.stage in ('league', 'cup') and ${range}`,
+	);
+	const plan = planCoachWindow({
+		gameId,
+		seasonNo,
+		window,
+		year: yearOf(seasonNo),
+		seats,
+		ledger: ledger.map((r) => ({
+			coachId: r.coach_id,
+			clubId: r.club_id,
+			step: r.step,
+			score: Number(r.score),
+			stage: r.stage,
+			opponentClubId: r.opponent_club_id,
+		})),
+		ledgerTiers,
+		unemployed,
+		coachCount: coaches.length,
+	});
+	const atRisk = { losses: 0, cupUpset: 0, relegated: 0 };
+	for (const s of seats) {
+		if (
+			s.isHuman ||
+			Math.min(s.tier, s.previousTier ?? s.tier) > SACKING_MAX_TIER
+		)
+			continue;
+		const x = plan.inputs.get(s.coachId);
+		if ((x?.lossRun ?? 0) >= COACH_MARKET.lossRun) atRisk.losses++;
+		if (x?.cupUpset) atRisk.cupUpset++;
+		if (s.relegated) atRisk.relegated++;
+	}
+	if (plan.sacked.length === 0) {
+		return { window, atRisk, sacked: [], hires: [] };
+	}
+
+	const closeSpell = (coachId: number, reason: "sacked" | "poached") =>
+		tx.execute(
+			sql`update dugout_game_coach_spell
+				set to_season = ${seasonNo}, to_position = ${position}, end_reason = ${reason}
+				where game_id = ${gameId} and coach_id = ${coachId} and to_season is null`,
+		);
+	const leaveSeasonRow = (coachId: number, clubId: number) =>
+		window === "winter"
+			? tx.execute(
+					sql`update dugout_game_coach_season set left_position = ${position}
+						where game_id = ${gameId} and season_no = ${seasonNo} and coach_id = ${coachId}
+							and club_id = ${clubId} and left_position is null`,
+				)
+			: Promise.resolve();
+
+	const moves: (typeof gameCoachMove.$inferInsert)[] = [];
+	const log = (
+		m: Omit<
+			typeof gameCoachMove.$inferInsert,
+			"gameId" | "seasonNo" | "window" | "seq" | "position"
+		>,
+	) =>
+		moves.push({
+			gameId,
+			seasonNo,
+			window,
+			seq: moves.length + 1,
+			position,
+			...m,
+		});
+
+	for (const x of plan.sacked) {
+		await closeSpell(x.coachId, "sacked");
+		await leaveSeasonRow(x.coachId, x.clubId);
+		await tx.execute(
+			sql`update dugout_game_coach set club_id = null
+				where game_id = ${gameId} and id = ${x.coachId}`,
+		);
+		log({
+			coachId: x.coachId,
+			clubId: x.clubId,
+			kind: "sacked",
+			reason: x.reason,
+		});
+	}
+	// In chain order every target club is vacant already (sacked, or left by a poached coach).
+	for (const h of plan.hires) {
+		let coachId: number;
+		if ("new" in h.coach) {
+			const n = h.coach.new;
+			const [row] = await tx
+				.insert(gameCoach)
+				.values({
+					gameId,
+					clubId: h.clubId,
+					isHuman: false,
+					name: n.name,
+					formation: n.formation,
+					seedPoints: n.points,
+					points: n.points,
+				})
+				.returning({ id: gameCoach.id });
+			if (!row) throw new Error("coach-market: new coach not inserted");
+			coachId = row.id;
+		} else {
+			coachId = h.coach.coachId;
+			if (h.fromClubId !== null) {
+				await closeSpell(coachId, "poached");
+				await leaveSeasonRow(coachId, h.fromClubId);
+			}
+			const moved = await tx.execute(
+				sql`update dugout_game_coach set club_id = ${h.clubId}
+					where game_id = ${gameId} and id = ${coachId} and not is_human
+					returning id`,
+			);
+			if (moved.length !== 1) {
+				throw new Error(`coach-market: coach ${coachId} not moved`);
+			}
+		}
+		await tx.insert(gameCoachSpell).values({
+			gameId,
+			coachId,
+			clubId: h.clubId,
+			fromSeason: seasonNo,
+			fromPosition: position,
+		});
+		if (window === "winter") {
+			// The club's goal of the season goes on with the incoming coach.
+			await tx.execute(
+				sql`insert into dugout_game_coach_season
+						(game_id, season_no, coach_id, club_id, league_api_id, expected_place, goal,
+							extra_goal)
+					select game_id, season_no, ${coachId}::int, club_id, league_api_id, expected_place,
+						goal, extra_goal
+					from dugout_game_coach_season
+					where game_id = ${gameId} and season_no = ${seasonNo} and club_id = ${h.clubId}
+						and left_position = ${position}
+					order by coach_id
+					limit 1
+					on conflict do nothing`,
+			);
+		}
+		log({
+			coachId,
+			clubId: h.clubId,
+			kind: "hired",
+			source: h.source,
+			fromClubId: h.fromClubId,
+		});
+	}
+	await tx.insert(gameCoachMove).values(moves);
+	await rerankCoaches(tx, gameId, seasonNo, { keepPrevRank: true });
+	return { window, atRisk, sacked: plan.sacked, hires: plan.hires };
+}

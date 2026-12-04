@@ -336,6 +336,7 @@ export function simulateMarket(
 				lossRunSinceLastWindow: summerRun.get(clubId) ?? 0,
 				cupUpsetSinceLastWindow: summerUpset.has(clubId),
 				relegated: relegated.has(clubId),
+				previousTier: tierOf.get(clubId) ?? tier,
 			})),
 			deriveSeed(opts.runSeed, s, KEY_MARKET, 2),
 		);

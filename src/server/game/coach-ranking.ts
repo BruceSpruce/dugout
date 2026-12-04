@@ -358,12 +358,14 @@ export async function applyCoachPoints(
  * points and is ranked after the employed ones of equal points): prev_rank = rank, points =
  * loadPointSums (summed from the tables, not incremented: a repeated write cannot count anything
  * twice), the new rank (rankCoaches with the tier of the current club's league in `seasonNo`) and
- * best_rank. Used by the step write and the coach windows.
+ * best_rank. Used by the step write and the coach windows; a window passes `keepPrevRank`, so the
+ * rank change shown is the one since before the step write (a new coach's prev_rank = his rank).
  */
 export async function rerankCoaches(
 	tx: DbOrTx,
 	gameId: number,
 	seasonNo: number,
+	opts: { keepPrevRank?: boolean } = {},
 ): Promise<void> {
 	const coaches = await tx.execute<{
 		coach_id: number;
@@ -399,7 +401,8 @@ export async function rerankCoaches(
 	}));
 	await tx.execute(
 		sql`update dugout_game_coach h
-			set prev_rank = h.rank, points = v.points, rank = v.rank,
+			set prev_rank = ${opts.keepPrevRank ? sql`coalesce(h.prev_rank, v.rank)` : sql`h.rank`},
+				points = v.points, rank = v.rank,
 				best_rank = least(coalesce(h.best_rank, v.rank), v.rank),
 				best_rank_season = case
 					when h.best_rank is null or v.rank < h.best_rank then ${seasonNo}::int

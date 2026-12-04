@@ -235,3 +235,22 @@ export function calendarOf(cupAfter: readonly number[]): WorldCalendar {
  * after CUP_AFTER_LEAGUE_STEPS (positions 3, 7, 12, 19, 27, 36, 43), play-offs 54-56, season end 57.
  */
 export const CALENDAR: WorldCalendar = calendarOf(CUP_AFTER_LEAGUE_STEPS);
+
+// --- coach windows ----------------------------------------------------------------------------
+
+/** League steps played before the winter coach window (the window runs after this step). */
+export const WINTER_WINDOW_AFTER_LEAGUE_STEP = 23;
+
+/**
+ * Whether a step write from position `from` to position `next` runs the winter coach window: its
+ * range contains the position of league step WINTER_WINDOW_AFTER_LEAGUE_STEP (a write can cover
+ * more than one step when the user's league pauses).
+ */
+export function isWinterWindowWrite(
+	from: number,
+	next: number,
+	calendar: WorldCalendar = CALENDAR,
+): boolean {
+	const p = calendar.positionOfLeagueStep(WINTER_WINDOW_AFTER_LEAGUE_STEP);
+	return from <= p && next > p;
+}

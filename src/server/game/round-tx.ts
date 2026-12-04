@@ -4,11 +4,12 @@
 
 import { sql } from "drizzle-orm";
 
-import { CALENDAR } from "~/engine/world-calendar";
+import { CALENDAR, isWinterWindowWrite } from "~/engine/world-calendar";
 
 import type { Db } from "~/import/api-football/load";
 import { AppError, isAppError } from "~/server/app-error";
 import type { DbOrTx } from "~/server/db/types";
+import { runCoachWindow, type WindowResult } from "./coach-market";
 import { applyCoachPoints } from "./coach-ranking";
 import { developWorld } from "./development";
 import {
@@ -59,12 +60,15 @@ export type FinishSummary = {
 	results: number;
 	/** Player states written. */
 	states: number;
+	/** The winter coach window, when this write ran it. */
+	coachWindow: WindowResult | null;
 };
 
 /**
  * The writes of a played step inside its transaction: the step (its position guard throws
- * `roundMoved` on a repeat), the training focus of its league steps, the coach points, and with
- * the move to CALENDAR.SEASON_END_POSITION the development of the world.
+ * `roundMoved` on a repeat), the training focus of its league steps, the coach points, the winter
+ * coach window when the write leaves its position, and with the move to
+ * CALENDAR.SEASON_END_POSITION the development of the world.
  */
 async function writeStep(
 	tx: DbOrTx,
@@ -75,6 +79,12 @@ async function writeStep(
 	await writeRoundFinish(tx, gameId, finish);
 	await stampTrainingSteps(tx, gameId, finish.from, finish.next);
 	await applyCoachPoints(tx, gameId, finish);
+	// The winter coach window: the write whose range contains the last league step before it.
+	const coachWindow = isWinterWindowWrite(finish.from.round, finish.next.round)
+		? await runCoachWindow(tx, gameId, finish.from.seasonNo, "winter", {
+				position: finish.next.round,
+			})
+		: null;
 	if (finish.next.round === CALENDAR.SEASON_END_POSITION) {
 		await developWorld(tx, gameId, finish.from.seasonNo);
 	}
@@ -83,6 +93,7 @@ async function writeStep(
 		nextRound: finish.next.round,
 		results: finish.results.length,
 		states: finish.states.length,
+		coachWindow,
 	};
 }
 

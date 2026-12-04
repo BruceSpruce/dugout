@@ -9,7 +9,10 @@
 // matches and player states written; then sum, median and max, consistency checks of the world, of
 // the season transition, of the appearances (the first step write is also replayed and rolled back),
 // of their statistics, ratings and the goals' assists, of the coach points and of the coach dashboards (human and AI), and the ranking's top 5 with the human's place. Prints ms and queries of
-// the career creation and of the season start. Deletes the career at the end unless --keep.
+// the career creation and of the season start. The coach windows (winter in the write leaving
+// league step WINTER_WINDOW_AFTER_LEAGUE_STEP, summer in startSeason) print their ms and moves and
+// are checked by checkCoachMarket (one coach per club, the human unmoved, spells, moves, ledger
+// clubs, season rows) and a repeated winter write. Deletes the career at the end unless --keep.
 //
 // Run:   npm run career:smoke -- [--steps 56] [--season2-steps 3] [--club <club id>] [--seed 1] [--keep]
 // Needs: DATABASE_URL in .env and a loaded career world (4 leagues + pool).
@@ -54,6 +57,7 @@ import {
 	CUP_ROUNDS,
 	PLAYOFF_ROUNDS,
 	stepOfRound,
+	WINTER_WINDOW_AFTER_LEAGUE_STEP,
 	WORLD_STEPS,
 } from "../src/engine/world-calendar";
 import { nationalityCode } from "../src/i18n/nationality";
@@ -1577,6 +1581,327 @@ async function checkRepeatedSeasonEnd(
 	);
 }
 
+type MoveRow = {
+	season_no: number;
+	window: "summer" | "winter";
+	seq: number;
+	position: number;
+	coach_id: number;
+	club_id: number;
+	kind: "sacked" | "hired";
+	reason: string | null;
+	source: string | null;
+	from_club_id: number | null;
+};
+
+async function loadMoves(db: DbOrTx, gameId: number): Promise<MoveRow[]> {
+	return db.execute<MoveRow>(
+		sql`select season_no, "window", seq, position, coach_id, club_id, kind, reason, source,
+				from_club_id
+			from dugout_game_coach_move where game_id = ${gameId}
+			order by season_no, position, seq`,
+	);
+}
+
+/** Sackings by reason and hires by source of every window logged so far. */
+function marketSummary(moves: MoveRow[]): string[] {
+	const windows = new Map<string, MoveRow[]>();
+	for (const m of moves) {
+		const key = `season ${m.season_no} ${m.window} (position ${m.position})`;
+		windows.set(key, [...(windows.get(key) ?? []), m]);
+	}
+	return [...windows].map(([key, ms]) => {
+		const count = (xs: (string | null)[]) => {
+			const by = new Map<string, number>();
+			for (const x of xs) by.set(x ?? "?", (by.get(x ?? "?") ?? 0) + 1);
+			return [...by].map(([k, n]) => `${k} ${n}`).join(", ") || "-";
+		};
+		const sacked = ms.filter((m) => m.kind === "sacked");
+		const hired = ms.filter((m) => m.kind === "hired");
+		return `${key}: sacked ${sacked.length} (${count(sacked.map((m) => m.reason))}), hired ${hired.length} (${count(hired.map((m) => m.source))})`;
+	});
+}
+
+/**
+ * The coach market invariants after the windows so far: every league club of the current season
+ * (tiers 1-5) has exactly one coach; the human never moved; every unemployed coach was last sacked
+ * and every employed coach who moved was last hired by his club; spells do not overlap per coach or
+ * per club; every spell start after the career start, every closed spell and every move match each
+ * other; every ledger row lies in a spell of its coach at its club; the season rows of `seasonNo`
+ * have exactly one open row per league club (its current coach in the current season), and one row
+ * left in the winter per club a coach left then. Prints the windows' moves.
+ */
+async function checkCoachMarket(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	humanClubId: number,
+	label: string,
+) {
+	const [g] = await db.execute<{ season_no: number }>(
+		sql`select season_no from dugout_game where id = ${gameId}`,
+	);
+	const seasonNo = g?.season_no ?? 0;
+	const moves = await loadMoves(db, gameId);
+	for (const line of marketSummary(moves)) console.log(`coach window ${line}`);
+	const [clubs] = await db.execute<{
+		world: number;
+		without: number;
+		two: number;
+		outside: number;
+	}>(
+		sql`with w as (
+				select distinct f.home_club_id as club_id
+				from dugout_game_competition gc
+				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+				where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'league'
+			), c as (
+				select club_id, count(*) as n from dugout_game_coach
+				where game_id = ${gameId} and club_id is not null group by club_id
+			)
+			select (select count(*) from w)::int as world,
+				(select count(*) from w left join c using (club_id) where c.n is null)::int as without,
+				(select count(*) from c where n > 1)::int as two,
+				(select count(*) from c where club_id not in (select club_id from w))::int as outside`,
+	);
+	check(
+		clubs !== undefined &&
+			clubs.world > 0 &&
+			clubs.without === 0 &&
+			clubs.two === 0 &&
+			clubs.outside === 0,
+		`${label}: every club of tiers 1-5 has one coach: ${clubs?.world ?? "?"} clubs, ${clubs?.without ?? "?"} without, ${clubs?.two ?? "?"} with two, ${clubs?.outside ?? "?"} coaches at clubs outside the world`,
+	);
+	const [human] = await db.execute<{
+		club_id: number | null;
+		spells: number;
+		open_from_start: number;
+		moves: number;
+	}>(
+		sql`select h.club_id,
+				(select count(*) from dugout_game_coach_spell s
+					where s.game_id = h.game_id and s.coach_id = h.id)::int as spells,
+				(select count(*) from dugout_game_coach_spell s
+					where s.game_id = h.game_id and s.coach_id = h.id and s.to_season is null
+						and s.from_season = 1 and s.from_position = 1 and s.club_id = ${humanClubId})::int
+					as open_from_start,
+				(select count(*) from dugout_game_coach_move m
+					where m.game_id = h.game_id and m.coach_id = h.id)::int as moves
+			from dugout_game_coach h where h.game_id = ${gameId} and h.is_human`,
+	);
+	check(
+		human?.club_id === humanClubId &&
+			human.spells === 1 &&
+			human.open_from_start === 1 &&
+			human.moves === 0,
+		`${label}: the human did not move: club ${human?.club_id ?? "?"} (career club ${humanClubId}), ${human?.spells ?? "?"} spells, ${human?.moves ?? "?"} moves`,
+	);
+	const coaches = await db.execute<{ id: number; club_id: number | null }>(
+		sql`select id, club_id from dugout_game_coach where game_id = ${gameId}`,
+	);
+	const lastMove = new Map<number, MoveRow>();
+	for (const m of moves) lastMove.set(m.coach_id, m);
+	const badState = coaches.filter((c) => {
+		const last = lastMove.get(c.id);
+		if (c.club_id === null) return last?.kind !== "sacked";
+		return (
+			last !== undefined &&
+			(last.kind !== "hired" || last.club_id !== c.club_id)
+		);
+	});
+	const unemployed = coaches.filter((c) => c.club_id === null).length;
+	const sacked = moves.filter((m) => m.kind === "sacked");
+	const rehired = new Set(
+		sacked
+			.filter((s) =>
+				moves.some(
+					(m) =>
+						m.kind === "hired" &&
+						m.coach_id === s.coach_id &&
+						(m.season_no > s.season_no ||
+							(m.season_no === s.season_no && m.position > s.position)),
+				),
+			)
+			.map((s) => `${s.season_no}:${s.position}:${s.coach_id}`),
+	).size;
+	check(
+		badState.length === 0,
+		`${label}: sacked coaches unemployed or rehired: ${sacked.length} sackings, ${rehired} rehired later, ${unemployed} unemployed now; ${badState.length} coaches whose club disagrees with their last move${
+			badState.length > 0
+				? ` (${badState
+						.slice(0, 5)
+						.map((c) => c.id)
+						.join(", ")})`
+				: ""
+		}`,
+	);
+	const [overlaps] = await db.execute<{
+		coach: number;
+		club: number;
+		empty: number;
+	}>(
+		sql`select
+				(select count(*) from dugout_game_coach_spell a
+					join dugout_game_coach_spell b on b.game_id = a.game_id and b.coach_id = a.coach_id
+						and (a.from_season, a.from_position) < (b.from_season, b.from_position)
+					where a.game_id = ${gameId}
+						and (a.to_season is null
+							or (a.to_season, a.to_position) > (b.from_season, b.from_position)))::int as coach,
+				(select count(*) from dugout_game_coach_spell a
+					join dugout_game_coach_spell b on b.game_id = a.game_id and b.club_id = a.club_id
+						and (a.from_season, a.from_position, a.coach_id)
+							< (b.from_season, b.from_position, b.coach_id)
+					where a.game_id = ${gameId}
+						and (a.to_season is null
+							or (a.to_season, a.to_position) > (b.from_season, b.from_position)))::int as club,
+				(select count(*) from dugout_game_coach_spell
+					where game_id = ${gameId} and to_season is not null
+						and (to_season, to_position) <= (from_season, from_position))::int as empty`,
+	);
+	check(
+		overlaps?.coach === 0 && overlaps.club === 0 && overlaps.empty === 0,
+		`${label}: spells do not overlap: ${overlaps?.coach ?? "?"} per coach, ${overlaps?.club ?? "?"} per club, ${overlaps?.empty ?? "?"} empty`,
+	);
+	const [logged] = await db.execute<{
+		spells: number;
+		moves: number;
+		hire_without_spell: number;
+		sack_without_spell: number;
+		poach_without_spell: number;
+		start_without_hire: number;
+		end_without_move: number;
+	}>(
+		sql`select
+				(select count(*) from dugout_game_coach_spell where game_id = ${gameId})::int as spells,
+				(select count(*) from dugout_game_coach_move where game_id = ${gameId})::int as moves,
+				(select count(*) from dugout_game_coach_move m where m.game_id = ${gameId}
+					and m.kind = 'hired' and not exists (
+						select 1 from dugout_game_coach_spell s where s.game_id = m.game_id
+							and s.coach_id = m.coach_id and s.club_id = m.club_id
+							and s.from_season = m.season_no and s.from_position = m.position))::int
+					as hire_without_spell,
+				(select count(*) from dugout_game_coach_move m where m.game_id = ${gameId}
+					and m.kind = 'sacked' and not exists (
+						select 1 from dugout_game_coach_spell s where s.game_id = m.game_id
+							and s.coach_id = m.coach_id and s.club_id = m.club_id
+							and s.to_season = m.season_no and s.to_position = m.position
+							and s.end_reason = 'sacked'))::int as sack_without_spell,
+				(select count(*) from dugout_game_coach_move m where m.game_id = ${gameId}
+					and m.source = 'poached' and not exists (
+						select 1 from dugout_game_coach_spell s where s.game_id = m.game_id
+							and s.coach_id = m.coach_id and s.club_id = m.from_club_id
+							and s.to_season = m.season_no and s.to_position = m.position
+							and s.end_reason = 'poached'))::int as poach_without_spell,
+				(select count(*) from dugout_game_coach_spell s where s.game_id = ${gameId}
+					and (s.from_season, s.from_position) <> (1, 1) and not exists (
+						select 1 from dugout_game_coach_move m where m.game_id = s.game_id
+							and m.kind = 'hired' and m.coach_id = s.coach_id and m.club_id = s.club_id
+							and m.season_no = s.from_season and m.position = s.from_position))::int
+					as start_without_hire,
+				(select count(*) from dugout_game_coach_spell s where s.game_id = ${gameId}
+					and s.to_season is not null and not exists (
+						select 1 from dugout_game_coach_move m where m.game_id = s.game_id
+							and m.coach_id = s.coach_id and m.season_no = s.to_season
+							and m.position = s.to_position
+							and ((s.end_reason = 'sacked' and m.kind = 'sacked' and m.club_id = s.club_id)
+								or (s.end_reason = 'poached' and m.source = 'poached'
+									and m.from_club_id = s.club_id))))::int as end_without_move`,
+	);
+	check(
+		logged !== undefined &&
+			logged.hire_without_spell === 0 &&
+			logged.sack_without_spell === 0 &&
+			logged.poach_without_spell === 0 &&
+			logged.start_without_hire === 0 &&
+			logged.end_without_move === 0,
+		`${label}: every move logged and matching the spells: ${logged?.moves ?? "?"} moves, ${logged?.spells ?? "?"} spells; hires without a spell ${logged?.hire_without_spell ?? "?"}, sackings ${logged?.sack_without_spell ?? "?"}, poaches ${logged?.poach_without_spell ?? "?"}; spells started without a hire ${logged?.start_without_hire ?? "?"}, ended without a move ${logged?.end_without_move ?? "?"}`,
+	);
+	const [ledger] = await db.execute<{ rows: number; outside: number }>(
+		sql`select count(*)::int as rows,
+				count(*) filter (where not exists (
+					select 1 from dugout_game_coach_spell s
+					where s.game_id = m.game_id and s.coach_id = m.coach_id and s.club_id = m.club_id
+						and (s.from_season, s.from_position) <= (m.season_no, m.step)
+						and (s.to_season is null or (m.season_no, m.step) < (s.to_season, s.to_position))
+				))::int as outside
+			from dugout_game_coach_match m where m.game_id = ${gameId}`,
+	);
+	check(
+		ledger !== undefined && ledger.rows > 0 && ledger.outside === 0,
+		`${label}: every ledger row lies in a spell of its coach at its club: ${ledger?.outside ?? "?"} of ${ledger?.rows ?? "?"} outside`,
+	);
+	const [rows] = await db.execute<{
+		clubs: number;
+		bad_open: number;
+		not_current: number;
+		left: number;
+		without_successor: number;
+	}>(
+		sql`with w as (
+				select distinct f.home_club_id as club_id
+				from dugout_game_competition gc
+				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+				where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'league'
+			), s as (
+				select * from dugout_game_coach_season
+				where game_id = ${gameId} and season_no = ${seasonNo}
+			)
+			select (select count(*) from w)::int as clubs,
+				(select count(*) from w where (
+					select count(*) from s where s.club_id = w.club_id and s.left_position is null
+				) <> 1)::int as bad_open,
+				(select count(*) from s join dugout_game_coach h on h.id = s.coach_id
+					where s.left_position is null and h.club_id is distinct from s.club_id)::int
+					as not_current,
+				(select count(*) from s where s.left_position is not null)::int as left,
+				(select count(*) from s l where l.left_position is not null and not exists (
+					select 1 from s x where x.club_id = l.club_id and x.coach_id <> l.coach_id
+						and x.goal = l.goal and x.expected_place = l.expected_place
+						and (x.left_position is null or x.left_position > l.left_position)
+				))::int as without_successor`,
+	);
+	const winterLeft = moves.filter(
+		(m) =>
+			m.season_no === seasonNo &&
+			m.window === "winter" &&
+			(m.kind === "sacked" || m.source === "poached"),
+	).length;
+	check(
+		rows !== undefined &&
+			rows.bad_open === 0 &&
+			rows.not_current === 0 &&
+			rows.left === winterLeft &&
+			rows.without_successor === 0,
+		`${label}: season ${seasonNo} rows: ${rows?.bad_open ?? "?"} of ${rows?.clubs ?? "?"} league clubs without exactly one open row, ${rows?.not_current ?? "?"} open rows not of the club's current coach, ${rows?.left ?? "?"} rows left in the winter (${winterLeft} winter departures), ${rows?.without_successor ?? "?"} without a successor with the club's goal`,
+	);
+}
+
+/**
+ * The winter window's write once more (its live row set back to live): the position guard throws
+ * `roundMoved`, the transaction rolls back and no move is added.
+ */
+async function checkRepeatedWindowWrite(db: Db, check: Check, gameId: number) {
+	const before = (await loadMoves(db, gameId)).length;
+	let outcome = "no error";
+	try {
+		await db.transaction(async (tx) => {
+			await tx
+				.update(schema.gameLiveMatch)
+				.set({ status: "live" })
+				.where(eq(schema.gameLiveMatch.gameId, gameId));
+			await finishInTx(tx, gameId);
+		});
+	} catch (e) {
+		if (!(e instanceof AppError)) throw e;
+		outcome = e.code;
+	}
+	const after = (await loadMoves(db, gameId)).length;
+	check(
+		outcome === "roundMoved" && after === before,
+		`repeated winter window write: ${outcome}, moves ${before} -> ${after}`,
+	);
+}
+
 /** Rolls a replayed step write back. */
 class Rollback extends Error {}
 
@@ -2461,6 +2786,8 @@ async function main(): Promise<number> {
 		let cupExited = false;
 		let replayed = false;
 		let cupReplayed = false;
+		/** Seasons whose winter coach window ran (one entry per window write). */
+		const winterWindows: number[] = [];
 		/** Plays up to `count` world steps from step 1 of season `seasonNo`; returns the position. */
 		const playSteps = async (seasonNo: number, count: number) => {
 			console.log(`--- season ${seasonNo}`);
@@ -2551,6 +2878,22 @@ async function main(): Promise<number> {
 					}
 				}
 				const summary = finish.value;
+				if (summary.coachWindow) {
+					const w = summary.coachWindow;
+					winterWindows.push(seasonNo);
+					console.log(
+						`winter coach window in the write ${from}-${to} -> ${summary.nextRound}: ${((start?.ms ?? 0) + finish.ms).toFixed(0)} ms (finish ${finish.ms.toFixed(0)} ms, ${finish.q} queries); at risk: loss run ${w.atRisk.losses}, cup upset ${w.atRisk.cupUpset}; sacked ${w.sacked.length} (${w.sacked.map((x) => x.reason).join(", ") || "-"}), hired ${w.hires.length} (${w.hires.map((h) => h.source).join(", ") || "-"})`,
+					);
+					if (live) await checkRepeatedWindowWrite(db, check, id);
+					await checkCoachMarket(
+						db,
+						check,
+						id,
+						created.clubId,
+						`season ${seasonNo} winter`,
+					);
+					await checkPoints(db, check, id);
+				}
 				// A replay with the position after the write: not when that is a cup position (its
 				// write would draw the next cup round before the results it needs).
 				if (
@@ -2649,6 +2992,15 @@ async function main(): Promise<number> {
 		};
 
 		let at = await playSteps(1, steps);
+		const winterPosition = CALENDAR.positionOfLeagueStep(
+			WINTER_WINDOW_AFTER_LEAGUE_STEP,
+		);
+		if (at.step > winterPosition) {
+			check(
+				winterWindows.filter((s) => s === 1).length === 1,
+				`season 1 winter coach window ran once (after position ${winterPosition}): ${winterWindows.filter((s) => s === 1).length} times`,
+			);
+		}
 		if (at.step === CALENDAR.SEASON_END_POSITION) {
 			const tables = await loadTables(db, id, 1);
 			const winners = await checkPlayoffs(db, check, id, 1, tables);
@@ -2675,9 +3027,12 @@ async function main(): Promise<number> {
 			await checkRepeatedSeasonEnd(db, check, id, 1, stepSeed());
 			const developed = await developmentDigest(db, id);
 			const started = await timed(() => startSeason(db, id));
+			const summer = started.value.coachWindow;
 			console.log(
-				`startSeason: ${started.ms.toFixed(0)} ms, ${started.q} queries, ${started.value.fixtures} fixtures of season ${started.value.seasonNo}`,
+				`startSeason (with the summer coach window): ${started.ms.toFixed(0)} ms, ${started.q} queries, ${started.value.fixtures} fixtures of season ${started.value.seasonNo}; at risk: loss run ${summer.atRisk.losses}, cup upset ${summer.atRisk.cupUpset}, relegated ${summer.atRisk.relegated}; sacked ${summer.sacked.length} (${summer.sacked.map((x) => x.reason).join(", ") || "-"}), hired ${summer.hires.length} (${summer.hires.map((h) => h.source).join(", ") || "-"})`,
 			);
+			await checkCoachMarket(db, check, id, created.clubId, "season 2 summer");
+			await checkPoints(db, check, id);
 			const once = await worldCounts(db, id);
 			let again = "no error";
 			try {
@@ -2851,6 +3206,13 @@ async function main(): Promise<number> {
 			`deltas with the weight of their tier (cup: the higher tier of the two clubs), play-offs x ${PLAYOFF_WEIGHT_FACTOR}, within luck and protection (${weights?.playoff ?? 0} play-off rows, ${weights?.cup ?? 0} cup rows): ${weights?.wrong ?? "?"} wrong`,
 		);
 		await checkRanks(db, check, id, worldClubs.size);
+		await checkCoachMarket(
+			db,
+			check,
+			id,
+			created.clubId,
+			`season ${at.seasonNo} step ${at.step}`,
+		);
 		dashboardMs.push(
 			await checkDashboards(
 				db,

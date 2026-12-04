@@ -29,8 +29,8 @@ export const COACH_MARKET = {
 	poachMinShare: 0.5,
 };
 
-/** League steps played before the winter window (the window runs after this step). */
-export const WINTER_WINDOW_AFTER_LEAGUE_STEP = 23;
+/** League steps played before the winter window: defined by the world calendar. */
+export { WINTER_WINDOW_AFTER_LEAGUE_STEP } from "./world-calendar";
 
 /** Highest tier whose coaches can be sacked (the pool groups, tier 5, never sack). */
 export const SACKING_MAX_TIER = 4;
@@ -59,6 +59,12 @@ export type MarketSeat = {
 	cupUpsetSinceLastWindow: boolean;
 	/** Relegated at the end of the season (counts in the summer window only). */
 	relegated: boolean;
+	/**
+	 * Summer window: the club's tier in the season just finished. Sacking eligibility takes the
+	 * higher of the two tiers (the lower number), so a League Two club relegated into the pool can
+	 * still sack its coach; hiring uses `tier`.
+	 */
+	previousTier?: number;
 };
 
 export type Sacking = { coachId: number; reason: SackReason };
@@ -67,7 +73,8 @@ export type Sacking = { coachId: number; reason: SackReason };
  * The coaches sacked in a window. Seats are taken by club id; every AI seat of tiers 1-4 takes
  * exactly three rng() calls (loss run, relegation or cup, random), so a seat's draw does not depend
  * on the others' criteria. The first reason that fires wins: losses, relegation (summer), cup
- * upset, random. Humans and tier 5 are never sacked and take no draws.
+ * upset, random. Humans and tier 5 are never sacked and take no draws (eligibility by the higher
+ * of `tier` and `previousTier`).
  */
 export function sackings(input: {
 	window: CoachWindow;
@@ -79,7 +86,8 @@ export function sackings(input: {
 		(a, b) => a.clubId - b.clubId || a.coachId - b.coachId,
 	);
 	for (const s of seats) {
-		if (s.isHuman || s.tier < 1 || s.tier > SACKING_MAX_TIER) continue;
+		const tier = Math.min(s.tier, s.previousTier ?? s.tier);
+		if (s.isHuman || tier < 1 || tier > SACKING_MAX_TIER) continue;
 		const [losses, event, random] = [input.rng(), input.rng(), input.rng()];
 		let reason: SackReason | null = null;
 		if (

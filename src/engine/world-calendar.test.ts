@@ -5,10 +5,12 @@ import {
 	CUP_AFTER_LEAGUE_STEPS,
 	CUP_ROUNDS,
 	calendarOf,
+	isWinterWindowWrite,
 	nextOwnStep,
 	roundAtStep,
 	roundsAtStep,
 	stepOfRound,
+	WINTER_WINDOW_AFTER_LEAGUE_STEP,
 	WORLD_STEPS,
 } from "./world-calendar";
 
@@ -238,5 +240,17 @@ describe("pozycje sezonu z pucharem (league-cup p1)", () => {
 		expect(() => calendarOf([0])).toThrow();
 		expect(() => calendarOf([46])).toThrow();
 		expect(() => calendarOf([2.5])).toThrow();
+	});
+});
+
+describe("isWinterWindowWrite", () => {
+	const p = CALENDAR.positionOfLeagueStep(WINTER_WINDOW_AFTER_LEAGUE_STEP);
+
+	it("fires once for the write whose range covers the position of league step 23", () => {
+		expect(isWinterWindowWrite(p, p + 1)).toBe(true);
+		// a write starting before it (a club pausing in that step) still covers it
+		expect(isWinterWindowWrite(p - 1, p + 1)).toBe(true);
+		expect(isWinterWindowWrite(p - 1, p)).toBe(false);
+		expect(isWinterWindowWrite(p + 1, p + 2)).toBe(false);
 	});
 });
