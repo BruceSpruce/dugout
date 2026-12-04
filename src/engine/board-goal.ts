@@ -20,7 +20,8 @@ import {
  * - minutesShare: share of the most used eleven in the squad score (the rest is the best eleven).
  * - luck: every squad score is multiplied by a random factor in 1 - luck .. 1 + luck.
  * - previousShare: share of last year's place in the expected place (the rest is the squad place).
- * - bonus: one-off points at the end of a season, in stakes (COACH_POINTS.base x tier weight).
+ * - bonus: one-off points at the end of a season, in stakes (COACH_POINTS.base x tier weight);
+ *   cupWon is the trophy bonus of the League Cup winner.
  * - maxPenaltyShare: the penalties of a season take at most this share of the coach's points.
  */
 export const BOARD_GOAL = {
@@ -33,6 +34,8 @@ export const BOARD_GOAL = {
 		met: 2,
 		exceeded: 3,
 		failed: -3,
+		/** The League Cup winner's coach (cupBonus). */
+		cupWon: 3,
 	},
 	maxPenaltyShare: 0.5,
 };
@@ -297,6 +300,13 @@ export function evaluateGoal(input: {
 /** One stake of the season bonuses in a league of `tier`, in points. */
 export const bonusStake = (tier: number): number =>
 	COACH_POINTS.base * matchWeight(tier);
+
+/**
+ * Trophy bonus of the League Cup winner's coach, in stakes of his league `tier`; no luck and never
+ * cut (it is positive).
+ */
+export const cupBonus = (tier: number): number =>
+	bonusStake(tier) * BOARD_GOAL.bonus.cupWon;
 
 /**
  * The one-off points of a coach at the end of a season, in stakes of the finished season's league

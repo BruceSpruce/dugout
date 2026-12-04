@@ -24,6 +24,7 @@ import {
 	type TrainingFocus,
 } from "~/engine/player-development";
 import { createRng } from "~/engine/rng";
+import { WORLD_STEPS } from "~/engine/world-calendar";
 import { POOL_SEASON } from "~/import/world/england";
 import {
 	gamePlayerAttributes,
@@ -139,6 +140,8 @@ export type CoachMatchRow = {
 	expected: number;
 	score: number;
 	delta: number;
+	/** A league match: counted in the season result (play-off rows are not). */
+	league: boolean;
 };
 
 /**
@@ -246,6 +249,8 @@ export async function loadSeasonCoachMatches(
 		expected: Number(r.expected),
 		score: Number(r.score),
 		delta: Number(r.delta),
+		// Play-offs come after the league steps (the calendar positions replace this, league-cup p2).
+		league: Number(r.step) <= WORLD_STEPS,
 	}));
 }
 

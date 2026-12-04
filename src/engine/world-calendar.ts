@@ -1,7 +1,9 @@
 // The world calendar of a career: every league of the world plays its season in WORLD_STEPS
 // steps. A league with R <= WORLD_STEPS rounds plays round r in step ceil(r * WORLD_STEPS / R), so
 // it pauses in WORLD_STEPS - R steps and plays its last round in the last step, like every other
-// league. Pure module: no imports outside src/engine/.
+// league. A "position" is the place in the season (dugout_game.current_round): the league steps
+// with cup rounds inserted after some of them (calendarOf), then the play-offs and the season end.
+// Pure module: no imports outside src/engine/.
 
 /** Steps of a world season. */
 export const WORLD_STEPS = 46;
@@ -80,4 +82,139 @@ export function roundAtStep(step: number, totalRounds: number): number {
 	let r = 1;
 	while (r <= totalRounds && stepOfRound(r, totalRounds) < step) r++;
 	return r;
+}
+
+// --- positions: league steps with cup rounds between them -----------------------------------
+
+/** Rounds of the League Cup. */
+export const CUP_ROUNDS = 7;
+
+/**
+ * League steps after which the League Cup rounds 1..CUP_ROUNDS are played. Leagues of 38 and 46
+ * rounds play in each of these steps (PL pauses in 1, 6, 12, 18, 24, 29, 35, 41), so a live league
+ * row never has to cover a cup round.
+ */
+export const CUP_AFTER_LEAGUE_STEPS: readonly number[] = [
+	2, 5, 9, 15, 22, 30, 36,
+];
+
+/** The positions of a season with cup rounds after the league steps `cupAfter`. */
+export type WorldCalendar = {
+	/** League steps after which a cup round is played (round k after cupAfter[k - 1]). */
+	readonly cupAfter: readonly number[];
+	/** Positions of the play-off rounds, after the last league step and every cup round. */
+	readonly PLAYOFF_POSITIONS: {
+		readonly semi1: number;
+		readonly semi2: number;
+		readonly final: number;
+	};
+	/** Position of a finished season: nothing is played, the next season waits to be started. */
+	readonly SEASON_END_POSITION: number;
+	/** Position of league step `step` (1..WORLD_STEPS). */
+	positionOfLeagueStep(step: number): number;
+	/** League step played at `position`; null at a cup, play-off or end position. */
+	leagueStepOf(position: number): number | null;
+	/** Cup round (1..cupAfter.length) played at `position`; null elsewhere. */
+	cupRoundOf(position: number): number | null;
+	/** Position of cup round `round` (1..cupAfter.length). */
+	positionOfCupRound(round: number): number;
+	/** Play-off round (1..PLAYOFF_ROUNDS) played at `position`; null outside the play-offs. */
+	playoffRoundOf(position: number): number | null;
+	/** True when a league step is played at `position`. */
+	isLeaguePosition(position: number): boolean;
+	/**
+	 * The nearest league position >= `position` (a league position) at which a league with
+	 * `ownTotalRounds` rounds plays. It never crosses a cup position: throws when the league has
+	 * no match before the next cup round (calendar tests prove it cannot happen for 38 and 46).
+	 */
+	nextOwnPosition(position: number, ownTotalRounds: number): number;
+};
+
+const isStep = (step: number) =>
+	Number.isInteger(step) && step >= 1 && step <= WORLD_STEPS;
+
+/**
+ * The calendar with cup rounds after the league steps `cupAfter` (strictly increasing, each in
+ * 1..WORLD_STEPS - 1). With `[]` the positions equal the world steps (play-offs 47-49, end 50).
+ */
+export function calendarOf(cupAfter: readonly number[]): WorldCalendar {
+	for (const [i, step] of cupAfter.entries()) {
+		const previous = i === 0 ? 0 : (cupAfter[i - 1] as number);
+		if (!Number.isInteger(step) || step <= previous || step >= WORLD_STEPS) {
+			throw new Error(
+				`world-calendar: cup slots ${cupAfter.join(",")} not increasing in 1..${WORLD_STEPS - 1}`,
+			);
+		}
+	}
+	const slots = [...cupAfter];
+	const cups = slots.length;
+	/** Cup rounds played before league step `step`. */
+	const cupsBefore = (step: number) => slots.filter((s) => s < step).length;
+	const lastLeague = WORLD_STEPS + cups;
+	const playoffs = {
+		semi1: lastLeague + PLAYOFF_STEPS.semi1 - WORLD_STEPS,
+		semi2: lastLeague + PLAYOFF_STEPS.semi2 - WORLD_STEPS,
+		final: lastLeague + PLAYOFF_STEPS.final - WORLD_STEPS,
+	} as const;
+	const cupPositions = slots.map((step, i) => step + i + 1);
+
+	const positionOfLeagueStep = (step: number): number => {
+		if (!isStep(step)) {
+			throw new Error(`world-calendar: step ${step} outside 1..${WORLD_STEPS}`);
+		}
+		return step + cupsBefore(step);
+	};
+	const cupRoundOf = (position: number): number | null => {
+		const i = cupPositions.indexOf(position);
+		return i < 0 ? null : i + 1;
+	};
+	const leagueStepOf = (position: number): number | null => {
+		if (!Number.isInteger(position) || position < 1 || position > lastLeague) {
+			return null;
+		}
+		if (cupRoundOf(position) !== null) return null;
+		return position - cupPositions.filter((p) => p < position).length;
+	};
+	const nextOwnPosition = (position: number, ownTotalRounds: number) => {
+		const step = leagueStepOf(position);
+		if (step === null) {
+			throw new Error(
+				`world-calendar: position ${position} is not a league step`,
+			);
+		}
+		const own = nextOwnStep(step, ownTotalRounds);
+		const next = positionOfLeagueStep(own);
+		if (cupPositions.some((p) => p > position && p < next)) {
+			throw new Error(
+				`world-calendar: a league of ${ownTotalRounds} rounds has no step between position ${position} and the next cup round`,
+			);
+		}
+		return next;
+	};
+
+	return {
+		cupAfter: slots,
+		PLAYOFF_POSITIONS: playoffs,
+		SEASON_END_POSITION: lastLeague + SEASON_END_STEP - WORLD_STEPS,
+		positionOfLeagueStep,
+		leagueStepOf,
+		cupRoundOf,
+		positionOfCupRound: (round) => {
+			const p = cupPositions[round - 1];
+			if (!Number.isInteger(round) || p === undefined) {
+				throw new Error(
+					`world-calendar: cup round ${round} outside 1..${cups}`,
+				);
+			}
+			return p;
+		},
+		playoffRoundOf: (position) => {
+			const round = position - lastLeague;
+			return Number.isInteger(round) && round >= 1 && round <= PLAYOFF_ROUNDS
+				? round
+				: null;
+		},
+		isLeaguePosition: (position) => leagueStepOf(position) !== null,
+		nextOwnPosition,
+	};
 }

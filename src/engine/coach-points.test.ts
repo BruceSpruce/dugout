@@ -416,6 +416,115 @@ describe("play-offs (season-transition p1)", () => {
 	});
 });
 
+describe("mecz pucharu (league-cup p1)", () => {
+	const seats = new Map([
+		[10, { coachId: 1, points: 500 }],
+		[20, { coachId: 2, points: 200 }],
+	]);
+	// L2 (tier 4) at home to a PL club (tier 1): the cup competition's own tier is irrelevant.
+	const cupMatch = (over: Partial<PointsMatch> = {}): PointsMatch => ({
+		fixtureId: 1,
+		competitionSeasonId: 8,
+		step: 3,
+		homeClubId: 10,
+		awayClubId: 20,
+		homeGoals: 1,
+		awayGoals: 0,
+		playoff: false,
+		ratings: { home: weak, away: strong },
+		tier: 1,
+		...over,
+	});
+	const write = (m: PointsMatch, cupTier: number) =>
+		pointsOfWrite({
+			matches: [m],
+			seats,
+			models: new Map([[8, MATCH_MODEL]]),
+			tiers: new Map([[8, cupTier]]),
+			seed: 5,
+		}).deltas;
+
+	it("L2 vs PL: waga tieru 1 (expected, punkty i strefa ochrony jak w meczu tieru 1)", () => {
+		const { tier: _t, ...plain } = cupMatch();
+		for (const [homeGoals, awayGoals] of [
+			[1, 0],
+			[0, 0],
+			[0, 2],
+		] as const) {
+			const override = write(cupMatch({ homeGoals, awayGoals }), 4);
+			const tier1 = write({ ...plain, homeGoals, awayGoals }, 1);
+			expect(override).toEqual(tier1);
+			expect(override).not.toEqual(
+				write({ ...plain, homeGoals, awayGoals }, 4),
+			);
+		}
+		const [home] = write(cupMatch(), 4);
+		expect(home?.expected).toBe(
+			expectedScore({
+				homeRatings: weak,
+				awayRatings: strong,
+				model: MATCH_MODEL,
+				homePoints: 500,
+				awayPoints: 200,
+				tier: 1,
+			}),
+		);
+		expect(matchWeight(1)).toBe(1);
+		const d = home?.delta ?? 0;
+		const raw = COACH_POINTS.base * 1 * (1 - (home?.expected ?? 0));
+		expect(d / raw).toBeGreaterThanOrEqual(0.9);
+		// Points 500 lie inside the protection zone of tier 1 (600): a gain may grow.
+		expect(d / raw).toBeLessThanOrEqual(1.1 * 2);
+	});
+
+	it("bez tieru w meczu i w mapie: blad jak dotad", () => {
+		const { tier: _t, ...plain } = cupMatch();
+		expect(() =>
+			pointsOfWrite({
+				matches: [plain],
+				seats,
+				models: new Map(),
+				tiers: new Map(),
+				seed: 5,
+			}),
+		).toThrow();
+		expect(() =>
+			pointsOfWrite({
+				matches: [cupMatch()],
+				seats,
+				models: new Map(),
+				tiers: new Map(),
+				seed: 5,
+			}),
+		).not.toThrow();
+	});
+
+	it("karne: 0.75 / 0.25, waga bez czynnika barazy", () => {
+		const shootout = cupMatch({
+			homeGoals: 1,
+			awayGoals: 1,
+			penalties: { home: 4, away: 3 },
+		});
+		const [home, away] = write(shootout, 1);
+		expect(home?.score).toBe(0.75);
+		expect(away?.score).toBe(0.25);
+		const { tier: _t, ...plain } = shootout;
+		const league = write(plain, 1);
+		expect(write(shootout, 4)).toEqual(league);
+		const raw = matchPoints({
+			expected: home?.expected ?? 0,
+			homeGoals: 1,
+			awayGoals: 1,
+			penalties: { home: 4, away: 3 },
+			tier: 1,
+		});
+		expect(raw.home).toBeCloseTo(
+			COACH_POINTS.base * (0.75 - (home?.expected ?? 0)),
+			10,
+		);
+	});
+});
+
 describe("squadExpected / seasonSquadResults (release-v0-1-0 #24)", () => {
 	// Four clubs (coach = club id x 10) of one tier-2 league, different ratings and start points.
 	const ratingsOf = new Map([
@@ -499,7 +608,22 @@ describe("squadExpected / seasonSquadResults (release-v0-1-0 #24)", () => {
 		playoff: true,
 		ratings: { home: weak, away: strong },
 	};
+	// A cup match between league steps (step 3 < 46: not told apart by the step), own tier.
+	const cup: PointsMatch = {
+		fixtureId: 98,
+		competitionSeasonId: 9,
+		step: 3,
+		homeClubId: 4,
+		awayClubId: 1,
+		homeGoals: 2,
+		awayGoals: 0,
+		playoff: false,
+		tier: 1,
+		ratings: { home: weak, away: strong },
+	};
+	const notLeague = new Set([playoff.fixtureId, cup.fixtureId]);
 	const tiers = new Map([...startPoints.keys()].map((c) => [c, 2]));
+	/** Register rows of the matches, flagged league like the loader does. */
 	const write = (ms: PointsMatch[]) =>
 		pointsOfWrite({
 			matches: ms,
@@ -507,12 +631,12 @@ describe("squadExpected / seasonSquadResults (release-v0-1-0 #24)", () => {
 			models: new Map(),
 			tiers: new Map([[7, 2]]),
 			seed: 5,
-		}).deltas;
+		}).deltas.map((d) => ({ ...d, league: !notLeague.has(d.fixtureId) }));
 	/** Σ (score - squad part) straight from outcomeProbabilities, per coach. */
 	const direct = (ms: PointsMatch[], withRatings = true) => {
 		const out = new Map([...startPoints.keys()].map((c) => [c, 0]));
 		for (const m of ms) {
-			if (m.step > 46) continue;
+			if (notLeague.has(m.fixtureId)) continue;
 			let squadHome = 0.5;
 			if (withRatings && m.ratings) {
 				const p = outcomeProbabilities(
@@ -552,13 +676,50 @@ describe("squadExpected / seasonSquadResults (release-v0-1-0 #24)", () => {
 		}
 	});
 
-	it("play-off rows (step > 46) are not summed and do not disturb the points", () => {
+	it("play-off rows (league false) are not summed and do not disturb the points", () => {
 		const league = write(matches);
 		const all = write([...matches, playoff]);
 		const got = seasonSquadResults({ rows: all, startPoints, tiers });
 		const want = seasonSquadResults({ rows: league, startPoints, tiers });
 		expect(all.length).toBe(league.length + 2);
 		expect(got).toEqual(want);
+	});
+
+	it("cup rows (league false) are not summed, their deltas move the points (league-cup p1)", () => {
+		const all = write([...matches, cup]);
+		const cupRows = all.filter((r) => r.fixtureId === cup.fixtureId);
+		expect(cupRows).toHaveLength(2);
+		expect(cupRows.every((r) => !r.league && r.step <= 46)).toBe(true);
+		expect(cupRows.some((r) => r.delta !== 0)).toBe(true);
+		const got = seasonSquadResults({ rows: all, startPoints, tiers });
+		// Summed as league rows the cup match would change the result of both coaches.
+		const counted = seasonSquadResults({
+			rows: all.map((r) => ({ ...r, league: true })),
+			startPoints,
+			tiers,
+		});
+		for (const coachId of [10, 40]) {
+			expect(got.get(coachId)).not.toBeCloseTo(counted.get(coachId) ?? 0, 6);
+		}
+		// The cup deltas moved the points before step 4, so the stored expected results of later
+		// league rows; replaying those deltas gives back the same squad parts as without the cup.
+		const want = direct(matches);
+		for (const [coachId, r] of want) {
+			expect(Math.abs((got.get(coachId) ?? Number.NaN) - r)).toBeLessThan(1e-9);
+		}
+		// Ignoring the cup deltas would not.
+		const skipped = seasonSquadResults({
+			rows: all.map((r) =>
+				notLeague.has(r.fixtureId) ? { ...r, delta: 0 } : r,
+			),
+			startPoints,
+			tiers,
+		});
+		expect(
+			[10, 40].some(
+				(c) => Math.abs((skipped.get(c) ?? 0) - (want.get(c) ?? 0)) > 1e-9,
+			),
+		).toBe(true);
 	});
 
 	it("a row without its opponent row is skipped; a coach without rows gets 0", () => {

@@ -4,6 +4,8 @@ import { flatValues } from "./__fixtures__/attribute-values";
 import type { PlayerAttributes, Position } from "./attributes";
 import {
 	BOARD_GOAL,
+	bonusStake,
+	cupBonus,
 	evaluateGoal,
 	expectedPlaces,
 	type GoalId,
@@ -430,5 +432,16 @@ describe("seasonBonuses", () => {
 			goalDelta: -200,
 			moveDelta: 0,
 		});
+	});
+});
+
+describe("cupBonus (league-cup p1)", () => {
+	it("3 stawki ligi zwyciezcy: L2 = 200 x 0.01 x 3 = 6", () => {
+		expect(BOARD_GOAL.bonus.cupWon).toBe(3);
+		expect(cupBonus(4)).toBeCloseTo(6, 12);
+		expect(cupBonus(1)).toBe(600);
+		for (const tier of [1, 2, 3, 4]) {
+			expect(cupBonus(tier)).toBeCloseTo(3 * bonusStake(tier), 12);
+		}
 	});
 });

@@ -448,4 +448,49 @@ describe("wspolne reguly zdarzen (mecz na zywo)", () => {
 			).injuredFor,
 		).toBe(4);
 	});
+
+	it("applyLiveOutcome: countYellows false (puchar) nie liczy zoltych, czerwone i kontuzje jak zawsze (league-cup p1)", () => {
+		const base = { injured: 0, minutes: 90, countYellows: false };
+		const fourth = { ...freshState(), yellowCount: 4 };
+		const cup = applyLiveOutcome(
+			fourth,
+			{ ...base, yellow: true, red: "none" },
+			19,
+		);
+		expect(cup.yellowCount).toBe(4);
+		expect(cup.suspendedFor).toBe(0);
+		// Explicit true and missing = today's behaviour.
+		for (const countYellows of [true, undefined]) {
+			const league = applyLiveOutcome(
+				fourth,
+				{ injured: 0, minutes: 90, yellow: true, red: "none", countYellows },
+				19,
+			);
+			expect(league.yellowCount).toBe(5);
+			expect(league.suspendedFor).toBe(1);
+		}
+		const second = applyLiveOutcome(
+			fourth,
+			{ ...base, yellow: true, red: "second-yellow" },
+			10,
+		);
+		expect(second.yellowCount).toBe(4);
+		expect(second.suspendedFor).toBe(1);
+		const straight = applyLiveOutcome(
+			freshState(),
+			{ ...base, yellow: false, red: "straight" },
+			10,
+		);
+		expect(straight.suspendedFor).toBe(3);
+		const injured = applyLiveOutcome(
+			freshState(),
+			{ ...base, yellow: false, red: "none", injured: 3, minutes: 40 },
+			10,
+		);
+		expect(injured.injuredFor).toBe(3);
+		expect(injured.fitness).toBeCloseTo(
+			100 - (STATE_MODEL.fitnessCost * 40) / 90,
+			10,
+		);
+	});
 });

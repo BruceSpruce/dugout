@@ -254,6 +254,7 @@ describe("developmentCoachOffsets", () => {
 		expected: 0.8 * squad + 0.1,
 		score,
 		delta: 0,
+		league: true,
 	});
 
 	it("ranks the season result over the squad part within each league, median 0", () => {

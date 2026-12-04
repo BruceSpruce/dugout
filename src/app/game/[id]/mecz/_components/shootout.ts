@@ -1,5 +1,6 @@
-// What the match screen shows of a shootout: the server sends all its kicks with minute 120, the
-// screen reveals them one by one. Pure module.
+// What the match screen shows of a shootout: the server sends all its kicks with the last minute
+// of the match (120, or 90 for a knockout without extra time), the screen reveals them one by one.
+// Pure module.
 
 import type { MatchViewEvent, MatchViewKick } from "~/server/game/match-flow";
 

@@ -191,19 +191,24 @@ export function eventProbabilities(
 	};
 }
 
-/** Yellow count and bans from one match's cards (a second-yellow dismissal does not count as a yellow). */
+/**
+ * Yellow count and bans from one match's cards (a second-yellow dismissal does not count as a
+ * yellow). With `countYellows` false (a cup match) a yellow changes neither the count nor the bans;
+ * red cards ban as in any match.
+ */
 export function applyCards(
 	state: PlayerState,
 	yellow: boolean,
 	red: RedCard,
 	round: number,
 	totalRounds = 38,
+	countYellows = true,
 ): { state: PlayerState; banned: number } {
 	let banned = 0;
 	let yellowCount = state.yellowCount;
 	if (red === "second-yellow") banned = 1;
 	else if (red === "straight") banned = 3;
-	if (yellow && red !== "second-yellow") {
+	if (countYellows && yellow && red !== "second-yellow") {
 		yellowCount += 1;
 		banned += yellowBan(yellowCount, round, totalRounds);
 	}
@@ -216,7 +221,8 @@ export function applyCards(
 /**
  * State after a live match for a player who was on the pitch for `minutes` (at most `matchEnd`:
  * 90, or 120 after extra time; missing = 90): fitness drops by fitnessCost x minutes / 90, cards
- * and injury as in `matchEvents`. Form is updated separately (updateForm).
+ * and injury as in `matchEvents` (`countYellows` false: yellows not counted, see applyCards;
+ * missing = true). Form is updated separately (updateForm).
  */
 export function applyLiveOutcome(
 	state: PlayerState,
@@ -226,6 +232,7 @@ export function applyLiveOutcome(
 		injured: number;
 		minutes: number;
 		matchEnd?: 90 | 120;
+		countYellows?: boolean;
 	},
 	round: number,
 	model: StateModel = STATE_MODEL,
@@ -237,6 +244,7 @@ export function applyLiveOutcome(
 		outcome.red,
 		round,
 		totalRounds,
+		outcome.countYellows ?? true,
 	);
 	const minutes = Math.min(
 		outcome.matchEnd ?? 90,

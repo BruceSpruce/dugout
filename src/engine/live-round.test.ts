@@ -723,6 +723,49 @@ describe("mecz pucharowy w tle (season-transition p1)", () => {
 		expect(shootouts).toBeGreaterThan(0);
 	});
 
+	it("bez dogrywki (league-cup p1): remis po 90' to karne w 90, stan jak w lidze poza zoltymi", () => {
+		let shootouts = 0;
+		let booked = 0;
+		for (let seed = 1; seed <= 200; seed++) {
+			const { squads, league, cup } = pair(
+				{ extraTime: false, countYellows: false },
+				seed,
+			);
+			for (const [i, m] of cup.matches.entries()) {
+				const base = league.matches[i];
+				if (!base) throw new Error();
+				expect(m.extraTime).toBe(false);
+				expect(m.goals).toEqual(base.goals);
+				expect([m.homeGoals, m.awayGoals]).toEqual([
+					base.homeGoals,
+					base.awayGoals,
+				]);
+				expect(m.penalties !== undefined).toBe(m.homeGoals === m.awayGoals);
+				if (m.penalties) {
+					shootouts++;
+					expect(m.penalties.home).not.toBe(m.penalties.away);
+				}
+				for (const a of [...m.appearances.home, ...m.appearances.away]) {
+					expect(a.minutes).toBeLessThanOrEqual(90);
+					if (a.yellow) booked++;
+				}
+				for (const clubId of [m.fixture.homeClubId, m.fixture.awayClubId]) {
+					for (const id of ids(squads.get(clubId))) {
+						const c = cup.states.get(id);
+						const l = league.states.get(id);
+						expect(c?.yellowCount ?? 0).toBe(0);
+						expect(c?.injuredFor).toBe(l?.injuredFor);
+						expect(c?.fitness).toBe(l?.fitness);
+						// Fresh states: a yellow never reaches a ban, so bans are the reds alone.
+						expect(c?.suspendedFor).toBe(l?.suspendedFor);
+					}
+				}
+			}
+		}
+		expect(shootouts).toBeGreaterThan(0);
+		expect(booked).toBeGreaterThan(0);
+	});
+
 	it("deterministycznie dla tego samego rng i fixtureId", () => {
 		const { squads, fixtures } = world();
 		for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {

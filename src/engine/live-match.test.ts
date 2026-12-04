@@ -1034,20 +1034,37 @@ describe("pin meczow 90 minut (season-transition p1)", () => {
 		};
 	};
 
-	it("200 seedow: zdarzenia, wynik i stan po meczu jak w pinie", () => {
+	/** sha256 prefix of the encoded event list (keeps a large pin under Biome's file size limit). */
+	const eventsHash = (events: string): string =>
+		createHash("sha256").update(events).digest("hex").slice(0, 16);
+
+	/**
+	 * Compares the scenarios with the pin at `url` (UPDATE_LIVE_PIN=1 writes it instead);
+	 * `hashEvents` stores the event list as eventsHash.
+	 */
+	const checkPin = (
+		url: URL,
+		played: Record<string, (seed: number) => LiveResult>,
+		hashEvents = false,
+	) => {
 		const actual = Object.fromEntries(
-			Object.entries(scenarios()).map(([name, play]) => [
+			Object.entries(played).map(([name, play]) => [
 				name,
-				Array.from({ length: SEEDS }, (_, i) => pinMatch(i + 1, play(i + 1))),
+				Array.from({ length: SEEDS }, (_, i) => {
+					const match = pinMatch(i + 1, play(i + 1));
+					return hashEvents
+						? { ...match, events: eventsHash(match.events) }
+						: match;
+				}),
 			]),
 		);
 		if (process.env.UPDATE_LIVE_PIN === "1") {
-			mkdirSync(new URL(".", PIN_URL), { recursive: true });
-			writeFileSync(PIN_URL, `${JSON.stringify(actual, null, "\t")}\n`);
+			mkdirSync(new URL(".", url), { recursive: true });
+			writeFileSync(url, `${JSON.stringify(actual, null, "\t")}\n`);
 			throw new Error("pin regenerated: run again without UPDATE_LIVE_PIN");
 		}
 		const pin: Record<string, PinMatch[]> = JSON.parse(
-			readFileSync(PIN_URL, "utf8"),
+			readFileSync(url, "utf8"),
 		);
 		expect(Object.keys(actual)).toEqual(Object.keys(pin));
 		for (const [name, matches] of Object.entries(actual)) {
@@ -1062,7 +1079,44 @@ describe("pin meczow 90 minut (season-transition p1)", () => {
 				expect(match, label).toEqual(pinned);
 			}
 		}
+	};
+
+	it("200 seedow: zdarzenia, wynik i stan po meczu jak w pinie", () => {
+		checkPin(PIN_URL, scenarios());
 	});
+
+	// Knockout matches as the play-offs play them (no extraTime flag: extra time, then penalties),
+	// pinned before league-cup p1 added the knockout without extra time; events as hashes.
+	it("200 seedow: mecze pucharowe (dogrywka i karne) jak w pinie (league-cup p1)", () => {
+		const knockout = (k: Knockout, userSide: LiveSetup["userSide"] = null) => ({
+			...setupOf(pinTeam(10, 66, 2), pinTeam(11, 67, 2), userSide),
+			knockout: k,
+		});
+		const final = knockout({});
+		const neutral = knockout({ neutral: true });
+		const secondLeg = knockout({ firstLeg: { home: 0, away: 1 } });
+		const managed = knockout({}, "home");
+		const manual: LiveChange[] = [
+			sub(55, starter(managed.home, 9), benchAt(managed.home, 0)),
+			sub(100, starter(managed.home, 5), benchAt(managed.home, 1)),
+		];
+		checkPin(
+			new URL("./__fixtures__/knockout-pin.json", import.meta.url),
+			{
+				final: (seed) => playLive(final, seed, [], EXTRA_TIME_END),
+				neutral: (seed) => playLive(neutral, seed, [], EXTRA_TIME_END),
+				secondLeg: (seed) => playLive(secondLeg, seed, [], EXTRA_TIME_END),
+				managed: (seed) =>
+					playLive(
+						managed,
+						seed,
+						injuryAutoSubs(managed, seed, manual, EXTRA_TIME_END),
+						EXTRA_TIME_END,
+					),
+			},
+			true,
+		);
+	}, 60_000);
 });
 
 describe("mecz pucharowy (season-transition p1)", () => {
@@ -1276,6 +1330,90 @@ describe("mecz pucharowy (season-transition p1)", () => {
 			expect(seen).toContain(kind);
 		}
 	}, 30_000);
+
+	it("bez dogrywki (league-cup p1): remis po 90' to 90 minut i seria karnych", () => {
+		const cup = finalOf(null, { extraTime: false });
+		expect(endMinuteOf(cup, { home: 1, away: 1 })).toBe(90);
+		const seed = firstSeed((s) => level(at90(AI, s)));
+		const r = full(cup, seed);
+		expect(r.minute).toBe(90);
+		expect(r.finished).toBe(true);
+		expect(playLive(cup, seed, [], 90)).toEqual(r);
+		// Minutes 1-90 as in a league match; the shootout follows the full-time marker.
+		const regular = at90(AI, seed).events;
+		expect(r.events.slice(0, regular.length)).toEqual(regular);
+		expect(regular.at(-1)?.kind).toBe("full-time");
+		const rest = r.events.slice(regular.length);
+		expect(rest.length).toBeGreaterThanOrEqual(7);
+		expect(rest.every((e) => e.minute === 90)).toBe(true);
+		expect(rest.slice(0, -1).every((e) => e.kind === "penalty")).toBe(true);
+		const shootout = r.outcome?.penalties;
+		if (!shootout) throw new Error("no shootout");
+		expect(shootout.home).not.toBe(shootout.away);
+		expect(rest.at(-1)).toMatchObject({
+			kind: "shootoutEnd",
+			side: shootout.home > shootout.away ? "home" : "away",
+			penalties: shootout,
+		});
+		expect(kinds(r)).not.toContain("extraTimeStart");
+		expect(r.outcome?.extraTime).toBe(false);
+		expect(Math.max(...(r.outcome?.players.map((p) => p.minutes) ?? []))).toBe(
+			90,
+		);
+		expect(r.outcome?.players.every((p) => p.state.form === 0)).toBe(true);
+		// No change at minute 90: the match is over.
+		expect(
+			validateChange(cup, seed, [], sub(90, starter(H, 9), benchAt(H, 0))),
+		).toEqual({
+			ok: false,
+			error: { code: "matchOver" },
+		});
+	});
+
+	it("bez dogrywki: rozstrzygniety po 90' bez karnych, jak mecz ligowy", () => {
+		const cup = finalOf(null, { extraTime: false });
+		for (let seed = 1; seed <= 60; seed++) {
+			const league = at90(AI, seed);
+			if (level(league)) continue;
+			const r = full(cup, seed);
+			expect(r.events).toEqual(league.events);
+			expect(r.score).toEqual(league.score);
+			expect(r.outcome?.penalties).toBeUndefined();
+			expect(r.outcome?.extraTime).toBe(false);
+		}
+	});
+
+	it("bez dogrywki: odczyt do 120 (playEventsMatch, tlo) jest tym samym meczem co do 90", () => {
+		const cup = finalOf(null, { extraTime: false, countYellows: false });
+		for (let seed = 1; seed <= 40; seed++) {
+			expect(playLive(cup, seed, [], EXTRA_TIME_END)).toEqual(
+				playLive(cup, seed, [], 90),
+			);
+		}
+	});
+
+	it("countYellows false: zolta nie zmienia licznika, czerwona i kontuzja jak zawsze", () => {
+		const cup = finalOf(null, { extraTime: false, countYellows: false });
+		const league = finalOf(null, { extraTime: false });
+		let booked = 0;
+		for (let seed = 1; seed <= 60; seed++) {
+			const a = full(cup, seed);
+			const b = full(league, seed);
+			expect(a.events).toEqual(b.events);
+			for (const [i, p] of (a.outcome?.players ?? []).entries()) {
+				const q = b.outcome?.players[i];
+				expect(p.state.yellowCount).toBe(0);
+				expect(p.state.suspendedFor).toBe(q?.state.suspendedFor ?? -1);
+				expect(p.state.injuredFor).toBe(q?.state.injuredFor);
+				expect(p.state.fitness).toBe(q?.state.fitness);
+				if (p.yellow && p.red !== "second-yellow") {
+					booked++;
+					expect(q?.state.yellowCount).toBe(1);
+				}
+			}
+		}
+		expect(booked).toBeGreaterThan(0);
+	});
 
 	it("neutralne boisko: jak model bez przewagi gospodarza", () => {
 		const neutral = finalOf(null, { neutral: true });

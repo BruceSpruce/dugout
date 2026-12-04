@@ -11,7 +11,6 @@ import {
 	type Ratings,
 } from "./match";
 import { createRng } from "./rng";
-import { WORLD_STEPS } from "./world-calendar";
 
 /**
  * Parameters of the coach points. To be tuned after playtesting in the game.
@@ -112,7 +111,8 @@ export function squadExpected(input: {
 
 /**
  * Season result of every coach over the squad part of his expected results: sum of (score -
- * squadExpected) over his league matches (steps 1..WORLD_STEPS; play-offs skipped). `rows` = all
+ * squadExpected) over his league matches (rows with `league`; play-off and cup rows skipped, their
+ * deltas still move the points). `rows` = all
  * register rows of the season (two per match, paired by fixtureId), `startPoints` = points at the
  * start of the season per coach (missing = 0), `tiers` = tier of the coach's league. The points
  * before a step are the start points plus the deltas of the earlier steps (floored at 0), as in
@@ -127,6 +127,8 @@ export function seasonSquadResults(input: {
 		expected: number;
 		score: number;
 		delta: number;
+		/** A league match (counted); false = play-off or cup match. */
+		league: boolean;
 	}[];
 	startPoints: Map<number, number>;
 	tiers: Map<number, number>;
@@ -143,33 +145,29 @@ export function seasonSquadResults(input: {
 	}
 	for (const step of [...byStep.keys()].sort((a, b) => a - b)) {
 		const rows = byStep.get(step) ?? [];
-		if (step <= WORLD_STEPS) {
-			const byFixture = new Map<number, typeof rows>();
-			for (const r of rows) {
-				const list = byFixture.get(r.fixtureId) ?? [];
-				list.push(r);
-				byFixture.set(r.fixtureId, list);
+		const byFixture = new Map<number, typeof rows>();
+		for (const r of rows) {
+			const list = byFixture.get(r.fixtureId) ?? [];
+			list.push(r);
+			byFixture.set(r.fixtureId, list);
+		}
+		for (const r of rows) {
+			if (!r.league) continue;
+			const opponent = byFixture
+				.get(r.fixtureId)
+				?.find((o) => o.coachId !== r.coachId);
+			if (!opponent) continue;
+			const tier = input.tiers.get(r.coachId);
+			if (tier === undefined) {
+				throw new Error(`coach-points: no tier for coach ${r.coachId}`);
 			}
-			for (const r of rows) {
-				const opponent = byFixture
-					.get(r.fixtureId)
-					?.find((o) => o.coachId !== r.coachId);
-				if (!opponent) continue;
-				const tier = input.tiers.get(r.coachId);
-				if (tier === undefined) {
-					throw new Error(`coach-points: no tier for coach ${r.coachId}`);
-				}
-				const squad = squadExpected({
-					expected: r.expected,
-					points: pointsOf(r.coachId),
-					opponentPoints: pointsOf(opponent.coachId),
-					tier,
-				});
-				results.set(
-					r.coachId,
-					(results.get(r.coachId) ?? 0) + (r.score - squad),
-				);
-			}
+			const squad = squadExpected({
+				expected: r.expected,
+				points: pointsOf(r.coachId),
+				opponentPoints: pointsOf(opponent.coachId),
+				tier,
+			});
+			results.set(r.coachId, (results.get(r.coachId) ?? 0) + (r.score - squad));
 		}
 		for (const r of rows) {
 			points.set(r.coachId, (points.get(r.coachId) ?? 0) + r.delta);
@@ -294,6 +292,11 @@ export type PointsMatch = {
 	awayGoals: number;
 	/** A play-off match (weighted PLAYOFF_WEIGHT_FACTOR). */
 	playoff: boolean;
+	/**
+	 * Tier that weights this match instead of the competition's (a cup match: the higher tier, i.e.
+	 * the lower number, of the two clubs' leagues); missing = the tier of competitionSeasonId.
+	 */
+	tier?: number;
 	/** Shootout score; missing = not decided on penalties. */
 	penalties?: { home: number; away: number };
 	/** Kickoff ratings; missing = the squad part of the expected result is 0.5. */
@@ -316,7 +319,7 @@ export type PointsDelta = {
  * from the points after the previous steps (a coach plays at most once per step, so the order
  * inside a step does not matter). `seats` maps club to coach and the points before the write;
  * a match whose club has no seat is skipped. `models` and `tiers` are per competitionSeasonId (a
- * missing model = MATCH_MODEL, a missing tier throws). `seed` drives the luck of every delta (one
+ * missing model = MATCH_MODEL, a missing tier throws unless the match carries its own `tier`). `seed` drives the luck of every delta (one
  * per game and season). Returns the deltas and the points after.
  */
 export function pointsOfWrite(input: {
@@ -341,7 +344,7 @@ export function pointsOfWrite(input: {
 			const home = input.seats.get(m.homeClubId);
 			const away = input.seats.get(m.awayClubId);
 			if (!home || !away) continue;
-			const tier = input.tiers.get(m.competitionSeasonId);
+			const tier = m.tier ?? input.tiers.get(m.competitionSeasonId);
 			if (tier === undefined) {
 				throw new Error(
 					`coach-points: no tier for competition ${m.competitionSeasonId}`,
