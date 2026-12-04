@@ -1,0 +1,190 @@
+import { describe, expect, it } from "vitest";
+
+import { flatValues } from "./__fixtures__/attribute-values";
+import {
+	aggregateAttributes,
+	type PlayerAttributes,
+	type Position,
+} from "./attributes";
+import {
+	buildMarketReport,
+	playCup,
+	simulateMarket,
+} from "./coach-market-report";
+import {
+	type DevelopmentLeague,
+	type DevelopmentReportInput,
+	simulateWorld,
+	type WorldSeason,
+} from "./development-report";
+import { MATCH_MODEL } from "./match";
+import { CAREER_LEAGUE_SIZES, type CareerLeagueId } from "./season-transition";
+
+const LEAGUES: [CareerLeagueId, number][] = [
+	[39, 1],
+	[40, 2],
+	[41, 3],
+	[42, 4],
+	[900001, 5],
+	[900002, 5],
+];
+
+const SPEC: [Position, number][] = [
+	["Goalkeeper", 2],
+	["Defender", 5],
+	["Midfielder", 5],
+	["Attacker", 3],
+];
+
+/** The six career leagues at their real sizes, 15 players per club, strength by tier and place. */
+function world(): DevelopmentReportInput {
+	let clubId = 0;
+	let playerId = 0;
+	const leagues: DevelopmentLeague[] = [];
+	const squads = new Map<number, PlayerAttributes[]>();
+	const birthDates = new Map<number, string | null>();
+	for (const [leagueApiId, tier] of LEAGUES) {
+		const clubs: DevelopmentLeague["clubs"] = [];
+		for (let k = 0; k < CAREER_LEAGUE_SIZES[leagueApiId]; k++) {
+			clubId++;
+			clubs.push({ clubId, name: `C${clubId}` });
+			const level = 80 - tier * 8 - k * 0.5;
+			const squad: PlayerAttributes[] = [];
+			for (const [position, n] of SPEC) {
+				for (let i = 0; i < n; i++) {
+					playerId++;
+					const values = flatValues(level - i);
+					squad.push({
+						playerId,
+						name: `P${playerId}`,
+						clubId,
+						position,
+						minutes: 2000,
+						...aggregateAttributes(values, position),
+						values,
+						heightCm: null,
+					});
+					birthDates.set(playerId, "1998-03-15");
+				}
+			}
+			squads.set(clubId, squad);
+		}
+		leagues.push({ leagueApiId, tier, clubs });
+	}
+	return { leagues, squads, birthDates };
+}
+
+const input = world();
+const opts = {
+	seasons: 2,
+	runSeed: 7,
+	develop: false,
+	engine: "analytic" as const,
+};
+
+describe("simulateWorld onSeason hook", () => {
+	const seen: WorldSeason[] = [];
+	const hooked = simulateWorld(input, {
+		...opts,
+		onSeason: (s) => seen.push(s),
+	});
+	const plain = simulateWorld(input, opts);
+
+	it("does not change the run", () => {
+		expect(hooked.seasons).toEqual(plain.seasons);
+	});
+
+	it("hands over every season with results in round order, tables and moves", () => {
+		expect(seen.map((s) => s.season)).toEqual([1, 2]);
+		for (const s of seen) {
+			expect(s.leagues).toHaveLength(6);
+			for (const l of s.leagues) {
+				const n = l.clubIds.length;
+				expect(l.totalRounds).toBe(2 * (n - 1));
+				expect(l.results).toHaveLength(n * (n - 1));
+				const rounds = l.results.map((r) => r.round);
+				expect(rounds).toEqual([...rounds].sort((a, b) => a - b));
+				expect([...l.table].sort((a, b) => a - b)).toEqual(
+					[...l.clubIds].sort((a, b) => a - b),
+				);
+			}
+			expect(s.ratings.size).toBe(140);
+			expect(s.moves.length).toBeGreaterThan(0);
+		}
+	});
+});
+
+describe("playCup", () => {
+	it("plays 7 rounds of the 92 clubs of tiers 1-4 and reports lower-tier winners", () => {
+		const clubsByTier = new Map(
+			input.leagues
+				.filter((l) => l.tier <= 4)
+				.map((l) => [l.tier, l.clubs.map((c) => c.clubId)]),
+		);
+		const tierOf = (c: number) => (c <= 20 ? 1 : 1 + Math.ceil((c - 20) / 24));
+		const ratings = new Map(
+			[...clubsByTier.values()]
+				.flat()
+				.map((c) => [c, { attack: 2 - tierOf(c) * 0.2, defense: 1 }]),
+		);
+		const cup = playCup({
+			clubsByTier,
+			tierOf,
+			ratings,
+			model: MATCH_MODEL,
+			seed: 3,
+		});
+		expect(tierOf(cup.winner)).toBeGreaterThanOrEqual(1);
+		for (const u of cup.upsets) {
+			expect(tierOf(u.winner)).toBeGreaterThan(tierOf(u.loser));
+			expect(u.round).toBeGreaterThanOrEqual(1);
+			expect(u.round).toBeLessThanOrEqual(7);
+		}
+		expect(
+			playCup({ clubsByTier, tierOf, ratings, model: MATCH_MODEL, seed: 3 }),
+		).toEqual(cup);
+	});
+});
+
+describe("simulateMarket", () => {
+	const run = simulateMarket(input, opts);
+
+	it("counts both windows of every season and is deterministic", () => {
+		expect(run).toHaveLength(2);
+		for (const s of run) {
+			const sacked =
+				Object.values(s.winter.sacked).reduce((a, b) => a + b, 0) +
+				Object.values(s.summer.sacked).reduce((a, b) => a + b, 0);
+			expect(s.sackings).toBe(sacked);
+			// Every sacking opens a vacancy filled by a hire; a poach opens one more.
+			for (const w of [s.winter, s.summer]) {
+				const out = Object.values(w.sacked).reduce((a, b) => a + b, 0);
+				expect(w.hired.unemployed + w.hired.poached + w.hired.new).toBe(
+					out + w.hired.poached,
+				);
+			}
+		}
+		expect(simulateMarket(input, opts)).toEqual(run);
+	});
+});
+
+describe("buildMarketReport", () => {
+	it("prints the summary and a PASS/FAIL line with the matching exit code", () => {
+		const report = buildMarketReport(input, {
+			seasons: 2,
+			runs: 1,
+			seed: 3,
+			develop: false,
+			engine: "analytic",
+			now: () => 0,
+		});
+		expect(report.runs).toHaveLength(1);
+		expect(report.lines.at(-1)).toMatch(/^→ (PASS|FAIL)/);
+		const ok = report.mean >= 5 && report.mean <= 10;
+		expect(report.exitCode).toBe(ok ? 0 : 1);
+		expect(report.min).toBeLessThanOrEqual(report.mean);
+		expect(report.max).toBeGreaterThanOrEqual(report.mean);
+		const byReason = Object.values(report.byReason).reduce((a, b) => a + b, 0);
+		expect(byReason).toBeCloseTo(report.mean, 9);
+	});
+});

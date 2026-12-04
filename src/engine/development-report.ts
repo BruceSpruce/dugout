@@ -7,7 +7,7 @@
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
 import { aggregateAttributes, type PlayerAttributes } from "./attributes";
-import { leagueTable } from "./club-strength";
+import { type FixtureResult, leagueTable } from "./club-strength";
 import { deriveSeed } from "./live-match";
 import {
 	MATCH_MODEL,
@@ -33,6 +33,7 @@ import {
 import {
 	CAREER_RULES,
 	type CareerLeagueId,
+	type ClubMove,
 	transitionWorld,
 } from "./season-transition";
 import type { Tactic } from "./tactics";
@@ -109,6 +110,33 @@ export type WorldRun = {
 	coachInfo: { rank: number; zero: number } | null;
 };
 
+/** A league's season as simulateWorld played it (the per-season hook). */
+export type WorldLeagueSeason = {
+	leagueApiId: CareerLeagueId;
+	tier: number;
+	/** Clubs of the league this season. */
+	clubIds: number[];
+	/** Rounds of the league (2 x (clubs - 1)). */
+	totalRounds: number;
+	/** Results in the order played (round ascending), with their league round. */
+	results: (FixtureResult & { round: number })[];
+	/** Final table: club ids, champion first. */
+	table: number[];
+};
+
+/** One season of a world run, handed to `onSeason` after transitionWorld. */
+export type WorldSeason = {
+	/** Season number, 1-based. */
+	season: number;
+	leagues: WorldLeagueSeason[];
+	/** Mean kickoff ratings of every club over its league matches of the season. */
+	ratings: Map<number, Ratings>;
+	/** Promotions and relegations at the end of the season. */
+	moves: ClubMove[];
+	/** Clubs of every league next season. */
+	nextLeagues: Record<number, number[]>;
+};
+
 const withValues = (
 	p: PlayerAttributes,
 	values: PlayerAttributes["values"],
@@ -141,6 +169,8 @@ export function simulateWorld(
 		engine?: SeasonEngine;
 		/** Offset of the best / worst coach of a league; default DEVELOPMENT_MODEL.coachMax. */
 		coachMax?: number;
+		/** Called after every season (after transitionWorld); uses no rng. */
+		onSeason?: (season: WorldSeason) => void;
 	},
 ): WorldRun {
 	const coachMax = opts.coachMax ?? DEVELOPMENT_MODEL.coachMax;
@@ -176,6 +206,11 @@ export function simulateWorld(
 		const tables: Record<number, number[]> = {};
 		const playoffWinners: Record<number, number> = {};
 		const stdOf = new Map<number, number>();
+		const leagueSeasons: WorldLeagueSeason[] = [];
+		const ratingSums = new Map<
+			number,
+			{ attack: number; defense: number; n: number }
+		>();
 		// Variant B: season result over the squad expectation per club, per league.
 		const coachSeats: {
 			clubId: number;
@@ -196,12 +231,32 @@ export function simulateWorld(
 			// Squad part of the home side's expected result, in the order the matches are played.
 			const squadHome: number[] = [];
 			const model = league.model ?? MATCH_MODEL;
-			const onKickoff = opts.develop
-				? (_f: SeasonFixture, home: Ratings, away: Ratings) => {
-						const p = outcomeProbabilities(home, away, model);
-						squadHome.push(p.home + 0.5 * p.draw);
-					}
-				: undefined;
+			// Fixtures in the order played and the clubs' kickoff ratings (the per-season hook).
+			const played: SeasonFixture[] = [];
+			const addRatings = (clubId: number, r: Ratings) => {
+				const sum = ratingSums.get(clubId);
+				if (sum) {
+					sum.attack += r.attack;
+					sum.defense += r.defense;
+					sum.n++;
+				} else
+					ratingSums.set(clubId, {
+						attack: r.attack,
+						defense: r.defense,
+						n: 1,
+					});
+			};
+			const onKickoff = (f: SeasonFixture, home: Ratings, away: Ratings) => {
+				if (opts.onSeason) {
+					played.push(f);
+					addRatings(f.homeClubId, home);
+					addRatings(f.awayClubId, away);
+				}
+				if (opts.develop) {
+					const p = outcomeProbabilities(home, away, model);
+					squadHome.push(p.home + 0.5 * p.draw);
+				}
+			};
 			const { results } = simulateSeasonDetailed(
 				fixtures,
 				squads,
@@ -211,7 +266,7 @@ export function simulateWorld(
 					...(input.tactics ? { tactics: input.tactics } : {}),
 					...(opts.engine ? { engine: opts.engine } : {}),
 					...(onAppearance ? { onAppearance } : {}),
-					...(onKickoff ? { onKickoff } : {}),
+					...(opts.develop || opts.onSeason ? { onKickoff } : {}),
 				},
 			);
 			if (opts.develop) {
@@ -248,6 +303,21 @@ export function simulateWorld(
 				if (winner !== undefined) playoffWinners[id] = winner;
 			}
 			stdOf.set(id, leagueStats(results, clubs).pointsStd);
+			if (opts.onSeason) {
+				leagueSeasons.push({
+					leagueApiId: id,
+					tier: league.tier,
+					clubIds: [...clubIds],
+					totalRounds: fixtures.reduce((m, f) => Math.max(m, f.round), 0),
+					results: results.map((r, i) => {
+						const f = played[i];
+						if (!f)
+							throw new Error("development-report: no kickoff for a match");
+						return { ...r, round: f.round };
+					}),
+					table,
+				});
+			}
 		}
 
 		if (opts.develop && shadow) {
@@ -323,6 +393,18 @@ export function simulateWorld(
 			});
 		}
 		seasons.push(byTier);
+		opts.onSeason?.({
+			season: s,
+			leagues: leagueSeasons,
+			ratings: new Map(
+				[...ratingSums].map(([clubId, r]) => [
+					clubId,
+					{ attack: r.attack / r.n, defense: r.defense / r.n },
+				]),
+			),
+			moves: transition.moves,
+			nextLeagues: transition.leagues,
+		});
 		composition = new Map(
 			Object.entries(transition.leagues).map(([id, ids]) => [Number(id), ids]),
 		);

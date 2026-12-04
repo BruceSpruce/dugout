@@ -7,30 +7,14 @@
 //        --promotion); the pool groups use their only version.
 // Exit:  0 pass, 1 gate failed or error (usage, season not loaded).
 
-import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
-import type { PlayerAttributes } from "../src/engine/attributes";
-import {
-	buildDevelopmentReport,
-	type DevelopmentLeague,
-} from "../src/engine/development-report";
-import type { CareerLeagueId } from "../src/engine/season-transition";
-import type { Tactic } from "../src/engine/tactics";
-import { computeTierAttributes } from "../src/engine/tier-strength";
+import { buildDevelopmentReport } from "../src/engine/development-report";
 import { POOL_SEASON } from "../src/import/world/england";
 import * as schema from "../src/server/db/schema";
-import {
-	findCompetitionSeason,
-	isSquadSource,
-} from "../src/server/engine-input/competition-season";
-import { loadSeasonInput } from "../src/server/engine-input/season-input";
-import {
-	POOL_TIER,
-	WORLD_LEAGUES,
-	worldSquads,
-} from "../src/server/game/world";
+import { isSquadSource } from "../src/server/engine-input/competition-season";
+import { loadWorldInput } from "../src/server/engine-input/world-input";
 
 const USAGE =
 	"Usage: npm run development:report -- [--seasons 10] [--runs 5] [--seed 1] [--source generated|api]";
@@ -68,70 +52,21 @@ async function main(): Promise<number> {
 	const conn = postgres(url);
 	try {
 		const db = drizzle(conn, { schema });
-		const loaded = [];
-		for (const { tier, leagueApiId } of WORLD_LEAGUES) {
-			const id = await findCompetitionSeason(
-				db,
-				leagueApiId,
-				POOL_SEASON,
-				tier === POOL_TIER ? undefined : source,
-			);
-			const input = id === undefined ? null : await loadSeasonInput(db, id);
-			if (!input) {
-				console.error(`Season ${leagueApiId}/${POOL_SEASON} not loaded`);
-				return 1;
-			}
-			loaded.push({ ...input, leagueApiId: leagueApiId as CareerLeagueId });
+		let world: Awaited<ReturnType<typeof loadWorldInput>>;
+		try {
+			world = await loadWorldInput(db, source);
+		} catch (e) {
+			console.error(e instanceof Error ? e.message : String(e));
+			return 1;
 		}
-		// One club per player, as in the game; attributes from the source league's tier.
-		const clubOf = worldSquads(
-			loaded.flatMap((l) =>
-				l.players.map((p) => ({
-					playerId: p.playerId,
-					clubId: p.clubId,
-					tier: l.tier,
-					minutes: p.minutes,
-					rating: p.ratingMinutes,
-				})),
-			),
-			loaded.flatMap((l) => l.clubs),
-		);
-		const squads = new Map<number, PlayerAttributes[]>();
-		const tactics = new Map<number, Tactic>();
-		const leagues: DevelopmentLeague[] = [];
-		for (const l of loaded) {
-			for (const c of l.clubs) squads.set(c.clubId, []);
-			for (const p of computeTierAttributes(l.players, l.tier)) {
-				if (clubOf.get(p.playerId) === p.clubId) squads.get(p.clubId)?.push(p);
-			}
-			for (const [clubId, tactic] of l.tactics ?? []) {
-				tactics.set(clubId, tactic);
-			}
-			leagues.push({
-				leagueApiId: l.leagueApiId,
-				tier: l.tier,
-				clubs: l.clubs.map((c) => ({ clubId: c.clubId, name: c.name })),
-				model: l.model,
-			});
-		}
-
-		const ids = [...clubOf.keys()];
-		const births = await db.execute<{ id: number; birth_date: string | null }>(
-			sql`select id, birth_date::text as birth_date from dugout_player
-				where id = any(${`{${ids.join(",")}}`}::int[])`,
-		);
-		const report = buildDevelopmentReport(
-			{
-				leagues,
-				squads,
-				tactics,
-				birthDates: new Map(births.map((b) => [Number(b.id), b.birth_date])),
-			},
-			{ seasons, runs, seed, firstYear: POOL_SEASON },
-		);
-		const known = births.filter((b) => b.birth_date !== null).length;
+		const report = buildDevelopmentReport(world.input, {
+			seasons,
+			runs,
+			seed,
+			firstYear: POOL_SEASON,
+		});
 		console.log(
-			`piłkarzy ${ids.length}, z datą urodzenia ${known}, źródło lig 39–42: ${source ?? "domyślne"}`,
+			`piłkarzy ${world.players}, z datą urodzenia ${world.knownBirths}, źródło lig 39–42: ${source ?? "domyślne"}`,
 		);
 		for (const line of report.lines) console.log(line);
 		return report.exitCode;
