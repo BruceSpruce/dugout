@@ -51,7 +51,7 @@ export async function startInDb(
 }
 
 export type FinishSummary = {
-	/** World step of the user's match, or the play-off stage played without him. */
+	/** Season position (CALENDAR) of the user's match, or of the play-off or cup stage played without him. */
 	round: number;
 	/** The game's step after the finish (CALENDAR.SEASON_END_POSITION after the final). */
 	nextRound: number;

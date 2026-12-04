@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- League Cup: 92 clubs of tiers 1-4, seven single-match rounds between league matchdays (penalties straight after a draw, the final on neutral ground with extra time), played live or with "Play the round"; cup matches count in the manager ranking with the weight of the higher tier, and the winner's coach gets a trophy bonus.
+
+### Changed
+
+- The season position now has 57 steps (cup rounds inserted, play-offs at 54-56). Careers saved with 0.1.0 beyond matchday 2 are not compatible: start a new career.
+
 ## [0.1.0] - 2026-12-03
 
 ### Added
