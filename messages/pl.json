@@ -169,7 +169,8 @@
 		"col": {
 			"position": "Poz.",
 			"player": "Zawodnik",
-			"minutes": "Min",
+			"seasonMinutes": "Min. (sezon)",
+			"careerMinutes": "Min. (kariera)",
 			"attack": "ATK",
 			"creativity": "KRE",
 			"defense": "OBR",

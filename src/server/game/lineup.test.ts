@@ -9,6 +9,7 @@ import {
 	squadForRound,
 	unavailableReason,
 	validateLineup,
+	withCareerMinutes,
 } from "./lineup";
 
 const player = (
@@ -186,5 +187,29 @@ describe("squadForRound", () => {
 		expect(
 			unavailableReason({ ...freshState(), suspendedFor: 2, injuredFor: 0 }),
 		).toEqual({ kind: "suspension", matches: 2 });
+	});
+});
+
+describe("withCareerMinutes", () => {
+	const squad = [
+		{ playerId: 1, minutes: 2500 },
+		{ playerId: 2, minutes: 900 },
+	];
+	const out = withCareerMinutes(squad, [
+		{ playerId: 1, seasonMinutes: 90, careerMinutes: 270 },
+	]);
+
+	it("gives a player without rows 0 / 0", () => {
+		expect(out[1]).toMatchObject({ seasonMinutes: 0, careerMinutes: 0 });
+	});
+
+	it("keeps the season within the career", () => {
+		for (const p of out)
+			expect(p.seasonMinutes).toBeLessThanOrEqual(p.careerMinutes);
+		expect(out[0]).toMatchObject({ seasonMinutes: 90, careerMinutes: 270 });
+	});
+
+	it("drops the import minutes", () => {
+		for (const p of out) expect("minutes" in p).toBe(false);
 	});
 });

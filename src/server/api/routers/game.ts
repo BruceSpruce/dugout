@@ -26,12 +26,14 @@ import { zonesFor } from "~/server/game/league-zones";
 import {
 	aiProposal,
 	FORMATION_IDS,
+	loadCareerMinutes,
 	loadClubSquad,
 	STYLE_IDS,
 	sortSquad,
 	squadForRound,
 	validateAvailability,
 	validateLineup,
+	withCareerMinutes,
 } from "~/server/game/lineup";
 import {
 	createCareer,
@@ -450,15 +452,23 @@ export const gameRouter = createTRPCRouter({
 			return {
 				// Base attributes plus `status` (kickoff fitness, injury / ban matches, availability).
 				// `values` carries the 18 attributes only: the class stays hidden from the client.
-				squad: [...round.withStatus]
-					.sort(
-						(a, b) =>
-							(order.get(a.playerId) ?? 0) - (order.get(b.playerId) ?? 0),
-					)
-					.map(({ values, ...p }) => ({
-						...p,
-						values: visibleValues(values),
-					})),
+				// Import `minutes` are replaced by the minutes played in the career.
+				squad: withCareerMinutes(
+					[...round.withStatus]
+						.sort(
+							(a, b) =>
+								(order.get(a.playerId) ?? 0) - (order.get(b.playerId) ?? 0),
+						)
+						.map(({ values, ...p }) => ({
+							...p,
+							values: visibleValues(values),
+						})),
+					await loadCareerMinutes(
+						ctx.db,
+						input.gameId,
+						data.squad.map((p) => p.playerId),
+					),
+				),
 				saved: saved ?? null,
 				proposal: aiProposal(round.available, "4-4-2"),
 				// Rating shift of the user's coach (attack and defense), unrounded; 0 before the

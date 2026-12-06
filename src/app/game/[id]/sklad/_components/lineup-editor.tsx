@@ -33,7 +33,9 @@ type PlayerStatus = {
 };
 
 /** The server sends the 18 attributes only; the hidden class never reaches the client. */
-type SquadPlayer = Omit<PlayerAttributes, "values"> & {
+type SquadPlayer = Omit<PlayerAttributes, "values" | "minutes"> & {
+	seasonMinutes: number;
+	careerMinutes: number;
 	values: Record<AttributeId, number>;
 	status: PlayerStatus;
 };
@@ -114,7 +116,8 @@ function PlayerOptions({ squad, role }: { squad: SquadPlayer[]; role?: Role }) {
 
 /** Numeric squad columns between the player name and the status, in display order. */
 const NUMBER_COLUMNS = [
-	"minutes",
+	"seasonMinutes",
+	"careerMinutes",
 	"attack",
 	"creativity",
 	"defense",
@@ -526,7 +529,10 @@ export function LineupEditor({
 											</button>
 										</td>
 										<td className="py-1 pr-2 text-right tabular-nums">
-											{p.minutes}
+											{p.seasonMinutes}
+										</td>
+										<td className="py-1 pr-2 text-right tabular-nums">
+											{p.careerMinutes}
 										</td>
 										<td className="py-1 pr-2 text-right tabular-nums">
 											{fmt(p.attack)}

@@ -291,3 +291,61 @@ export async function loadClubSquad(
 		coachEffect: coachEffectOf(career.human),
 	};
 }
+
+/** Minutes played in the career of a game by one player (sums of game_player_match.minutes). */
+export type CareerMinutesRow = {
+	playerId: number;
+	seasonMinutes: number;
+	careerMinutes: number;
+};
+
+/**
+ * The squad without the import `minutes` (they stay server-side for attributes and goals) plus
+ * the minutes played in the career: the current season and all seasons. No rows = 0 / 0.
+ */
+export function withCareerMinutes<T extends { playerId: number }>(
+	squad: T[],
+	rows: CareerMinutesRow[],
+): (Omit<T, "minutes"> & { seasonMinutes: number; careerMinutes: number })[] {
+	const byPlayer = new Map(rows.map((r) => [r.playerId, r]));
+	return squad.map((p) => {
+		const { minutes: _import, ...rest } = p as T & { minutes?: number };
+		const r = byPlayer.get(p.playerId);
+		return {
+			...(rest as Omit<T, "minutes">),
+			seasonMinutes: r?.seasonMinutes ?? 0,
+			careerMinutes: r?.careerMinutes ?? 0,
+		};
+	});
+}
+
+/** One grouped query: minutes per player in the game's current season and in all its seasons. */
+export async function loadCareerMinutes(
+	db: Db,
+	gameId: number,
+	playerIds: number[],
+): Promise<CareerMinutesRow[]> {
+	if (playerIds.length === 0) return [];
+	const rows = await db.execute<{
+		player_id: number;
+		season_minutes: string | number;
+		career_minutes: string | number;
+	}>(
+		sql`select m.player_id,
+				coalesce(sum(m.minutes) filter (where m.season_no = g.season_no), 0) as season_minutes,
+				coalesce(sum(m.minutes), 0) as career_minutes
+			from dugout_game_player_match m
+			join dugout_game g on g.id = m.game_id
+			where m.game_id = ${gameId}
+				and m.player_id in (${sql.join(
+					playerIds.map((id) => sql`${id}`),
+					sql`, `,
+				)})
+			group by m.player_id`,
+	);
+	return rows.map((r) => ({
+		playerId: r.player_id,
+		seasonMinutes: Number(r.season_minutes),
+		careerMinutes: Number(r.career_minutes),
+	}));
+}

@@ -169,7 +169,8 @@
 		"col": {
 			"position": "Pos.",
 			"player": "Player",
-			"minutes": "Mins",
+			"seasonMinutes": "Min (season)",
+			"careerMinutes": "Min (career)",
 			"attack": "ATT",
 			"creativity": "CRE",
 			"defense": "DEF",
