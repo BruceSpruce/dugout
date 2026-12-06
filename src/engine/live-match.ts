@@ -352,6 +352,8 @@ export type LiveSlot = {
 	playerId: number | null;
 	/** Current value on the pitch: pre-match overall x live / kickoff fitness (0 for an empty slot). */
 	value: number;
+	/** Live fitness 0-100 (kickoff fitness minus the in-match drop; 0 for an empty slot). */
+	fitness: number;
 };
 
 export type LivePlayerOutcome = {
@@ -1189,6 +1191,14 @@ class Replay {
 					slot.playerId === null
 						? 0
 						: this.value(slot.playerId, Math.min(minute, this.end)),
+				fitness:
+					slot.playerId === null
+						? 0
+						: liveFitness(
+								this.fitnessOf(slot.playerId),
+								this.playedBy(slot.playerId, Math.min(minute, this.end)),
+								this.model.state,
+							),
 			})),
 			tactic: s.tactic,
 			bench: [...s.bench],

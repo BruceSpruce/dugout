@@ -9,6 +9,7 @@ import { EXTRA_TIME_END, FULL_TIME } from "~/engine/live-match";
 import { FORMATIONS, type FormationId, type Style } from "~/engine/tactics";
 import { appErrorOf, type ErrorKey, errorText } from "~/i18n/error-text";
 import { cupRoundKey, isStyle, STYLE_IDS } from "~/i18n/labels";
+import { offOptions, offSuggestions, onOptions } from "~/server/game/sub-hints";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { LeagueTable } from "../../_components/league-table";
 import { deltaClass, deltaFormat } from "../../_components/points-format";
@@ -52,6 +53,24 @@ type LabelsT = ReturnType<typeof useTranslations<"labels">>;
 /** Style label; an unknown style id (not expected from the server) is shown as is. */
 const styleLabel = (tl: LabelsT, style: string | undefined): string =>
 	style && isStyle(style) ? tl(`style.${style}`) : (style ?? "");
+
+type ViewPlayer = NonNullable<ViewSide["slots"][number]["player"]>;
+
+/** Card icons for a select label: yellow, second yellow, red. */
+const cardMarks = (p: ViewPlayer): string => {
+	if (p.cards.red === "second-yellow") return "🟨🟥";
+	if (p.cards.red === "red") return "🟥";
+	return p.cards.yellow ? "🟨" : "";
+};
+
+/** Season yellows toward a ban, "3/5" (nothing without yellows). */
+const yellowMark = (t: MatchT, p: ViewPlayer): string =>
+	p.yellowCount > 0 && p.yellowBanAt !== null
+		? t("yellowsToBan", { n: p.yellowCount, max: p.yellowBanAt })
+		: "";
+
+const joinParts = (parts: (string | false | null | undefined)[]): string =>
+	parts.filter((x) => x).join(" · ");
 
 const selectClass =
 	"rounded bg-[#071a0e] px-2 py-1 text-sm text-white ring-1 ring-white/20 disabled:opacity-50";
@@ -277,6 +296,7 @@ function Pitch({
 							{s.player ? (
 								<span>
 									{s.player.name}
+									{cardMarks(s.player) ? ` ${cardMarks(s.player)}` : ""}
 									{s.stats ? <PlayerLine stats={s.stats} /> : null}
 								</span>
 							) : (
@@ -624,6 +644,44 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 	}
 
 	const user = view.userSide ? view[view.userSide] : null;
+	// Substitution lists: "off" by live fitness (two suggestions on top), "on" by the slot's role.
+	const offCandidates = (user?.slots ?? []).flatMap((s) =>
+		s.player
+			? [
+					{
+						playerId: s.player.playerId,
+						fitness: s.player.fitness,
+						rating: s.rating,
+						sentOff: s.player.cards.red !== null,
+						player: s.player,
+					},
+				]
+			: [],
+	);
+	const offList = {
+		suggestions: offSuggestions(offCandidates),
+		all: offOptions(offCandidates),
+	};
+	const offLabel = (o: (typeof offCandidates)[number]): string =>
+		joinParts([
+			o.player.name,
+			tl(`position.${o.player.position}`),
+			`${Math.round(o.fitness)}%`,
+			o.rating?.toFixed(1),
+			cardMarks(o.player),
+			yellowMark(tm, o.player),
+		]);
+	const outRole =
+		user?.slots.find((s) => s.player && String(s.player.playerId) === outId)
+			?.role ?? user?.slots.find((s) => s.player === null)?.role;
+	const onList = outRole
+		? onOptions(user?.bench ?? [], outRole)
+		: [...(user?.bench ?? [])]
+				.sort((a, b) => b.overall - a.overall || a.playerId - b.playerId)
+				.map((player) => ({
+					player,
+					expectedPct: Math.round(player.fitness),
+				}));
 	// An open exit confirmation freezes the match controls (Do końca, subs, tactic).
 	const busy =
 		advance.isPending ||
@@ -856,16 +914,20 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 										value={outId}
 									>
 										<option value="">—</option>
-										{user.slots.map((s) =>
-											s.player ? (
-												<option
-													key={s.player.playerId}
-													value={s.player.playerId}
-												>
-													{s.player.name} ({Math.round(s.condition ?? 0)}%)
-												</option>
-											) : null,
-										)}
+										{offList.suggestions.length > 0 ? (
+											<optgroup label={tm("suggested")}>
+												{offList.suggestions.map((o) => (
+													<option key={o.playerId} value={o.playerId}>
+														{offLabel(o)}
+													</option>
+												))}
+											</optgroup>
+										) : null}
+										{offList.all.map((o) => (
+											<option key={o.playerId} value={o.playerId}>
+												{offLabel(o)}
+											</option>
+										))}
 										{user.vacancies.map((playerId) => (
 											<option key={playerId} value={playerId}>
 												{view.events.find(
@@ -884,9 +946,16 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 										value={inId}
 									>
 										<option value="">—</option>
-										{user.bench.map((p) => (
-											<option key={p.playerId} value={p.playerId}>
-												{p.name} · {tl(`position.${p.position}`)}
+										{onList.map((o) => (
+											<option key={o.player.playerId} value={o.player.playerId}>
+												{joinParts([
+													o.player.name,
+													tl(`position.${o.player.position}`),
+													tm("expectedPct", { pct: o.expectedPct }),
+													`${Math.round(o.player.fitness)}%`,
+													cardMarks(o.player),
+													yellowMark(tm, o.player),
+												])}
 											</option>
 										))}
 									</select>

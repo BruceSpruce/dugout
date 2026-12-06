@@ -43,7 +43,14 @@ import type {
 } from "~/engine/match-events";
 import type { PlayerState, RedCard } from "~/engine/player-state";
 import { createRng } from "~/engine/rng";
-import type { FormationId, Role, Style, Tactic } from "~/engine/tactics";
+import {
+	type FormationId,
+	OUT_OF_POSITION_FACTOR,
+	ROLE_POSITION,
+	type Role,
+	type Style,
+	type Tactic,
+} from "~/engine/tactics";
 import {
 	CALENDAR,
 	CUP_ROUNDS,
@@ -58,6 +65,7 @@ import {
 	validateLineup,
 } from "./lineup";
 import { buildStandings, type StandingRow } from "./standings";
+import { nextYellowBan } from "./sub-hints";
 
 export type FlowFixture = {
 	fixtureId: number;
@@ -904,8 +912,14 @@ export type MatchViewPlayer = {
 	position: PlayerAttributes["position"];
 	/** Pre-match overall (effectiveOverall), one decimal. */
 	overall: number;
-	/** Pre-match fitness 0-100. */
+	/** Fitness 0-100: live fitness on the pitch (kickoff fitness minus the in-match drop), kickoff fitness on the bench. */
 	fitness: number;
+	/** Cards of this match: a yellow shown, and the dismissal kind (null = still on). */
+	cards: { yellow: boolean; red: "second-yellow" | "red" | null };
+	/** Season yellow cards counted toward a ban (before this match). */
+	yellowCount: number;
+	/** The next yellow count that brings a ban at this point of the season; null = none left. */
+	yellowBanAt: number | null;
 };
 
 /** Short statistics of a player so far, as the line-ups show them. */
@@ -950,8 +964,10 @@ export type MatchViewSide = {
 		role: Role;
 		player: MatchViewPlayer | null;
 		value: number;
-		/** Current value / pre-match overall, 0-100 (in-match condition). */
+		/** Live fitness 0-100 (the same number as player.fitness); null for an empty slot. */
 		condition: number | null;
+		/** 1 in the slot's position, OUT_OF_POSITION_FACTOR outside (shown apart from the fitness). */
+		positionFactor: number;
 	} & (MatchViewPerformance | { rating: null; stats: null }))[];
 	/** Bench players still able to come on. */
 	bench: MatchViewPlayer[];
@@ -1081,15 +1097,39 @@ export function matchView(
 			if (p) players.set(p.playerId, p);
 		}
 	}
-	const viewPlayer = (id: number): MatchViewPlayer | null => {
+	const cardsOf = new Map<
+		number,
+		{ yellow: boolean; red: "second-yellow" | "red" | null }
+	>();
+	for (const e of live.events) {
+		if (e.playerId === null) continue;
+		if (e.kind !== "yellow" && e.kind !== "second-yellow" && e.kind !== "red")
+			continue;
+		const c = cardsOf.get(e.playerId) ?? { yellow: false, red: null };
+		if (e.kind === "yellow") c.yellow = true;
+		else if (e.kind === "second-yellow") {
+			c.yellow = true;
+			c.red = "second-yellow";
+		} else c.red = "red";
+		cardsOf.set(e.playerId, c);
+	}
+	const viewPlayer = (id: number, liveFit?: number): MatchViewPlayer | null => {
 		const p = players.get(id);
 		if (!p) return null;
+		const yellowCount = row.setup.states[id]?.yellowCount ?? 0;
 		return {
 			playerId: id,
 			name: p.name,
 			position: p.position,
 			overall: round1(p.overall),
-			fitness: round1(row.setup.states[id]?.fitness ?? 100),
+			fitness: round1(liveFit ?? row.setup.states[id]?.fitness ?? 100),
+			cards: cardsOf.get(id) ?? { yellow: false, red: null },
+			yellowCount,
+			yellowBanAt: nextYellowBan(
+				yellowCount,
+				row.setup.round,
+				row.setup.totalRounds ?? 38,
+			),
 		};
 	};
 	const nameOf = (id: number | null | undefined) =>
@@ -1123,16 +1163,19 @@ export function matchView(
 			subsLeft: v.subsLeft,
 			slots: v.slots.map((slot) => {
 				const player =
-					slot.playerId === null ? null : viewPlayer(slot.playerId);
-				const base = player ? players.get(player.playerId)?.overall : undefined;
+					slot.playerId === null
+						? null
+						: viewPlayer(slot.playerId, slot.fitness);
+				const own = player ? players.get(player.playerId) : undefined;
 				return {
 					role: slot.role,
 					player,
 					value: round1(slot.value),
-					condition:
-						base && base > 0
-							? Math.round(Math.min(100, (100 * slot.value) / base))
-							: null,
+					condition: player ? Math.round(slot.fitness) : null,
+					positionFactor:
+						own && ROLE_POSITION[slot.role] !== own.position
+							? OUT_OF_POSITION_FACTOR
+							: 1,
 					...((player && performance(player.playerId)) ?? {
 						rating: null,
 						stats: null,

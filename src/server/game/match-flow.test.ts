@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { flatValues } from "~/engine/__fixtures__/attribute-values";
-
 import type { PlayerAttributes, Position } from "~/engine/attributes";
 import { pointsOfWrite } from "~/engine/coach-points";
 import { cupMatchKind } from "~/engine/league-cup";
@@ -8,6 +7,7 @@ import { endMinuteOf, kickoffRatings, playLive } from "~/engine/live-match";
 import { MATCH_MODEL } from "~/engine/match";
 import { freshState, type PlayerState } from "~/engine/player-state";
 import { transitionWorld } from "~/engine/season-transition";
+import { OUT_OF_POSITION_FACTOR } from "~/engine/tactics";
 import { CALENDAR, CUP_ROUNDS, WORLD_STEPS } from "~/engine/world-calendar";
 import type { AppErrorData } from "~/server/app-error";
 import { aiProposal, validateAvailability } from "./lineup";
@@ -497,6 +497,42 @@ describe("matchView", () => {
 });
 
 describe("matchView: oceny, statystyki i zdarzenia", () => {
+	it("kondycja = zywa kondycja (liveFitness), pozycja osobno; kartki z zdarzen", () => {
+		// Ids of the test players come from a module counter: leave it as found (pinned tests depend on it).
+		const savedId = nextId;
+		try {
+			const w = world();
+			const row = atMinute(started(baseInput(w)), 90);
+			const view = matchView(row, w.clubs, []);
+			const live = playLive(row.setup, row.seed, row.changes, 90);
+			for (const side of ["home", "away"] as const) {
+				for (const s of view[side].slots) {
+					if (!s.player) continue;
+					const kickoff = row.setup.states[s.player.playerId]?.fitness ?? 100;
+					expect(s.player.fitness).toBeLessThanOrEqual(kickoff);
+					expect(s.condition).toBe(Math.round(s.player.fitness));
+					expect([1, OUT_OF_POSITION_FACTOR]).toContain(s.positionFactor);
+				}
+				for (const e of live.events) {
+					if (e.side !== side || e.playerId === null) continue;
+					if (
+						e.kind !== "yellow" &&
+						e.kind !== "second-yellow" &&
+						e.kind !== "red"
+					)
+						continue;
+					const p = [
+						...view[side].slots.flatMap((s) => (s.player ? [s.player] : [])),
+						...view[side].left,
+					].find((x) => x.playerId === e.playerId);
+					expect(p?.cards.yellow || p?.cards.red).toBeTruthy();
+				}
+			}
+		} finally {
+			nextId = savedId;
+		}
+	});
+
 	it("ocena null przed 10', potem z silnika", () => {
 		const w = world();
 		const row = started(baseInput(w));

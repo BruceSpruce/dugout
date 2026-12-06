@@ -137,6 +137,8 @@ export type PlayerStatus = {
 	/** Fitness at the next kickoff (stored fitness + recovery before the round), 0-100. */
 	fitness: number;
 	form: number;
+	/** Yellow cards counted toward a ban (stored). */
+	yellowCount: number;
 	/** Club matches still to miss (the coming one included). */
 	injuredFor: number;
 	suspendedFor: number;
@@ -175,6 +177,7 @@ export function squadForRound(
 			status: {
 				fitness: round1(state.fitness),
 				form: Math.round(state.form * 100) / 100,
+				yellowCount: stored.yellowCount,
 				injuredFor: stored.injuredFor,
 				suspendedFor: stored.suspendedFor,
 				available: ok,

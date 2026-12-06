@@ -152,6 +152,8 @@
 			"injury": "kontuzja {n, plural, one {# mecz} few {# mecze} many {# meczów} other {# meczu}}",
 			"suspension": "pauza {n, plural, one {# mecz} few {# mecze} many {# meczów} other {# meczu}}"
 		},
+		"otherPositions": "Inne pozycje",
+		"yellows": "żółte {n}/{max}",
 		"title": "Skład",
 		"formation": "Formacja",
 		"style": "Styl gry",
@@ -576,6 +578,9 @@
 			"error": "Błąd: {player} ({team}) — prowadzi do gola"
 		},
 		"subOut": "Schodzi",
+		"suggested": "Sugerowani",
+		"yellowsToBan": "żółte {n}/{max}",
+		"expectedPct": "oczek. {pct}%",
 		"subIn": "Wchodzi",
 		"injured": "(kontuzja)",
 		"substitute": "Zmień",

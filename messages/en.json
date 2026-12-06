@@ -152,6 +152,8 @@
 			"injury": "injury {n, plural, one {# match} other {# matches}}",
 			"suspension": "ban {n, plural, one {# match} other {# matches}}"
 		},
+		"otherPositions": "Other positions",
+		"yellows": "yellows {n}/{max}",
 		"title": "Squad",
 		"formation": "Formation",
 		"style": "Style",
@@ -576,6 +578,9 @@
 			"error": "Error: {player} ({team}) — leads to a goal"
 		},
 		"subOut": "Off",
+		"suggested": "Suggested",
+		"yellowsToBan": "yellows {n}/{max}",
+		"expectedPct": "exp. {pct}%",
 		"subIn": "On",
 		"injured": "(injured)",
 		"substitute": "Substitute",

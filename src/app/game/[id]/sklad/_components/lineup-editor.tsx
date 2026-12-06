@@ -20,6 +20,7 @@ import {
 } from "~/engine/tactics";
 import { errorText } from "~/i18n/error-text";
 import { isStyle, POSITION_IDS, STYLE_IDS } from "~/i18n/labels";
+import { nextYellowBan, slotOptions } from "~/server/game/sub-hints";
 import { api } from "~/trpc/react";
 import { effectClass, effectFormat } from "../../_components/points-format";
 import { PlayerAttributesPanel } from "./player-attributes-panel";
@@ -27,6 +28,7 @@ import { PlayerAttributesPanel } from "./player-attributes-panel";
 type PlayerStatus = {
 	fitness: number;
 	form: number;
+	yellowCount: number;
 	injuredFor: number;
 	suspendedFor: number;
 	available: boolean;
@@ -87,26 +89,73 @@ function absence(t: LineupT, s: PlayerStatus): string {
 	return parts.join(", ");
 }
 
-function PlayerOptions({ squad, role }: { squad: SquadPlayer[]; role?: Role }) {
+/** Season yellows toward the next ban threshold ("3/5"); nothing without yellows. */
+function yellows(t: LineupT, s: PlayerStatus): string {
+	const next = nextYellowBan(s.yellowCount, 1);
+	return s.yellowCount > 0 && next !== null
+		? t("yellows", { n: s.yellowCount, max: next })
+		: "";
+}
+
+function PlayerOption({ p, role }: { p: SquadPlayer; role?: Role }) {
 	const t = useTranslations("lineup");
-	const tl = useTranslations("labels");
 	const format = useFormatter();
+	const parts = [
+		`${p.name} · ${p.status.effectiveOverall}`,
+		`${Math.round(p.status.fitness)}%`,
+	];
+	if (role && ROLE_POSITION[role] !== p.position) {
+		parts.push(`×${format.number(OUT_OF_POSITION_FACTOR)}`);
+	}
+	const y = yellows(t, p.status);
+	if (y) parts.push(`🟨 ${y}`);
+	return (
+		<option disabled={!p.status.available} key={p.playerId} value={p.playerId}>
+			{parts.join(" · ")}
+			{p.status.available ? "" : ` (${absence(t, p.status)})`}
+		</option>
+	);
+}
+
+/**
+ * With a slot role: players of the slot's position first, then the rest, each by effective
+ * strength (fitness included); without one (bench): groups by position.
+ */
+function PlayerOptions({ squad, role }: { squad: SquadPlayer[]; role?: Role }) {
+	const tl = useTranslations("labels");
+	const t = useTranslations("lineup");
+	if (role) {
+		const ordered = slotOptions(
+			squad.map((p) => ({
+				...p,
+				overall: p.status.effectiveOverall,
+				fitness: p.status.fitness,
+			})),
+			role,
+		);
+		const inPosition = ordered.filter((o) => o.inPosition);
+		const others = ordered.filter((o) => !o.inPosition);
+		return (
+			<>
+				<optgroup label={tl(`positionGroup.${ROLE_POSITION[role]}`)}>
+					{inPosition.map((o) => (
+						<PlayerOption key={o.player.playerId} p={o.player} role={role} />
+					))}
+				</optgroup>
+				<optgroup label={t("otherPositions")}>
+					{others.map((o) => (
+						<PlayerOption key={o.player.playerId} p={o.player} role={role} />
+					))}
+				</optgroup>
+			</>
+		);
+	}
 	return POSITION_IDS.map((position: Position) => (
 		<optgroup key={position} label={tl(`positionGroup.${position}`)}>
 			{squad
 				.filter((p) => p.position === position)
 				.map((p) => (
-					<option
-						disabled={!p.status.available}
-						key={p.playerId}
-						value={p.playerId}
-					>
-						{p.name} · {p.overall}
-						{role && ROLE_POSITION[role] !== p.position
-							? ` ×${format.number(OUT_OF_POSITION_FACTOR)}`
-							: ""}
-						{p.status.available ? "" : ` (${absence(t, p.status)})`}
-					</option>
+					<PlayerOption key={p.playerId} p={p} />
 				))}
 		</optgroup>
 	));
