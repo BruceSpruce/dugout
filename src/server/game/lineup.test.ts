@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { flatValues } from "~/engine/__fixtures__/attribute-values";
 
 import type { PlayerAttributes, Position } from "~/engine/attributes";
-import { freshState } from "~/engine/player-state";
+import { fitnessShare, freshState, STATE_MODEL } from "~/engine/player-state";
 import {
 	aiProposal,
 	sortSquad,
@@ -170,8 +170,12 @@ describe("squadForRound", () => {
 		expect(r.available.map((p) => p.playerId)).not.toContain(17);
 		expect(r.available.map((p) => p.playerId)).not.toContain(18);
 		const tired = r.withStatus.find((p) => p.playerId === 19);
-		expect(tired?.status.fitness).toBe(59);
-		expect(tired?.status.effectiveOverall).toBeLessThan(81);
+		expect(tired?.status.fitness).toBe(50 + STATE_MODEL.fitnessRecovery);
+		// Linear fitness: 60.5% of the overall (fitnessShare).
+		expect(tired?.status.effectiveOverall).toBeCloseTo(
+			Math.round(81 * fitnessShare(50 + STATE_MODEL.fitnessRecovery) * 10) / 10,
+			10,
+		);
 		expect(tired?.overall).toBe(81);
 		const hurt = r.withStatus.find((p) => p.playerId === 17);
 		expect(hurt?.status).toMatchObject({ injuredFor: 2, available: false });

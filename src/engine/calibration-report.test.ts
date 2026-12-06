@@ -7,16 +7,21 @@ import {
 	type CalibrationReportInput,
 	coachRatingOffsets,
 	GOALS_RANGE,
+	INJURIES_PER_MATCH_RANGE,
+	LINEUP_FITNESS_RANGE,
 	leagueRange,
 	POINTS_STD_RANGE,
 	type PromotionLeague,
 	type PromotionReportInput,
 	pointsStdRange,
+	tiredElevenLambda,
 } from "./calibration-report";
 import { COACH_EFFECT } from "./coach-effect";
 import type { MatchModel } from "./match";
 import { STATE_MODEL, type StateModel } from "./player-state";
 import { doubleRoundRobin } from "./schedule";
+import { DEFAULT_TACTIC } from "./tactics";
+import { computeTierAttributes } from "./tier-strength";
 
 const counters = (goals: number): Counters => ({
 	goals,
@@ -292,15 +297,23 @@ describe("buildCalibrationReport", () => {
 			"kontuzjowani/klub",
 			"pauzy/klub/sezon",
 			"kondycja 11",
+			"kontuzje/mecz",
+			"λ 11 przy kondycji 77% vs 100%",
 		]) {
 			expect(text).toContain(label);
 		}
+		const fitnessRow = r.lines.find((l) => l.startsWith("kondycja 11"));
+		expect(fitnessRow).toMatch(/85–95 PASS$/);
+		const injuryRow = r.lines.find((l) => l.startsWith("kontuzje/mecz"));
+		expect(injuryRow).toMatch(/1\.32–1\.62 PASS$/);
 		expect(r.lines.length).toBeLessThanOrEqual(30);
 		expect(r.exitCode).toBe(0);
 		expect(r.lines[r.lines.length - 1]).toBe("→ PASS");
 	});
 
-	it("fails only on yellowsPerMatch when yellow cards are 3x too frequent", () => {
+	// 3x yellows ban ~30 players per club and season: 15-man squads leave slots empty, so fewer
+	// players are on the pitch and injuries per match fall below the baseline as well.
+	it("fails only on yellowsPerMatch and injuriesPerMatch when yellow cards are 3x too frequent", () => {
 		const r = buildCalibrationReport(build(), {
 			seasons: SEASONS,
 			now: fixedNow,
@@ -309,7 +322,9 @@ describe("buildCalibrationReport", () => {
 			stateModel: { ...YELLOW_OK, yellowBase: YELLOW_OK.yellowBase * 3 },
 		});
 		expect(r.exitCode).toBe(3);
-		expect(r.lines[r.lines.length - 1]).toBe("→ FAIL (yellowsPerMatch)");
+		expect(r.lines[r.lines.length - 1]).toBe(
+			"→ FAIL (yellowsPerMatch, injuriesPerMatch)",
+		);
 	});
 
 	it("returns exit 1 and one line for an unknown club", () => {
@@ -652,5 +667,36 @@ describe("buildPromotionReport", () => {
 				{ seasons: 1 },
 			),
 		).toThrow(/900002/);
+	});
+});
+
+describe("bramki kondycji i kontuzji (lineup-subs-hints)", () => {
+	it("zakres kontuzji = baza ±10%, kondycja 85–95", () => {
+		expect(INJURIES_PER_MATCH_RANGE).toEqual([1.32, 1.62]);
+		expect(LINEUP_FITNESS_RANGE).toEqual([85, 95]);
+	});
+
+	it("kondycja poza 85–95 (regeneracja >= koszt) to FAIL avgLineupFitness", () => {
+		const r = buildCalibrationReport(build(), {
+			seasons: 10,
+			now: fixedNow,
+			engine: "analytic",
+			model: CALIBRATED_MATCH,
+			stateModel: { ...YELLOW_OK, fitnessRecovery: YELLOW_OK.fitnessCost },
+		});
+		expect(r.failed).toContain("avgLineupFitness");
+	});
+
+	it("λ zmeczonej jedenastki: mniej strzelonych, wiecej straconych", () => {
+		const input = build();
+		const squad = computeTierAttributes(
+			input.players.filter((p) => p.clubId === 1),
+			1,
+		);
+		const t = tiredElevenLambda(squad, DEFAULT_TACTIC, CALIBRATED_MATCH);
+		expect(t.scored).toBeLessThan(1);
+		expect(t.conceded).toBeGreaterThan(1);
+		expect(t.strengthDrop).toBeLessThan(0);
+		expect(t.scored * t.conceded).toBeGreaterThan(0);
 	});
 });

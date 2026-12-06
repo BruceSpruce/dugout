@@ -34,6 +34,15 @@ export const MATCH_MODEL: MatchModel = {
 
 export type Ratings = { attack: number; defense: number };
 
+/**
+ * Share of the kickoff ratings the event engine plays at over a match on average: linear in-match
+ * fatigue (fitnessCost per 90 minutes, live / kickoff fitness) and the AI's fatigue substitutions
+ * shrink both sides, so the gap of a match is about 95% of the kickoff gap. outcomeProbabilities
+ * applies it. Fitted 2026-12-06 (lineup-subs-hints) to the event engine: W/D/L of the grid vs
+ * 20000 matches per strength difference -20..+20 within 0.5 pp (2.4 pp without it).
+ */
+export const IN_MATCH_RATING_SHARE = 0.95;
+
 /** Length of extra time (30 minutes) as a share of the 90-minute match. */
 export const EXTRA_TIME_SHARE = 1 / 3;
 
@@ -126,15 +135,21 @@ export function scoreProbabilities(
 }
 
 /**
- * P(home win / draw / away win) from the same score grid the match is drawn from, so the expected
- * result of the coach points agrees with the simulation. Sums to 1.
+ * P(home win / draw / away win) from the score grid at the kickoff ratings x IN_MATCH_RATING_SHARE
+ * (the ratings the event engine plays at on average), so the expected result of the coach points
+ * agrees with the simulation. Sums to 1.
  */
 export function outcomeProbabilities(
 	home: Ratings,
 	away: Ratings,
 	model: MatchModel = MATCH_MODEL,
 ): { home: number; draw: number; away: number } {
-	const lambda = expectedGoalsRatings(home, away, model);
+	const s = IN_MATCH_RATING_SHARE;
+	const lambda = expectedGoalsRatings(
+		{ attack: home.attack * s, defense: home.defense * s },
+		{ attack: away.attack * s, defense: away.defense * s },
+		model,
+	);
 	const grid = scoreProbabilities(lambda.home, lambda.away, model.drawRho);
 	let homeWin = 0;
 	let draw = 0;

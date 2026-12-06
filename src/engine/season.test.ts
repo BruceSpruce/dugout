@@ -141,6 +141,7 @@ describe("leagueStats", () => {
 			lastPoints: 0,
 			yellowsPerMatch: 0,
 			redsPerMatch: 0,
+			injuriesPerMatch: 0,
 			injuredPerClub: 0,
 			suspensionsPerClub: 0,
 			avgLineupFitness: 0,
@@ -676,8 +677,9 @@ describe("player state in the season", () => {
 		expect(state.injuries).toBe(0);
 		expect(state.injuredPerClubRound).toBe(0);
 		expect(state.suspensionsPerClub).toBe(0);
-		// Round 1: fitness 100 (recovery capped), round 2: 100 - 12 + 9 = 97 -> mean 98.5.
-		expect(state.avgLineupFitness).toBeCloseTo(98.5, 10);
+		// Round 1: fitness 100 (recovery capped), round 2: 100 - cost + recovery (100 - 12 + 10.5).
+		const round2 = 100 - STATE_MODEL.fitnessCost + STATE_MODEL.fitnessRecovery;
+		expect(state.avgLineupFitness).toBeCloseTo((100 + round2) / 2, 10);
 		const stats = leagueStats(
 			results,
 			[
@@ -688,7 +690,8 @@ describe("player state in the season", () => {
 		);
 		expect(stats.yellowsPerMatch).toBe(state.yellows / 2);
 		expect(stats.redsPerMatch).toBe(0);
-		expect(stats.avgLineupFitness).toBeCloseTo(98.5, 10);
+		expect(stats.injuriesPerMatch).toBe(0);
+		expect(stats.avgLineupFitness).toBeCloseTo((100 + round2) / 2, 10);
 
 		// Certain straight reds: 22 reds in round 1 -> 3-match bans started per club: 11.
 		const redModel = { ...stateModel, yellowBase: 0, redBase: 1 };
@@ -697,11 +700,12 @@ describe("player state in the season", () => {
 		}).state;
 		expect(red.reds).toBeGreaterThanOrEqual(22);
 		expect(red.suspensionsPerClub).toBeGreaterThanOrEqual(11);
-		// Certain injuries of 5 matches: round 2 sees 11 injured per club.
+		// Certain injuries of 5 matches: round 2 sees 11 injured per club (a rate this high makes
+		// the injury chance 1 for any time on the pitch).
 		const injModel = {
 			...stateModel,
 			yellowBase: 0,
-			injuryRate: 1,
+			injuryRate: 1000,
 			injuryDurations: [{ matches: [5, 5] as [number, number], weight: 1 }],
 		};
 		const inj = simulateSeasonDetailed(fixtures, squads, createRng(3), {
@@ -710,6 +714,18 @@ describe("player state in the season", () => {
 		// Every player who plays is injured: in round 1 the eleven and the reserves who replace them
 		// (up to 5 subs), in round 2 the remaining reserves; each of the 18 per club once (36).
 		expect(inj.injuries).toBe(36);
+		const injStats = leagueStats(
+			[
+				{ homeClubId: 1, awayClubId: 2, homeGoals: 0, awayGoals: 0 },
+				{ homeClubId: 2, awayClubId: 1, homeGoals: 0, awayGoals: 0 },
+			],
+			[
+				{ clubId: 1, name: "A" },
+				{ clubId: 2, name: "B" },
+			],
+			inj,
+		);
+		expect(injStats.injuriesPerMatch).toBe(18);
 		// Round 2 sees the 11 injured starters plus the injured substitutes (0-5) per club.
 		expect(inj.injuredPerClubRound).toBeGreaterThanOrEqual(5.5);
 		expect(inj.injuredPerClubRound).toBeLessThanOrEqual(8);

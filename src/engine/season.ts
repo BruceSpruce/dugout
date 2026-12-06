@@ -289,9 +289,14 @@ export function benchOf(
 export function quietModel(model: LiveModel): LiveModel {
 	return {
 		...model,
-		fatiguePer90: 0,
 		aiFatigueSubs: 0,
-		state: { ...model.state, yellowBase: 0, redBase: 0, injuryRate: 0 },
+		state: {
+			...model.state,
+			yellowBase: 0,
+			redBase: 0,
+			injuryRate: 0,
+			fitnessCost: 0,
+		},
 	};
 }
 
@@ -592,6 +597,8 @@ export type LeagueStats = {
 	lastPoints: number;
 	yellowsPerMatch: number;
 	redsPerMatch: number;
+	/** Injuries suffered per match (both sides). */
+	injuriesPerMatch: number;
 	injuredPerClub: number;
 	suspensionsPerClub: number;
 	avgLineupFitness: number;
@@ -608,6 +615,7 @@ const STAT_KEYS: (keyof LeagueStats)[] = [
 	"lastPoints",
 	"yellowsPerMatch",
 	"redsPerMatch",
+	"injuriesPerMatch",
 	"injuredPerClub",
 	"suspensionsPerClub",
 	"avgLineupFitness",
@@ -631,6 +639,7 @@ export function leagueStats(
 			lastPoints: 0,
 			yellowsPerMatch: 0,
 			redsPerMatch: 0,
+			injuriesPerMatch: 0,
 			injuredPerClub: 0,
 			suspensionsPerClub: 0,
 			avgLineupFitness: 0,
@@ -663,6 +672,7 @@ export function leagueStats(
 		lastPoints: table[table.length - 1]?.points ?? 0,
 		yellowsPerMatch: state ? state.yellows / matches : 0,
 		redsPerMatch: state ? state.reds / matches : 0,
+		injuriesPerMatch: state ? state.injuries / matches : 0,
 		injuredPerClub: state?.injuredPerClubRound ?? 0,
 		suspensionsPerClub: state?.suspensionsPerClub ?? 0,
 		avgLineupFitness: state?.avgLineupFitness ?? 0,

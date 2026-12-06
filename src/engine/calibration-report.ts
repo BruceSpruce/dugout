@@ -12,8 +12,8 @@ import {
 import { COACH_EFFECT, coachRatingOffset } from "./coach-effect";
 import { seedPoints } from "./coach-points";
 import { deriveSeed } from "./live-match";
-import type { MatchModel } from "./match";
-import type { StateModel } from "./player-state";
+import { MATCH_MODEL, type MatchModel } from "./match";
+import { fitnessShare, type StateModel } from "./player-state";
 import { createRng } from "./rng";
 import {
 	type LeagueStats,
@@ -28,7 +28,12 @@ import {
 	weakenedEleven,
 } from "./season";
 import { CAREER_RULES, type CareerLeagueId } from "./season-transition";
-import { DEFAULT_TACTIC, type Tactic } from "./tactics";
+import {
+	bestElevenFor,
+	DEFAULT_TACTIC,
+	type Tactic,
+	teamRatings,
+} from "./tactics";
 import {
 	computeTierAttributes,
 	TIER_STRENGTH_OFFSET,
@@ -41,6 +46,22 @@ export const HOME_WIN_PCT_RANGE: readonly [number, number] = [40, 48];
 export const DRAW_PCT_RANGE: readonly [number, number] = [22, 28];
 export const POINTS_STD_RANGE: readonly [number, number] = [15, 21];
 export const YELLOWS_PER_MATCH_RANGE: readonly [number, number] = [3.6, 4.8];
+/** Mean pre-match fitness of the picked elevens (linear fitness, lineup-subs-hints), per league. */
+export const LINEUP_FITNESS_RANGE: readonly [number, number] = [85, 95];
+/**
+ * Injuries per match measured before the fatigue-dependent injury hazard (2026-12-06, 100 seasons,
+ * seed 1: leagues 39-42 api and generated and the pool 1.46-1.48); the gate keeps it within ±10%.
+ */
+export const INJURIES_PER_MATCH_BASELINE = 1.47;
+export const INJURIES_TOLERANCE = 0.1;
+export const INJURIES_PER_MATCH_RANGE: readonly [number, number] = [
+	Math.round(INJURIES_PER_MATCH_BASELINE * (1 - INJURIES_TOLERANCE) * 100) /
+		100,
+	Math.round(INJURIES_PER_MATCH_BASELINE * (1 + INJURIES_TOLERANCE) * 100) /
+		100,
+];
+/** Fitness of the eleven in the informational λ line (vs 100). */
+const TIRED_FITNESS = 77;
 
 /** Tolerance around the real league value, about 2 sigma of one season's noise. */
 export const GOALS_TOLERANCE = 0.2;
@@ -208,6 +229,33 @@ function gateRanges(real: LeagueStats, hasResults: boolean) {
 	};
 }
 
+/**
+ * λ of a club's best eleven with every player at TIRED_FITNESS against the same eleven fresh:
+ * goals scored and conceded relative to fresh vs fresh, and the mean strength change.
+ */
+export function tiredElevenLambda(
+	squad: PlayerAttributes[],
+	tactic: Tactic,
+	model: MatchModel,
+): { scored: number; conceded: number; strengthDrop: number } {
+	const slots = bestElevenFor(squad, tactic.formation);
+	const share = fitnessShare(TIRED_FITNESS);
+	const tiredSlots = slots.map((x) => ({
+		role: x.role,
+		player: x.player
+			? { ...x.player, overall: x.player.overall * share }
+			: null,
+	}));
+	const fresh = teamRatings(slots, tactic);
+	const tired = teamRatings(tiredSlots, tactic);
+	return {
+		scored: Math.exp(model.strengthBeta * (tired.attack - fresh.attack)),
+		conceded: Math.exp(model.strengthBeta * (fresh.defense - tired.defense)),
+		strengthDrop:
+			(tired.attack + tired.defense - fresh.attack - fresh.defense) / 2,
+	};
+}
+
 export function buildCalibrationReport(
 	input: CalibrationReportInput,
 	opts: CalibrationReportOptions = {},
@@ -355,9 +403,30 @@ export function buildCalibrationReport(
 			),
 		),
 		row("czerwone/mecz", s.redsPerMatch, real.redsPerMatch, "", "info", 3),
+		row(
+			"kontuzje/mecz",
+			s.injuriesPerMatch,
+			INJURIES_PER_MATCH_BASELINE,
+			`${INJURIES_PER_MATCH_RANGE[0]}–${INJURIES_PER_MATCH_RANGE[1]}`,
+			gate(
+				"injuriesPerMatch",
+				inRange(s.injuriesPerMatch, INJURIES_PER_MATCH_RANGE),
+			),
+			3,
+		),
 		row("kontuzjowani/klub", s.injuredPerClub, Number.NaN, "", "info", 2),
 		row("pauzy/klub/sezon", s.suspensionsPerClub, Number.NaN, "", "info", 2),
-		row("kondycja 11", s.avgLineupFitness, Number.NaN, "", "info", 1),
+		row(
+			"kondycja 11",
+			s.avgLineupFitness,
+			Number.NaN,
+			`${LINEUP_FITNESS_RANGE[0]}–${LINEUP_FITNESS_RANGE[1]}`,
+			gate(
+				"avgLineupFitness",
+				inRange(s.avgLineupFitness, LINEUP_FITNESS_RANGE),
+			),
+			1,
+		),
 		row("mistrz pkt", s.championPoints, real.championPoints, "", "info", 1),
 		row("ostatni pkt", s.lastPoints, real.lastPoints, "", "info", 1),
 		`top ${TOP_ROWS} wg siły: ${"klub".padEnd(20)} siła  śr.msc  mistrz%  top4%  real`,
@@ -385,6 +454,16 @@ export function buildCalibrationReport(
 		ranking.map((c) => mean(sim.positions.get(c.clubId) ?? [])),
 	);
 	lines.push(`Spearman(siła, śr. miejsce sim) = ${f(rho)} (info)`);
+	if (lineupClub) {
+		const tired = tiredElevenLambda(
+			squads.get(lineupClub.clubId) ?? [],
+			input.tactics?.get(lineupClub.clubId) ?? DEFAULT_TACTIC,
+			model ?? MATCH_MODEL,
+		);
+		lines.push(
+			`λ 11 przy kondycji ${TIRED_FITNESS}% vs 100% (${lineupClub.name.slice(0, 22)}): strzelone ×${f(tired.scored)}, stracone ×${f(tired.conceded)}, siła ${f(tired.strengthDrop, 1)} pkt (info)`,
+		);
+	}
 
 	if (lineupClub) {
 		const club = lineupClub;

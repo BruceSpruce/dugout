@@ -460,7 +460,7 @@ export function buildLiveCalibrationReport(
 				`  ${p.padEnd(16)} ${f(rating.positions[p].mean).padStart(7)} sd ${f(rating.positions[p].sd)}`,
 		),
 		`najwyższa ocena meczu: średnio ${f(rating.bestMean)}, równa ${RATING_MODEL.max} w ${f(rating.bestAtMaxPct, 1)}% meczów; pełnych sezonów ${rating.seasons}, średnie graczy ≥ ${SEASON_MINUTES} min`,
-		`LIVE_MODEL: zmęczenie ${model.fatiguePer90}/90 (×${1 + model.fatigueLowFitness} przy kondycji 0), zmiany AI od ${model.aiSubFrom}' co ≥${model.aiSubGap} min, maks. ${model.aiFatigueSubs} (+kontuzje, limit ${model.maxSubs}), ławka ${model.benchSize}`,
+		`LIVE_MODEL: kondycja −${model.state.fitnessCost} pkt/90 (wartość × kondycja żywa/startowa), zmiany AI od ${model.aiSubFrom}' co ≥${model.aiSubGap} min, maks. ${model.aiFatigueSubs} (+kontuzje, limit ${model.maxSubs}), ławka ${model.benchSize}`,
 		failed.length === 0 ? "→ PASS" : `→ FAIL (${failed.join(", ")})`,
 	];
 	return { lines, exitCode: failed.length === 0 ? 0 : 3 };

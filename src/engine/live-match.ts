@@ -35,7 +35,10 @@ import {
 	applyLiveOutcome,
 	drawInjuryDuration,
 	eventProbabilities,
+	fitnessShare,
 	freshState,
+	injuryChance,
+	liveFitness,
 	type PlayerState,
 	type RedCard,
 	STATE_MODEL,
@@ -59,11 +62,11 @@ import {
 	teamRatings,
 } from "./tactics";
 
+/**
+ * In-match fatigue is `state.fitnessCost` per 90 minutes of fitness (live fitness, liveFitness); a
+ * player's value is his pre-match value scaled by live / kickoff fitness (liveValue).
+ */
 export type LiveModel = {
-	/** Points a player loses over 90 minutes on the pitch at pre-match fitness 100 (subtractive). */
-	fatiguePer90: number;
-	/** Extra fatigue rate at pre-match fitness 0: rate x (1 + this x (100 - fitness) / 100). */
-	fatigueLowFitness: number;
 	/** First minute in which the AI coach makes fatigue substitutions. */
 	aiSubFrom: number;
 	/** Minimum minutes between two AI fatigue substitutions of one side. */
@@ -93,8 +96,6 @@ export type LiveModel = {
  * 25.0% (22.4); the other values of this model were kept.
  */
 export const LIVE_MODEL: LiveModel = {
-	fatiguePer90: 10,
-	fatigueLowFitness: 1,
 	aiSubFrom: 60,
 	aiSubGap: 5,
 	aiFatigueSubs: 3,
@@ -105,6 +106,38 @@ export const LIVE_MODEL: LiveModel = {
 	events: MATCH_EVENT_MODEL,
 	state: STATE_MODEL,
 };
+
+/**
+ * Value of a player on the pitch: his pre-match value (`overall` = effectiveOverall at kickoff
+ * fitness) x live / kickoff fitness x the position factor; never overall x live / 100 (that would
+ * count the kickoff fitness twice). 0 at kickoff fitness 0.
+ */
+export function liveValue(
+	overall: number,
+	kickoff: number,
+	minutesPlayed: number,
+	factor: number,
+	model: StateModel = STATE_MODEL,
+): number {
+	if (kickoff <= 0) return 0;
+	return (
+		(overall * liveFitness(kickoff, minutesPlayed, model) * factor) / kickoff
+	);
+}
+
+/** Condition in the event engine: live fitness share x the position factor (kickoff: fitness / 100). */
+export function liveCondition(
+	kickoff: number,
+	minutesPlayed: number,
+	factor: number,
+	model: StateModel = STATE_MODEL,
+): number {
+	return fitnessShare(liveFitness(kickoff, minutesPlayed, model)) * factor;
+}
+
+/** Position factor of a player in a slot of `role`: 1 in position, OUT_OF_POSITION_FACTOR outside. */
+const positionFactor = (role: Role, player: PlayerAttributes): number =>
+	ROLE_POSITION[role] === player.position ? 1 : OUT_OF_POSITION_FACTOR;
 
 export type Side = "home" | "away";
 
@@ -317,7 +350,7 @@ export type LiveEvent = {
 export type LiveSlot = {
 	role: Role;
 	playerId: number | null;
-	/** Current value on the pitch: pre-match overall minus in-match fatigue (0 for an empty slot). */
+	/** Current value on the pitch: pre-match overall x live / kickoff fitness (0 for an empty slot). */
 	value: number;
 };
 
@@ -484,12 +517,12 @@ type SideState = {
 /** The filled slots of a side in slot order, with the values of the current minute. */
 type Pitch = {
 	side: EventSide;
-	/** Position factor of the slot (1 in position, 0.8 outside). */
+	/** Position factor of the slot (1 in position, OUT_OF_POSITION_FACTOR outside). */
 	factor: Float64Array;
-	/** In-match fatigue per minute played and minute of entry. */
-	rate: Float64Array;
+	/** Kickoff fitness and minute of entry. */
+	kickoff: Float64Array;
 	entry: Float64Array;
-	/** effectiveSlotOverall of the current value. */
+	/** liveValue of the current minute (position factor included). */
 	value: Float64Array;
 };
 
@@ -573,6 +606,7 @@ class Replay {
 		const rng = streamOf(this.seed, STREAM_PLAYER, playerId);
 		const p = eventProbabilities(player, this.model.state);
 		const share = (FULL_TIME - minute) / FULL_TIME;
+		const kickoff = this.fitnessOf(playerId);
 		const uYellow = rng();
 		const uSecond = rng();
 		const uRed = rng();
@@ -590,8 +624,15 @@ class Replay {
 			}
 		}
 		if (t.secondYellow === undefined && uRed < p.red * share) t.red = mRed;
-		if (uInjury < p.injury * share) t.injury = mInjury;
-		if (hasExtraTime(this.setup)) this.drawExtraTimeEvents(playerId, p, t);
+		if (
+			uInjury <
+			injuryChance(player, kickoff, 0, FULL_TIME - minute, this.model.state)
+		) {
+			t.injury = mInjury;
+		}
+		if (hasExtraTime(this.setup)) {
+			this.drawExtraTimeEvents(playerId, player, kickoff, p, t);
+		}
 		for (const m of [t.yellow, t.secondYellow, t.red, t.injury]) {
 			if (m !== undefined) this.eventMinutes.add(m);
 		}
@@ -611,6 +652,8 @@ class Replay {
 	 */
 	private drawExtraTimeEvents(
 		playerId: number,
+		player: PlayerAttributes,
+		kickoff: number,
 		p: ReturnType<typeof eventProbabilities>,
 		t: Timeline,
 	) {
@@ -647,7 +690,17 @@ class Replay {
 		) {
 			t.red = mRed;
 		}
-		if (t.injury === undefined && uInjury < p.injury * share) {
+		if (
+			t.injury === undefined &&
+			uInjury <
+				injuryChance(
+					player,
+					kickoff,
+					from - t.entry,
+					EXTRA_TIME_END - t.entry,
+					this.model.state,
+				)
+		) {
 			t.injury = mInjury;
 			t.injuryLength = injuryLength;
 		}
@@ -657,35 +710,36 @@ class Replay {
 		return (this.setup.states[playerId] ?? freshState()).fitness;
 	}
 
-	/** Points lost over 90 minutes on the pitch. */
-	private fatigueRate(playerId: number): number {
-		return (
-			this.model.fatiguePer90 *
-			(1 +
-				(this.model.fatigueLowFitness * (100 - this.fitnessOf(playerId))) / 100)
-		);
+	/** Minutes the player has been on the pitch by `minute` (0 before he comes on). */
+	private playedBy(playerId: number, minute: number): number {
+		const entry = this.logs.get(playerId)?.entry ?? minute;
+		return Math.max(0, minute - entry);
 	}
 
-	/** Pre-match overall minus subtractive fatigue for the minutes played by `minute`. */
+	/** Pre-match overall x live / kickoff fitness at `minute` (liveValue, no position factor). */
 	value(playerId: number, minute: number): number {
 		const p = this.players.get(playerId);
 		if (!p) return 0;
-		const entry = this.logs.get(playerId)?.entry ?? minute;
-		const played = Math.max(0, minute - entry);
-		return Math.max(
-			0,
-			p.overall - (this.fatigueRate(playerId) * played) / FULL_TIME,
+		return liveValue(
+			p.overall,
+			this.fitnessOf(playerId),
+			this.playedBy(playerId, minute),
+			1,
+			this.model.state,
 		);
 	}
 
-	/** effectiveSlotOverall of the player's current value in a slot of `role`, without copying. */
+	/** The player's current value in a slot of `role` (liveValue with the position factor), without copying. */
 	slotValue(role: Role, playerId: number, minute: number): number {
 		const p = this.players.get(playerId);
 		if (!p) return 0;
-		const v = this.value(playerId, minute);
-		if (p.overall <= 0) return 0;
-		// Same position factor as effectiveSlotOverall (1 in position, 0.8 outside).
-		return (v * effectiveSlotOverall({ role, player: p })) / p.overall;
+		return liveValue(
+			p.overall,
+			this.fitnessOf(playerId),
+			this.playedBy(playerId, minute),
+			positionFactor(role, p),
+			this.model.state,
+		);
 	}
 
 	/** The players on the pitch, prepared again after a change of the lineup. */
@@ -693,7 +747,7 @@ class Replay {
 		if (s.pitch) return s.pitch;
 		const slots: EventSlot[] = [];
 		const factor = new Float64Array(FORMATION_SIZE);
-		const rate = new Float64Array(FORMATION_SIZE);
+		const kickoff = new Float64Array(FORMATION_SIZE);
 		const entry = new Float64Array(FORMATION_SIZE);
 		for (const slot of s.slots) {
 			if (slot.playerId === null) continue;
@@ -701,18 +755,15 @@ class Replay {
 			const stats = this.stats.get(slot.playerId);
 			if (!player || !stats) continue;
 			const i = slots.length;
-			factor[i] =
-				ROLE_POSITION[slot.role] === player.position
-					? 1
-					: OUT_OF_POSITION_FACTOR;
-			rate[i] = this.fatigueRate(slot.playerId);
+			factor[i] = positionFactor(slot.role, player);
+			kickoff[i] = this.fitnessOf(slot.playerId);
 			entry[i] = this.logs.get(slot.playerId)?.entry ?? 0;
 			slots.push({ role: slot.role, player, stats });
 		}
 		s.pitch = {
 			side: eventSide(slots, this.model.events),
 			factor,
-			rate,
+			kickoff,
 			entry,
 			value: new Float64Array(FORMATION_SIZE),
 		};
@@ -721,16 +772,15 @@ class Replay {
 
 	/** Values and conditions of the side at `minute` and its ratings, without copying players. */
 	ratings(s: SideState, minute: number): Ratings {
-		const { side, factor, rate, entry, value } = this.pitchOf(s);
+		const { side, factor, kickoff, entry, value } = this.pitchOf(s);
+		const state = this.model.state;
 		for (let i = 0; i < side.slots.length; i++) {
 			const { player } = side.slots[i] as EventSlot;
-			const { overall } = player;
 			const played = Math.max(0, minute - (entry[i] as number));
-			const v =
-				Math.max(0, overall - ((rate[i] as number) * played) / FULL_TIME) *
-				(factor[i] as number);
-			value[i] = v;
-			side.condition[i] = overall > 0 ? v / overall : 0;
+			const f0 = kickoff[i] as number;
+			const k = factor[i] as number;
+			value[i] = liveValue(player.overall, f0, played, k, state);
+			side.condition[i] = liveCondition(f0, played, k, state);
 		}
 		return shifted(ratingsFromValues(side.slots, value, s.shift), s.team);
 	}

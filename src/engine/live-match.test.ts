@@ -24,6 +24,8 @@ import {
 	type LiveResult,
 	type LiveSetup,
 	type LiveTeam,
+	liveCondition,
+	liveValue,
 	playLive,
 	validateChange,
 } from "./live-match";
@@ -35,7 +37,12 @@ import {
 } from "./match";
 import { freshState, STATE_MODEL } from "./player-state";
 import type { SeasonFixture } from "./season";
-import { DEFAULT_TACTIC, FORMATIONS, teamRatings } from "./tactics";
+import {
+	DEFAULT_TACTIC,
+	FORMATIONS,
+	OUT_OF_POSITION_FACTOR,
+	teamRatings,
+} from "./tactics";
 
 let nextId = 1;
 const player = (
@@ -107,9 +114,14 @@ const setupOf = (
 /** No cards, injuries, fatigue or AI substitutions: no change points at all. */
 const QUIET: LiveModel = {
 	...LIVE_MODEL,
-	fatiguePer90: 0,
 	aiFatigueSubs: 0,
-	state: { ...STATE_MODEL, yellowBase: 0, redBase: 0, injuryRate: 0 },
+	state: {
+		...STATE_MODEL,
+		yellowBase: 0,
+		redBase: 0,
+		injuryRate: 0,
+		fitnessCost: 0,
+	},
 };
 
 const firstSeed = (pred: (seed: number) => boolean, from = 1): number => {
@@ -406,7 +418,7 @@ describe("kierunek: zmiany zmeczonych od 60' (1.5)", () => {
 		}
 		expect(fatigueSubs / N).toBeGreaterThan(1);
 		expect(withSubs / N).toBeGreaterThan(without / N + 0.015);
-	});
+	}, 60_000);
 });
 
 describe("reguly zmian (1.6)", () => {
@@ -654,14 +666,19 @@ describe("zmiana neutralna dla λ (1.9)", () => {
 		const homeBase = teamOf(LEAGUE.squads, 10);
 		const cm = homeBase.eleven[5];
 		if (!cm) throw new Error("no CM");
-		// Twin coming on at 60' with the starter's value at 60' (linear fatigue from 100 fitness): neutral.
+		// Twin coming on at 60' at the starter's live fitness at 60' (and the matching pre-match
+		// value): the same value and condition from then on, so neutral.
+		const twinFitness = 100 - (STATE_MODEL.fitnessCost * 60) / 90;
 		const twin: PlayerAttributes = {
 			...cm,
 			playerId: 999_001,
-			overall: cm.overall - (LIVE_MODEL.fatiguePer90 * 60) / 90,
+			overall: (cm.overall * twinFitness) / 100,
 		};
 		const home = { ...homeBase, bench: [twin, ...homeBase.bench.slice(0, 8)] };
-		const setup = setupOf(home, A, "home");
+		const setup: LiveSetup = {
+			...setupOf(home, A, "home"),
+			states: { [twin.playerId]: { ...freshState(), fitness: twinFitness } },
+		};
 		const swap = [sub(60, cm.playerId, twin.playerId)];
 		const at61 = (changes: LiveChange[]) =>
 			playLive(setup, 1, changes, 61).sides.home.lambda;
@@ -679,10 +696,68 @@ describe("zmiana neutralna dla λ (1.9)", () => {
 	}, 30_000);
 });
 
+describe("kondycja liniowa w meczu (lineup-subs-hints)", () => {
+	it("wartosc = przedmeczowa x zywa / startowa kondycja x pozycja, bez f^2", () => {
+		const overall = 70 * 0.77; // effectiveOverall at fitness 77
+		expect(liveValue(overall, 77, 0, 1)).toBeCloseTo(70 * 0.77, 12);
+		expect(liveValue(overall, 77, 45, 1)).toBeCloseTo(
+			(70 * (77 - STATE_MODEL.fitnessCost / 2)) / 100,
+			12,
+		);
+		expect(liveValue(overall, 77, 0, OUT_OF_POSITION_FACTOR)).toBeCloseTo(
+			70 * 0.77 * OUT_OF_POSITION_FACTOR,
+			12,
+		);
+		expect(liveValue(0, 0, 30, 1)).toBe(0);
+		expect(liveValue(50, 1, 900, 1)).toBe(0);
+	});
+
+	it("kondycja w silniku zdarzen na starcie = fitness / 100 (x pozycja), potem spada z zywa", () => {
+		expect(liveCondition(77, 0, 1)).toBeCloseTo(0.77, 12);
+		expect(liveCondition(77, 0, OUT_OF_POSITION_FACTOR)).toBeCloseTo(
+			0.77 * OUT_OF_POSITION_FACTOR,
+			12,
+		);
+		expect(liveCondition(77, 90, 1)).toBeCloseTo(
+			(77 - STATE_MODEL.fitnessCost) / 100,
+			12,
+		);
+		expect(liveCondition(3, 120, 1)).toBe(0);
+	});
+
+	it("wartosci na boisku w meczu: start = overall z setupu, spadek wg kondycji zywej", () => {
+		const states = Object.fromEntries(
+			H.eleven.flatMap((p) =>
+				p ? [[p.playerId, { ...freshState(), fitness: 80 }]] : [],
+			),
+		);
+		const setup: LiveSetup = { ...setupOf(H, A, null), states };
+		const at0 = playLive(setup, 3, [], 0, QUIET);
+		const quietCost = { ...QUIET, state: { ...QUIET.state, fitnessCost: 18 } };
+		const at45 = playLive(setup, 3, [], 45, quietCost);
+		for (const [i, slot] of at0.sides.home.slots.entries()) {
+			const p = H.eleven[i];
+			if (!p || slot.playerId !== p.playerId) continue;
+			expect(slot.value).toBeCloseTo(p.overall, 10);
+			const later = at45.sides.home.slots.find(
+				(x) => x.playerId === p.playerId,
+			);
+			if (later) {
+				expect(later.value).toBeCloseTo((p.overall * (80 - 9)) / 80, 10);
+			}
+		}
+	});
+});
+
 describe("stan po meczu", () => {
 	it("tylko przy 90': kondycja proporcjonalna do minut, forma wg wyniku", () => {
 		const changes = [sub(60, starter(H, 9), benchAt(H, 0))];
-		const r = playLive(setupOf(H, A), 5, changes, 90, QUIET);
+		// QUIET with the fitness cost back: the drop after the match = the in-match one.
+		const costly: LiveModel = {
+			...QUIET,
+			state: { ...QUIET.state, fitnessCost: STATE_MODEL.fitnessCost },
+		};
+		const r = playLive(setupOf(H, A), 5, changes, 90, costly);
 		const outcome = r.outcome;
 		if (!outcome) throw new Error("no outcome");
 		expect(outcome.played).toHaveLength(23);

@@ -2,6 +2,7 @@
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
 import type { PlayerAttributes, Position } from "./attributes";
+import { OUT_OF_POSITION_FACTOR } from "./tactics";
 
 const FORMATION: Record<Position, number> = {
 	Goalkeeper: 1,
@@ -10,7 +11,6 @@ const FORMATION: Record<Position, number> = {
 	Attacker: 2,
 };
 const ELEVEN = 11;
-const OUT_OF_POSITION_FACTOR = 0.8;
 
 const byOverallDesc = (a: PlayerAttributes, b: PlayerAttributes) =>
 	b.overall - a.overall || a.playerId - b.playerId;

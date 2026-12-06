@@ -73,6 +73,8 @@ for entry in $LEAGUES; do
 	draws="$(metric 'remisy %')"
 	std="$(metric 'odch\. std pkt')"
 	yellows="$(metric 'żółte/mecz')"
+	injuries="$(metric 'kontuzje/mecz')"
+	fitness="$(metric 'kondycja 11')"
 	rho="$(printf '%s\n' "$attr" | grep -oE 'rho=-?[0-9.]+' | head -n 1 | cut -d= -f2)"
 	top6="$(printf '%s\n' "$attr" | grep -oE 'top6=[0-9]+/[0-9]+' | head -n 1 | cut -d= -f2)"
 
@@ -86,7 +88,7 @@ for entry in $LEAGUES; do
 	fi
 
 	echo "${id} ${name} calibration=${calibration} rho=${rho:-?}${rhoNote} top6=${top6:-?} ms/season=${ms:-?}" \
-		"| goals=${goals:-?} home%=${home:-?} draws%=${draws:-?} ptsStd=${std:-?} yellows=${yellows:-?}" \
+		"| goals=${goals:-?} home%=${home:-?} draws%=${draws:-?} ptsStd=${std:-?} yellows=${yellows:-?} injuries=${injuries:-?} fitness11=${fitness:-?}" \
 		"${model:+| ${model}}${model:+${ready:+ }}${ready:+| ready_at: ${ready}}"
 done
 

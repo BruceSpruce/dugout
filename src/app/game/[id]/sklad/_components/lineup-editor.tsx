@@ -11,6 +11,7 @@ import type {
 import {
 	FORMATIONS,
 	type FormationId,
+	OUT_OF_POSITION_FACTOR,
 	ROLE_POSITION,
 	type Role,
 	type Slot,
@@ -51,9 +52,6 @@ const BENCH_SIZE = 9;
 const STARTERS_SIZE = 11;
 
 const FORMATION_IDS = Object.keys(FORMATIONS) as FormationId[];
-
-/** Overall multiplier outside the role's position (effectiveSlotOverall). */
-const OFF_POSITION_FACTOR = 0.8;
 
 const isFormation = (x: string): x is FormationId => x in FORMATIONS;
 
@@ -105,7 +103,7 @@ function PlayerOptions({ squad, role }: { squad: SquadPlayer[]; role?: Role }) {
 					>
 						{p.name} · {p.overall}
 						{role && ROLE_POSITION[role] !== p.position
-							? ` ×${format.number(OFF_POSITION_FACTOR)}`
+							? ` ×${format.number(OUT_OF_POSITION_FACTOR)}`
 							: ""}
 						{p.status.available ? "" : ` (${absence(t, p.status)})`}
 					</option>

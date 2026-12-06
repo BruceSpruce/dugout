@@ -164,10 +164,11 @@ describe("prepareRound", () => {
 	});
 
 	it("losowanie kolejki: jedno rng() na mecz tla, potem seed meczu gracza; wartosci zapisane", () => {
-		// Values recorded on the event engine (match-simulation p3, 2026-12-03).
+		// Values recorded on the event engine (match-simulation p3, 2026-12-03); y re-recorded after
+		// the fatigue-dependent injury hazard (lineup-subs-hints, 2026-12-06).
 		const expected = [
 			{ seed: 77, live: 1494663071, bg: ["1:0 11h", "1:0 12h"], y: 18 },
-			{ seed: 1234, live: 1938868537, bg: ["0:1 50a", "0:1 67a"], y: 25 },
+			{ seed: 1234, live: 1938868537, bg: ["0:1 50a", "0:1 67a"], y: 26 },
 		];
 		for (const e of expected) {
 			// Player event streams are keyed by player id: the pinned world has fixed ids.
@@ -1087,11 +1088,12 @@ describe("wystepy w meczach tla (board-objective p2)", () => {
 	});
 
 	it("kolejka pucharowa w tle zapisana: wyniki, gole, kartki, stany i seed", () => {
-		// Values recorded on the event engine (match-simulation p3, 2026-12-03).
+		// Values recorded on the event engine (match-simulation p3, 2026-12-03), re-recorded after the
+		// linear fitness and the fatigue-dependent injury hazard (lineup-subs-hints, 2026-12-06).
 		const expected: string[] = [
-			"483570220 | 1:0 [70h12] [2/1/none/0,17/1/none/0,1/1/none/0,22/1/none/0,25/0/none/1,31/0/none/24,40/1/none/0] | 1:0 [105h107] [88/1/none/0,90/0/none/3,91/1/none/0,92/1/none/0,105/1/none/0,89/1/none/0,107/1/none/0,119/1/none/0,116/1/none/0] | 12584 | 13 | 0 | 28 | 17.700000",
-			"1741154427 | 1:3 [13a40,49a39,53h11,85a33] [10/1/none/0,17/1/none/0,13/1/none/0,25/1/none/0,40/0/none/1,35/1/none/0] | 1:0 [61h93] [90/1/none/0,106/1/none/0,112/0/none/24,114/1/none/0,128/1/none/0] | 12672 | 9 | 0 | 25 | 17.400000",
-			"1308206673 | 1:2 [33a39,34h9,37a39] [10/1/none/0,12/0/none/6,24/0/none/4,31/0/none/1,33/1/none/6,40/0/none/4] | 1:0 [51h106] [105/1/none/0,113/1/none/0,114/1/none/0] | 12672 | 5 | 0 | 21 | 17.700000",
+			"483570220 | 1:0 [70h12] [2/1/none/0,17/1/none/0,22/1/none/0,24/0/none/3,25/0/none/1,31/0/none/24,40/1/none/0] | 1:0 [105h107] [88/1/none/0,90/0/none/3,91/1/none/0,92/1/none/0,105/1/none/0,89/1/none/0,107/1/none/0,119/1/none/0,116/1/none/0] | 12584 | 12 | 0 | 31 | 17.100000",
+			"1741154427 | 1:3 [13a40,49a39,53h11,85a33] [10/1/none/0,17/1/none/0,25/1/none/0,40/0/none/1] | 1:0 [61h93] [90/1/none/0,106/1/none/0,110/1/none/0,112/0/none/24,114/1/none/0,128/1/none/0] | 12672 | 8 | 0 | 25 | 16.500000",
+			"1308206673 | 1:2 [33a39,34h9,37a39] [10/1/none/0,12/0/none/6,24/0/none/4,25/0/none/1,31/0/none/1,33/1/none/6] | 1:0 [51h106] [105/1/none/0,113/1/none/0,114/1/none/0] | 12672 | 5 | 0 | 18 | 17.100000",
 		];
 		const actual = [22, 76, 148].map((seed) => {
 			// Player event streams are keyed by player id: the pinned world has fixed ids.

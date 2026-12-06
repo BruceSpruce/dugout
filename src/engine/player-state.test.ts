@@ -6,8 +6,12 @@ import {
 	beforeRound,
 	effectiveOverall,
 	eventProbabilities,
+	fitnessShare,
 	freshState,
+	injuryChance,
+	injuryHazard,
 	isAvailable,
+	liveFitness,
 	matchEvents,
 	STATE_MODEL,
 	updateForm,
@@ -211,12 +215,10 @@ describe("kontuzje", () => {
 			else counts[idx] = (counts[idx] ?? 0) + 1;
 		}
 		expect(outOfRange).toBe(0);
-		const rateSigma = Math.sqrt(
-			(STATE_MODEL.injuryRate * (1 - STATE_MODEL.injuryRate)) / N,
-		);
-		expect(Math.abs(injuries / N - STATE_MODEL.injuryRate)).toBeLessThan(
-			3 * rateSigma,
-		);
+		// Fresh player of proneness 50 over 90 minutes (injuryChance).
+		const rate = eventProbabilities(p, STATE_MODEL, freshState()).injury;
+		const rateSigma = Math.sqrt((rate * (1 - rate)) / N);
+		expect(Math.abs(injuries / N - rate)).toBeLessThan(3 * rateSigma);
 		const totalWeight = STATE_MODEL.injuryDurations.reduce(
 			(s, d) => s + d.weight,
 			0,
@@ -277,6 +279,22 @@ describe("beforeRound", () => {
 describe("effectiveOverall", () => {
 	it("swiezy neutralny zawodnik = overall", () => {
 		expect(effectiveOverall(player(50, 70), freshState())).toBeCloseTo(70, 10);
+	});
+
+	it("liniowo: kondycja 77 = 77% overall (fitnessShare)", () => {
+		expect(fitnessShare(77)).toBeCloseTo(0.77, 12);
+		expect(fitnessShare(-5)).toBe(0);
+		expect(fitnessShare(130)).toBe(1);
+		expect(
+			effectiveOverall(player(50, 70), { ...freshState(), fitness: 77 }),
+		).toBeCloseTo(70 * 0.77, 10);
+		expect(
+			effectiveOverall(player(50, 70), {
+				...freshState(),
+				fitness: 77,
+				form: 1,
+			}),
+		).toBeCloseTo(70 * 0.77 * (1 + STATE_MODEL.formWeight), 10);
 	});
 
 	it("nizsza kondycja i ujemna forma daja mniej", () => {
@@ -365,14 +383,16 @@ describe("wspolne reguly zdarzen (mecz na zywo)", () => {
 		for (let i = 0; i < str.length; i++) {
 			h = (Math.imul(h, 31) + str.charCodeAt(i)) | 0;
 		}
-		// Golden hash computed with matchEvents from commit 5104c9b (before the extraction).
-		expect(h).toBe(1424526934);
+		// Golden hash computed with matchEvents from commit 5104c9b (before the extraction),
+		// re-recorded after the fatigue-dependent injury hazard (lineup-subs-hints, 2026-12-06): the
+		// cards and the rng stream are unchanged, the injuries follow the fitness.
+		expect(h).toBe(-1692906527);
 		expect(s).toEqual({
 			fitness: 0,
 			form: 0,
 			yellowCount: 77,
 			suspendedFor: 5,
-			injuredFor: 21,
+			injuredFor: 25,
 		});
 	});
 
@@ -382,7 +402,13 @@ describe("wspolne reguly zdarzen (mecz na zywo)", () => {
 		expect(p.yellow).toBeCloseTo(STATE_MODEL.yellowBase * factor, 12);
 		expect(p.red).toBeCloseTo(STATE_MODEL.redBase * factor, 12);
 		expect(p.secondYellowShare).toBe(STATE_MODEL.secondYellowShare);
-		expect(p.injury).toBe(STATE_MODEL.injuryRate);
+		expect(p.injury).toBe(injuryChance(player(20), 100, 0, 90));
+		const tired = eventProbabilities(player(20), STATE_MODEL, {
+			...freshState(),
+			fitness: 60,
+		});
+		expect(tired.injury).toBe(injuryChance(player(20), 60, 0, 90));
+		expect(tired.injury).toBeGreaterThan(p.injury);
 	});
 
 	it("applyLiveOutcome: koszt kondycji proporcjonalny do minut", () => {
@@ -492,5 +518,80 @@ describe("wspolne reguly zdarzen (mecz na zywo)", () => {
 			100 - (STATE_MODEL.fitnessCost * 40) / 90,
 			10,
 		);
+	});
+});
+
+describe("kondycja na zywo i ryzyko kontuzji (lineup-subs-hints)", () => {
+	const prone = (injuryProneness: number): PlayerAttributes => ({
+		...player(50),
+		values: { ...flatValues(), injuryProneness },
+	});
+
+	it("kondycja na zywo spada o fitnessCost na 90 minut i nigdy nie jest ujemna", () => {
+		expect(liveFitness(90, 0)).toBe(90);
+		expect(liveFitness(90, 45)).toBeCloseTo(
+			90 - STATE_MODEL.fitnessCost / 2,
+			12,
+		);
+		expect(liveFitness(5, 120)).toBe(0);
+		expect(liveFitness(0, 90)).toBe(0);
+		expect(liveFitness(80, 90, { ...STATE_MODEL, fitnessCost: 0 })).toBe(80);
+	});
+
+	it("ryzyko rosnie ze zmeczeniem i z injuryProneness, 2x przy kondycji 50 wobec swiezego", () => {
+		expect(injuryHazard(50, 50) / injuryHazard(100, 50)).toBeCloseTo(
+			1 + STATE_MODEL.injuryFatigueWeight / 2,
+			12,
+		);
+		expect(STATE_MODEL.injuryFatigueWeight).toBe(2);
+		expect(injuryHazard(70, 50)).toBeGreaterThan(injuryHazard(90, 50));
+		expect(injuryHazard(90, 80)).toBeGreaterThan(injuryHazard(90, 50));
+		expect(injuryHazard(90, 20)).toBeLessThan(injuryHazard(90, 50));
+		expect(injuryHazard(90, 0)).toBeGreaterThanOrEqual(0);
+		expect(injuryChance(prone(50), 60, 0, 90)).toBeGreaterThan(
+			injuryChance(prone(50), 95, 0, 90),
+		);
+		expect(injuryChance(prone(90), 90, 0, 90)).toBeGreaterThan(
+			injuryChance(prone(50), 90, 0, 90),
+		);
+	});
+
+	it("srednie ryzyko w stanie odniesienia = injuryRate", () => {
+		// Reference state: fatigue injuryReferenceFatigue, proneness symmetric around 50.
+		const f = 100 * (1 - STATE_MODEL.injuryReferenceFatigue);
+		const mean =
+			[10, 30, 50, 70, 90].reduce((sum, p) => sum + injuryHazard(f, p), 0) / 5;
+		expect(mean).toBeCloseTo(1, 12);
+		// Without in-match fatigue a player at the reference fitness has injuryRate per 90.
+		const still = { ...STATE_MODEL, fitnessCost: 0 };
+		expect(injuryChance(prone(50), f, 0, 90, still)).toBeCloseTo(
+			STATE_MODEL.injuryRate,
+			12,
+		);
+	});
+
+	it("szansa w postaci zamknietej = calka ryzyka po minutach (takze po spadku do 0)", () => {
+		const numeric = (kickoff: number, from: number, to: number) => {
+			let sum = 0;
+			const steps = 20_000;
+			const dt = (to - from) / steps;
+			for (let k = 0; k < steps; k++) {
+				const t = from + (k + 0.5) * dt;
+				sum += injuryHazard(liveFitness(kickoff, t), 60) * dt;
+			}
+			return (STATE_MODEL.injuryRate * sum) / 90;
+		};
+		for (const [kickoff, from, to] of [
+			[100, 0, 90],
+			[70, 30, 90],
+			[8, 0, 120],
+			[50, 90, 120],
+		] as const) {
+			expect(injuryChance(prone(60), kickoff, from, to)).toBeCloseTo(
+				numeric(kickoff, from, to),
+				6,
+			);
+		}
+		expect(injuryChance(prone(60), 80, 40, 40)).toBe(0);
 	});
 });
