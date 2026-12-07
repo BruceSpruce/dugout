@@ -17,9 +17,10 @@ import {
 	type FormationId,
 	type Style,
 } from "~/engine/tactics";
+import { CALENDAR, roundAtStep } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { type AppErrorData, appError } from "~/server/app-error";
-import { loadCareer } from "./load-career";
+import { loadCareer, loadTotalRounds } from "./load-career";
 import { loadGameSquads } from "./player-attributes";
 import { coachEffectOf } from "./ranking";
 
@@ -277,6 +278,8 @@ export async function loadClubSquad(
 	gameId: number,
 ): Promise<{
 	game: { clubId: number; currentRound: number };
+	/** League round of the user's next league match and the league's rounds (yellow-ban thresholds). */
+	league: { round: number; totalRounds: number };
 	squad: PlayerAttributes[];
 	states: Map<number, PlayerState>;
 	/** Rating shift of the user's coach (coachEffectOf), unrounded. */
@@ -287,8 +290,15 @@ export async function loadClubSquad(
 	const { clubId } = career.human;
 	const squad = (await loadGameSquads(db, gameId, clubId)).get(clubId);
 	if (!squad || squad.length === 0) return null;
+	const totalRounds =
+		(await loadTotalRounds(db, career.human.competitionSeasonId)) ?? 38;
+	const leagueRound = roundAtStep(
+		CALENDAR.upcomingLeagueStep(career.step),
+		totalRounds,
+	);
 	return {
 		game: { clubId, currentRound: career.step },
+		league: { round: leagueRound, totalRounds },
 		squad,
 		states: await loadPlayerStates(db, gameId),
 		coachEffect: coachEffectOf(career.human),

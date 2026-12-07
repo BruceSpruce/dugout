@@ -20,7 +20,7 @@ import {
 } from "~/engine/tactics";
 import { errorText } from "~/i18n/error-text";
 import { isStyle, POSITION_IDS, STYLE_IDS } from "~/i18n/labels";
-import { nextYellowBan, slotOptions } from "~/server/game/sub-hints";
+import { slotOptions } from "~/server/game/sub-hints";
 import { api } from "~/trpc/react";
 import { effectClass, effectFormat } from "../../_components/points-format";
 import { PlayerAttributesPanel } from "./player-attributes-panel";
@@ -29,6 +29,8 @@ type PlayerStatus = {
 	fitness: number;
 	form: number;
 	yellowCount: number;
+	/** Next yellow-ban threshold at the coming league round; null = no more bans this season. */
+	yellowBanAt: number | null;
 	injuredFor: number;
 	suspendedFor: number;
 	available: boolean;
@@ -91,7 +93,7 @@ function absence(t: LineupT, s: PlayerStatus): string {
 
 /** Season yellows toward the next ban threshold ("3/5"); nothing without yellows. */
 function yellows(t: LineupT, s: PlayerStatus): string {
-	const next = nextYellowBan(s.yellowCount, 1);
+	const next = s.yellowBanAt;
 	return s.yellowCount > 0 && next !== null
 		? t("yellows", { n: s.yellowCount, max: next })
 		: "";

@@ -69,6 +69,7 @@ import {
 	seasonTransition,
 } from "~/server/game/season-summary";
 import { buildStandings } from "~/server/game/standings";
+import { nextYellowBan } from "~/server/game/sub-hints";
 import {
 	isTrainingFocus,
 	loadTrainingFocus,
@@ -461,6 +462,15 @@ export const gameRouter = createTRPCRouter({
 						)
 						.map(({ values, ...p }) => ({
 							...p,
+							status: {
+								...p.status,
+								// next yellow-ban threshold at the user's coming league round
+								yellowBanAt: nextYellowBan(
+									p.status.yellowCount,
+									data.league.round,
+									data.league.totalRounds,
+								),
+							},
 							values: visibleValues(values),
 						})),
 					await loadCareerMinutes(
