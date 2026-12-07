@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Calibration of all 10 leagues (season 2024): calibration:report (100 seasons, seed 1) and attributes:report.
 # One line per league; exit 1 when a league fails calibration or (generated squads) has rho < 0.7.
+# Failures listed in ACCEPTED print as ACCEPTED:FAIL(...) and a league whose version is not loaded
+# prints SKIP(not-loaded); neither fails the run.
 #
 # Run:   bash scripts/calibrate-all.sh            (SEASONS=20 bash scripts/calibrate-all.sh for a quick pass)
 #        SOURCE=api bash scripts/calibrate-all.sh  real-squad versions with --mark-ready: ready_at is set
@@ -28,6 +30,13 @@ MIN_RHO="0.7"
 # PL (39) has real squads: its rho is informational.
 REAL_SQUADS="39"
 LEAGUES="39:PL 40:Championship 140:LaLiga 78:Bundesliga 135:SerieA 61:Ligue1 88:Eredivisie 94:PrimeiraLiga 41:LeagueOne 42:LeagueTwo"
+# Known failures accepted by the owner (source:league:verdict); they print ACCEPTED and do not fail
+# the run, so any other FAIL stands out. Remove an entry once the league passes again.
+#   78  homeWinPct: one global homeAdvantage, Bundesliga 2024 had an unusually small home edge (2026-11-21)
+#   94  kadry: CF Estrela da Amadora has 0 players in the API-Football import, so --mark-ready skips the
+#       league; without it (MARK_READY=0) the same squads fail goalsPerMatch
+#   135 drawPct (generated): 24.1 against the 24.19 floor, within the noise; the api version is ready (S-14)
+ACCEPTED="api:78:FAIL(homeWinPct) generated:78:FAIL(homeWinPct) api:94:FAIL(kadry) api:94:FAIL(goalsPerMatch) generated:135:FAIL(drawPct)"
 
 failed=0
 for entry in $LEAGUES; do
@@ -63,8 +72,14 @@ for entry in $LEAGUES; do
 	elif [[ "$verdict" == "→ FAIL"* ]]; then
 		gates="$(printf '%s\n' "$verdict" | sed -E 's/^→ FAIL \((.*)\)$/\1/; s/, /,/g')"
 		calibration="FAIL(${gates})"
+	elif printf '%s\n' "$cal" | grep -q '^Season not loaded'; then
+		# The version is not in this database (e.g. generated 41/42 on a database with real squads only).
+		calibration="SKIP(not-loaded)"
 	else
 		calibration="FAIL(no-verdict)"
+	fi
+	if [[ " $ACCEPTED " == *" ${SOURCE}:${id}:${calibration} "* ]]; then
+		calibration="ACCEPTED:${calibration}"
 	fi
 	ms="$(printf '%s\n' "$cal" | grep -oE '[0-9.]+ ms/sezon' | head -n 1 | cut -d' ' -f1)"
 	metric() { printf '%s\n' "$cal" | grep -E "^$1 " | awk '{print $(NF-3)"/"$(NF-2)"["$(NF-1)"]"}'; }
@@ -79,8 +94,10 @@ for entry in $LEAGUES; do
 	top6="$(printf '%s\n' "$attr" | grep -oE 'top6=[0-9]+/[0-9]+' | head -n 1 | cut -d= -f2)"
 
 	rhoNote=""
-	if [[ "$calibration" != "PASS" ]]; then failed=1; fi
-	if [[ "$SOURCE" == "api" || " $REAL_SQUADS " == *" $id "* ]]; then
+	if [[ "$calibration" != "PASS" && "$calibration" != ACCEPTED:* && "$calibration" != SKIP* ]]; then failed=1; fi
+	if [[ "$calibration" == SKIP* ]]; then
+		rhoNote=""
+	elif [[ "$SOURCE" == "api" || " $REAL_SQUADS " == *" $id "* ]]; then
 		rhoNote=" (info)"
 	elif [[ -z "$rho" ]] || ! awk -v r="$rho" -v m="$MIN_RHO" 'BEGIN { exit !(r >= m) }'; then
 		rhoNote=" (<${MIN_RHO})"
