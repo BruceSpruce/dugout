@@ -294,6 +294,11 @@
 		"previousRound": "Poprzednia kolejka",
 		"noPreviousRound": "Brak — to pierwsza kolejka",
 		"leagues": "Ligi świata",
+		"tabs": {
+			"table": "Tabela",
+			"coachRanking": "Ranking trenerów",
+			"previousRound": "Poprzednia kolejka"
+		},
 		"leagueTab": {
 			"39": "Premier League",
 			"40": "Championship",

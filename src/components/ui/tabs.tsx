@@ -12,6 +12,8 @@ type TabsProps = {
 	/** Initial tab when uncontrolled (default: the first). */
 	defaultValue?: string;
 	className?: string;
+	/** Extra classes of the tab panel, e.g. `flex-1 overflow-y-auto` for a panel scrolling inside. */
+	panelClassName?: string;
 };
 
 export function Tabs({
@@ -20,6 +22,7 @@ export function Tabs({
 	onValueChange,
 	defaultValue,
 	className,
+	panelClassName,
 }: TabsProps) {
 	const uid = useId();
 	const [inner, setInner] = useState(defaultValue ?? tabs[0]?.id);
@@ -74,7 +77,9 @@ export function Tabs({
 			{current ? (
 				<div
 					aria-labelledby={tabId(current.id)}
-					className="min-h-0 pt-2"
+					className={
+						panelClassName ? `min-h-0 pt-2 ${panelClassName}` : "min-h-0 pt-2"
+					}
 					id={panelId(current.id)}
 					role="tabpanel"
 				>

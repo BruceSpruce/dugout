@@ -294,6 +294,11 @@
 		"previousRound": "Previous round",
 		"noPreviousRound": "None — this is the first round",
 		"leagues": "World leagues",
+		"tabs": {
+			"table": "Table",
+			"coachRanking": "Coach ranking",
+			"previousRound": "Previous round"
+		},
 		"leagueTab": {
 			"39": "Premier League",
 			"40": "Championship",

@@ -3,11 +3,12 @@
 // The buttons that move the game on without a live match: play a play-off stage or League Cup round
 // the user's club is not in, and start the next season. Each call names the position the page shows, so a stale tab
 // gets `roundMoved` instead of moving the game on. A button sends once and stays disabled until the
-// page shows the new position (the parent remounts it with a `key` of that position).
+// round screen query shows the new data (also after an error: the position may have moved in
+// another tab); it is enabled again when `resetKey` (the position) changes, because the play-off
+// positions keep the same button mounted. No page refresh: the dashboard reads the query.
 
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { type ErrorKey, errorText } from "~/i18n/error-text";
@@ -17,18 +18,26 @@ function OnceButton({
 	label,
 	send,
 	fallback,
+	resetKey,
 }: {
 	label: string;
 	send: () => Promise<unknown>;
 	fallback: ErrorKey;
+	/** The position the button acts on; a new value enables it again. */
+	resetKey: string;
 }) {
 	const t = useTranslations();
-	const router = useRouter();
+	const utils = api.useUtils();
 	/** Blocks a second click before the disabled state is rendered. */
 	const sending = useRef(false);
 	const [sent, setSent] = useState(false);
-	const [refreshing, startRefresh] = useTransition();
 	const [error, setError] = useState<{ cause: unknown } | null>(null);
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: resetKey is the trigger, not a value read.
+	useEffect(() => {
+		sending.current = false;
+		setSent(false);
+	}, [resetKey]);
 
 	const onClick = async () => {
 		if (sending.current) return;
@@ -37,23 +46,24 @@ function OnceButton({
 		setError(null);
 		try {
 			await send();
-			startRefresh(() => router.refresh());
 		} catch (e) {
 			setError({ cause: e });
-			// The position may have moved (another tab): show it before the next try.
-			startRefresh(() => router.refresh());
-			sending.current = false;
-			setSent(false);
 		}
+		// The new position (or the one another tab moved to) before the button is usable again.
+		await utils.game.roundScreen.invalidate().catch(() => undefined);
+		sending.current = false;
+		setSent(false);
 	};
 
 	return (
-		<div className="flex flex-col items-start gap-2">
-			<Button disabled={sent || refreshing} onClick={() => void onClick()}>
+		<div className="flex flex-wrap items-center gap-2">
+			<Button disabled={sent} onClick={() => void onClick()}>
 				{label}
 			</Button>
 			{error ? (
-				<p className="text-danger">{errorText(t, error.cause, fallback)}</p>
+				<p className="text-danger text-sm" role="alert">
+					{errorText(t, error.cause, fallback)}
+				</p>
 			) : null}
 		</div>
 	);
@@ -77,6 +87,7 @@ export function PlayStageButton({
 		<OnceButton
 			fallback="playStageFailed"
 			label={cup ? t("cup.playRound") : t("playoffs.playStage")}
+			resetKey={`${seasonNo}-${step}`}
 			send={() => play.mutateAsync({ gameId, seasonNo, step })}
 		/>
 	);
@@ -95,6 +106,7 @@ export function StartSeasonButton({
 		<OnceButton
 			fallback="startSeasonFailed"
 			label={t("startNext", { season: nextSeasonNo })}
+			resetKey={String(nextSeasonNo)}
 			send={() => start.mutateAsync({ gameId, seasonNo: nextSeasonNo - 1 })}
 		/>
 	);

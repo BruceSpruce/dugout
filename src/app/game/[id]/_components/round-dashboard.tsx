@@ -1,0 +1,449 @@
+"use client";
+
+// The round dashboard (`/game/[id]`): fed with the server render's data (`initialData`), then read
+// from the `game.roundScreen` query, so the round actions update it by invalidation without a page
+// refresh. On `lg` two columns fill the viewport (left: the round, right: tabs with the tables, each
+// scrolling inside); below one column with the page scrolling.
+
+import Link from "next/link";
+import { useFormatter, useTranslations } from "next-intl";
+import { useEffect, useState } from "react";
+
+import { buttonClass } from "~/components/ui/button";
+import { BackLink, PageShell } from "~/components/ui/page-shell";
+import { type TabItem, Tabs } from "~/components/ui/tabs";
+import { CALENDAR } from "~/engine/world-calendar";
+import { errorText } from "~/i18n/error-text";
+import { cupRoundKey, leagueKeyOf } from "~/i18n/labels";
+import { api, type RouterOutputs } from "~/trpc/react";
+import { BoardGoal } from "./board-goal";
+import { CoachRankingTable } from "./coach-ranking-table";
+import { CoachWindow } from "./coach-window";
+import { CupFinalSummary, CupMatches } from "./cup-round";
+import { DevelopmentPanel } from "./development-panel";
+import { LeagueTable } from "./league-table";
+import { LeagueTabs } from "./league-tabs";
+import { PlayoffLadders } from "./playoff-ladders";
+import { RankingStrip } from "./ranking-strip";
+import { PlayStageButton, StartSeasonButton } from "./season-actions";
+import { SeasonOverview } from "./season-overview";
+
+type RoundScreenData = RouterOutputs["game"]["roundScreen"];
+type SeasonData = RouterOutputs["game"]["season"];
+type DevelopmentData = RouterOutputs["game"]["development"];
+
+const section = "border-border bg-surface rounded-lg border p-3";
+const heading = "mb-2 text-lg font-bold";
+
+export function RoundDashboard({
+	gameId,
+	competitionSeasonId,
+	initialData,
+	seasonData,
+	developmentData,
+	live,
+}: {
+	gameId: number;
+	/** The league shown, as the server resolved it (undefined = the user's league). */
+	competitionSeasonId: number | undefined;
+	initialData: RoundScreenData;
+	/** The finished season (from CALENDAR.SEASON_END_POSITION), null while it is played. */
+	seasonData: SeasonData | null;
+	developmentData: DevelopmentData | null;
+	/** A match in progress: the match link says "back to the match". */
+	live: boolean;
+}) {
+	const t = useTranslations("round");
+	const tc = useTranslations("common");
+	const tcup = useTranslations("round.cup");
+	const tl = useTranslations("career.league");
+	const te = useTranslations();
+	const format = useFormatter();
+	const utils = api.useUtils();
+
+	const input = { gameId, competitionSeasonId };
+	// When the server props arrive (a navigation): the time, so an older cached entry of the same
+	// key (another league tab seen before) is never painted over them.
+	const [received, setReceived] = useState(() => ({
+		data: initialData,
+		at: Date.now(),
+	}));
+	if (received.data !== initialData) {
+		setReceived({ data: initialData, at: Date.now() });
+	}
+	const query = api.game.roundScreen.useQuery(input, {
+		initialData,
+		initialDataUpdatedAt: received.at,
+	});
+	// The server render is the freshest source: write it into the cache.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: only new server props write the cache.
+	useEffect(() => {
+		utils.game.roundScreen.setData(
+			{ gameId, competitionSeasonId },
+			initialData,
+		);
+	}, [initialData]);
+	const screen = query.dataUpdatedAt >= received.at ? query.data : initialData;
+
+	const atSeasonEnd = screen.step >= CALENDAR.SEASON_END_POSITION;
+	// Server data seeds only the season it was rendered for.
+	const seeded = screen.seasonNo === initialData.seasonNo;
+	const seasonInput = { gameId, seasonNo: screen.seasonNo };
+	const seasonQuery = api.game.season.useQuery(seasonInput, {
+		enabled: atSeasonEnd,
+		initialData: seeded && seasonData ? seasonData : undefined,
+	});
+	const developmentQuery = api.game.development.useQuery(seasonInput, {
+		enabled: atSeasonEnd,
+		initialData: seeded && developmentData ? developmentData : undefined,
+	});
+	const finished = atSeasonEnd ? (seasonQuery.data ?? null) : null;
+	const development = developmentQuery.data ?? [];
+	const queryError =
+		query.error ??
+		(atSeasonEnd ? (seasonQuery.error ?? developmentQuery.error) : null);
+
+	const { nextMatch, previousRound, previousPlayoff, playoffs, ranking, cup } =
+		screen;
+	/** The cup round played at this position; null at the league and play-off positions. */
+	const cupRound = cup?.round ?? null;
+	const tabs = screen.tabs.map((x) => {
+		const key = leagueKeyOf(x.leagueApiId);
+		return {
+			// The user's league without the parameter (the default tab).
+			href: x.own
+				? `/game/${gameId}`
+				: `/game/${gameId}?liga=${x.competitionSeasonId}`,
+			label: key ? t(`leagueTab.${key}`) : String(x.leagueApiId),
+			active: x.competitionSeasonId === screen.league.competitionSeasonId,
+		};
+	});
+	// Time zone comes from the request config (Europe/Warsaw) through the client provider.
+	const formatDate = (d: Date) =>
+		format.dateTime(d, { dateStyle: "medium", timeStyle: "short" });
+	const subtitle = () => {
+		if (atSeasonEnd) return t("seasonEnd", { season: screen.seasonNo });
+		if (cupRound !== null) {
+			return t("cup.subtitle", {
+				season: screen.seasonNo,
+				round: tcup(cupRoundKey(cupRound)),
+			});
+		}
+		if (playoffs) {
+			return t("playoffs.header", {
+				season: screen.seasonNo,
+				stage: t(`playoffs.stage.${playoffs.stage}`),
+			});
+		}
+		return t("seasonRound", {
+			season: screen.seasonNo,
+			round: screen.round,
+			total: screen.totalRounds,
+		});
+	};
+	const nextMatchText = (m: NonNullable<typeof nextMatch>) => {
+		const date = formatDate(m.kickoffAt);
+		if (cupRound !== null) {
+			return t("cup.fixture", {
+				opponent: m.opponent,
+				venue: m.neutral ? "neutral" : m.home ? "home" : "away",
+				date,
+			});
+		}
+		if (playoffs) {
+			return t("playoffs.fixture", {
+				opponent: m.opponent,
+				venue: m.neutral ? "neutral" : m.home ? "home" : "away",
+				date,
+				stage: t(`playoffs.stage.${playoffs.stage}`),
+			});
+		}
+		return t("fixture", {
+			opponent: m.opponent,
+			venue: m.home ? "home" : "away",
+			date,
+			round: m.round,
+		});
+	};
+
+	/** The notice that the AI played out the user's last match. */
+	const aiNotice = screen.aiFinished ? (
+		<p className="bg-highlight text-foreground rounded px-3 py-2 text-sm">
+			{t("aiFinished", {
+				home: screen.aiFinished.home,
+				homeGoals: screen.aiFinished.score.home,
+				awayGoals: screen.aiFinished.score.away,
+				away: screen.aiFinished.away,
+				minute: screen.aiFinished.fromMinute,
+			})}
+		</p>
+	) : null;
+
+	const tableTab: TabItem = {
+		id: "table",
+		label: t("tabs.table"),
+		content: (
+			<div className="flex flex-col gap-2 text-sm">
+				{playoffs || atSeasonEnd ? (
+					<h2 className="text-base font-bold">{t("playoffs.finalTable")}</h2>
+				) : null}
+				<LeagueTabs label={t("leagues")} tabs={tabs} />
+				<LeagueTable
+					gameId={gameId}
+					key={screen.league.competitionSeasonId}
+					standings={screen.standings}
+					userClubId={screen.highlightClubId}
+					zones={screen.zones}
+				/>
+			</div>
+		),
+	};
+	const rankingTab: TabItem | null = ranking
+		? {
+				id: "ranking",
+				label: t("tabs.coachRanking"),
+				content: (
+					<div className="flex flex-col gap-2">
+						<CoachRankingTable gameId={gameId} rows={ranking.around} />
+						<BackLink
+							className="self-start text-sm"
+							href={`/game/${gameId}/ranking`}
+						>
+							{tc("ranking")}
+						</BackLink>
+					</div>
+				),
+			}
+		: null;
+	const previousTab: TabItem = {
+		id: "previous",
+		label: t("tabs.previousRound"),
+		content: (
+			<div className="text-sm">
+				{previousPlayoff ? (
+					<>
+						<h2 className="mb-2 text-base font-bold">
+							{t("playoffs.previousStage", {
+								stage: t(`playoffs.stage.${previousPlayoff.stage}`),
+							})}
+						</h2>
+						{previousPlayoff.leagues.map((l) => {
+							const key = leagueKeyOf(l.leagueApiId);
+							return (
+								<div className="mb-2" key={l.leagueApiId}>
+									<h3 className="text-muted-foreground font-semibold">
+										{key ? tl(key) : String(l.leagueApiId)}
+									</h3>
+									<ul className="flex flex-col gap-1">
+										{l.matches.map((m) => (
+											<li key={`${m.home}-${m.away}`}>
+												{m.home} {m.homeGoals}:{m.awayGoals} {m.away}
+												{m.extraTime || m.penalties
+													? ` (${[
+															m.extraTime ? t("playoffs.aet") : null,
+															m.penalties
+																? t("playoffs.pens", m.penalties)
+																: null,
+														]
+															.filter((x) => x !== null)
+															.join(", ")})`
+													: ""}
+											</li>
+										))}
+									</ul>
+								</div>
+							);
+						})}
+					</>
+				) : previousRound ? (
+					<ul className="flex flex-col gap-1">
+						{previousRound.matches.map((m) => (
+							<li key={`${m.home}-${m.away}`}>
+								{m.home} {m.homeGoals}:{m.awayGoals} {m.away}
+							</li>
+						))}
+					</ul>
+				) : (
+					<p>{t("noPreviousRound")}</p>
+				)}
+			</div>
+		),
+	};
+	const rightTabs = [tableTab, rankingTab, previousTab].filter(
+		(x): x is TabItem => x !== null,
+	);
+
+	return (
+		<PageShell className="flex min-h-dvh flex-col gap-3 p-3 lg:grid lg:h-dvh lg:grid-cols-5 lg:grid-rows-1 lg:overflow-hidden">
+			<div className="flex flex-col gap-3 lg:col-span-2 lg:min-h-0 lg:overflow-y-auto">
+				<header>
+					<BackLink className="text-sm" href="/">
+						{t("backToGames")}
+					</BackLink>
+					<div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+						<h1 className="text-2xl font-extrabold">{screen.clubName}</h1>
+						<div className="flex gap-2">
+							{screen.seasonNo > 1 || atSeasonEnd ? (
+								<Link
+									className={buttonClass("secondary", "sm")}
+									href={`/game/${gameId}/historia`}
+								>
+									{tc("history")}
+								</Link>
+							) : null}
+							<Link
+								className={buttonClass("secondary", "sm")}
+								href={`/game/${gameId}/ranking`}
+							>
+								{tc("ranking")}
+							</Link>
+							<Link
+								className={buttonClass("secondary", "sm")}
+								href={`/game/${gameId}/sklad`}
+							>
+								{t("lineup")}
+							</Link>
+						</div>
+					</div>
+					<p className="text-muted-foreground text-sm">{subtitle()}</p>
+					{queryError ? (
+						<p className="text-danger text-sm" role="alert">
+							{errorText(te, queryError)}
+						</p>
+					) : null}
+				</header>
+
+				{ranking ? <RankingStrip gameId={gameId} ranking={ranking} /> : null}
+
+				{screen.goal ? <BoardGoal goal={screen.goal} /> : null}
+
+				<CoachWindow gameId={gameId} window={screen.coachWindow} />
+
+				{atSeasonEnd ? (
+					<>
+						{aiNotice}
+						<div className="flex flex-wrap items-start gap-3">
+							<StartSeasonButton
+								gameId={gameId}
+								nextSeasonNo={screen.seasonNo + 1}
+							/>
+							<Link
+								className={buttonClass("secondary")}
+								href={`/game/${gameId}/sezon/${screen.seasonNo}`}
+							>
+								{t("summary")}
+							</Link>
+						</div>
+						{finished?.cup ? (
+							<CupFinalSummary
+								cup={finished.cup}
+								gameId={gameId}
+								userClubId={screen.clubId}
+							/>
+						) : null}
+						{finished ? (
+							<SeasonOverview
+								gameId={gameId}
+								overview={finished.overview}
+								playoffs={finished.playoffs}
+								seasonNo={finished.seasonNo}
+								userClubId={screen.clubId}
+							/>
+						) : null}
+						{finished ? (
+							<DevelopmentPanel
+								gameId={gameId}
+								rows={development}
+								seasonNo={screen.seasonNo}
+							/>
+						) : null}
+					</>
+				) : (
+					<section className={section}>
+						{aiNotice ? <div className="mb-2">{aiNotice}</div> : null}
+						<h2 className={heading}>
+							{cupRound !== null
+								? tcup("header", { round: tcup(cupRoundKey(cupRound)) })
+								: t("nextMatch")}
+						</h2>
+						{nextMatch ? (
+							<>
+								<p>{nextMatchText(nextMatch)}</p>
+								<Link
+									className={`${buttonClass()} mt-2`}
+									href={`/game/${gameId}/mecz`}
+								>
+									{live
+										? t("backToMatch")
+										: playoffs || cupRound !== null
+											? t("playoffs.toMatch")
+											: t("playMatch")}
+								</Link>
+							</>
+						) : cupRound !== null ? (
+							<>
+								<p className="mb-2">
+									{cup?.out ? t("cup.out") : t("cup.noOwnMatch")}
+								</p>
+								<PlayStageButton
+									cup
+									gameId={gameId}
+									seasonNo={screen.seasonNo}
+									step={screen.step}
+								/>
+							</>
+						) : playoffs ? (
+							<>
+								<p className="mb-2">{t("playoffs.noOwnMatch")}</p>
+								<PlayStageButton
+									gameId={gameId}
+									seasonNo={screen.seasonNo}
+									step={screen.step}
+								/>
+							</>
+						) : (
+							<p>{t("seasonFinished")}</p>
+						)}
+					</section>
+				)}
+
+				{cup && cupRound !== null ? (
+					<CupMatches
+						gameId={gameId}
+						matches={cup.fixtures}
+						title={t("cup.fixtures", { round: tcup(cupRoundKey(cupRound)) })}
+						userClubId={screen.clubId}
+					/>
+				) : null}
+
+				{playoffs ? (
+					<PlayoffLadders
+						gameId={gameId}
+						ladders={playoffs.ladders}
+						userClubId={screen.clubId}
+					/>
+				) : null}
+
+				{cup?.previous && !atSeasonEnd ? (
+					<CupMatches
+						gameId={gameId}
+						matches={cup.previous.matches}
+						title={t("cup.previous", {
+							round: tcup(cupRoundKey(cup.previous.round)),
+						})}
+						userClubId={screen.clubId}
+					/>
+				) : null}
+			</div>
+
+			<div className="flex flex-col lg:col-span-3 lg:min-h-0">
+				<Tabs
+					className="lg:min-h-0 lg:flex-1"
+					defaultValue="table"
+					panelClassName="lg:flex-1 lg:overflow-y-auto"
+					tabs={rightTabs}
+				/>
+			</div>
+		</PageShell>
+	);
+}
