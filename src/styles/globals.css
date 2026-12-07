@@ -1,7 +1,102 @@
 @import "tailwindcss";
 
-@theme {
+/* Pastel light theme: values in :root, published to Tailwind by @theme inline. */
+:root {
+	--background: #f3f7f2;
+	--surface: #ffffff;
+	--surface-muted: #e8efe6;
+	--foreground: #1e293b;
+	--muted-foreground: #475569;
+	--border: #d3ddd1;
+	--primary: #86d9a3;
+	--primary-foreground: #12301d;
+	--accent: #c9b8f5;
+	--accent-foreground: #2a1f4d;
+	--link: #166534;
+	--success: #14742f;
+	--warning: #92400e;
+	--danger: #b91c1c;
+	--info: #1d4ed8;
+	--ring: #3a9a63;
+	--highlight: #fff1a8;
+	--zone-promotion: #60a5fa;
+	--zone-playoff: #fb923c;
+	--zone-europe: #2dd4bf;
+	--zone-relegation-playoff: #f472b6;
+	--zone-relegation: #f87171;
+	--card-yellow: #facc15;
+	--card-red: #ef4444;
+	--rating-none: #526071;
+	--rating-best: #1d4ed8;
+	--rating-top: #166534;
+	--rating-high: #26722b;
+	--rating-mid: #9f4509;
+	--rating-low: #b91c1c;
+	--badge-1: #93c5fd;
+	--badge-2: #fca5a5;
+	--badge-3: #86efac;
+	--badge-4: #d8b4fe;
+	--badge-5: #fdba74;
+	--badge-6: #67e8f9;
+	--badge-7: #fde047;
+	--badge-8: #f9a8d4;
+	--badge-9: #a5b4fc;
+	--badge-10: #bef264;
+	--badge-foreground: #1e293b;
+}
+
+@theme inline {
 	--font-sans:
 		var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif,
 		"Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+	--color-background: var(--background);
+	--color-surface: var(--surface);
+	--color-surface-muted: var(--surface-muted);
+	--color-foreground: var(--foreground);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-border: var(--border);
+	--color-primary: var(--primary);
+	--color-primary-foreground: var(--primary-foreground);
+	--color-accent: var(--accent);
+	--color-accent-foreground: var(--accent-foreground);
+	--color-link: var(--link);
+	--color-success: var(--success);
+	--color-warning: var(--warning);
+	--color-danger: var(--danger);
+	--color-info: var(--info);
+	--color-ring: var(--ring);
+	--color-highlight: var(--highlight);
+	--color-zone-promotion: var(--zone-promotion);
+	--color-zone-playoff: var(--zone-playoff);
+	--color-zone-europe: var(--zone-europe);
+	--color-zone-relegation-playoff: var(--zone-relegation-playoff);
+	--color-zone-relegation: var(--zone-relegation);
+	--color-card-yellow: var(--card-yellow);
+	--color-card-red: var(--card-red);
+	--color-rating-none: var(--rating-none);
+	--color-rating-best: var(--rating-best);
+	--color-rating-top: var(--rating-top);
+	--color-rating-high: var(--rating-high);
+	--color-rating-mid: var(--rating-mid);
+	--color-rating-low: var(--rating-low);
+	--color-badge-1: var(--badge-1);
+	--color-badge-2: var(--badge-2);
+	--color-badge-3: var(--badge-3);
+	--color-badge-4: var(--badge-4);
+	--color-badge-5: var(--badge-5);
+	--color-badge-6: var(--badge-6);
+	--color-badge-7: var(--badge-7);
+	--color-badge-8: var(--badge-8);
+	--color-badge-9: var(--badge-9);
+	--color-badge-10: var(--badge-10);
+	--color-badge-foreground: var(--badge-foreground);
+	--text-2xs: 0.6875rem;
+	--text-2xs--line-height: 1rem;
+}
+
+@layer base {
+	body {
+		background: var(--background);
+		color: var(--foreground);
+	}
 }

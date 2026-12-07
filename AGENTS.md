@@ -50,6 +50,12 @@ Dugout is a single-user, offline Premier League football manager game. Stack: T3
 - Import from `src` via the `~/` alias (@tsconfig.json). `noUncheckedIndexedAccess` is on — handle `undefined` from index access.
 - Every table is created through `createTable`, so names carry the `dugout_` prefix; `drizzle.config.ts` filters on it.
 
+## UI
+
+- Pastel light theme. Tokens live in `src/styles/globals.css`: values in `:root`, published to Tailwind by `@theme inline` (`bg-surface`, `text-muted-foreground`, `bg-zone-promotion`, `text-rating-top`, `bg-badge-1`, `text-2xs`, ...).
+- Shared components are in `src/components/ui/`: `Button`/`buttonClass` (also for a Next `<Link>`), `Panel`, `Tabs` (in-page tabs), `PageShell`/`BackLink`. Check there before creating a component.
+- No literal colours (hex, `rgb()`, palette classes such as `bg-green-500`) and no arbitrary values (`-[13px]`) in views: use token classes. `src/styles/no-literal-colors.test.ts` enforces it on the cleaned files (its `SCANNED` list grows as views are cleaned).
+
 ## Testing
 
 Vitest (@vitest.config.ts), Node environment. Tests sit next to the code as `src/**/*.test.ts`. Run all with `npm test`, one file with `npx vitest run <path>`. Tests must not need the network, an API key or a running database — inject `fetch`, use committed JSON fixtures.
