@@ -36,7 +36,7 @@ export function SeasonOverview({
 	};
 	const club = (c: { clubId: number; name: string }, suffix = "") => (
 		<span
-			className={c.clubId === userClubId ? "rounded bg-white/20 px-1" : ""}
+			className={c.clubId === userClubId ? "bg-highlight rounded px-1" : ""}
 			key={c.clubId}
 		>
 			{gameId === undefined ? (
@@ -54,8 +54,8 @@ export function SeasonOverview({
 	);
 	const line = (label: string, clubs: React.ReactNode[]) =>
 		clubs.length > 0 ? (
-			<div className="grid grid-cols-[7rem_1fr] gap-2 border-t border-white/10 py-1">
-				<dt className="text-green-200">{label}</dt>
+			<div className="border-border grid grid-cols-[7rem_1fr] gap-2 border-t py-1">
+				<dt className="text-muted-foreground">{label}</dt>
 				<dd className="flex flex-wrap gap-x-3">{clubs}</dd>
 			</div>
 		) : null;
@@ -67,7 +67,7 @@ export function SeasonOverview({
 					{overview.hasMoves ? t("title") : t("champions")}
 				</h2>
 				{overview.next ? (
-					<p className="rounded-lg bg-yellow-400/15 px-4 py-3 font-semibold text-yellow-200">
+					<p className="bg-highlight text-foreground rounded-lg px-4 py-3 font-semibold">
 						{t("next", {
 							season: seasonNo + 1,
 							league: leagueName(overview.next.leagueApiId),
@@ -77,15 +77,15 @@ export function SeasonOverview({
 				) : null}
 				{overview.leagues.map((l) => (
 					<div
-						className="rounded-lg bg-white/10 p-3 text-sm"
+						className="border-border bg-surface rounded-lg border p-3 text-sm"
 						key={l.leagueApiId}
 					>
 						<h3 className="mb-1 text-base font-bold">
 							{leagueName(l.leagueApiId)}
 						</h3>
 						<dl>
-							<div className="grid grid-cols-[7rem_1fr] gap-2 border-t border-white/10 py-1">
-								<dt className="text-green-200">{t("champion")}</dt>
+							<div className="border-border grid grid-cols-[7rem_1fr] gap-2 border-t py-1">
+								<dt className="text-muted-foreground">{t("champion")}</dt>
 								<dd className="font-bold">{l.champion}</dd>
 							</div>
 							{line(

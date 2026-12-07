@@ -25,8 +25,8 @@ describe("deltaFormat", () => {
 
 describe("deltaClass", () => {
 	it("is green for a gain, red for a loss, neutral for a shown zero", () => {
-		expect(deltaClass(0.2)).toContain("green-400");
-		expect(deltaClass(-0.2)).toContain("red");
+		expect(deltaClass(0.2)).toContain("text-success");
+		expect(deltaClass(-0.2)).toContain("text-danger");
 		expect(deltaClass(-0.04)).toBe(deltaClass(0));
 	});
 });
@@ -53,7 +53,7 @@ describe("effectFormat", () => {
 		expect(effect("en", 0)).toBe("0.0");
 		expect(effect("pl", -0.04)).toBe("0,0");
 		expect(effectClass(-0.04)).toBe(effectClass(0));
-		expect(effectClass(0.4)).toContain("green-400");
-		expect(effectClass(-0.4)).toContain("red");
+		expect(effectClass(0.4)).toContain("text-success");
+		expect(effectClass(-0.4)).toContain("text-danger");
 	});
 });

@@ -2,7 +2,7 @@ import { TRPCError } from "@trpc/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-
+import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { leagueKeyOf } from "~/i18n/labels";
 import { api } from "~/trpc/server";
 import { outcomeClass } from "../_components/board-goal";
@@ -44,11 +44,9 @@ export default async function HistoryPage({
 	};
 
 	return (
-		<main className="flex min-h-screen flex-col items-center gap-8 bg-gradient-to-b from-[#0b3d1f] to-[#071a0e] px-4 py-10 text-white">
+		<PageShell className="flex min-h-screen flex-col items-center gap-8 px-4 py-10">
 			<div className="w-full max-w-3xl">
-				<Link className="text-green-200 hover:underline" href={`/game/${id}`}>
-					{tc("backToRound")}
-				</Link>
+				<BackLink href={`/game/${id}`}>{tc("backToRound")}</BackLink>
 				<h1 className="mt-2 text-3xl font-extrabold">{t("title")}</h1>
 			</div>
 
@@ -60,7 +58,7 @@ export default async function HistoryPage({
 						<h2 className="mb-2 text-xl font-bold">{t("seasons")}</h2>
 						<div className="overflow-x-auto">
 							<table className="w-full text-left text-sm">
-								<thead className="text-green-200">
+								<thead className="text-muted-foreground">
 									<tr>
 										<th className="py-1 pr-2">{t("season")}</th>
 										<th className="py-1 pr-2">{t("league")}</th>
@@ -86,10 +84,10 @@ export default async function HistoryPage({
 								</thead>
 								<tbody>
 									{seasons.map((s) => (
-										<tr className="border-t border-white/10" key={s.seasonNo}>
+										<tr className="border-border border-t" key={s.seasonNo}>
 											<td className="py-1 pr-2">
 												<Link
-													className="text-green-200 hover:underline"
+													className="text-link hover:underline"
 													href={`/game/${id}/sezon/${s.seasonNo}`}
 												>
 													{t("seasonLink", { season: s.seasonNo })}
@@ -134,10 +132,10 @@ export default async function HistoryPage({
 
 					<section className="w-full max-w-3xl">
 						<h2 className="mb-2 text-xl font-bold">{t("allTime")}</h2>
-						<p className="mb-2 text-sm text-green-100">{t("allTimeNote")}</p>
+						<p className="text-foreground mb-2 text-sm">{t("allTimeNote")}</p>
 						<div className="overflow-x-auto">
 							<table className="w-full text-left text-sm">
-								<thead className="text-green-200">
+								<thead className="text-muted-foreground">
 									<tr>
 										<th className="py-1 pr-2">{tc("table.position")}</th>
 										<th className="py-1 pr-2">{tc("table.club")}</th>
@@ -165,8 +163,8 @@ export default async function HistoryPage({
 										<tr
 											className={
 												r.clubId === userClubId
-													? "bg-white/20 font-bold"
-													: "border-t border-white/10"
+													? "bg-highlight font-bold"
+													: "border-border border-t"
 											}
 											key={r.clubId}
 										>
@@ -198,6 +196,6 @@ export default async function HistoryPage({
 					</section>
 				</>
 			)}
-		</main>
+		</PageShell>
 	);
 }

@@ -9,9 +9,9 @@ import type { GoalTarget, GoalView } from "~/server/game/coach-goals";
 import { deltaClass, deltaFormat } from "./points-format";
 
 const OUTCOME_CLASS: Record<GoalOutcome, string> = {
-	failed: "text-red-400",
-	met: "text-green-400",
-	exceeded: "text-yellow-300",
+	failed: "text-danger",
+	met: "text-success",
+	exceeded: "text-info",
 };
 
 /** Colour of a goal outcome. */
@@ -27,8 +27,8 @@ function Line({
 	children: React.ReactNode;
 }) {
 	return (
-		<div className="flex flex-wrap justify-between gap-x-3 border-t border-white/10 py-1">
-			<dt className="text-green-200">{label}</dt>
+		<div className="border-border flex flex-wrap justify-between gap-x-3 border-t py-1">
+			<dt className="text-muted-foreground">{label}</dt>
 			<dd className="text-right font-semibold tabular-nums">{children}</dd>
 		</div>
 	);
@@ -42,7 +42,7 @@ export function BoardGoal({ goal }: { goal: GoalView }) {
 	const target = ({ id, place, orPlayoff }: GoalTarget) => (
 		<>
 			{t(`id.${id}`)}{" "}
-			<span className="font-normal text-green-100">
+			<span className="text-muted-foreground font-normal">
 				(
 				{id === "title"
 					? t("threshold.first")
@@ -65,7 +65,7 @@ export function BoardGoal({ goal }: { goal: GoalView }) {
 		</span>
 	);
 	const limit = (
-		<p className="mt-2 text-xs text-green-100">
+		<p className="text-muted-foreground mt-2 text-xs">
 			{t("bonus.limit", {
 				share: format.number(goal.maxPenaltyShare, { style: "percent" }),
 			})}
@@ -73,7 +73,7 @@ export function BoardGoal({ goal }: { goal: GoalView }) {
 	);
 
 	return (
-		<section className="rounded-lg bg-white/10 p-4 text-sm">
+		<section className="border-border bg-surface rounded-lg border p-4 text-sm">
 			<h2 className="mb-2 text-xl font-bold">
 				{result ? t("card.reviewTitle") : t("card.title")}
 			</h2>
@@ -96,7 +96,7 @@ export function BoardGoal({ goal }: { goal: GoalView }) {
 					</>
 				) : null}
 			</dl>
-			<p className="mt-2 text-green-100">
+			<p className="text-muted-foreground mt-2">
 				{result
 					? `${t("card.finalPlace", { place: result.finalPlace })} · `
 					: ""}

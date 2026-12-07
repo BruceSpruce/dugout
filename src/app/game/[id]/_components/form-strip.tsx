@@ -5,9 +5,9 @@ import { useTranslations } from "next-intl";
 import type { FormMatch, FormResult } from "~/server/game/standings";
 
 const COLOR: Record<FormResult, string> = {
-	W: "bg-green-600",
-	D: "bg-yellow-500",
-	L: "bg-red-600",
+	W: "bg-success",
+	D: "bg-card-yellow",
+	L: "bg-danger",
 };
 
 /**
@@ -35,7 +35,7 @@ export function FormStrip({
 }) {
 	const t = useTranslations("common.table");
 	const box =
-		"inline-flex h-5 w-5 items-center justify-center rounded-sm text-[11px] font-bold text-white";
+		"inline-flex h-5 w-5 items-center justify-center rounded-sm text-2xs font-bold text-surface";
 	/** Hover and focus handlers of one box: frames both clubs of the match, clears on leave. */
 	const frameOf = (
 		m: { homeClubId: number; awayClubId: number } | null | undefined,
@@ -54,7 +54,7 @@ export function FormStrip({
 			{next ? (
 				<span
 					{...frameOf(nextMatch)}
-					className={`${box} bg-gray-500`}
+					className={`${box} bg-rating-none`}
 					title={
 						nextMatch
 							? t("nextMatchVs", { home: nextMatch.home, away: nextMatch.away })

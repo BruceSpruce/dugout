@@ -54,7 +54,7 @@ export function SavedGames({ games }: { games: SavedGame[] }) {
 				{games.map((g) => (
 					<li className="flex items-stretch gap-2" key={g.gameId}>
 						<Link
-							className="block flex-1 rounded-lg bg-white/10 p-3 hover:bg-white/20"
+							className="border-border bg-surface hover:bg-surface-muted block flex-1 rounded-lg border p-3"
 							href={`/game/${g.gameId}`}
 						>
 							{t("home.gameItem", {
@@ -66,10 +66,10 @@ export function SavedGames({ games }: { games: SavedGame[] }) {
 							})}
 						</Link>
 						{confirming === g.gameId ? (
-							<div className="flex items-center gap-2 rounded-lg bg-red-950/60 px-3">
+							<div className="bg-danger/10 flex items-center gap-2 rounded-lg px-3">
 								<span className="text-sm">{t("home.deleteConfirm")}</span>
 								<button
-									className="rounded bg-red-600 px-2 py-1 text-sm font-semibold hover:bg-red-500 disabled:opacity-50"
+									className="bg-danger text-surface hover:bg-danger/80 rounded px-2 py-1 text-sm font-semibold disabled:opacity-50"
 									disabled={remove.isPending}
 									onClick={() => remove.mutate({ gameId: g.gameId })}
 									type="button"
@@ -77,7 +77,7 @@ export function SavedGames({ games }: { games: SavedGame[] }) {
 									{t("home.deleteYes")}
 								</button>
 								<button
-									className="rounded bg-white/10 px-2 py-1 text-sm hover:bg-white/20"
+									className="border-border bg-surface hover:bg-surface-muted rounded border px-2 py-1 text-sm"
 									disabled={remove.isPending}
 									onClick={() => setConfirming(null)}
 									type="button"
@@ -87,7 +87,7 @@ export function SavedGames({ games }: { games: SavedGame[] }) {
 							</div>
 						) : (
 							<button
-								className="rounded-lg bg-white/10 px-3 text-sm hover:bg-red-700"
+								className="border-border bg-surface hover:bg-danger hover:text-surface rounded-lg border px-3 text-sm"
 								onClick={() => {
 									remove.reset();
 									setConfirming(g.gameId);
@@ -101,7 +101,7 @@ export function SavedGames({ games }: { games: SavedGame[] }) {
 				))}
 			</ul>
 			{remove.error ? (
-				<p className="mt-2 text-red-300">{errorText(t, remove.error)}</p>
+				<p className="text-danger mt-2">{errorText(t, remove.error)}</p>
 			) : null}
 		</section>
 	);

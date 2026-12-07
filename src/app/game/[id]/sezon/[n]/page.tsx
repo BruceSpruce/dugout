@@ -2,7 +2,7 @@ import { TRPCError } from "@trpc/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
-
+import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { leagueKeyOf } from "~/i18n/labels";
 import { api } from "~/trpc/server";
 import { BoardGoal } from "../../_components/board-goal";
@@ -53,14 +53,12 @@ export default async function SeasonSummaryPage({
 		});
 
 	return (
-		<main className="flex min-h-screen flex-col items-center gap-8 bg-gradient-to-b from-[#0b3d1f] to-[#071a0e] px-4 py-10 text-white">
+		<PageShell className="flex min-h-screen flex-col items-center gap-8 px-4 py-10">
 			<div className="w-full max-w-3xl">
 				<div className="flex items-center justify-between gap-4">
-					<Link className="text-green-200 hover:underline" href={`/game/${id}`}>
-						{tc("backToRound")}
-					</Link>
+					<BackLink href={`/game/${id}`}>{tc("backToRound")}</BackLink>
 					<Link
-						className="text-green-200 hover:underline"
+						className="text-link hover:underline"
 						href={`/game/${id}/historia`}
 					>
 						{tc("history")}
@@ -70,11 +68,11 @@ export default async function SeasonSummaryPage({
 					{t("title", { season: data.seasonNo })}
 				</h1>
 				{leagueKey ? (
-					<p className="text-green-100">
+					<p className="text-foreground">
 						{t("league", { league: tl(leagueKey) })}
 					</p>
 				) : null}
-				<p className="text-green-100">
+				<p className="text-foreground">
 					{t("champion", { champion: data.champion })}
 				</p>
 			</div>
@@ -82,7 +80,7 @@ export default async function SeasonSummaryPage({
 			<div
 				className={`grid w-full max-w-3xl items-start gap-3 ${data.goal ? "sm:grid-cols-2" : ""}`}
 			>
-				<section className="rounded-lg bg-white/10 p-4">
+				<section className="border-border bg-surface rounded-lg border p-4">
 					<h2 className="mb-2 text-xl font-bold">{t("yourSeason")}</h2>
 					<ul className="flex flex-col gap-1">
 						<li>{t("position", { value: user.position })}</li>
@@ -120,7 +118,7 @@ export default async function SeasonSummaryPage({
 				/>
 			</section>
 
-			<section className="w-full max-w-3xl rounded-lg bg-white/10 p-4">
+			<section className="border-border bg-surface w-full max-w-3xl rounded-lg border p-4">
 				<h2 className="mb-2 text-xl font-bold">{t("leagueStats")}</h2>
 				<ul className="flex flex-col gap-1">
 					<li>{t("matches", { value: format.number(stats.matches) })}</li>
@@ -144,6 +142,6 @@ export default async function SeasonSummaryPage({
 				rows={development}
 				seasonNo={data.seasonNo}
 			/>
-		</main>
+		</PageShell>
 	);
 }

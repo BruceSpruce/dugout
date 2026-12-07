@@ -59,7 +59,7 @@ export function PlayerAttributesPanel({
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: mouse-only backdrop; Esc closes from the keyboard
 		<div
-			className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+			className="bg-foreground/60 fixed inset-0 z-50 flex items-center justify-center p-4"
 			onClick={(e) => {
 				if (e.target === e.currentTarget) onClose();
 			}}
@@ -68,7 +68,7 @@ export function PlayerAttributesPanel({
 			<div
 				aria-labelledby={titleId}
 				aria-modal="true"
-				className="max-h-full w-full max-w-md overflow-y-auto rounded-lg bg-[#0b3d1f] p-4 text-white ring-1 ring-white/20"
+				className="bg-surface text-foreground ring-border max-h-full w-full max-w-md overflow-y-auto rounded-lg p-4 ring-1"
 				role="dialog"
 			>
 				<div className="mb-3 flex items-start justify-between gap-3">
@@ -76,12 +76,12 @@ export function PlayerAttributesPanel({
 						<h2 className="text-lg font-bold" id={titleId}>
 							{t("title", { name })}
 						</h2>
-						<div className="text-sm text-green-200">
+						<div className="text-muted-foreground text-sm">
 							{tl(`position.${position}`)}
 						</div>
 					</div>
 					<button
-						className="rounded bg-white/15 px-3 py-1 text-sm font-semibold hover:bg-white/25"
+						className="border-border bg-surface hover:bg-surface-muted rounded border px-3 py-1 text-sm font-semibold"
 						onClick={onClose}
 						ref={closeRef}
 						type="button"
@@ -92,7 +92,7 @@ export function PlayerAttributesPanel({
 				<div className="flex flex-col gap-4">
 					{ATTRIBUTE_GROUPS.map((group) => (
 						<section key={group.id}>
-							<h3 className="mb-1 text-sm font-bold text-green-200">
+							<h3 className="text-muted-foreground mb-1 text-sm font-bold">
 								{t(`group.${group.id}`)}
 							</h3>
 							<ul className="flex flex-col gap-1">
@@ -106,10 +106,10 @@ export function PlayerAttributesPanel({
 											<span>{t(id)}</span>
 											<span
 												aria-hidden="true"
-												className="h-2 overflow-hidden rounded bg-black/40"
+												className="bg-surface-muted h-2 overflow-hidden rounded"
 											>
 												<span
-													className="block h-full rounded bg-green-400"
+													className="bg-success block h-full rounded"
 													style={{
 														width: `${Math.min(100, Math.max(0, (value / MAX_VALUE) * 100))}%`,
 													}}

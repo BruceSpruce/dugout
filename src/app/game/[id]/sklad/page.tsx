@@ -1,8 +1,7 @@
 import { TRPCError } from "@trpc/server";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-
+import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { api } from "~/trpc/server";
 import { LineupEditor } from "./_components/lineup-editor";
 import { TrainingFocusPicker } from "./_components/training-focus";
@@ -36,11 +35,9 @@ export default async function LineupPage({
 	const tc = await getTranslations("common");
 
 	return (
-		<main className="flex min-h-screen flex-col items-center gap-6 bg-gradient-to-b from-[#0b3d1f] to-[#071a0e] px-4 py-10 text-white">
+		<PageShell className="flex min-h-screen flex-col items-center gap-6 px-4 py-10">
 			<div className="w-full max-w-4xl">
-				<Link className="text-green-200 hover:underline" href={`/game/${id}`}>
-					{tc("backToRound")}
-				</Link>
+				<BackLink href={`/game/${id}`}>{tc("backToRound")}</BackLink>
 				<h1 className="mt-2 text-3xl font-extrabold">{t("title")}</h1>
 			</div>
 			<TrainingFocusPicker gameId={gameId} initial={training.focus} />
@@ -51,6 +48,6 @@ export default async function LineupPage({
 				saved={data.saved}
 				squad={data.squad}
 			/>
-		</main>
+		</PageShell>
 	);
 }

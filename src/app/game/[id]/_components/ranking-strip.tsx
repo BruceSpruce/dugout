@@ -19,7 +19,7 @@ export function RankingStrip({
 	const { me, total, lastMatch } = ranking;
 
 	return (
-		<p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-white/10 px-4 py-3 font-semibold tabular-nums">
+		<p className="border-border bg-surface flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-4 py-3 font-semibold tabular-nums">
 			{lastMatch ? (
 				<>
 					<span>
@@ -33,7 +33,7 @@ export function RankingStrip({
 							),
 						})}
 					</span>
-					<span aria-hidden className="text-green-200">
+					<span aria-hidden className="text-muted-foreground">
 						·
 					</span>
 				</>
@@ -45,7 +45,7 @@ export function RankingStrip({
 					}),
 				})}
 			</span>
-			<span aria-hidden className="text-green-200">
+			<span aria-hidden className="text-muted-foreground">
 				·
 			</span>
 			<span>

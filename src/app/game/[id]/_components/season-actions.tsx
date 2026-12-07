@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useRef, useState, useTransition } from "react";
 
+import { Button } from "~/components/ui/button";
 import { type ErrorKey, errorText } from "~/i18n/error-text";
 import { api } from "~/trpc/react";
 
@@ -48,16 +49,11 @@ function OnceButton({
 
 	return (
 		<div className="flex flex-col items-start gap-2">
-			<button
-				className="rounded bg-green-500 px-4 py-2 font-bold text-[#071a0e] hover:bg-green-400 disabled:opacity-50"
-				disabled={sent || refreshing}
-				onClick={() => void onClick()}
-				type="button"
-			>
+			<Button disabled={sent || refreshing} onClick={() => void onClick()}>
 				{label}
-			</button>
+			</Button>
 			{error ? (
-				<p className="text-red-300">{errorText(t, error.cause, fallback)}</p>
+				<p className="text-danger">{errorText(t, error.cause, fallback)}</p>
 			) : null}
 		</div>
 	);

@@ -25,8 +25,8 @@ export const effectClass = (effect: number): string => deltaClass(effect);
 
 /** Colour of a delta by what is shown: a delta displayed as zero is neutral. */
 export function deltaClass(delta: number): string {
-	if (Math.round(Math.abs(delta) * 10) === 0) return "text-green-100";
-	return delta > 0 ? "text-green-400" : "text-red-400";
+	if (Math.round(Math.abs(delta) * 10) === 0) return "text-foreground";
+	return delta > 0 ? "text-success" : "text-danger";
 }
 
 /** A points total at the shown precision (one decimal at most), never "-0". */

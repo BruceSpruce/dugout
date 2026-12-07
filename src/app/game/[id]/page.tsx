@@ -2,7 +2,8 @@ import { TRPCError } from "@trpc/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
-
+import { buttonClass } from "~/components/ui/button";
+import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { CALENDAR } from "~/engine/world-calendar";
 import { cupRoundKey, leagueKeyOf } from "~/i18n/labels";
 import { api } from "~/trpc/server";
@@ -145,7 +146,7 @@ export default async function GamePage({
 
 	/** The notice that the AI played out the user's last match. */
 	const aiNotice = screen.aiFinished ? (
-		<p className="mb-3 rounded bg-yellow-400/15 px-3 py-2 text-yellow-300">
+		<p className="bg-highlight text-foreground mb-3 rounded px-3 py-2">
 			{t("aiFinished", {
 				home: screen.aiFinished.home,
 				homeGoals: screen.aiFinished.score.home,
@@ -157,37 +158,35 @@ export default async function GamePage({
 	) : null;
 
 	return (
-		<main className="flex min-h-screen flex-col items-center gap-8 bg-gradient-to-b from-[#0b3d1f] to-[#071a0e] px-4 py-10 text-white">
+		<PageShell className="flex min-h-screen flex-col items-center gap-8 px-4 py-10">
 			<div className="w-full max-w-3xl">
-				<Link className="text-green-200 hover:underline" href="/">
-					{t("backToGames")}
-				</Link>
+				<BackLink href="/">{t("backToGames")}</BackLink>
 				<div className="mt-2 flex items-center justify-between gap-4">
 					<h1 className="text-3xl font-extrabold">{screen.clubName}</h1>
 					<div className="flex gap-2">
 						{screen.seasonNo > 1 || finished ? (
 							<Link
-								className="rounded bg-white/15 px-3 py-1.5 font-semibold hover:bg-white/25"
+								className={buttonClass("secondary", "sm")}
 								href={`/game/${gameId}/historia`}
 							>
 								{tc("history")}
 							</Link>
 						) : null}
 						<Link
-							className="rounded bg-white/15 px-3 py-1.5 font-semibold hover:bg-white/25"
+							className={buttonClass("secondary", "sm")}
 							href={`/game/${gameId}/ranking`}
 						>
 							{tc("ranking")}
 						</Link>
 						<Link
-							className="rounded bg-white/15 px-3 py-1.5 font-semibold hover:bg-white/25"
+							className={buttonClass("secondary", "sm")}
 							href={`/game/${gameId}/sklad`}
 						>
 							{t("lineup")}
 						</Link>
 					</div>
 				</div>
-				<p className="text-green-100">{subtitle()}</p>
+				<p className="text-muted-foreground">{subtitle()}</p>
 			</div>
 
 			{ranking ? (
@@ -214,7 +213,7 @@ export default async function GamePage({
 							nextSeasonNo={screen.seasonNo + 1}
 						/>
 						<Link
-							className="rounded bg-white/15 px-4 py-2 font-semibold hover:bg-white/25"
+							className={buttonClass("secondary")}
 							href={`/game/${gameId}/sezon/${screen.seasonNo}`}
 						>
 							{t("summary")}
@@ -241,7 +240,7 @@ export default async function GamePage({
 					/>
 				</>
 			) : (
-				<section className="w-full max-w-3xl rounded-lg bg-white/10 p-4">
+				<section className="border-border bg-surface w-full max-w-3xl rounded-lg border p-4">
 					{aiNotice}
 					<h2 className="mb-2 text-xl font-bold">
 						{cupRound !== null
@@ -252,7 +251,7 @@ export default async function GamePage({
 						<>
 							<p>{nextMatchText(nextMatch)}</p>
 							<Link
-								className="mt-3 inline-block rounded bg-green-500 px-4 py-2 font-bold text-[#071a0e] hover:bg-green-400"
+								className={`${buttonClass()} mt-3`}
 								href={`/game/${gameId}/mecz`}
 							>
 								{live
@@ -322,12 +321,9 @@ export default async function GamePage({
 			{ranking ? (
 				<section className="flex w-full max-w-3xl flex-col gap-2">
 					<CoachRankingTable gameId={gameId} rows={ranking.around} />
-					<Link
-						className="self-start text-green-200 hover:underline"
-						href={`/game/${gameId}/ranking`}
-					>
+					<BackLink className="self-start" href={`/game/${gameId}/ranking`}>
 						{tc("ranking")}
-					</Link>
+					</BackLink>
 				</section>
 			) : null}
 
@@ -357,7 +353,7 @@ export default async function GamePage({
 							const key = leagueKeyOf(l.leagueApiId);
 							return (
 								<div className="mb-2" key={l.leagueApiId}>
-									<h3 className="font-semibold text-green-200">
+									<h3 className="text-muted-foreground font-semibold">
 										{key ? tl(key) : String(l.leagueApiId)}
 									</h3>
 									<ul className="flex flex-col gap-1">
@@ -398,6 +394,6 @@ export default async function GamePage({
 					</>
 				)}
 			</section>
-		</main>
+		</PageShell>
 	);
 }

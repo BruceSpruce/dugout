@@ -1,16 +1,16 @@
 // Club crest: the logo when known, otherwise a coloured circle with the club's initials.
 
 const PALETTE = [
-	"#2563eb",
-	"#dc2626",
-	"#16a34a",
-	"#9333ea",
-	"#ea580c",
-	"#0891b2",
-	"#ca8a04",
-	"#db2777",
-	"#4f46e5",
-	"#65a30d",
+	"bg-badge-1",
+	"bg-badge-2",
+	"bg-badge-3",
+	"bg-badge-4",
+	"bg-badge-5",
+	"bg-badge-6",
+	"bg-badge-7",
+	"bg-badge-8",
+	"bg-badge-9",
+	"bg-badge-10",
 ];
 
 const SKIP = new Set([
@@ -73,13 +73,12 @@ export function ClubBadge({
 	return (
 		<span
 			aria-label={name}
-			className="inline-flex shrink-0 items-center justify-center rounded-full font-bold text-white"
+			className={`text-badge-foreground inline-flex shrink-0 items-center justify-center rounded-full font-bold ${PALETTE[clubId % PALETTE.length]}`}
 			role="img"
 			style={{
 				width: size,
 				height: size,
 				fontSize: size * (initials.length > 2 ? 0.36 : 0.45),
-				backgroundColor: PALETTE[clubId % PALETTE.length],
 			}}
 		>
 			{initials}

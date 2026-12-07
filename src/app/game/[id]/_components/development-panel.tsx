@@ -41,7 +41,7 @@ export function DevelopmentPanel({
 			</h2>
 			<div className="overflow-x-auto">
 				<table className="w-full text-sm">
-					<thead className="text-green-200">
+					<thead className="text-muted-foreground">
 						<tr>
 							<th className={headLeft}>{t("name")}</th>
 							<th className={headLeft}>{t("position")}</th>
@@ -58,7 +58,7 @@ export function DevelopmentPanel({
 								(r.overallAfter - r.overallBefore) * 10,
 							);
 							return (
-								<tr className="border-t border-white/10" key={r.playerId}>
+								<tr className="border-border border-t" key={r.playerId}>
 									<td className={left}>
 										{gameId === undefined ? (
 											r.name
@@ -80,7 +80,7 @@ export function DevelopmentPanel({
 											t("noRating")
 										) : (
 											<span
-												className={`rounded px-1.5 py-0.5 font-bold text-white ${ratingClass(r.avgRating, false)}`}
+												className={`text-surface rounded px-1.5 py-0.5 font-bold ${ratingClass(r.avgRating, false)}`}
 											>
 												{format.number(r.avgRating, one)}
 											</span>
@@ -92,10 +92,10 @@ export function DevelopmentPanel({
 										<span
 											className={
 												change > 0
-													? "text-green-400"
+													? "text-success"
 													: change < 0
-														? "text-red-400"
-														: "text-green-100"
+														? "text-danger"
+														: "text-muted-foreground"
 											}
 										>
 											{format.number(r.overallAfter, one)}
@@ -103,10 +103,10 @@ export function DevelopmentPanel({
 										<span
 											className={
 												change > 0
-													? "text-green-400"
+													? "text-success"
 													: change < 0
-														? "text-red-400"
-														: "text-green-100"
+														? "text-danger"
+														: "text-muted-foreground"
 											}
 										>
 											({format.number(change / 10, signed)})

@@ -51,7 +51,7 @@ function MatchLine({
 		: "";
 	return (
 		<li
-			className={`grid grid-cols-[1fr_3.5rem_1fr] items-center gap-x-2 border-t border-white/10 px-1.5 py-1 ${own ? "bg-white/20" : ""}`}
+			className={`border-border grid grid-cols-[1fr_3.5rem_1fr] items-center gap-x-2 border-t px-1.5 py-1 ${own ? "bg-highlight" : ""}`}
 		>
 			<span className="text-right">
 				<ClubName club={home} gameId={gameId} />
@@ -63,7 +63,7 @@ function MatchLine({
 				<ClubName club={away} gameId={gameId} />
 			</span>
 			{status ? (
-				<span className="col-span-3 text-center text-xs text-yellow-300">
+				<span className="text-warning col-span-3 text-center text-xs">
 					{status}
 				</span>
 			) : null}
@@ -88,11 +88,11 @@ function Ladder({
 		? [final.home, final.away].find((c) => c.clubId === final.winnerClubId)
 		: undefined;
 	return (
-		<div className="rounded-lg bg-white/10 p-3 text-sm">
+		<div className="border-border bg-surface rounded-lg border p-3 text-sm">
 			<h3 className="mb-2 text-base font-bold">
 				{key ? tl(key) : String(ladder.leagueApiId)}
 			</h3>
-			<h4 className="text-green-200">{t("semis")}</h4>
+			<h4 className="text-muted-foreground">{t("semis")}</h4>
 			{semis.map((tie) => {
 				const first = tie.legs[0];
 				if (!first) return null;
@@ -112,7 +112,7 @@ function Ladder({
 							))}
 						</ul>
 						{tie.aggregate ? (
-							<p className="text-center text-green-100 tabular-nums">
+							<p className="text-muted-foreground text-center tabular-nums">
 								{t("aggregate", {
 									home: first.home.name,
 									homeGoals: tie.aggregate.home,
@@ -129,7 +129,7 @@ function Ladder({
 					</div>
 				);
 			})}
-			<h4 className="text-green-200">
+			<h4 className="text-muted-foreground">
 				{t("final")} ({t("neutral")})
 			</h4>
 			{final ? (
@@ -144,7 +144,7 @@ function Ladder({
 					) : null}
 				</>
 			) : (
-				<p className="text-green-100">{t("finalPending")}</p>
+				<p className="text-muted-foreground">{t("finalPending")}</p>
 			)}
 		</div>
 	);

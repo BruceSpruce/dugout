@@ -42,8 +42,8 @@ export function NewGame() {
 	const pill = (active: boolean) =>
 		`rounded-full px-3 py-1 text-sm font-semibold ${
 			active
-				? "bg-green-500 text-[#071a0e]"
-				: "bg-white/10 text-green-100 hover:bg-white/20"
+				? "bg-primary text-primary-foreground"
+				: "bg-surface-muted text-foreground hover:bg-border"
 		}`;
 
 	return (
@@ -51,16 +51,16 @@ export function NewGame() {
 			<h2 className="mb-4 text-2xl font-bold">{t("home.newGame")}</h2>
 			{world.isPending ? <p>{t("career.loadingWorld")}</p> : null}
 			{world.error ? (
-				<p className="text-red-300">{careerErrorText(t, world.error)}</p>
+				<p className="text-danger">{careerErrorText(t, world.error)}</p>
 			) : null}
 			{world.data ? (
-				<div className="flex flex-col gap-4 rounded-lg bg-white/10 p-4">
+				<div className="border-border bg-surface flex flex-col gap-4 rounded-lg border p-4">
 					<label className="flex flex-col gap-1 sm:max-w-sm">
 						<span className="text-sm font-semibold">
 							{t("career.coachName")}
 						</span>
 						<input
-							className="rounded bg-[#071a0e] px-2 py-1 text-white ring-1 ring-white/20 placeholder:text-white/40"
+							className="bg-surface text-foreground ring-border placeholder:text-muted-foreground rounded px-2 py-1 ring-1"
 							disabled={busy}
 							maxLength={60}
 							onChange={(e) => setCoachName(e.target.value)}
@@ -73,7 +73,7 @@ export function NewGame() {
 					</label>
 					<div className="flex flex-wrap items-center gap-3">
 						<button
-							className="rounded bg-green-500 px-4 py-2 font-bold text-[#071a0e] hover:bg-green-400 disabled:opacity-50"
+							className="bg-primary text-primary-foreground hover:bg-primary/80 rounded px-4 py-2 font-bold disabled:opacity-50"
 							disabled={busy}
 							onClick={() => start()}
 							type="button"
@@ -82,7 +82,7 @@ export function NewGame() {
 						</button>
 						<button
 							aria-expanded={picking}
-							className="rounded bg-white/10 px-4 py-2 font-semibold hover:bg-white/20 disabled:opacity-50"
+							className="border-border bg-surface hover:bg-surface-muted rounded border px-4 py-2 font-semibold disabled:opacity-50"
 							disabled={busy}
 							onClick={() => setPicking((p) => !p)}
 							type="button"
@@ -108,7 +108,7 @@ export function NewGame() {
 								{(competition?.clubs ?? []).map((c) => (
 									<li key={c.clubId}>
 										<button
-											className="flex w-full flex-col items-center gap-2 rounded-lg bg-white/10 p-3 text-center hover:bg-white/20 disabled:opacity-50"
+											className="border-border bg-surface hover:bg-surface-muted flex w-full flex-col items-center gap-2 rounded-lg border p-3 text-center disabled:opacity-50"
 											disabled={busy}
 											onClick={() => start(c.clubId)}
 											type="button"
@@ -123,7 +123,7 @@ export function NewGame() {
 											) : null}
 											<span className="text-sm font-semibold">{c.name}</span>
 											{c.coach ? (
-												<span className="text-xs text-white/70">
+												<span className="text-muted-foreground text-xs">
 													{t("home.coach", {
 														name: c.coach.name,
 														formation: c.coach.formation,
@@ -137,7 +137,7 @@ export function NewGame() {
 						</div>
 					) : null}
 					{create.error ? (
-						<p className="text-red-300">{careerErrorText(t, create.error)}</p>
+						<p className="text-danger">{careerErrorText(t, create.error)}</p>
 					) : null}
 				</div>
 			) : null}

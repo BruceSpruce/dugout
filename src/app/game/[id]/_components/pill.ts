@@ -4,6 +4,6 @@
 export const pillClass = (active: boolean) =>
 	`rounded-full px-3 py-1 text-sm font-semibold ${
 		active
-			? "bg-green-500 text-[#071a0e]"
-			: "bg-white/10 text-green-100 hover:bg-white/20"
+			? "bg-primary text-primary-foreground"
+			: "bg-surface-muted text-foreground hover:bg-border"
 	}`;

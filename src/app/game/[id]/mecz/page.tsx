@@ -1,7 +1,7 @@
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
+import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { api } from "~/trpc/server";
 import { MatchScreen } from "./_components/match-screen";
 
@@ -22,13 +22,11 @@ export default async function MatchPage({
 	const tc = await getTranslations("common");
 
 	return (
-		<main className="flex min-h-screen flex-col items-center gap-4 bg-gradient-to-b from-[#0b3d1f] to-[#071a0e] px-4 py-8 text-white">
+		<PageShell className="flex min-h-screen flex-col items-center gap-4 px-4 py-8">
 			<div className="w-full max-w-4xl">
-				<Link className="text-green-200 hover:underline" href={`/game/${id}`}>
-					{tc("backToRound")}
-				</Link>
+				<BackLink href={`/game/${id}`}>{tc("backToRound")}</BackLink>
 			</div>
 			<MatchScreen gameId={gameId} />
-		</main>
+		</PageShell>
 	);
 }

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { buttonClass } from "~/components/ui/button";
 import { EXTRA_TIME_END, FULL_TIME } from "~/engine/live-match";
 import { FORMATIONS, type FormationId, type Style } from "~/engine/tactics";
 import { appErrorOf, type ErrorKey, errorText } from "~/i18n/error-text";
@@ -73,11 +74,9 @@ const joinParts = (parts: (string | false | null | undefined)[]): string =>
 	parts.filter((x) => x).join(" · ");
 
 const selectClass =
-	"rounded bg-[#071a0e] px-2 py-1 text-sm text-white ring-1 ring-white/20 disabled:opacity-50";
-const btn =
-	"rounded bg-white/15 px-3 py-1.5 text-sm font-semibold hover:bg-white/25 disabled:opacity-50";
-const btnActive =
-	"rounded bg-green-500 px-3 py-1.5 text-sm font-bold text-[#071a0e]";
+	"rounded border border-border bg-surface px-2 py-1 text-sm text-foreground disabled:opacity-50";
+const btn = buttonClass("secondary", "sm");
+const btnActive = buttonClass("primary", "sm");
 
 function EventIcon({
 	kind,
@@ -88,45 +87,47 @@ function EventIcon({
 	const t = useTranslations("match");
 	switch (kind) {
 		case "goal":
-			return <span className="font-bold text-white">{t("goalIcon")}</span>;
+			return <span className="text-foreground font-bold">{t("goalIcon")}</span>;
 		case "shot":
-			if (penalty) return <span className="font-bold text-red-400">✕</span>;
+			if (penalty) return <span className="text-danger font-bold">✕</span>;
 			return (
 				<span
 					className={
-						outcome === "saved" ? "text-sky-300" : "text-green-200 opacity-70"
+						outcome === "saved"
+							? "text-info"
+							: "text-muted-foreground opacity-70"
 					}
 				>
 					{outcome === "saved" ? "◉" : "○"}
 				</span>
 			);
 		case "error":
-			return <span className="font-bold text-orange-400">!</span>;
+			return <span className="text-warning font-bold">!</span>;
 		case "yellow":
-			return <span className="inline-block h-3.5 w-2.5 bg-yellow-400" />;
+			return <span className="bg-card-yellow inline-block h-3.5 w-2.5" />;
 		case "second-yellow":
 			return (
 				<span className="inline-flex gap-0.5">
-					<span className="inline-block h-3.5 w-2.5 bg-yellow-400" />
-					<span className="inline-block h-3.5 w-2.5 bg-red-500" />
+					<span className="bg-card-yellow inline-block h-3.5 w-2.5" />
+					<span className="bg-card-red inline-block h-3.5 w-2.5" />
 				</span>
 			);
 		case "red":
-			return <span className="inline-block h-3.5 w-2.5 bg-red-500" />;
+			return <span className="bg-card-red inline-block h-3.5 w-2.5" />;
 		case "injury":
-			return <span className="font-bold text-red-400">+</span>;
+			return <span className="text-danger font-bold">+</span>;
 		case "sub":
-			return <span className="font-bold text-green-300">⇄</span>;
+			return <span className="text-success font-bold">⇄</span>;
 		case "tactic":
-			return <span className="font-bold text-green-300">T</span>;
+			return <span className="text-success font-bold">T</span>;
 		case "penalty":
 			return scored ? (
-				<span className="font-bold text-green-400">●</span>
+				<span className="text-success font-bold">●</span>
 			) : (
-				<span className="font-bold text-red-400">✕</span>
+				<span className="text-danger font-bold">✕</span>
 			);
 		default:
-			return <span className="text-green-200">|</span>;
+			return <span className="text-muted-foreground">|</span>;
 	}
 }
 
@@ -222,7 +223,7 @@ function RatingBox({
 	const format = useFormatter();
 	return (
 		<span
-			className={`inline-flex h-5 min-w-8 items-center justify-center rounded-sm px-1 text-xs font-bold text-white tabular-nums ${ratingClass(rating, rating !== null && rating === best)}`}
+			className={`text-surface inline-flex h-5 min-w-8 items-center justify-center rounded-sm px-1 text-xs font-bold tabular-nums ${ratingClass(rating, rating !== null && rating === best)}`}
 			title={rating === null ? t("ratingNone") : t("rating")}
 		>
 			{rating === null
@@ -243,7 +244,7 @@ function PlayerLine({
 }) {
 	const t = useTranslations("match");
 	return (
-		<span className="block text-xs text-green-200">
+		<span className="text-muted-foreground block text-xs">
 			{[
 				stats.goals > 0 ? t("playerGoals", { n: stats.goals }) : null,
 				stats.assists > 0 ? t("playerAssists", { n: stats.assists }) : null,
@@ -274,23 +275,23 @@ function Pitch({
 	const t = useTranslations("match");
 	const tl = useTranslations("labels");
 	return (
-		<div className="rounded-lg bg-white/10 p-3">
+		<div className="border-border bg-surface rounded-lg border p-3">
 			<h3 className="mb-1 font-bold">
 				{title ? `${title}: ` : null}
 				{side.name}{" "}
-				<span className="font-normal text-green-200">
+				<span className="text-muted-foreground font-normal">
 					({side.tactic.formation}, {styleLabel(tl, side.tactic.style)})
 				</span>
 			</h3>
 			<ul className="text-sm">
 				{side.slots.map((s, i) => (
 					<li
-						className="flex items-center justify-between gap-2 border-t border-white/10 py-0.5 first:border-t-0"
+						className="border-border flex items-center justify-between gap-2 border-t py-0.5 first:border-t-0"
 						// biome-ignore lint/suspicious/noArrayIndexKey: positional formation slots
 						key={i}
 					>
 						<span className="flex items-start">
-							<span className="mr-2 inline-block w-8 shrink-0 text-green-200">
+							<span className="text-muted-foreground mr-2 inline-block w-8 shrink-0">
 								{tl(`role.${s.role}`)}
 							</span>
 							{s.player ? (
@@ -300,11 +301,11 @@ function Pitch({
 									{s.stats ? <PlayerLine stats={s.stats} /> : null}
 								</span>
 							) : (
-								<span className="text-red-300">{t("emptySlot")}</span>
+								<span className="text-danger">{t("emptySlot")}</span>
 							)}
 						</span>
 						<span className="flex shrink-0 items-center gap-2">
-							<span className="text-green-100 tabular-nums">
+							<span className="text-muted-foreground tabular-nums">
 								{s.condition !== null ? `${Math.round(s.condition)}%` : ""}
 							</span>
 							{s.player ? <RatingBox best={best} rating={s.rating} /> : null}
@@ -314,11 +315,11 @@ function Pitch({
 			</ul>
 			{side.left.length > 0 ? (
 				<>
-					<div className="mt-2 text-xs text-green-200">{t("left")}</div>
+					<div className="text-muted-foreground mt-2 text-xs">{t("left")}</div>
 					<ul className="text-sm">
 						{side.left.map((p) => (
 							<li
-								className="flex items-center justify-between gap-2 py-0.5 text-green-100"
+								className="text-muted-foreground flex items-center justify-between gap-2 py-0.5"
 								key={p.playerId}
 							>
 								<span>
@@ -331,12 +332,12 @@ function Pitch({
 					</ul>
 				</>
 			) : null}
-			<div className="mt-2 text-xs text-green-200">{t("bench")}</div>
+			<div className="text-muted-foreground mt-2 text-xs">{t("bench")}</div>
 			<ul className="text-sm">
 				{side.bench.map((p) => (
 					<li className="flex justify-between gap-2" key={p.playerId}>
 						<span>{p.name}</span>
-						<span className="text-green-100 tabular-nums">
+						<span className="text-muted-foreground tabular-nums">
 							{tl(`position.${p.position}`)}
 						</span>
 					</li>
@@ -355,7 +356,8 @@ function StatsTable({ home, away }: { home: SideStats; away: SideStats }) {
 			: PERCENT_ROWS.has(key)
 				? t("percent", { value })
 				: String(value);
-	const bar = (lead: boolean) => (lead ? "bg-green-400" : "bg-white/40");
+	const bar = (lead: boolean) =>
+		lead ? "bg-success" : "bg-muted-foreground/40";
 	return (
 		<ul className="flex flex-col gap-3">
 			{STAT_ROWS.map((key) => {
@@ -366,7 +368,7 @@ function StatsTable({ home, away }: { home: SideStats; away: SideStats }) {
 					<li key={key}>
 						<div className="grid grid-cols-[3rem_1fr_3rem] items-center text-sm">
 							<span className="font-bold tabular-nums">{shown(key, h)}</span>
-							<span className="text-center text-green-200">
+							<span className="text-muted-foreground text-center">
 								{t(`stat.${key}`)}
 							</span>
 							<span className="text-right font-bold tabular-nums">
@@ -374,13 +376,13 @@ function StatsTable({ home, away }: { home: SideStats; away: SideStats }) {
 							</span>
 						</div>
 						<div className="mt-1 flex gap-1">
-							<div className="flex h-1.5 flex-1 justify-end rounded-full bg-white/10">
+							<div className="bg-surface-muted flex h-1.5 flex-1 justify-end rounded-full">
 								<div
 									className={`h-full rounded-full ${bar(share.home >= share.away)}`}
 									style={{ width: `${share.home}%` }}
 								/>
 							</div>
-							<div className="flex h-1.5 flex-1 rounded-full bg-white/10">
+							<div className="bg-surface-muted flex h-1.5 flex-1 rounded-full">
 								<div
 									className={`h-full rounded-full ${bar(share.away >= share.home)}`}
 									style={{ width: `${share.away}%` }}
@@ -601,10 +603,10 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 	};
 
 	if (query.isLoading) {
-		return <p className="text-green-200">{t("common.loading")}</p>;
+		return <p className="text-muted-foreground">{t("common.loading")}</p>;
 	}
 	if (query.error) {
-		return <p className="text-red-300">{errorText(t, query.error)}</p>;
+		return <p className="text-danger">{errorText(t, query.error)}</p>;
 	}
 
 	if (!view) {
@@ -612,7 +614,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 		const skladHint =
 			errorCode === "savedLineupInvalid" || errorCode === "playerUnavailable";
 		return (
-			<section className="flex w-full max-w-4xl flex-col items-start gap-3 rounded-lg bg-white/10 p-6">
+			<section className="border-border bg-surface flex w-full max-w-4xl flex-col items-start gap-3 rounded-lg border p-6">
 				<h1 className="text-2xl font-extrabold">{tm("title")}</h1>
 				<p>{tm("noMatch")}</p>
 				<button
@@ -624,13 +626,13 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 					{tm("startMatch")}
 				</button>
 				{errorMessage ? (
-					<p className="text-red-300">
+					<p className="text-danger">
 						{errorMessage}
 						{skladHint ? (
 							<>
 								{" "}
 								<Link
-									className="text-green-200 underline"
+									className="text-link underline"
 									href={`/game/${gameId}/sklad`}
 								>
 									{tm("goToLineup")}
@@ -696,36 +698,38 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 
 	return (
 		<div className="flex w-full max-w-4xl flex-col gap-4">
-			<section className="rounded-lg bg-white/10 p-4">
+			<section className="border-border bg-surface rounded-lg border p-4">
 				<div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 text-center">
 					<div className="text-xl font-bold">{view.home.name}</div>
 					<div>
 						<div className="text-4xl font-extrabold tabular-nums">
 							{view.score.home} : {view.score.away}
 						</div>
-						<div className="text-green-200 tabular-nums">
+						<div className="text-muted-foreground tabular-nums">
 							{ended ? tm("ended") : `${view.minute}'`}
 						</div>
 						{view.minute > FULL_TIME ? (
-							<div className="text-sm text-yellow-300">{tm("extraTime")}</div>
+							<div className="text-warning text-sm">{tm("extraTime")}</div>
 						) : null}
 						{shootout.total > 0 ? (
-							<div className="font-bold text-yellow-300 tabular-nums">
+							<div className="text-warning font-bold tabular-nums">
 								{tm("penalties", shootout.score)}
 							</div>
 						) : null}
 						{view.aggregate ? (
-							<div className="text-sm text-green-100 tabular-nums">
+							<div className="text-muted-foreground text-sm tabular-nums">
 								{tm("aggregate", view.aggregate)}
 							</div>
 						) : null}
 						{view.cup ? (
-							<div className="text-sm text-green-200">
+							<div className="text-muted-foreground text-sm">
 								{tcup("header", { round: tcup(cupRoundKey(view.cup.round)) })}
 							</div>
 						) : null}
 						{view.neutral ? (
-							<div className="text-sm text-green-200">{tm("neutral")}</div>
+							<div className="text-muted-foreground text-sm">
+								{tm("neutral")}
+							</div>
 						) : null}
 					</div>
 					<div className="text-xl font-bold">{view.away.name}</div>
@@ -794,7 +798,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 								{tm("toEnd")}
 							</button>
 							{confirmExit ? (
-								<span className="flex flex-wrap items-center gap-2 text-sm text-yellow-300">
+								<span className="text-warning flex flex-wrap items-center gap-2 text-sm">
 									{tm("exitConfirm")}
 									<button
 										className={btnActive}
@@ -831,7 +835,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 					)}
 				</div>
 				{notice ? (
-					<p className="mt-3 text-center text-yellow-300">
+					<p className="text-warning mt-3 text-center">
 						{tm("injuryNotice", {
 							player: notice.player ?? tm("playerFallback"),
 							minute: notice.minute,
@@ -839,17 +843,17 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 					</p>
 				) : null}
 				{errorMessage ? (
-					<p className="mt-3 text-center text-red-300">{errorMessage}</p>
+					<p className="text-danger mt-3 text-center">{errorMessage}</p>
 				) : null}
 			</section>
 
-			<nav className="flex gap-1 overflow-x-auto border-b border-white/20">
+			<nav className="border-border flex gap-1 overflow-x-auto border-b">
 				{TABS.map((id) => (
 					<button
 						className={`shrink-0 px-4 py-2 text-sm font-semibold whitespace-nowrap ${
 							tab === id
-								? "border-b-2 border-green-400 text-white"
-								: "text-green-200 hover:text-white"
+								? "border-ring text-foreground border-b-2"
+								: "text-muted-foreground hover:text-foreground"
 						}`}
 						key={id}
 						onClick={() => setTab(id)}
@@ -861,18 +865,18 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 			</nav>
 
 			{tab === "feed" ? (
-				<section className="rounded-lg bg-white/10 p-4">
+				<section className="border-border bg-surface rounded-lg border p-4">
 					{events.length === 0 ? (
-						<p className="text-green-200">{tm("noEvents")}</p>
+						<p className="text-muted-foreground">{tm("noEvents")}</p>
 					) : (
 						<ul className="flex flex-col">
 							{events.map((e, i) => (
 								<li
-									className="flex items-center gap-3 border-t border-white/10 py-1.5 first:border-t-0"
+									className="border-border flex items-center gap-3 border-t py-1.5 first:border-t-0"
 									// biome-ignore lint/suspicious/noArrayIndexKey: events have no unique id
 									key={i}
 								>
-									<span className="w-10 text-right text-green-200 tabular-nums">
+									<span className="text-muted-foreground w-10 text-right tabular-nums">
 										{e.minute}'
 									</span>
 									<span className="flex w-8 justify-center">
@@ -892,7 +896,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 			) : null}
 
 			{tab === "stats" ? (
-				<section className="rounded-lg bg-white/10 p-4">
+				<section className="border-border bg-surface rounded-lg border p-4">
 					<div className="mb-3 grid grid-cols-2 text-sm font-bold">
 						<span>{view.home.name}</span>
 						<span className="text-right">{view.away.name}</span>
@@ -904,9 +908,9 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 			{tab === "lineups" ? (
 				<section className="flex flex-col gap-4">
 					{user && !view.finished ? (
-						<div className="flex flex-col gap-3 rounded-lg bg-white/10 p-4">
+						<div className="bg-surface-muted flex flex-col gap-3 rounded-lg p-4">
 							<div className="flex flex-wrap items-end gap-3">
-								<label className="flex flex-col gap-1 text-sm text-green-200">
+								<label className="text-muted-foreground flex flex-col gap-1 text-sm">
 									{tm("subOut")}
 									<select
 										className={selectClass}
@@ -938,7 +942,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 										))}
 									</select>
 								</label>
-								<label className="flex flex-col gap-1 text-sm text-green-200">
+								<label className="text-muted-foreground flex flex-col gap-1 text-sm">
 									{tm("subIn")}
 									<select
 										className={selectClass}
@@ -976,12 +980,12 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 								>
 									{tm("substitute")}
 								</button>
-								<span className="text-sm text-green-200">
+								<span className="text-muted-foreground text-sm">
 									{tm("subsLeft", { n: user.subsLeft })}
 								</span>
 							</div>
 							<div className="flex flex-wrap items-end gap-3">
-								<label className="flex flex-col gap-1 text-sm text-green-200">
+								<label className="text-muted-foreground flex flex-col gap-1 text-sm">
 									{tm("formation")}
 									<select
 										className={selectClass}
@@ -998,7 +1002,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 										))}
 									</select>
 								</label>
-								<label className="flex flex-col gap-1 text-sm text-green-200">
+								<label className="text-muted-foreground flex flex-col gap-1 text-sm">
 									{tm("style")}
 									<select
 										className={selectClass}
@@ -1025,7 +1029,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 									{tm("applyTactic")}
 								</button>
 							</div>
-							<p className="text-xs text-green-200">
+							<p className="text-muted-foreground text-xs">
 								{tm("changesHint", { minute: view.minute })}
 							</p>
 						</div>
@@ -1046,11 +1050,11 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 			) : null}
 
 			{tab === "others" ? (
-				<section className="rounded-lg bg-white/10 p-4">
+				<section className="border-border bg-surface rounded-lg border p-4">
 					<ul className="flex flex-col">
 						{view.others.map((m) => (
 							<li
-								className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-t border-white/10 py-1.5 first:border-t-0"
+								className="border-border grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-t py-1.5 first:border-t-0"
 								key={m.fixtureId}
 							>
 								<span className="text-right">{m.home.name}</span>
@@ -1059,7 +1063,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 								</span>
 								<span>{m.away.name}</span>
 								{m.extraTime || m.penalties ? (
-									<span className="col-span-3 text-center text-xs text-yellow-300">
+									<span className="text-warning col-span-3 text-center text-xs">
 										{[
 											m.extraTime ? tp("aet") : null,
 											m.penalties ? tp("pens", m.penalties) : null,
@@ -1075,7 +1079,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 			) : null}
 
 			{tab === "table" ? (
-				<section className="rounded-lg bg-white/10 p-4">
+				<section className="border-border bg-surface rounded-lg border p-4">
 					<LeagueTable
 						rows={view.table}
 						userClubId={user?.clubId ?? 0}

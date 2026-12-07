@@ -177,7 +177,7 @@ const NUMBER_COLUMNS = [
 ] as const;
 
 const selectClass =
-	"w-full rounded bg-[#071a0e]/80 px-1 py-0.5 text-xs text-white ring-1 ring-white/20";
+	"w-full rounded bg-surface px-1 py-0.5 text-xs text-foreground ring-1 ring-border";
 
 export function LineupEditor({
 	gameId,
@@ -373,11 +373,11 @@ export function LineupEditor({
 
 	return (
 		<div className="flex w-full max-w-4xl flex-col gap-6">
-			<section className="flex flex-wrap items-end gap-4 rounded-lg bg-white/10 p-4">
-				<label className="flex flex-col gap-1 text-sm text-green-200">
+			<section className="border-border bg-surface flex flex-wrap items-end gap-4 rounded-lg border p-4">
+				<label className="text-muted-foreground flex flex-col gap-1 text-sm">
 					{tLineup("formation")}
 					<select
-						className="rounded bg-[#071a0e] px-2 py-1 text-white ring-1 ring-white/20"
+						className="bg-surface text-foreground ring-border rounded px-2 py-1 ring-1"
 						disabled={busy}
 						onChange={(e) => {
 							const v = e.target.value;
@@ -392,10 +392,10 @@ export function LineupEditor({
 						))}
 					</select>
 				</label>
-				<label className="flex flex-col gap-1 text-sm text-green-200">
+				<label className="text-muted-foreground flex flex-col gap-1 text-sm">
 					{tLineup("style")}
 					<select
-						className="rounded bg-[#071a0e] px-2 py-1 text-white ring-1 ring-white/20"
+						className="bg-surface text-foreground ring-border rounded px-2 py-1 ring-1"
 						disabled={busy}
 						onChange={(e) => {
 							const v = e.target.value;
@@ -414,7 +414,7 @@ export function LineupEditor({
 					</select>
 				</label>
 				<button
-					className="rounded bg-white/15 px-3 py-1.5 text-sm font-semibold hover:bg-white/25 disabled:opacity-50"
+					className="border-border bg-surface hover:bg-surface-muted rounded border px-3 py-1.5 text-sm font-semibold disabled:opacity-50"
 					disabled={busy}
 					onClick={() => void aiProposal()}
 					type="button"
@@ -422,11 +422,14 @@ export function LineupEditor({
 					{tLineup("aiProposal")}
 				</button>
 				<div className="ml-auto text-right text-sm">
-					<div className="text-green-200">{tLineup("ratings")}</div>
+					<div className="text-muted-foreground">{tLineup("ratings")}</div>
 					<div className="text-xl font-bold tabular-nums">
 						{fmt(ratings.attack)} / {fmt(ratings.defense)}
 					</div>
-					<div className="text-green-200" title={tLineup("coachEffectHint")}>
+					<div
+						className="text-muted-foreground"
+						title={tLineup("coachEffectHint")}
+					>
 						{tLineup("coachEffect")}:{" "}
 						<span
 							className={`font-bold tabular-nums ${effectClass(coachEffect)}`}
@@ -437,7 +440,7 @@ export function LineupEditor({
 				</div>
 			</section>
 
-			<section className="flex flex-col gap-3 rounded-lg bg-green-800/40 p-3 ring-1 ring-white/15">
+			<section className="bg-surface-muted ring-border flex flex-col gap-3 rounded-lg p-3 ring-1">
 				{pitchRows(formation).map((row) => (
 					<div
 						className="flex justify-around gap-2"
@@ -447,10 +450,10 @@ export function LineupEditor({
 							const p = byId.get(starters[i] ?? -1);
 							return (
 								<div
-									className="flex w-32 flex-col gap-1 rounded-md bg-black/30 p-1.5"
+									className="bg-surface flex w-32 flex-col gap-1 rounded-md p-1.5"
 									key={i}
 								>
-									<div className="flex items-center justify-between text-[11px] text-green-200">
+									<div className="text-2xs text-muted-foreground flex items-center justify-between">
 										<span className="font-bold">{tl(`role.${row.role}`)}</span>
 										<span className="tabular-nums">{p ? p.overall : "—"}</span>
 									</div>
@@ -477,7 +480,7 @@ export function LineupEditor({
 				))}
 			</section>
 
-			<section className="rounded-lg bg-white/10 p-4">
+			<section className="border-border bg-surface rounded-lg border p-4">
 				<h2 className="mb-2 text-lg font-bold">{tLineup("bench")}</h2>
 				<div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
 					{bench.map((id, i) => (
@@ -503,7 +506,7 @@ export function LineupEditor({
 
 			<section className="flex flex-wrap items-center gap-3">
 				<button
-					className="rounded bg-green-500 px-5 py-2 font-bold text-[#071a0e] hover:bg-green-400 disabled:opacity-50"
+					className="bg-primary text-primary-foreground hover:bg-primary/80 rounded px-5 py-2 font-bold disabled:opacity-50"
 					disabled={save.isPending || busy}
 					onClick={submit}
 					type="button"
@@ -511,18 +514,18 @@ export function LineupEditor({
 					{tLineup("save")}
 				</button>
 				{save.isSuccess ? (
-					<span className="text-green-200">{tLineup("saved")}</span>
+					<span className="text-muted-foreground">{tLineup("saved")}</span>
 				) : null}
 				{save.error ? (
-					<span className="text-red-300">{errorText(t, save.error)}</span>
+					<span className="text-danger">{errorText(t, save.error)}</span>
 				) : null}
 				{aiError ? (
-					<span className="text-red-300">
+					<span className="text-danger">
 						{errorText(t, aiError.cause, "proposalFailed")}
 					</span>
 				) : null}
 				{clientError ? (
-					<span className="text-red-300">
+					<span className="text-danger">
 						{tLineup("mustHaveStarters", { n: STARTERS_SIZE })}
 					</span>
 				) : null}
@@ -532,7 +535,7 @@ export function LineupEditor({
 				<h2 className="mb-2 text-lg font-bold">{tLineup("squad")}</h2>
 				<div className="overflow-x-auto">
 					<table className="w-full text-left text-sm">
-						<thead className="text-green-200">
+						<thead className="text-muted-foreground">
 							<tr>
 								<th className="py-1 pr-2">{tLineup("col.position")}</th>
 								<th className="py-1 pr-2">{tLineup("col.player")}</th>
@@ -555,9 +558,9 @@ export function LineupEditor({
 									<tr
 										className={`${
 											status === "starter"
-												? "bg-white/20 font-semibold"
-												: "border-t border-white/10"
-										} ${p.status.available ? "" : "text-red-300/80"}`}
+												? "bg-highlight font-semibold"
+												: "border-border border-t"
+										} ${p.status.available ? "" : "text-danger/80"}`}
 										key={p.playerId}
 										onClick={() => setDetailId(p.playerId)}
 									>
@@ -610,7 +613,7 @@ export function LineupEditor({
 													tLineup(`status.${status}`)
 												) : null
 											) : (
-												<span className="font-semibold text-red-300">
+												<span className="text-danger font-semibold">
 													{absence(tLineup, p.status)}
 												</span>
 											)}

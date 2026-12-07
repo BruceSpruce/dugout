@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 // .ts/.tsx file under it (recursively); a later phase extends this list as views are cleaned.
 const SCANNED: { dir: string; ext: RegExp }[] = [
 	{ dir: "src/components/ui", ext: /\.tsx$/ },
+	// Every view and the colour helpers next to them (pill.ts, rating.ts, points-format.ts).
+	{ dir: "src/app", ext: /\.tsx?$/ },
 ];
 
 const LITERAL =

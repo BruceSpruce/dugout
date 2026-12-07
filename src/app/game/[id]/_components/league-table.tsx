@@ -24,26 +24,25 @@ type Tab = "table" | "form" | "overUnder" | "htft" | "scorers";
 const TABS: Tab[] = ["table", "form", "overUnder", "htft", "scorers"];
 
 export const ZONE_COLOR: Record<ZoneKind, string> = {
-	promotion: "#2563eb",
-	ucl: "#2563eb",
-	promotionPlayoff: "#ea580c",
-	uel: "#ea580c",
-	uecl: "#0d9488",
-	relegationPlayoff: "#db2777",
-	relegation: "#dc2626",
+	promotion: "bg-zone-promotion",
+	ucl: "bg-zone-promotion",
+	promotionPlayoff: "bg-zone-playoff",
+	uel: "bg-zone-playoff",
+	uecl: "bg-zone-europe",
+	relegationPlayoff: "bg-zone-relegation-playoff",
+	relegation: "bg-zone-relegation",
 };
 
 const cell = "px-1.5 py-1 text-right tabular-nums";
 
 /**
- * Frame of a table row whose club played the hovered form match: inset shadows on the cells
- * (box-shadow on <tr> is not drawn by every browser), sides only on the first and last cell.
+ * Frame of a table row whose club played the hovered form match: accent fill (the user row keeps the highlight) on the cells
+ * (a background on <tr> is not drawn by every browser).
  */
 const FRAME = {
-	first:
-		"shadow-[inset_2px_0_0_#facc15,inset_0_2px_0_#facc15,inset_0_-2px_0_#facc15]",
-	middle: "shadow-[inset_0_2px_0_#facc15,inset_0_-2px_0_#facc15]",
-	last: "shadow-[inset_-2px_0_0_#facc15,inset_0_2px_0_#facc15,inset_0_-2px_0_#facc15]",
+	first: "bg-accent",
+	middle: "bg-accent",
+	last: "bg-accent",
 } as const;
 const head = "px-1.5 py-1 text-right font-semibold";
 
@@ -89,9 +88,7 @@ export function LeagueTable(props: LeagueTableProps) {
 
 	const clubs = new Map(standings.table.all.map((r) => [r.clubId, r]));
 	const rowClass = (clubId: number) =>
-		clubId === userClubId
-			? "bg-white/20 font-bold"
-			: "border-t border-white/10";
+		clubId === userClubId ? "bg-highlight font-bold" : "border-t border-border";
 	const frame = (clubId: number, part: keyof typeof FRAME) =>
 		framed?.includes(clubId) ? FRAME[part] : "";
 	const zoneOfPosition = (position: number) => zones[position - 1] ?? null;
@@ -131,7 +128,7 @@ export function LeagueTable(props: LeagueTableProps) {
 			)}
 			{current === "overUnder" ? (
 				<div className="flex flex-wrap items-center gap-2 text-sm">
-					<span className="text-green-200">{t("threshold")}</span>
+					<span className="text-muted-foreground">{t("threshold")}</span>
 					{OVER_UNDER_THRESHOLDS.map((x) => (
 						<button
 							className={pill(threshold === x)}
@@ -148,7 +145,7 @@ export function LeagueTable(props: LeagueTableProps) {
 			<div className="overflow-x-auto">
 				{current === "table" || current === "form" ? (
 					<table className="w-full text-sm">
-						<thead className="text-green-200">
+						<thead className="text-muted-foreground">
 							<tr>
 								<th className="px-1.5 py-1 text-left font-semibold">
 									{t("position")}
@@ -232,7 +229,7 @@ export function LeagueTable(props: LeagueTableProps) {
 
 				{current === "overUnder" ? (
 					<table className="w-full text-sm">
-						<thead className="text-green-200">
+						<thead className="text-muted-foreground">
 							<tr>
 								<th className="px-1.5 py-1 text-left font-semibold">
 									{t("position")}
@@ -279,7 +276,7 @@ export function LeagueTable(props: LeagueTableProps) {
 
 				{current === "htft" ? (
 					<table className="w-full text-sm">
-						<thead className="text-green-200">
+						<thead className="text-muted-foreground">
 							<tr>
 								<th className="px-1.5 py-1 text-left font-semibold">
 									{t("position")}
@@ -319,10 +316,10 @@ export function LeagueTable(props: LeagueTableProps) {
 
 				{current === "scorers" ? (
 					standings.scorers.length === 0 ? (
-						<p className="text-green-100">{t("noScorers")}</p>
+						<p className="text-muted-foreground">{t("noScorers")}</p>
 					) : (
 						<table className="w-full text-sm">
-							<thead className="text-green-200">
+							<thead className="text-muted-foreground">
 								<tr>
 									<th className="px-1.5 py-1 text-left font-semibold">
 										{t("position")}
@@ -369,7 +366,7 @@ export function LeagueTable(props: LeagueTableProps) {
 
 			{(current === "htft" || current === "scorers") &&
 			standings.dataFromRound !== null ? (
-				<p className="text-sm text-yellow-200">
+				<p className="text-warning text-sm">
 					{t("dataFrom", { round: standings.dataFromRound })}
 				</p>
 			) : null}
@@ -377,12 +374,11 @@ export function LeagueTable(props: LeagueTableProps) {
 			{(current === "table" || current === "form") &&
 			(live || filter === "all") &&
 			usedZones.length > 0 ? (
-				<ul className="flex flex-col gap-1 text-sm text-green-100">
+				<ul className="text-muted-foreground flex flex-col gap-1 text-sm">
 					{usedZones.map((z) => (
 						<li className="flex items-center gap-2" key={z}>
 							<span
-								className="inline-block h-3 w-3 rounded-sm"
-								style={{ backgroundColor: ZONE_COLOR[z] }}
+								className={`inline-block h-3 w-3 rounded-sm ${ZONE_COLOR[z]}`}
 							/>
 							{t(`zones.${z}`)}
 						</li>
@@ -402,8 +398,7 @@ function Position({
 }) {
 	return (
 		<span
-			className="inline-flex h-6 w-6 items-center justify-center rounded text-xs font-bold"
-			style={zone ? { backgroundColor: ZONE_COLOR[zone] } : undefined}
+			className={`text-foreground inline-flex h-6 w-6 items-center justify-center rounded text-xs font-bold ${zone ? ZONE_COLOR[zone] : ""}`}
 		>
 			{position}.
 		</span>

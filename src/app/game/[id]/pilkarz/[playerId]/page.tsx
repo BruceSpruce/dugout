@@ -2,7 +2,7 @@ import { TRPCError } from "@trpc/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getFormatter, getLocale, getTranslations } from "next-intl/server";
-
+import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { cupRoundKey, leagueKeyOf } from "~/i18n/labels";
 import { flagEmoji, nationalityLabel } from "~/i18n/nationality";
 import { api } from "~/trpc/server";
@@ -21,9 +21,9 @@ const td = "px-1.5 py-1 text-left";
 const tdRight = "px-1.5 py-1 text-right tabular-nums";
 
 const OUTCOME_CLASS = {
-	W: "text-green-400",
-	D: "text-yellow-300",
-	L: "text-red-400",
+	W: "text-success",
+	D: "text-warning",
+	L: "text-danger",
 } as const;
 
 const PLAYOFF_STAGES = ["semi1", "semi2", "final"] as const;
@@ -91,22 +91,22 @@ export default async function PlayerDashboardPage({
 		</Link>
 	);
 	const tile = (label: string, value: React.ReactNode) => (
-		<div className="rounded-lg bg-white/10 p-3">
-			<div className="text-xs text-green-200">{label}</div>
+		<div className="border-border bg-surface rounded-lg border p-3">
+			<div className="text-muted-foreground text-xs">{label}</div>
 			<div className="text-xl font-bold tabular-nums">{value}</div>
 		</div>
 	);
-	const empty = (text: string) => <p className="text-green-100">{text}</p>;
+	const empty = (text: string) => <p className="text-foreground">{text}</p>;
 	const ratingBox = (tenths: number | null) =>
 		tenths === null ? (
 			<span
-				className={`inline-block rounded-sm px-1.5 font-bold text-white ${ratingClass(null, false)}`}
+				className={`text-surface inline-block rounded-sm px-1.5 font-bold ${ratingClass(null, false)}`}
 			>
 				—
 			</span>
 		) : (
 			<span
-				className={`inline-block rounded-sm px-1.5 font-bold text-white ${ratingClass(tenths / 10, false)}`}
+				className={`text-surface inline-block rounded-sm px-1.5 font-bold ${ratingClass(tenths / 10, false)}`}
 			>
 				{num(tenths / 10, 1)}
 			</span>
@@ -159,11 +159,9 @@ export default async function PlayerDashboardPage({
 	];
 
 	return (
-		<main className="flex min-h-screen flex-col items-center gap-8 bg-gradient-to-b from-[#0b3d1f] to-[#071a0e] px-4 py-10 text-white">
+		<PageShell className="flex min-h-screen flex-col items-center gap-8 px-4 py-10">
 			<div className="w-full max-w-3xl">
-				<Link className="text-green-200 hover:underline" href={`/game/${id}`}>
-					{tc("backToRound")}
-				</Link>
+				<BackLink href={`/game/${id}`}>{tc("backToRound")}</BackLink>
 				<div className="mt-2 flex flex-wrap items-center gap-3">
 					{header.club.crest ? (
 						// biome-ignore lint/performance/noImgElement: local crest as a data URI, nothing to optimise
@@ -186,19 +184,19 @@ export default async function PlayerDashboardPage({
 					<div>
 						<h1 className="text-3xl font-extrabold">{header.name}</h1>
 						{header.fullName ? (
-							<div className="text-green-200">{header.fullName}</div>
+							<div className="text-muted-foreground">{header.fullName}</div>
 						) : null}
 					</div>
 				</div>
-				<p className="mt-2 flex flex-wrap items-center gap-x-2 text-green-100">
-					<span className="text-green-200">{t("club")}</span>
+				<p className="text-foreground mt-2 flex flex-wrap items-center gap-x-2">
+					<span className="text-muted-foreground">{t("club")}</span>
 					<span className="font-semibold">
 						{clubLink(header.club.clubId, header.club.name)}
 					</span>
 					<span>{leagueLine(header.club.league)}</span>
 				</p>
-				<p className="text-green-100">
-					<span className="text-green-200">{t("nationality")} </span>
+				<p className="text-foreground">
+					<span className="text-muted-foreground">{t("nationality")} </span>
 					{nationName ? (
 						<span>
 							{flag ? `${flag} ` : ""}
@@ -222,7 +220,7 @@ export default async function PlayerDashboardPage({
 					{status.unavailable
 						? tile(
 								t("status.absence"),
-								<span className="text-red-400">
+								<span className="text-danger">
 									{tab(status.unavailable.kind, {
 										n: status.unavailable.matches,
 									})}
@@ -245,8 +243,11 @@ export default async function PlayerDashboardPage({
 				<h2 className="mb-2 text-xl font-bold">{t("attributes.title")}</h2>
 				<div className="grid gap-4 sm:grid-cols-2">
 					{ATTRIBUTE_GROUPS.map((group) => (
-						<div className="rounded-lg bg-white/10 p-3" key={group.id}>
-							<h3 className="mb-1 text-sm font-bold text-green-200">
+						<div
+							className="border-border bg-surface rounded-lg border p-3"
+							key={group.id}
+						>
+							<h3 className="text-muted-foreground mb-1 text-sm font-bold">
 								{ta(`group.${group.id}`)}
 							</h3>
 							<ul className="flex flex-col gap-1">
@@ -260,10 +261,10 @@ export default async function PlayerDashboardPage({
 											<span>{ta(attr)}</span>
 											<span
 												aria-hidden="true"
-												className="h-2 overflow-hidden rounded bg-black/40"
+												className="bg-surface-muted h-2 overflow-hidden rounded"
 											>
 												<span
-													className="block h-full rounded bg-green-400"
+													className="bg-success block h-full rounded"
 													style={{
 														width: `${Math.min(100, Math.max(0, (value / MAX_VALUE) * 100))}%`,
 													}}
@@ -303,7 +304,7 @@ export default async function PlayerDashboardPage({
 				) : (
 					<div className="overflow-x-auto">
 						<table className="w-full text-sm">
-							<thead className="text-green-200">
+							<thead className="text-muted-foreground">
 								<tr>
 									<th className={thRight}>{t("last.season")}</th>
 									<th className={th}>{t("last.round")}</th>
@@ -345,7 +346,7 @@ export default async function PlayerDashboardPage({
 									const stage = PLAYOFF_STAGES[m.round - 1];
 									return (
 										<tr
-											className="border-t border-white/10"
+											className="border-border border-t"
 											key={`${m.seasonNo}-${m.fixtureId}`}
 										>
 											<td className={tdRight}>{m.seasonNo}</td>
@@ -386,14 +387,14 @@ export default async function PlayerDashboardPage({
 												{m.yellow ? (
 													<span
 														aria-label={t("last.yellowCard")}
-														className="mr-1 inline-block h-3 w-2 rounded-[1px] bg-yellow-400 align-middle"
+														className="bg-card-yellow mr-1 inline-block h-3 w-2 rounded-xs align-middle"
 														role="img"
 													/>
 												) : null}
 												{m.red ? (
 													<span
 														aria-label={t("last.redCard")}
-														className="inline-block h-3 w-2 rounded-[1px] bg-red-600 align-middle"
+														className="bg-card-red inline-block h-3 w-2 rounded-xs align-middle"
 														role="img"
 													/>
 												) : null}
@@ -415,7 +416,7 @@ export default async function PlayerDashboardPage({
 				) : (
 					<div className="overflow-x-auto">
 						<table className="w-full text-sm">
-							<thead className="text-green-200">
+							<thead className="text-muted-foreground">
 								<tr>
 									<th className={th}>{t("history.season")}</th>
 									<th className={th}>{t("history.club")}</th>
@@ -431,7 +432,7 @@ export default async function PlayerDashboardPage({
 							</thead>
 							<tbody>
 								{seasons.map((s) => (
-									<tr className="border-t border-white/10" key={s.seasonNo}>
+									<tr className="border-border border-t" key={s.seasonNo}>
 										<td className={`${td} tabular-nums`}>{s.seasonNo}</td>
 										<td className={td}>{clubLink(s.clubId, s.clubName)}</td>
 										<td className={td}>{leagueLine(s.league)}</td>
@@ -455,6 +456,6 @@ export default async function PlayerDashboardPage({
 					</div>
 				)}
 			</section>
-		</main>
+		</PageShell>
 	);
 }

@@ -50,7 +50,7 @@ function MatchLine({
 		: "";
 	return (
 		<li
-			className={`grid grid-cols-[1fr_3.5rem_1fr] items-center gap-x-2 border-t border-white/10 px-1.5 py-1 ${own ? "bg-white/20" : ""}`}
+			className={`border-border grid grid-cols-[1fr_3.5rem_1fr] items-center gap-x-2 border-t px-1.5 py-1 ${own ? "bg-highlight" : ""}`}
 		>
 			<span className="text-right">
 				<ClubName
@@ -68,7 +68,7 @@ function MatchLine({
 				/>
 			</span>
 			{status ? (
-				<span className="col-span-3 text-center text-xs text-yellow-300">
+				<span className="text-warning col-span-3 text-center text-xs">
 					{status}
 				</span>
 			) : null}
@@ -92,8 +92,8 @@ export function CupMatches({
 	return (
 		<section className="w-full max-w-3xl">
 			<h2 className="mb-2 text-xl font-bold">{tc("title")}</h2>
-			<div className="rounded-lg bg-white/10 p-3 text-sm">
-				<h3 className="mb-1 text-green-200">{title}</h3>
+			<div className="border-border bg-surface rounded-lg border p-3 text-sm">
+				<h3 className="text-muted-foreground mb-1">{title}</h3>
 				<ul>
 					{matches.map((m) => (
 						<MatchLine

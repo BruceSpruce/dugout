@@ -2,7 +2,7 @@ import { TRPCError } from "@trpc/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
-
+import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { cupRoundKey, leagueKeyOf } from "~/i18n/labels";
 import type { Leader } from "~/server/game/club-dashboard";
 import { api } from "~/trpc/server";
@@ -20,9 +20,9 @@ const td = "px-1.5 py-1 text-left";
 const tdRight = "px-1.5 py-1 text-right tabular-nums";
 
 const OUTCOME_CLASS = {
-	W: "text-green-400",
-	D: "text-yellow-300",
-	L: "text-red-400",
+	W: "text-success",
+	D: "text-warning",
+	L: "text-danger",
 } as const;
 
 export default async function ClubDashboardPage({
@@ -78,16 +78,16 @@ export default async function ClubDashboardPage({
 	)?.points;
 
 	const tile = (label: string, value: React.ReactNode, hint?: string) => (
-		<div className="rounded-lg bg-white/10 p-3">
-			<div className="text-xs text-green-200">{label}</div>
+		<div className="border-border bg-surface rounded-lg border p-3">
+			<div className="text-muted-foreground text-xs">{label}</div>
 			<div className="text-xl font-bold tabular-nums">{value}</div>
-			{hint ? <div className="text-xs text-green-100">{hint}</div> : null}
+			{hint ? <div className="text-foreground text-xs">{hint}</div> : null}
 		</div>
 	);
-	const empty = (text: string) => <p className="text-green-100">{text}</p>;
+	const empty = (text: string) => <p className="text-foreground">{text}</p>;
 	const ratingBox = (tenths: number) => (
 		<span
-			className={`inline-block rounded-sm px-1.5 font-bold text-white ${ratingClass(tenths / 10, false)}`}
+			className={`text-surface inline-block rounded-sm px-1.5 font-bold ${ratingClass(tenths / 10, false)}`}
 		>
 			{num(tenths / 10, 1)}
 		</span>
@@ -97,7 +97,7 @@ export default async function ClubDashboardPage({
 		list: Leader[],
 		value: (l: Leader) => React.ReactNode,
 	) => (
-		<div className="rounded-lg bg-white/10 p-3">
+		<div className="border-border bg-surface rounded-lg border p-3">
 			<h3 className="mb-1 font-bold">{title}</h3>
 			{list.length === 0 ? (
 				empty(t("leaders.none"))
@@ -105,7 +105,7 @@ export default async function ClubDashboardPage({
 				<ol className="text-sm">
 					{list.map((l) => (
 						<li
-							className="flex justify-between gap-3 border-t border-white/10 py-1"
+							className="border-border flex justify-between gap-3 border-t py-1"
 							key={l.playerId}
 						>
 							<span className="truncate">
@@ -125,11 +125,9 @@ export default async function ClubDashboardPage({
 	);
 
 	return (
-		<main className="flex min-h-screen flex-col items-center gap-8 bg-gradient-to-b from-[#0b3d1f] to-[#071a0e] px-4 py-10 text-white">
+		<PageShell className="flex min-h-screen flex-col items-center gap-8 px-4 py-10">
 			<div className="w-full max-w-3xl">
-				<Link className="text-green-200 hover:underline" href={`/game/${id}`}>
-					{tc("backToRound")}
-				</Link>
+				<BackLink href={`/game/${id}`}>{tc("backToRound")}</BackLink>
 				<div className="mt-2 flex flex-wrap items-center gap-3">
 					<ClubBadge
 						clubId={header.clubId}
@@ -141,15 +139,15 @@ export default async function ClubDashboardPage({
 					<h1 className="text-3xl font-extrabold">{header.name}</h1>
 				</div>
 				{header.league ? (
-					<p className="mt-2 text-green-100">
+					<p className="text-foreground mt-2">
 						{tco("leagueLine", {
 							league: leagueName(header.league.leagueApiId, header.league.name),
 							tier: header.league.tier,
 						})}
 					</p>
 				) : null}
-				<p className="flex flex-wrap items-center gap-2 text-green-100">
-					<span className="text-green-200">{t("coach")}</span>
+				<p className="text-foreground flex flex-wrap items-center gap-2">
+					<span className="text-muted-foreground">{t("coach")}</span>
 					<Link
 						className="font-semibold hover:underline"
 						href={`/game/${id}/trener/${header.coach.coachId}`}
@@ -158,14 +156,16 @@ export default async function ClubDashboardPage({
 					</Link>
 					<span
 						className={`rounded px-2 py-0.5 text-xs font-bold ${
-							header.coach.isHuman ? "bg-yellow-500 text-black" : "bg-white/20"
+							header.coach.isHuman
+								? "bg-highlight text-foreground"
+								: "bg-surface-muted"
 						}`}
 					>
 						{header.coach.isHuman ? tco("human") : tco("ai")}
 					</span>
 				</p>
 				{table ? (
-					<p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-green-100">
+					<p className="text-foreground flex flex-wrap items-center gap-x-3 gap-y-1">
 						<span>
 							{tco("position", {
 								position: table.position,
@@ -173,7 +173,7 @@ export default async function ClubDashboardPage({
 							})}
 						</span>
 						<span className="inline-flex items-center gap-2">
-							<span className="text-green-200">{tco("formLabel")}</span>
+							<span className="text-muted-foreground">{tco("formLabel")}</span>
 							<FormStrip
 								form={table.form}
 								formMatches={table.formMatches}
@@ -183,7 +183,7 @@ export default async function ClubDashboardPage({
 						</span>
 					</p>
 				) : (
-					<p className="text-green-100">{tco("noTable")}</p>
+					<p className="text-foreground">{tco("noTable")}</p>
 				)}
 			</div>
 
@@ -217,7 +217,7 @@ export default async function ClubDashboardPage({
 				) : (
 					<div className="overflow-x-auto">
 						<table className="w-full text-sm">
-							<thead className="text-green-200">
+							<thead className="text-muted-foreground">
 								<tr>
 									<th className={thRight}>{t("fixtures.step")}</th>
 									<th className={th}>{t("fixtures.venue")}</th>
@@ -240,7 +240,7 @@ export default async function ClubDashboardPage({
 											].filter((x) => x !== null)
 										: [];
 									return (
-										<tr className="border-t border-white/10" key={f.fixtureId}>
+										<tr className="border-border border-t" key={f.fixtureId}>
 											<td className={tdRight}>
 												{f.stage === "cup"
 													? tcup("label", { round: tcup(cupRoundKey(f.round)) })
@@ -281,7 +281,7 @@ export default async function ClubDashboardPage({
 				) : (
 					<div className="overflow-x-auto">
 						<table className="w-full text-sm">
-							<thead className="text-green-200">
+							<thead className="text-muted-foreground">
 								<tr>
 									<th className={th}>{t("squad.position")}</th>
 									<th className={th}>{t("squad.name")}</th>
@@ -294,7 +294,7 @@ export default async function ClubDashboardPage({
 							</thead>
 							<tbody>
 								{squad.map((p) => (
-									<tr className="border-t border-white/10" key={p.playerId}>
+									<tr className="border-border border-t" key={p.playerId}>
 										<td className={td}>{tpos(p.position)}</td>
 										<td className={td}>
 											<Link
@@ -341,7 +341,7 @@ export default async function ClubDashboardPage({
 				) : (
 					<div className="overflow-x-auto">
 						<table className="w-full text-sm">
-							<thead className="text-green-200">
+							<thead className="text-muted-foreground">
 								<tr>
 									<th className={th}>{t("seasons.season")}</th>
 									<th className={th}>{t("seasons.league")}</th>
@@ -353,7 +353,7 @@ export default async function ClubDashboardPage({
 							</thead>
 							<tbody>
 								{seasons.map((s) => (
-									<tr className="border-t border-white/10" key={s.seasonNo}>
+									<tr className="border-border border-t" key={s.seasonNo}>
 										<td className={`${td} tabular-nums`}>{s.seasonNo}</td>
 										<td className={td}>
 											{t("seasons.leagueTier", {
@@ -383,7 +383,7 @@ export default async function ClubDashboardPage({
 				<h2 className="mb-2 text-xl font-bold">{t("coaches.title")}</h2>
 				<div className="overflow-x-auto">
 					<table className="w-full text-sm">
-						<thead className="text-green-200">
+						<thead className="text-muted-foreground">
 							<tr>
 								<th className={th}>{t("coaches.coach")}</th>
 								<th className={th}>{t("coaches.from")}</th>
@@ -394,7 +394,7 @@ export default async function ClubDashboardPage({
 						<tbody>
 							{[...coaches].reverse().map((c) => (
 								<tr
-									className="border-t border-white/10"
+									className="border-border border-t"
 									key={`${c.coachId}-${c.fromSeason}-${c.toSeason}`}
 								>
 									<td className={td}>
@@ -422,6 +422,6 @@ export default async function ClubDashboardPage({
 					</table>
 				</div>
 			</section>
-		</main>
+		</PageShell>
 	);
 }

@@ -33,16 +33,14 @@ const headRight = "px-1.5 py-1 text-right font-semibold";
 export function RankChange({ change }: { change: number }) {
 	const t = useTranslations("ranking");
 	if (change > 0) {
-		return (
-			<span className="text-green-400">{t("up", { places: change })}</span>
-		);
+		return <span className="text-success">{t("up", { places: change })}</span>;
 	}
 	if (change < 0) {
 		return (
-			<span className="text-red-400">{t("down", { places: -change })}</span>
+			<span className="text-danger">{t("down", { places: -change })}</span>
 		);
 	}
-	return <span className="text-green-200">{t("noChange")}</span>;
+	return <span className="text-muted-foreground">{t("noChange")}</span>;
 }
 
 export function CoachRankingTable({
@@ -65,7 +63,7 @@ export function CoachRankingTable({
 	return (
 		<div className="overflow-x-auto">
 			<table className="w-full text-sm">
-				<thead className="text-green-200">
+				<thead className="text-muted-foreground">
 					<tr>
 						<th className={headLeft}>{t("col.rank")}</th>
 						<th className={headLeft}>{t("col.change")}</th>
@@ -89,8 +87,8 @@ export function CoachRankingTable({
 							<tr
 								className={
 									r.isHuman
-										? "bg-white/20 font-bold"
-										: "border-t border-white/10"
+										? "bg-highlight font-bold"
+										: "border-border border-t"
 								}
 								key={r.coachId}
 							>
@@ -108,7 +106,7 @@ export function CoachRankingTable({
 								</td>
 								<td className={left}>
 									{r.clubId === null ? (
-										<span className="text-green-200">{t("noClub")}</span>
+										<span className="text-muted-foreground">{t("noClub")}</span>
 									) : (
 										<span className="flex items-center gap-2">
 											<ClubBadge

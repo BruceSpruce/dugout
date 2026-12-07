@@ -59,17 +59,17 @@ export function CoachWindow({
 	};
 
 	return (
-		<section className="w-full max-w-3xl rounded-lg bg-white/10 p-4">
+		<section className="border-border bg-surface w-full max-w-3xl rounded-lg border p-4">
 			<h2 className="mb-2 text-xl font-bold">
 				{t(`title.${view.window}`, { season: view.seasonNo })}
 			</h2>
-			<h3 className="font-semibold text-green-200">{t("sacked")}</h3>
+			<h3 className="text-muted-foreground font-semibold">{t("sacked")}</h3>
 			{sacked.length === 0 ? (
-				<p className="mb-2 text-green-100">{t("noneSacked")}</p>
+				<p className="text-muted-foreground mb-2">{t("noneSacked")}</p>
 			) : (
 				<div className="mb-2 overflow-x-auto">
 					<table className="w-full text-sm">
-						<thead className="text-green-200">
+						<thead className="text-muted-foreground">
 							<tr>
 								<th className={headLeft}>{t("col.coach")}</th>
 								<th className={headLeft}>{t("col.club")}</th>
@@ -78,7 +78,7 @@ export function CoachWindow({
 						</thead>
 						<tbody>
 							{sacked.map((m) => (
-								<tr className="border-t border-white/10" key={`s${m.coachId}`}>
+								<tr className="border-border border-t" key={`s${m.coachId}`}>
 									<td className={left}>{coach(m)}</td>
 									<td className={left}>{club(m.clubId, m.clubName)}</td>
 									<td className={left}>
@@ -90,13 +90,13 @@ export function CoachWindow({
 					</table>
 				</div>
 			)}
-			<h3 className="font-semibold text-green-200">{t("hired")}</h3>
+			<h3 className="text-muted-foreground font-semibold">{t("hired")}</h3>
 			{hired.length === 0 ? (
-				<p className="text-green-100">{t("noneHired")}</p>
+				<p className="text-muted-foreground">{t("noneHired")}</p>
 			) : (
 				<div className="overflow-x-auto">
 					<table className="w-full text-sm">
-						<thead className="text-green-200">
+						<thead className="text-muted-foreground">
 							<tr>
 								<th className={headLeft}>{t("col.coach")}</th>
 								<th className={headLeft}>{t("col.club")}</th>
@@ -105,7 +105,7 @@ export function CoachWindow({
 						</thead>
 						<tbody>
 							{hired.map((m) => (
-								<tr className="border-t border-white/10" key={`h${m.coachId}`}>
+								<tr className="border-border border-t" key={`h${m.coachId}`}>
 									<td className={left}>{coach(m)}</td>
 									<td className={left}>{club(m.clubId, m.clubName)}</td>
 									<td className={left}>{source(m)}</td>

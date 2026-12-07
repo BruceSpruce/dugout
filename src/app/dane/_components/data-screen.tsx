@@ -33,14 +33,14 @@ const ACTION: Record<ImportState, "download" | "resume" | "retry" | null> = {
 };
 
 const STATE_CLASS: Record<ImportState, string> = {
-	none: "text-white/70",
-	starting: "text-green-200",
-	running: "text-green-200",
-	interrupted: "text-yellow-300",
-	waiting: "text-yellow-300",
-	failed: "text-red-300",
-	calibrationFailed: "text-red-300",
-	ready: "text-green-400",
+	none: "text-muted-foreground",
+	starting: "text-muted-foreground",
+	running: "text-muted-foreground",
+	interrupted: "text-warning",
+	waiting: "text-warning",
+	failed: "text-danger",
+	calibrationFailed: "text-danger",
+	ready: "text-success",
 };
 
 const isActive = ({ state }: LeagueOverview) =>
@@ -58,12 +58,12 @@ export function DataScreen({ initial }: { initial: DataOverview }) {
 
 	return (
 		<>
-			<section className="flex w-full max-w-3xl flex-col gap-2 text-sm text-green-100">
+			<section className="text-foreground flex w-full max-w-3xl flex-col gap-2 text-sm">
 				<p>{t("data.intro")}</p>
 				<p>
 					{t("data.responsibility")}{" "}
 					<a
-						className="text-green-200 underline hover:text-white"
+						className="text-link hover:text-foreground underline"
 						href={TERMS_URL}
 						rel="noreferrer"
 						target="_blank"
@@ -75,7 +75,7 @@ export function DataScreen({ initial }: { initial: DataOverview }) {
 			<KeySection hasKey={hasKey} quota={quota} />
 			<LeagueSection hasKey={hasKey} leagues={leagues} />
 			{overview.error ? (
-				<p className="w-full max-w-3xl text-red-300" role="alert">
+				<p className="text-danger w-full max-w-3xl" role="alert">
 					{errorText(t, overview.error)}
 				</p>
 			) : null}
@@ -138,7 +138,7 @@ function KeySection({ hasKey, quota }: Pick<DataOverview, "hasKey" | "quota">) {
 	return (
 		<section className="w-full max-w-3xl">
 			<h2 className="mb-2 text-xl font-bold">{t("data.keyTitle")}</h2>
-			<div className="flex flex-col gap-3 rounded-lg bg-white/10 p-4">
+			<div className="border-border bg-surface flex flex-col gap-3 rounded-lg border p-4">
 				<p aria-live="polite" className="text-sm font-semibold">
 					{hasKey ? t("data.keySaved") : t("data.keyNone")}
 				</p>
@@ -147,7 +147,7 @@ function KeySection({ hasKey, quota }: Pick<DataOverview, "hasKey" | "quota">) {
 						<span className="text-sm">{t("data.keyLabel")}</span>
 						<input
 							autoComplete="off"
-							className="rounded bg-[#071a0e] px-2 py-1 text-white ring-1 ring-white/20"
+							className="bg-surface text-foreground ring-border rounded px-2 py-1 ring-1"
 							disabled={busy}
 							onChange={(e) => setApiKey(e.target.value)}
 							type="password"
@@ -155,7 +155,7 @@ function KeySection({ hasKey, quota }: Pick<DataOverview, "hasKey" | "quota">) {
 						/>
 					</label>
 					<button
-						className="rounded bg-green-500 px-3 py-1 font-bold text-[#071a0e] hover:bg-green-400 disabled:opacity-50"
+						className="bg-primary text-primary-foreground hover:bg-primary/80 rounded px-3 py-1 font-bold disabled:opacity-50"
 						disabled={busy || apiKey.trim() === ""}
 						type="submit"
 					>
@@ -163,7 +163,7 @@ function KeySection({ hasKey, quota }: Pick<DataOverview, "hasKey" | "quota">) {
 					</button>
 					{hasKey ? (
 						<button
-							className="rounded bg-white/10 px-3 py-1 hover:bg-red-700 disabled:opacity-50"
+							className="border-border bg-surface hover:bg-danger hover:text-surface rounded border px-3 py-1 disabled:opacity-50"
 							disabled={busy}
 							onClick={remove}
 							type="button"
@@ -174,7 +174,7 @@ function KeySection({ hasKey, quota }: Pick<DataOverview, "hasKey" | "quota">) {
 				</form>
 				<p
 					aria-live="polite"
-					className={`text-sm ${failed ? "text-red-300" : "text-green-200"}`}
+					className={`text-sm ${failed ? "text-danger" : "text-muted-foreground"}`}
 				>
 					{feedback === null
 						? null
@@ -182,13 +182,13 @@ function KeySection({ hasKey, quota }: Pick<DataOverview, "hasKey" | "quota">) {
 							? errorText(t, feedback.error)
 							: t(`data.keyFeedback.${feedback.kind}`)}
 				</p>
-				<p className="text-xs text-white/70">{t("data.keyStorage")}</p>
-				<div className="flex flex-wrap items-center gap-3 border-t border-white/10 pt-3 text-sm">
+				<p className="text-muted-foreground text-xs">{t("data.keyStorage")}</p>
+				<div className="border-border flex flex-wrap items-center gap-3 border-t pt-3 text-sm">
 					<span aria-live="polite">
 						{quota ? <QuotaText quota={quota} /> : t("data.quotaUnknown")}
 					</span>
 					<button
-						className="rounded bg-white/10 px-3 py-1 hover:bg-white/20 disabled:opacity-50"
+						className="border-border bg-surface hover:bg-surface-muted rounded border px-3 py-1 disabled:opacity-50"
 						disabled={checkQuota.isPending || busy || !hasKey}
 						onClick={() => checkQuota.mutate()}
 						type="button"
@@ -196,7 +196,7 @@ function KeySection({ hasKey, quota }: Pick<DataOverview, "hasKey" | "quota">) {
 						{t("data.quotaCheck")}
 					</button>
 					{checkQuota.error ? (
-						<span className="text-red-300" role="alert">
+						<span className="text-danger" role="alert">
 							{errorText(t, checkQuota.error)}
 						</span>
 					) : null}
@@ -245,11 +245,11 @@ function LeagueSection({
 		<section className="w-full max-w-3xl">
 			<h2 className="mb-2 text-xl font-bold">{t("data.leaguesTitle")}</h2>
 			{hasKey ? null : (
-				<p className="mb-2 text-sm text-yellow-300" id={NO_KEY_HINT_ID}>
+				<p className="text-warning mb-2 text-sm" id={NO_KEY_HINT_ID}>
 					{t("data.noKeyHint")}
 				</p>
 			)}
-			<ul className="flex flex-col rounded-lg bg-white/10">
+			<ul className="border-border bg-surface flex flex-col rounded-lg border">
 				{leagues.map((league) => {
 					const action = league.inUse ? null : ACTION[league.state];
 					const key = leagueKeyOf(league.leagueApiId);
@@ -258,7 +258,7 @@ function LeagueSection({
 						: String(league.leagueApiId);
 					return (
 						<li
-							className="flex flex-col gap-1 border-t border-white/10 px-4 py-3 first:border-t-0"
+							className="border-border flex flex-col gap-1 border-t px-4 py-3 first:border-t-0"
 							key={league.leagueApiId}
 						>
 							<div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -276,7 +276,7 @@ function LeagueSection({
 											action: t(`data.action.${action}`),
 											league: name,
 										})}
-										className="rounded bg-green-500 px-3 py-1 text-sm font-bold text-[#071a0e] hover:bg-green-400 disabled:opacity-50"
+										className="bg-primary text-primary-foreground hover:bg-primary/80 rounded px-3 py-1 text-sm font-bold disabled:opacity-50"
 										disabled={blocked}
 										onClick={() =>
 											start.mutate({ leagueApiId: league.leagueApiId })
@@ -290,7 +290,7 @@ function LeagueSection({
 							<LeagueDetails league={league} name={name} />
 							{start.error &&
 							start.variables?.leagueApiId === league.leagueApiId ? (
-								<p className="text-sm text-red-300" role="alert">
+								<p className="text-danger text-sm" role="alert">
 									{errorText(t, start.error)}
 								</p>
 							) : null}
@@ -336,17 +336,17 @@ function LeagueDetails({
 	return (
 		<>
 			{unfinished && filesTotal !== null && filesTotal > 0 ? (
-				<div className="flex items-center gap-2 text-xs text-white/70">
+				<div className="text-muted-foreground flex items-center gap-2 text-xs">
 					<div
 						aria-label={t("progressLabel", { league: name })}
 						aria-valuemax={filesTotal}
 						aria-valuemin={0}
 						aria-valuenow={filesDone}
-						className="h-1.5 flex-1 overflow-hidden rounded bg-black/40"
+						className="bg-surface-muted h-1.5 flex-1 overflow-hidden rounded"
 						role="progressbar"
 					>
 						<div
-							className="h-full bg-green-500"
+							className="bg-success h-full"
 							style={{
 								width: `${Math.min(100, (filesDone / filesTotal) * 100)}%`,
 							}}
@@ -361,7 +361,7 @@ function LeagueDetails({
 				<p className="text-sm">
 					{t(`error.${error ?? "internal"}`)}
 					{detail ? (
-						<span className="block text-xs break-words text-white/60">
+						<span className="text-muted-foreground block text-xs break-words">
 							{detail}
 						</span>
 					) : null}
@@ -372,14 +372,14 @@ function LeagueDetails({
 					{t("error.calibrationFailed")}{" "}
 					{league.hasGenerated ? t("playsGenerated") : t("playsDownloaded")}
 					{detail ? (
-						<span className="block text-xs break-words text-white/60">
+						<span className="text-muted-foreground block text-xs break-words">
 							{t("calibrationReason", { detail })}
 						</span>
 					) : null}
 				</p>
 			) : null}
 			{league.inUse && state !== "ready" ? (
-				<p className="text-sm text-yellow-300">{t("inUse")}</p>
+				<p className="text-warning text-sm">{t("inUse")}</p>
 			) : null}
 		</>
 	);
