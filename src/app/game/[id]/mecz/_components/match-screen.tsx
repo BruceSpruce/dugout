@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Panel } from "~/components/ui/panel";
+import { PitchView, PlayerIcon } from "~/components/ui/pitch-view";
 import { Tabs } from "~/components/ui/tabs";
 import { EXTRA_TIME_END, FULL_TIME } from "~/engine/live-match";
 import { FORMATIONS, type FormationId, type Style } from "~/engine/tactics";
@@ -719,6 +720,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 	}
 
 	const user = view.userSide ? view[view.userSide] : null;
+	const formationPreview = view.formationPreview?.[formation] ?? null;
 	// Substitution lists: "off" by live fitness (two suggestions on top), "on" by the slot's role.
 	const offCandidates = (user?.slots ?? []).flatMap((s) =>
 		s.player
@@ -1108,6 +1110,34 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 								{tm("applyTactic")}
 							</Button>
 						</div>
+						{formationPreview && formation !== user.tactic.formation ? (
+							<div className="flex flex-col gap-1">
+								<span className="text-muted-foreground text-xs">
+									{tm("tacticPreview", { formation })}
+								</span>
+								<PitchView
+									className="mx-auto w-full max-w-xs"
+									formation={formation}
+									renderSlot={(i, role) => {
+										const id = formationPreview[i] ?? null;
+										const p =
+											id === null
+												? null
+												: (user.slots.find((s) => s.player?.playerId === id)
+														?.player ?? null);
+										return (
+											<PlayerIcon
+												label={p ? p.overall : "—"}
+												name={p?.name ?? null}
+												role={tl(`role.${role}`)}
+												size="sm"
+											/>
+										);
+									}}
+									size="sm"
+								/>
+							</div>
+						) : null}
 						<p className="text-muted-foreground text-xs">
 							{tm("changesHint", { minute: view.minute })}
 						</p>

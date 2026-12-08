@@ -594,6 +594,7 @@
 		"formation": "Formacja",
 		"style": "Styl gry",
 		"applyTactic": "Zastosuj taktykę",
+		"tacticPreview": "Podgląd: {formation}",
 		"changesHint": "Zmiany obowiązują od bieżącej minuty serwera ({minute}'); przy działającym zegarze najlepiej najpierw zatrzymać mecz.",
 		"home": "Gospodarze",
 		"away": "Goście",

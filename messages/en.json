@@ -594,6 +594,7 @@
 		"formation": "Formation",
 		"style": "Style",
 		"applyTactic": "Apply tactics",
+		"tacticPreview": "Preview: {formation}",
 		"changesHint": "Changes take effect from the server's current minute ({minute}'); with the clock running it is best to pause the match first.",
 		"home": "Home",
 		"away": "Away",

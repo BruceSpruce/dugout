@@ -7,7 +7,11 @@ import { endMinuteOf, kickoffRatings, playLive } from "~/engine/live-match";
 import { MATCH_MODEL } from "~/engine/match";
 import { freshState, type PlayerState } from "~/engine/player-state";
 import { transitionWorld } from "~/engine/season-transition";
-import { OUT_OF_POSITION_FACTOR } from "~/engine/tactics";
+import {
+	FORMATIONS,
+	type FormationId,
+	OUT_OF_POSITION_FACTOR,
+} from "~/engine/tactics";
 import { CALENDAR, CUP_ROUNDS, WORLD_STEPS } from "~/engine/world-calendar";
 import type { AppErrorData } from "~/server/app-error";
 import { aiProposal, validateAvailability } from "./lineup";
@@ -493,6 +497,88 @@ describe("matchView", () => {
 				(e, i, a) => i === 0 || (a[i - 1]?.minute ?? 0) >= e.minute,
 			),
 		).toBe(true);
+	});
+});
+
+describe("matchView: formationPreview", () => {
+	const formations = Object.keys(FORMATIONS) as FormationId[];
+	const idsOf = (slots: { player: { playerId: number } | null }[]) =>
+		slots.map((s) => s.player?.playerId ?? null);
+
+	// The preview equals the slots the engine sets after the change at the same minute.
+	const expectPreviewMatchesEngine = (row: LiveMatchRow) => {
+		const w = world();
+		const view = matchView(row, w.clubs, []);
+		const mine = view.userSide ? view[view.userSide] : null;
+		expect(mine).not.toBeNull();
+		if (!mine || !view.formationPreview) throw new Error("no user side");
+		expect(view.formationPreview[mine.tactic.formation]).toEqual(
+			idsOf(mine.slots),
+		);
+		for (const f of formations) {
+			if (f === mine.tactic.formation) continue;
+			const r = applyChange(row, {
+				kind: "tactic",
+				formation: f,
+				style: mine.tactic.style,
+			});
+			expect(r.ok).toBe(true);
+			if (!r.ok) continue;
+			const after = matchView({ ...row, changes: r.changes }, w.clubs, []);
+			const side = after.userSide ? after[after.userSide] : null;
+			expect(side?.tactic.formation).toBe(f);
+			expect(view.formationPreview[f]).toEqual(idsOf(side?.slots ?? []));
+		}
+	};
+
+	it("w trwajacym meczu = uklad, jaki ustawia silnik po zmianie formacji", () => {
+		const w = world();
+		for (const minute of [0, 30, 60]) {
+			expectPreviewMatchesEngine(atMinute(started(baseInput(w)), minute));
+		}
+	});
+
+	it("po zmianie formacji i podmianie, takze z pusta pozycja po czerwonej kartce", () => {
+		const w = world();
+		let sawGap = false;
+		for (let seed = 1; seed <= 300 && !sawGap; seed++) {
+			const row = started(baseInput(w, { seed }));
+			const red = playLive(row.setup, row.seed, [], 90).events.find(
+				(e) =>
+					(e.kind === "red" || e.kind === "second-yellow") &&
+					e.side === row.setup.userSide &&
+					e.minute < 80,
+			);
+			if (!red) continue;
+			sawGap = true;
+			const at = atMinute(row, red.minute + 5);
+			expectPreviewMatchesEngine(at);
+			const view = matchView(at, w.clubs, []);
+			const mine = view.userSide ? view[view.userSide] : null;
+			expect(mine?.slots.some((s) => s.player === null)).toBe(true);
+			// Another formation change first, then the preview of the rest.
+			const other = formations.find((f) => f !== mine?.tactic.formation);
+			const r = other
+				? applyChange(at, {
+						kind: "tactic",
+						formation: other,
+						style: "balanced",
+					})
+				: null;
+			if (r?.ok) expectPreviewMatchesEngine({ ...at, changes: r.changes });
+		}
+		expect(sawGap).toBe(true);
+	});
+
+	it("bez strony gracza: null", () => {
+		const w = world();
+		const row = atMinute(started(baseInput(w)), 30);
+		const view = matchView(
+			{ ...row, setup: { ...row.setup, userSide: null } },
+			w.clubs,
+			[],
+		);
+		expect(view.formationPreview).toBeNull();
 	});
 });
 

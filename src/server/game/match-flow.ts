@@ -44,6 +44,8 @@ import type {
 import type { PlayerState, RedCard } from "~/engine/player-state";
 import { createRng } from "~/engine/rng";
 import {
+	bestElevenFor,
+	FORMATIONS,
 	type FormationId,
 	OUT_OF_POSITION_FACTOR,
 	ROLE_POSITION,
@@ -990,6 +992,12 @@ export type MatchView = {
 	status: LiveStatus;
 	finished: boolean;
 	userSide: Side | null;
+	/**
+	 * Per formation, the player ids (null = empty slot) the user's side would have in its slots
+	 * after a formation change, computed as the engine does; the current formation keeps the
+	 * current slots. Null without a user side.
+	 */
+	formationPreview: Record<FormationId, (number | null)[]> | null;
 	/** Goals up to the current minute, without the shootout. */
 	score: { home: number; away: number };
 	/**
@@ -1270,6 +1278,22 @@ export function matchView(
 	const firstLeg = row.setup.knockout?.firstLeg;
 	const shootout = live.outcome?.penalties;
 
+	let formationPreview: MatchView["formationPreview"] = null;
+	if (row.setup.userSide !== null) {
+		const mine = live.sides[row.setup.userSide];
+		const onPitch = mine.slots.flatMap((x) => {
+			const p = x.playerId === null ? undefined : players.get(x.playerId);
+			return p ? [p] : [];
+		});
+		formationPreview = {} as Record<FormationId, (number | null)[]>;
+		for (const f of Object.keys(FORMATIONS) as FormationId[]) {
+			formationPreview[f] =
+				f === mine.tactic.formation
+					? mine.slots.map((x) => x.playerId)
+					: bestElevenFor(onPitch, f).map((x) => x.player?.playerId ?? null);
+		}
+	}
+
 	return {
 		gameId: row.gameId,
 		round: row.round,
@@ -1278,6 +1302,7 @@ export function matchView(
 		status: row.status,
 		finished: live.finished,
 		userSide: row.setup.userSide,
+		formationPreview,
 		score: live.score,
 		endMinute:
 			live.minute < FULL_TIME || (live.finished && live.minute === FULL_TIME)
