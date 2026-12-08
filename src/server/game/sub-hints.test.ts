@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { OUT_OF_POSITION_FACTOR } from "~/engine/tactics";
 import {
 	nextYellowBan,
+	offList,
 	offOptions,
 	offSuggestions,
 	onOptions,
@@ -69,6 +70,43 @@ const cand = (
 	overall: number,
 	fitness?: number,
 ) => ({ playerId, position, overall, fitness });
+
+describe("offList", () => {
+	const slots = [
+		off(3, 80, 6),
+		off(1, 60, 7),
+		off(2, 60, 5),
+		off(4, 10, 3, true),
+	];
+	const player = (list: typeof slots) =>
+		list.map((candidate) => ({ kind: "player", candidate }));
+	it("puts one injured player first in suggestions and all", () => {
+		const r = offList(slots, [9]);
+		const head = { kind: "injured", playerId: 9 };
+		expect(r.suggestions).toEqual([head, ...player(offSuggestions(slots))]);
+		expect(r.all).toEqual([head, ...player(offOptions(slots))]);
+	});
+	it("keeps the order of two injured players", () => {
+		const r = offList(slots, [8, 7]);
+		expect(r.all.slice(0, 2)).toEqual([
+			{ kind: "injured", playerId: 8 },
+			{ kind: "injured", playerId: 7 },
+		]);
+		expect(r.suggestions.slice(0, 2)).toEqual(r.all.slice(0, 2));
+	});
+	it("equals the existing functions without injured players", () => {
+		const r = offList(slots, []);
+		expect(r.suggestions).toEqual(player(offSuggestions(slots)));
+		expect(r.all).toEqual(player(offOptions(slots)));
+	});
+	it("never lists a sent-off player", () => {
+		const r = offList(slots, [9]);
+		const ids = (l: typeof r.all) =>
+			l.flatMap((e) => (e.kind === "player" ? [e.candidate.playerId] : []));
+		expect(ids(r.all)).not.toContain(4);
+		expect(ids(r.suggestions)).not.toContain(4);
+	});
+});
 
 describe("onOptions / slotOptions", () => {
 	it("puts the role's position first, each group by strength descending", () => {

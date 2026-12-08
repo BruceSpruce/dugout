@@ -13,7 +13,7 @@ import { FORMATIONS, type FormationId, type Style } from "~/engine/tactics";
 import { CALENDAR } from "~/engine/world-calendar";
 import { appErrorOf, type ErrorKey, errorText } from "~/i18n/error-text";
 import { cupRoundKey, isStyle, STYLE_IDS } from "~/i18n/labels";
-import { offOptions, offSuggestions, onOptions } from "~/server/game/sub-hints";
+import { offList, onOptions } from "~/server/game/sub-hints";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { LeagueTable } from "../../_components/league-table";
 import { deltaClass, deltaFormat } from "../../_components/points-format";
@@ -733,10 +733,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 				]
 			: [],
 	);
-	const offList = {
-		suggestions: offSuggestions(offCandidates),
-		all: offOptions(offCandidates),
-	};
+	const offEntries = offList(offCandidates, user?.vacancies ?? []);
 	const offLabel = (o: (typeof offCandidates)[number]): string =>
 		joinParts([
 			o.player.name,
@@ -746,6 +743,19 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 			cardMarks(o.player),
 			yellowMark(tm, o.player),
 		]);
+	type OffEntryOf = (typeof offEntries.all)[number];
+	const offValue = (o: OffEntryOf): number =>
+		o.kind === "injured" ? o.playerId : o.candidate.playerId;
+	const offKey = (group: string, o: OffEntryOf): string =>
+		`${group}-${o.kind}-${offValue(o)}`;
+	const offText = (o: OffEntryOf): string =>
+		o.kind === "injured"
+			? `${
+					view.events.find(
+						(e) => e.kind === "injury" && e.playerId === o.playerId,
+					)?.playerName ?? tm("playerFallback")
+				} ${tm("injured")}`
+			: offLabel(o.candidate);
 	const outRole =
 		user?.slots.find((s) => s.player && String(s.player.playerId) === outId)
 			?.role ?? user?.slots.find((s) => s.player === null)?.role;
@@ -994,26 +1004,18 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 									value={outId}
 								>
 									<option value="">—</option>
-									{offList.suggestions.length > 0 ? (
+									{offEntries.suggestions.length > 0 ? (
 										<optgroup label={tm("suggested")}>
-											{offList.suggestions.map((o) => (
-												<option key={o.playerId} value={o.playerId}>
-													{offLabel(o)}
+											{offEntries.suggestions.map((o) => (
+												<option key={offKey("s", o)} value={offValue(o)}>
+													{offText(o)}
 												</option>
 											))}
 										</optgroup>
 									) : null}
-									{offList.all.map((o) => (
-										<option key={o.playerId} value={o.playerId}>
-											{offLabel(o)}
-										</option>
-									))}
-									{user.vacancies.map((playerId) => (
-										<option key={playerId} value={playerId}>
-											{view.events.find(
-												(e) => e.kind === "injury" && e.playerId === playerId,
-											)?.playerName ?? tm("playerFallback")}{" "}
-											{tm("injured")}
+									{offEntries.all.map((o) => (
+										<option key={offKey("a", o)} value={offValue(o)}>
+											{offText(o)}
 										</option>
 									))}
 								</select>

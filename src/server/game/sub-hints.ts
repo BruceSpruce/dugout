@@ -48,6 +48,33 @@ export function offSuggestions<T extends OffCandidate>(slots: T[]): T[] {
 	return [lowRating, lowFitness].filter((s): s is T => s !== undefined);
 }
 
+/** One line of the "off" list: an injured player of the user's club (already off the pitch) or a player on it. */
+export type OffEntry<T extends OffCandidate> =
+	| { kind: "injured"; playerId: number }
+	| { kind: "player"; candidate: T };
+
+/**
+ * The "off" list with the injured (vacancies) first, in the order given, in both the suggestions
+ * and the full list; the players on the pitch follow as offSuggestions / offOptions order them.
+ */
+export function offList<T extends OffCandidate>(
+	slots: T[],
+	injured: number[],
+): { suggestions: OffEntry<T>[]; all: OffEntry<T>[] } {
+	const head = injured.map(
+		(playerId): OffEntry<T> => ({
+			kind: "injured",
+			playerId,
+		}),
+	);
+	const players = (list: T[]): OffEntry<T>[] =>
+		list.map((candidate) => ({ kind: "player", candidate }));
+	return {
+		suggestions: [...head, ...players(offSuggestions(slots))],
+		all: [...head, ...players(offOptions(slots))],
+	};
+}
+
 /** A candidate for a slot (bench player or squad member). */
 export type SlotCandidate = {
 	playerId: number;
