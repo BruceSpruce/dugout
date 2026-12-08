@@ -86,7 +86,7 @@ export function PlayerIcon({
 				{label}
 			</div>
 			<div
-				className={`text-pitch-foreground w-full truncate text-center leading-tight font-medium ${CAPTION[size]} ${muted ? "text-danger" : ""}`}
+				className={`w-full truncate text-center leading-tight font-medium ${CAPTION[size]} ${muted ? "text-danger" : "text-pitch-foreground"}`}
 				title={name ?? undefined}
 			>
 				{role ? (

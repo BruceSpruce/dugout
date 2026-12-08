@@ -440,7 +440,7 @@ export function LineupEditor({
 						? ROLE_POSITION[role] !== p.position || !p.status.available
 						: false;
 					return (
-						<div className="focus-within:ring-ring relative flex max-w-full min-w-0 justify-center rounded-md focus-within:ring-2">
+						<div className="focus-within:ring-pitch-foreground relative flex max-w-full min-w-0 justify-center rounded-md focus-within:ring-2">
 							<PlayerIcon
 								label={p ? p.overall : "—"}
 								muted={off}
