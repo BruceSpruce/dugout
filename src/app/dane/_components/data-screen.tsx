@@ -2,7 +2,8 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import { type FormEvent, useEffect, useState } from "react";
-
+import { Button } from "~/components/ui/button";
+import { Panel } from "~/components/ui/panel";
 import { appErrorOf, errorText } from "~/i18n/error-text";
 import { leagueKeyOf } from "~/i18n/labels";
 import type { AppErrorData } from "~/server/app-error";
@@ -138,7 +139,7 @@ function KeySection({ hasKey, quota }: Pick<DataOverview, "hasKey" | "quota">) {
 	return (
 		<section className="w-full max-w-3xl">
 			<h2 className="mb-2 text-xl font-bold">{t("data.keyTitle")}</h2>
-			<div className="border-border bg-surface flex flex-col gap-3 rounded-lg border p-4">
+			<Panel bodyClassName="flex flex-col gap-3" padding="lg">
 				<p aria-live="polite" className="text-sm font-semibold">
 					{hasKey ? t("data.keySaved") : t("data.keyNone")}
 				</p>
@@ -154,22 +155,23 @@ function KeySection({ hasKey, quota }: Pick<DataOverview, "hasKey" | "quota">) {
 							value={apiKey}
 						/>
 					</label>
-					<button
-						className="bg-primary text-primary-foreground hover:bg-primary/80 rounded px-3 py-1 font-bold disabled:opacity-50"
+					<Button
 						disabled={busy || apiKey.trim() === ""}
+						size="sm"
 						type="submit"
 					>
 						{t("data.keySave")}
-					</button>
+					</Button>
 					{hasKey ? (
-						<button
-							className="border-border bg-surface hover:bg-danger hover:text-surface rounded border px-3 py-1 disabled:opacity-50"
+						<Button
 							disabled={busy}
 							onClick={remove}
+							size="sm"
 							type="button"
+							variant="danger"
 						>
 							{t("data.keyRemove")}
-						</button>
+						</Button>
 					) : null}
 				</form>
 				<p
@@ -187,21 +189,22 @@ function KeySection({ hasKey, quota }: Pick<DataOverview, "hasKey" | "quota">) {
 					<span aria-live="polite">
 						{quota ? <QuotaText quota={quota} /> : t("data.quotaUnknown")}
 					</span>
-					<button
-						className="border-border bg-surface hover:bg-surface-muted rounded border px-3 py-1 disabled:opacity-50"
+					<Button
 						disabled={checkQuota.isPending || busy || !hasKey}
 						onClick={() => checkQuota.mutate()}
+						size="sm"
 						type="button"
+						variant="secondary"
 					>
 						{t("data.quotaCheck")}
-					</button>
+					</Button>
 					{checkQuota.error ? (
 						<span className="text-danger" role="alert">
 							{errorText(t, checkQuota.error)}
 						</span>
 					) : null}
 				</div>
-			</div>
+			</Panel>
 		</section>
 	);
 }
@@ -270,21 +273,21 @@ function LeagueSection({
 									<StateText league={league} />
 								</span>
 								{action ? (
-									<button
+									<Button
 										aria-describedby={hasKey ? undefined : NO_KEY_HINT_ID}
 										aria-label={t("data.actionLabel", {
 											action: t(`data.action.${action}`),
 											league: name,
 										})}
-										className="bg-primary text-primary-foreground hover:bg-primary/80 rounded px-3 py-1 text-sm font-bold disabled:opacity-50"
 										disabled={blocked}
 										onClick={() =>
 											start.mutate({ leagueApiId: league.leagueApiId })
 										}
+										size="sm"
 										type="button"
 									>
 										{t(`data.action.${action}`)}
-									</button>
+									</Button>
 								) : null}
 							</div>
 							<LeagueDetails league={league} name={name} />

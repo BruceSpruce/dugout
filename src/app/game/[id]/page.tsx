@@ -31,6 +31,8 @@ export default async function GamePage({
 
 	await api.match.settle({ gameId });
 
+	/** Before the read: the data is at least this fresh (a replayed payload keeps its old value). */
+	const renderedAt = Date.now();
 	let screen: Awaited<ReturnType<typeof api.game.roundScreen>>;
 	/** The league shown after the fallback: undefined = the user's league. */
 	let shown = competitionSeasonId;
@@ -69,6 +71,7 @@ export default async function GamePage({
 			gameId={gameId}
 			initialData={screen}
 			live={live}
+			renderedAt={renderedAt}
 			seasonData={finished}
 		/>
 	);

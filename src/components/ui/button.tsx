@@ -1,6 +1,11 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { ComponentProps } from "react";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost";
+export type ButtonVariant =
+	| "primary"
+	| "secondary"
+	| "ghost"
+	| "danger"
+	| "destructive";
 export type ButtonSize = "sm" | "md";
 
 const BASE =
@@ -11,6 +16,11 @@ const VARIANT: Record<ButtonVariant, string> = {
 	secondary:
 		"border border-border bg-surface text-foreground hover:bg-surface-muted",
 	ghost: "text-foreground hover:bg-surface-muted",
+	/** Outlined, turns red on hover (delete / remove). */
+	danger:
+		"border border-border bg-surface text-foreground hover:bg-danger hover:text-surface",
+	/** Solid red (confirming a delete). */
+	destructive: "bg-danger text-surface hover:bg-danger/80",
 };
 
 const SIZE: Record<ButtonSize, string> = {
@@ -26,7 +36,7 @@ export function buttonClass(
 	return `${BASE} ${VARIANT[variant]} ${SIZE[size]}`;
 }
 
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+type ButtonProps = ComponentProps<"button"> & {
 	variant?: ButtonVariant;
 	size?: ButtonSize;
 };

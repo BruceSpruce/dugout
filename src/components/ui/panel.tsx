@@ -5,13 +5,25 @@ type PanelProps = {
 	title?: ReactNode;
 	/** Body scrolls inside the panel (the panel must get a bounded height from its parent). */
 	scroll?: boolean;
+	/** Padding step; default `md` (p-3). */
+	padding?: "sm" | "md" | "lg" | "xl";
+	/** Extra classes of the body wrapper, e.g. `flex flex-wrap gap-4` for a panel laying out its own children. */
+	bodyClassName?: string;
 	className?: string;
 	children: ReactNode;
 };
 
-export function Panel({ title, scroll, className, children }: PanelProps) {
-	const base =
-		"flex flex-col rounded-lg border border-border bg-surface p-3 text-foreground";
+const PADDING = { sm: "p-2", md: "p-3", lg: "p-4", xl: "p-6" } as const;
+
+export function Panel({
+	title,
+	scroll,
+	padding = "md",
+	bodyClassName,
+	className,
+	children,
+}: PanelProps) {
+	const base = `flex flex-col rounded-lg border border-border bg-surface ${PADDING[padding]} text-foreground`;
 	return (
 		<section className={className ? `${base} ${className}` : base}>
 			{title ? (
@@ -19,7 +31,13 @@ export function Panel({ title, scroll, className, children }: PanelProps) {
 					{title}
 				</h2>
 			) : null}
-			<div className={scroll ? "min-h-0 overflow-y-auto" : undefined}>
+			<div
+				className={
+					[scroll ? "min-h-0 overflow-y-auto" : "", bodyClassName ?? ""]
+						.filter(Boolean)
+						.join(" ") || undefined
+				}
+			>
 				{children}
 			</div>
 		</section>

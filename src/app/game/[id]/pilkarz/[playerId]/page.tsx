@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getFormatter, getLocale, getTranslations } from "next-intl/server";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
+import { Panel } from "~/components/ui/panel";
 import { cupRoundKey, leagueKeyOf } from "~/i18n/labels";
 import { flagEmoji, nationalityLabel } from "~/i18n/nationality";
 import { api } from "~/trpc/server";
@@ -91,10 +92,10 @@ export default async function PlayerDashboardPage({
 		</Link>
 	);
 	const tile = (label: string, value: React.ReactNode) => (
-		<div className="border-border bg-surface rounded-lg border p-3">
+		<Panel>
 			<div className="text-muted-foreground text-xs">{label}</div>
 			<div className="text-xl font-bold tabular-nums">{value}</div>
-		</div>
+		</Panel>
 	);
 	const empty = (text: string) => <p className="text-foreground">{text}</p>;
 	const ratingBox = (tenths: number | null) =>
@@ -243,10 +244,7 @@ export default async function PlayerDashboardPage({
 				<h2 className="mb-2 text-xl font-bold">{t("attributes.title")}</h2>
 				<div className="grid gap-4 sm:grid-cols-2">
 					{ATTRIBUTE_GROUPS.map((group) => (
-						<div
-							className="border-border bg-surface rounded-lg border p-3"
-							key={group.id}
-						>
+						<Panel key={group.id}>
 							<h3 className="text-muted-foreground mb-1 text-sm font-bold">
 								{ta(`group.${group.id}`)}
 							</h3>
@@ -277,7 +275,7 @@ export default async function PlayerDashboardPage({
 									);
 								})}
 							</ul>
-						</div>
+						</Panel>
 					))}
 				</div>
 			</section>

@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { buttonClass } from "~/components/ui/button";
+import { Button } from "~/components/ui/button";
+import { Panel } from "~/components/ui/panel";
 import { Tabs } from "~/components/ui/tabs";
 import { EXTRA_TIME_END, FULL_TIME } from "~/engine/live-match";
 import { FORMATIONS, type FormationId, type Style } from "~/engine/tactics";
@@ -74,8 +75,6 @@ const joinParts = (parts: (string | false | null | undefined)[]): string =>
 
 const selectClass =
 	"rounded border border-border bg-surface px-2 py-1 text-sm text-foreground disabled:opacity-50";
-const btn = buttonClass("secondary", "sm");
-const btnActive = buttonClass("primary", "sm");
 
 function EventIcon({
 	kind,
@@ -235,7 +234,7 @@ function RatingBox({
 	);
 }
 
-/** Short statistics line of a player under his name. */
+/** Short statistics line of a player (one line, next to his name). */
 function PlayerLine({
 	stats,
 }: {
@@ -274,7 +273,7 @@ function Pitch({
 	const t = useTranslations("match");
 	const tl = useTranslations("labels");
 	return (
-		<div className="border-border bg-surface min-w-0 rounded-lg border p-2">
+		<Panel className="min-w-0" padding="sm">
 			<h3 className="mb-1 text-sm font-bold">
 				{title ? `${title}: ` : null}
 				{side.name}{" "}
@@ -342,7 +341,7 @@ function Pitch({
 					</li>
 				))}
 			</ul>
-		</div>
+		</Panel>
 	);
 }
 
@@ -458,7 +457,10 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 
 	const view = query.data ?? null;
 	// Start screen only: the fixtures of the step (the user's league, or the cup round).
-	const day = api.game.roundScreen.useQuery({ gameId }, { enabled: !view });
+	const day = api.game.roundScreen.useQuery(
+		{ gameId },
+		{ enabled: query.isSuccess && !view },
+	);
 	const [playing, setPlaying] = useState(false);
 	const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
 	/** Injury that stopped the clock (translated at render, so it follows the language). */
@@ -672,22 +674,30 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 						awayId: f.awayClubId,
 					}));
 		return (
-			<section className="border-border bg-surface mx-auto flex w-full max-w-4xl flex-col items-start gap-3 rounded-lg border p-6 lg:max-h-full lg:overflow-y-auto">
+			<Panel
+				bodyClassName="flex flex-col items-start gap-3"
+				className="mx-auto w-full max-w-4xl lg:max-h-full lg:overflow-y-auto"
+				padding="xl"
+			>
 				<h1 className="text-2xl font-extrabold">{tm("title")}</h1>
 				<p>{tm("noMatch")}</p>
-				<button
-					className={btnActive}
+				<Button
 					disabled={start.isPending}
 					onClick={() => void onStart()}
+					size="sm"
 					type="button"
 				>
 					{tm("startMatch")}
-				</button>
-				<MatchesOfTheDay
-					clubId={day.data?.clubId}
-					loading={day.isLoading}
-					rows={dayRows}
-				/>
+				</Button>
+				{day.error ? (
+					<p className="text-danger">{errorText(t, day.error)}</p>
+				) : (
+					<MatchesOfTheDay
+						clubId={day.data?.clubId}
+						loading={day.isLoading}
+						rows={dayRows}
+					/>
+				)}
 				{errorMessage ? (
 					<p className="text-danger">
 						{errorMessage}
@@ -704,7 +714,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 						) : null}
 					</p>
 				) : null}
-			</section>
+			</Panel>
 		);
 	}
 
@@ -760,7 +770,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 	const best = bestRating([...ratingsOf(view.home), ...ratingsOf(view.away)]);
 
 	const others = (
-		<div className="border-border bg-surface rounded-lg border p-3">
+		<Panel>
 			<ul className="flex flex-col">
 				{view.others.map((m) => (
 					<li
@@ -785,12 +795,12 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 					</li>
 				))}
 			</ul>
-		</div>
+		</Panel>
 	);
 	return (
 		<div className="flex w-full flex-col gap-3 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-4 lg:grid-rows-1 lg:gap-3">
 			<div className="flex flex-col gap-3 lg:col-span-1 lg:min-h-0">
-				<section className="border-border bg-surface rounded-lg border p-4">
+				<Panel padding="lg">
 					<div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 text-center">
 						<div className="text-xl font-bold">{view.home.name}</div>
 						<div>
@@ -840,43 +850,44 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 					) : null}
 					<div className="mt-4 flex flex-wrap items-center justify-center gap-2">
 						{ended ? (
-							<button
-								className={btnActive}
+							<Button
 								disabled={finish.isPending}
 								onClick={() => void onFinish()}
+								size="sm"
 								type="button"
 							>
 								{view.playoff ? tm("finishStage") : tm("finishRound")}
-							</button>
+							</Button>
 						) : (
 							<>
-								<button
-									className={playing ? btn : btnActive}
+								<Button
 									disabled={start.isPending || confirmExit}
 									onClick={() => {
 										setNotice(null);
 										setPlaying((p) => !p);
 									}}
+									size="sm"
 									type="button"
+									variant={playing ? "secondary" : "primary"}
 								>
 									{playing
 										? tm("pause")
 										: view.minute === 0
 											? tm("kickOff")
 											: tm("resume")}
-								</button>
+								</Button>
 								{SPEEDS.map((s) => (
-									<button
-										className={speed === s ? btnActive : btn}
+									<Button
 										key={s}
 										onClick={() => setSpeed(s)}
+										size="sm"
 										type="button"
+										variant={speed === s ? "primary" : "secondary"}
 									>
 										×{s}
-									</button>
+									</Button>
 								))}
-								<button
-									className={btn}
+								<Button
 									disabled={advance.isPending || confirmExit}
 									onClick={() => {
 										setPlaying(false);
@@ -885,43 +896,47 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 										if (view.finished) setRevealed(shootout.total);
 										else void run(EXTRA_TIME_END, true);
 									}}
+									size="sm"
 									type="button"
+									variant="secondary"
 								>
 									{tm("toEnd")}
-								</button>
+								</Button>
 								{confirmExit ? (
 									<span className="text-warning flex flex-wrap items-center gap-2 text-sm">
 										{tm("exitConfirm")}
-										<button
-											className={btnActive}
+										<Button
 											disabled={exitStarted}
 											onClick={() => void onExit()}
+											size="sm"
 											type="button"
 										>
 											{tm("confirm")}
-										</button>
-										<button
-											className={btn}
+										</Button>
+										<Button
 											disabled={exitStarted}
 											onClick={() => setConfirmExit(false)}
+											size="sm"
 											type="button"
+											variant="secondary"
 										>
 											{tm("cancel")}
-										</button>
+										</Button>
 									</span>
 								) : (
-									<button
-										className={btn}
+									<Button
 										disabled={busy}
 										onClick={() => {
 											setPlaying(false);
 											setNotice(null);
 											setConfirmExit(true);
 										}}
+										size="sm"
 										type="button"
+										variant="secondary"
 									>
 										{tm("exit")}
-									</button>
+									</Button>
 								)}
 							</>
 						)}
@@ -937,8 +952,8 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 					{errorMessage ? (
 						<p className="text-danger mt-3 text-center">{errorMessage}</p>
 					) : null}
-				</section>
-				<section className="border-border bg-surface min-h-0 rounded-lg border p-3 lg:flex-1 lg:overflow-y-auto">
+				</Panel>
+				<Panel className="min-h-0 lg:flex-1 lg:overflow-y-auto">
 					{events.length === 0 ? (
 						<p className="text-muted-foreground">{tm("noEvents")}</p>
 					) : (
@@ -965,7 +980,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 							))}
 						</ul>
 					)}
-				</section>
+				</Panel>
 			</div>
 			<div className="flex flex-col gap-3 lg:col-span-2 lg:min-h-0 lg:overflow-y-auto">
 				{user && !view.finished ? (
@@ -1025,8 +1040,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 									))}
 								</select>
 							</label>
-							<button
-								className={btnActive}
+							<Button
 								disabled={
 									busy || outId === "" || inId === "" || user.subsLeft <= 0
 								}
@@ -1037,10 +1051,11 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 										in: Number(inId),
 									})
 								}
+								size="sm"
 								type="button"
 							>
 								{tm("substitute")}
-							</button>
+							</Button>
 							<span className="text-muted-foreground text-sm">
 								{tm("subsLeft", { n: user.subsLeft })}
 							</span>
@@ -1079,16 +1094,17 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 									))}
 								</select>
 							</label>
-							<button
-								className={btn}
+							<Button
 								disabled={busy}
 								onClick={() =>
 									void onChange({ kind: "tactic", formation, style })
 								}
+								size="sm"
 								type="button"
+								variant="secondary"
 							>
 								{tm("applyTactic")}
-							</button>
+							</Button>
 						</div>
 						<p className="text-muted-foreground text-xs">
 							{tm("changesHint", { minute: view.minute })}
@@ -1118,27 +1134,27 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 						id: "table",
 						label: tm("tab.table"),
 						content: (
-							<div className="border-border bg-surface rounded-lg border p-3">
+							<Panel>
 								<LeagueTable
 									rows={view.table}
 									userClubId={user?.clubId ?? 0}
 									variant="live"
 									zones={view.zones}
 								/>
-							</div>
+							</Panel>
 						),
 					},
 					{
 						id: "stats",
 						label: tm("tab.stats"),
 						content: (
-							<div className="border-border bg-surface rounded-lg border p-3">
+							<Panel>
 								<div className="mb-3 grid grid-cols-2 text-sm font-bold">
 									<span>{view.home.name}</span>
 									<span className="text-right">{view.away.name}</span>
 								</div>
 								<StatsTable away={view.away.stats} home={view.home.stats} />
-							</div>
+							</Panel>
 						),
 					},
 				]}

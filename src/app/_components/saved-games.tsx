@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-
+import { Button } from "~/components/ui/button";
 import { errorText } from "~/i18n/error-text";
 import { cupRoundKey, leagueKeyOf } from "~/i18n/labels";
 import type { CareerStage } from "~/server/game/world";
@@ -68,34 +68,37 @@ export function SavedGames({ games }: { games: SavedGame[] }) {
 						{confirming === g.gameId ? (
 							<div className="bg-danger/10 flex items-center gap-2 rounded-lg px-3">
 								<span className="text-sm">{t("home.deleteConfirm")}</span>
-								<button
-									className="bg-danger text-surface hover:bg-danger/80 rounded px-2 py-1 text-sm font-semibold disabled:opacity-50"
+								<Button
 									disabled={remove.isPending}
 									onClick={() => remove.mutate({ gameId: g.gameId })}
+									size="sm"
 									type="button"
+									variant="destructive"
 								>
 									{t("home.deleteYes")}
-								</button>
-								<button
-									className="border-border bg-surface hover:bg-surface-muted rounded border px-2 py-1 text-sm"
+								</Button>
+								<Button
 									disabled={remove.isPending}
 									onClick={() => setConfirming(null)}
+									size="sm"
 									type="button"
+									variant="secondary"
 								>
 									{t("home.deleteNo")}
-								</button>
+								</Button>
 							</div>
 						) : (
-							<button
-								className="border-border bg-surface hover:bg-danger hover:text-surface rounded-lg border px-3 text-sm"
+							<Button
 								onClick={() => {
 									remove.reset();
 									setConfirming(g.gameId);
 								}}
+								size="sm"
 								type="button"
+								variant="danger"
 							>
 								{t("home.deleteGame")}
-							</button>
+							</Button>
 						)}
 					</li>
 				))}

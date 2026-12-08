@@ -37,6 +37,7 @@ function OnceButton({
 	useEffect(() => {
 		sending.current = false;
 		setSent(false);
+		setError(null);
 	}, [resetKey]);
 
 	const onClick = async () => {

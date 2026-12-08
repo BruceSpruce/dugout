@@ -4,7 +4,7 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-
+import { Panel } from "~/components/ui/panel";
 import { leagueKeyOf } from "~/i18n/labels";
 import type {
 	SeasonOverview as Overview,
@@ -76,10 +76,7 @@ export function SeasonOverview({
 					</p>
 				) : null}
 				{overview.leagues.map((l) => (
-					<div
-						className="border-border bg-surface rounded-lg border p-3 text-sm"
-						key={l.leagueApiId}
-					>
+					<Panel className="text-sm" key={l.leagueApiId}>
 						<h3 className="mb-1 text-base font-bold">
 							{leagueName(l.leagueApiId)}
 						</h3>
@@ -106,7 +103,7 @@ export function SeasonOverview({
 								),
 							)}
 						</dl>
-					</div>
+					</Panel>
 				))}
 			</section>
 			{playoffs.length > 0 ? (

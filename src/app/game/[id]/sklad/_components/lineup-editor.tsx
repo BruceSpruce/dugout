@@ -2,7 +2,8 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import { useMemo, useRef, useState } from "react";
-
+import { Button } from "~/components/ui/button";
+import { Panel } from "~/components/ui/panel";
 import type {
 	AttributeId,
 	PlayerAttributes,
@@ -373,7 +374,7 @@ export function LineupEditor({
 
 	return (
 		<div className="flex w-full max-w-4xl flex-col gap-6">
-			<section className="border-border bg-surface flex flex-wrap items-end gap-4 rounded-lg border p-4">
+			<Panel bodyClassName="flex flex-wrap items-end gap-4" padding="lg">
 				<label className="text-muted-foreground flex flex-col gap-1 text-sm">
 					{tLineup("formation")}
 					<select
@@ -413,14 +414,15 @@ export function LineupEditor({
 						))}
 					</select>
 				</label>
-				<button
-					className="border-border bg-surface hover:bg-surface-muted rounded border px-3 py-1.5 text-sm font-semibold disabled:opacity-50"
+				<Button
 					disabled={busy}
 					onClick={() => void aiProposal()}
+					size="sm"
 					type="button"
+					variant="secondary"
 				>
 					{tLineup("aiProposal")}
-				</button>
+				</Button>
 				<div className="ml-auto text-right text-sm">
 					<div className="text-muted-foreground">{tLineup("ratings")}</div>
 					<div className="text-xl font-bold tabular-nums">
@@ -438,7 +440,7 @@ export function LineupEditor({
 						</span>
 					</div>
 				</div>
-			</section>
+			</Panel>
 
 			<section className="bg-surface-muted ring-border flex flex-col gap-3 rounded-lg p-3 ring-1">
 				{pitchRows(formation).map((row) => (
@@ -480,7 +482,7 @@ export function LineupEditor({
 				))}
 			</section>
 
-			<section className="border-border bg-surface rounded-lg border p-4">
+			<Panel padding="lg">
 				<h2 className="mb-2 text-lg font-bold">{tLineup("bench")}</h2>
 				<div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
 					{bench.map((id, i) => (
@@ -502,17 +504,17 @@ export function LineupEditor({
 						</select>
 					))}
 				</div>
-			</section>
+			</Panel>
 
 			<section className="flex flex-wrap items-center gap-3">
-				<button
-					className="bg-primary text-primary-foreground hover:bg-primary/80 rounded px-5 py-2 font-bold disabled:opacity-50"
+				<Button
+					className="px-5"
 					disabled={save.isPending || busy}
 					onClick={submit}
 					type="button"
 				>
 					{tLineup("save")}
-				</button>
+				</Button>
 				{save.isSuccess ? (
 					<span className="text-muted-foreground">{tLineup("saved")}</span>
 				) : null}

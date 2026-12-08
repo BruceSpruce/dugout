@@ -4,7 +4,7 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-
+import { Panel } from "~/components/ui/panel";
 import type { CupMatchView } from "~/server/game/round-screen";
 import type { SummaryCup } from "~/server/game/season-summary";
 
@@ -92,7 +92,7 @@ export function CupMatches({
 	return (
 		<section className="w-full max-w-3xl">
 			<h2 className="mb-2 text-xl font-bold">{tc("title")}</h2>
-			<div className="border-border bg-surface rounded-lg border p-3 text-sm">
+			<Panel className="text-sm">
 				<h3 className="text-muted-foreground mb-1">{title}</h3>
 				<ul>
 					{matches.map((m) => (
@@ -104,7 +104,7 @@ export function CupMatches({
 						/>
 					))}
 				</ul>
-			</div>
+			</Panel>
 		</section>
 	);
 }

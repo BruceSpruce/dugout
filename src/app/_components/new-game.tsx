@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-
+import { Button } from "~/components/ui/button";
+import { Panel } from "~/components/ui/panel";
 import { appErrorOf, type ErrorTranslator, errorText } from "~/i18n/error-text";
 import { leagueKeyOf } from "~/i18n/labels";
 import { api } from "~/trpc/react";
@@ -54,7 +55,7 @@ export function NewGame() {
 				<p className="text-danger">{careerErrorText(t, world.error)}</p>
 			) : null}
 			{world.data ? (
-				<div className="border-border bg-surface flex flex-col gap-4 rounded-lg border p-4">
+				<Panel bodyClassName="flex flex-col gap-4" padding="lg">
 					<label className="flex flex-col gap-1 sm:max-w-sm">
 						<span className="text-sm font-semibold">
 							{t("career.coachName")}
@@ -72,23 +73,18 @@ export function NewGame() {
 						/>
 					</label>
 					<div className="flex flex-wrap items-center gap-3">
-						<button
-							className="bg-primary text-primary-foreground hover:bg-primary/80 rounded px-4 py-2 font-bold disabled:opacity-50"
-							disabled={busy}
-							onClick={() => start()}
-							type="button"
-						>
+						<Button disabled={busy} onClick={() => start()} type="button">
 							{t("career.randomClub")}
-						</button>
-						<button
+						</Button>
+						<Button
 							aria-expanded={picking}
-							className="border-border bg-surface hover:bg-surface-muted rounded border px-4 py-2 font-semibold disabled:opacity-50"
 							disabled={busy}
 							onClick={() => setPicking((p) => !p)}
 							type="button"
+							variant="secondary"
 						>
 							{picking ? "▾" : "▸"} {t("career.chooseClub")}
-						</button>
+						</Button>
 					</div>
 					{picking ? (
 						<div className="flex flex-col gap-3">
@@ -139,7 +135,7 @@ export function NewGame() {
 					{create.error ? (
 						<p className="text-danger">{careerErrorText(t, create.error)}</p>
 					) : null}
-				</div>
+				</Panel>
 			) : null}
 		</section>
 	);

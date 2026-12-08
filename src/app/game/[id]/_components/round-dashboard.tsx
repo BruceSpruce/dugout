@@ -7,10 +7,11 @@
 
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
 import { buttonClass } from "~/components/ui/button";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
+import { Panel } from "~/components/ui/panel";
 import { type TabItem, Tabs } from "~/components/ui/tabs";
 import { CALENDAR } from "~/engine/world-calendar";
 import { errorText } from "~/i18n/error-text";
@@ -32,7 +33,6 @@ type RoundScreenData = RouterOutputs["game"]["roundScreen"];
 type SeasonData = RouterOutputs["game"]["season"];
 type DevelopmentData = RouterOutputs["game"]["development"];
 
-const section = "border-border bg-surface rounded-lg border p-3";
 const heading = "mb-2 text-lg font-bold";
 
 export function RoundDashboard({
@@ -42,6 +42,7 @@ export function RoundDashboard({
 	seasonData,
 	developmentData,
 	live,
+	renderedAt,
 }: {
 	gameId: number;
 	/** The league shown, as the server resolved it (undefined = the user's league). */
@@ -52,6 +53,8 @@ export function RoundDashboard({
 	developmentData: DevelopmentData | null;
 	/** A match in progress: the match link says "back to the match". */
 	live: boolean;
+	/** Server time just before `initialData` was read; a back/forward replay keeps the old value. */
+	renderedAt: number;
 }) {
 	const t = useTranslations("round");
 	const tc = useTranslations("common");
@@ -62,28 +65,26 @@ export function RoundDashboard({
 	const utils = api.useUtils();
 
 	const input = { gameId, competitionSeasonId };
-	// When the server props arrive (a navigation): the time, so an older cached entry of the same
-	// key (another league tab seen before) is never painted over them.
-	const [received, setReceived] = useState(() => ({
-		data: initialData,
-		at: Date.now(),
-	}));
-	if (received.data !== initialData) {
-		setReceived({ data: initialData, at: Date.now() });
-	}
+	// The newer of the server render and the cache wins: a fresh render (navigation) is painted over
+	// an older cached entry of the same key (another league tab seen before), while a payload that
+	// back/forward replays from the router cache never overwrites data a client action refetched.
+	// Only this app's own actions change the state, so no refetch on window focus.
 	const query = api.game.roundScreen.useQuery(input, {
 		initialData,
-		initialDataUpdatedAt: received.at,
+		initialDataUpdatedAt: renderedAt,
+		refetchOnWindowFocus: false,
 	});
-	// The server render is the freshest source: write it into the cache.
+	const serverIsNewer = renderedAt > query.dataUpdatedAt;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: only new server props write the cache.
 	useEffect(() => {
-		utils.game.roundScreen.setData(
-			{ gameId, competitionSeasonId },
-			initialData,
-		);
+		if (serverIsNewer) {
+			utils.game.roundScreen.setData(
+				{ gameId, competitionSeasonId },
+				initialData,
+			);
+		}
 	}, [initialData]);
-	const screen = query.dataUpdatedAt >= received.at ? query.data : initialData;
+	const screen = serverIsNewer ? initialData : query.data;
 
 	const atSeasonEnd = screen.step >= CALENDAR.SEASON_END_POSITION;
 	// Server data seeds only the season it was rendered for.
@@ -359,7 +360,7 @@ export function RoundDashboard({
 						) : null}
 					</>
 				) : (
-					<section className={section}>
+					<Panel>
 						{aiNotice ? <div className="mb-2">{aiNotice}</div> : null}
 						<h2 className={heading}>
 							{cupRound !== null
@@ -404,7 +405,7 @@ export function RoundDashboard({
 						) : (
 							<p>{t("seasonFinished")}</p>
 						)}
-					</section>
+					</Panel>
 				)}
 
 				{cup && cupRound !== null ? (

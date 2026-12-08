@@ -2,7 +2,7 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import { useEffect, useId, useRef } from "react";
-
+import { Button } from "~/components/ui/button";
 import type { AttributeId, Position } from "~/engine/attributes";
 import { ATTRIBUTE_GROUPS } from "../../_components/attribute-groups";
 
@@ -80,14 +80,15 @@ export function PlayerAttributesPanel({
 							{tl(`position.${position}`)}
 						</div>
 					</div>
-					<button
-						className="border-border bg-surface hover:bg-surface-muted rounded border px-3 py-1 text-sm font-semibold"
+					<Button
 						onClick={onClose}
 						ref={closeRef}
+						size="sm"
 						type="button"
+						variant="secondary"
 					>
 						{t("close")}
-					</button>
+					</Button>
 				</div>
 				<div className="flex flex-col gap-4">
 					{ATTRIBUTE_GROUPS.map((group) => (

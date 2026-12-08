@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
+import { Panel } from "~/components/ui/panel";
 import type { GoalId } from "~/engine/board-goal";
 import type { ClubMove } from "~/engine/season-transition";
 import { leagueKeyOf } from "~/i18n/labels";
@@ -88,11 +89,11 @@ export default async function CoachDashboardPage({
 	const moveName = (move: ClubMove["kind"] | null) => tm(move ?? "stayed");
 
 	const tile = (label: string, value: React.ReactNode, hint?: string) => (
-		<div className="border-border bg-surface rounded-lg border p-3">
+		<Panel>
 			<div className="text-muted-foreground text-xs">{label}</div>
 			<div className="text-xl font-bold tabular-nums">{value}</div>
 			{hint ? <div className="text-foreground text-xs">{hint}</div> : null}
-		</div>
+		</Panel>
 	);
 	const empty = (text: string) => <p className="text-foreground">{text}</p>;
 	const record = (label: string, value: React.ReactNode) => (

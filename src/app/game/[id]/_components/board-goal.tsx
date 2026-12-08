@@ -3,7 +3,7 @@
 // and the season summary. No state: renders on the server.
 
 import { useFormatter, useTranslations } from "next-intl";
-
+import { Panel } from "~/components/ui/panel";
 import type { GoalOutcome } from "~/engine/board-goal";
 import type { GoalTarget, GoalView } from "~/server/game/coach-goals";
 import { deltaClass, deltaFormat } from "./points-format";
@@ -73,7 +73,7 @@ export function BoardGoal({ goal }: { goal: GoalView }) {
 	);
 
 	return (
-		<section className="border-border bg-surface rounded-lg border p-4 text-sm">
+		<Panel className="text-sm" padding="lg">
 			<h2 className="mb-2 text-xl font-bold">
 				{result ? t("card.reviewTitle") : t("card.title")}
 			</h2>
@@ -125,6 +125,6 @@ export function BoardGoal({ goal }: { goal: GoalView }) {
 					{limit}
 				</>
 			)}
-		</section>
+		</Panel>
 	);
 }

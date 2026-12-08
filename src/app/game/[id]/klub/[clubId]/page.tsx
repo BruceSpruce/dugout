@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
+import { Panel } from "~/components/ui/panel";
 import { cupRoundKey, leagueKeyOf } from "~/i18n/labels";
 import type { Leader } from "~/server/game/club-dashboard";
 import { api } from "~/trpc/server";
@@ -78,11 +79,11 @@ export default async function ClubDashboardPage({
 	)?.points;
 
 	const tile = (label: string, value: React.ReactNode, hint?: string) => (
-		<div className="border-border bg-surface rounded-lg border p-3">
+		<Panel>
 			<div className="text-muted-foreground text-xs">{label}</div>
 			<div className="text-xl font-bold tabular-nums">{value}</div>
 			{hint ? <div className="text-foreground text-xs">{hint}</div> : null}
-		</div>
+		</Panel>
 	);
 	const empty = (text: string) => <p className="text-foreground">{text}</p>;
 	const ratingBox = (tenths: number) => (
@@ -97,7 +98,7 @@ export default async function ClubDashboardPage({
 		list: Leader[],
 		value: (l: Leader) => React.ReactNode,
 	) => (
-		<div className="border-border bg-surface rounded-lg border p-3">
+		<Panel>
 			<h3 className="mb-1 font-bold">{title}</h3>
 			{list.length === 0 ? (
 				empty(t("leaders.none"))
@@ -121,7 +122,7 @@ export default async function ClubDashboardPage({
 					))}
 				</ol>
 			)}
-		</div>
+		</Panel>
 	);
 
 	return (

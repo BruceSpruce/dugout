@@ -2,7 +2,8 @@
 
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-
+import { Button } from "~/components/ui/button";
+import { Panel } from "~/components/ui/panel";
 import {
 	TRAINING_FOCUS_IDS,
 	type TrainingFocus,
@@ -24,7 +25,11 @@ export function TrainingFocusPicker({
 	const save = api.game.saveTraining.useMutation();
 
 	return (
-		<section className="border-border bg-surface flex w-full max-w-4xl flex-col gap-2 rounded-lg border p-4">
+		<Panel
+			bodyClassName="flex flex-col gap-2"
+			className="w-full max-w-4xl"
+			padding="lg"
+		>
 			<h2 className="text-lg font-bold">{t("title")}</h2>
 			<p className="text-foreground text-sm">{t("hint")}</p>
 			<div className="flex flex-wrap items-center gap-3">
@@ -43,14 +48,13 @@ export function TrainingFocusPicker({
 						</option>
 					))}
 				</select>
-				<button
-					className="bg-primary text-primary-foreground hover:bg-primary/80 rounded px-4 py-1.5 font-bold disabled:opacity-50"
+				<Button
 					disabled={save.isPending}
 					onClick={() => save.mutate({ gameId, focus })}
 					type="button"
 				>
 					{t("save")}
-				</button>
+				</Button>
 				{save.isSuccess ? (
 					<span className="text-muted-foreground">{t("saved")}</span>
 				) : null}
@@ -58,6 +62,6 @@ export function TrainingFocusPicker({
 					<span className="text-danger">{errorText(te, save.error)}</span>
 				) : null}
 			</div>
-		</section>
+		</Panel>
 	);
 }

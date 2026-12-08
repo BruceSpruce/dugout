@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
+import { Panel } from "~/components/ui/panel";
 import { leagueKeyOf } from "~/i18n/labels";
 import { api } from "~/trpc/server";
 import { BoardGoal } from "../../_components/board-goal";
@@ -80,7 +81,7 @@ export default async function SeasonSummaryPage({
 			<div
 				className={`grid w-full max-w-3xl items-start gap-3 ${data.goal ? "sm:grid-cols-2" : ""}`}
 			>
-				<section className="border-border bg-surface rounded-lg border p-4">
+				<Panel padding="lg">
 					<h2 className="mb-2 text-xl font-bold">{t("yourSeason")}</h2>
 					<ul className="flex flex-col gap-1">
 						<li>{t("position", { value: user.position })}</li>
@@ -96,7 +97,7 @@ export default async function SeasonSummaryPage({
 							{t("goals", { for: user.goalsFor, against: user.goalsAgainst })}
 						</li>
 					</ul>
-				</section>
+				</Panel>
 				{data.goal ? <BoardGoal goal={data.goal} /> : null}
 			</div>
 
@@ -118,7 +119,7 @@ export default async function SeasonSummaryPage({
 				/>
 			</section>
 
-			<section className="border-border bg-surface w-full max-w-3xl rounded-lg border p-4">
+			<Panel className="w-full max-w-3xl" padding="lg">
 				<h2 className="mb-2 text-xl font-bold">{t("leagueStats")}</h2>
 				<ul className="flex flex-col gap-1">
 					<li>{t("matches", { value: format.number(stats.matches) })}</li>
@@ -127,7 +128,7 @@ export default async function SeasonSummaryPage({
 					<li>{t("draws", { value: num(stats.drawPct, 1) })}</li>
 					<li>{t("awayWins", { value: num(stats.awayWinPct, 1) })}</li>
 				</ul>
-			</section>
+			</Panel>
 
 			<SeasonOverview
 				gameId={gameId}

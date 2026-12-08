@@ -4,7 +4,7 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-
+import { Panel } from "~/components/ui/panel";
 import type {
 	CoachWindowMove,
 	CoachWindowView,
@@ -59,7 +59,7 @@ export function CoachWindow({
 	};
 
 	return (
-		<section className="border-border bg-surface w-full max-w-3xl rounded-lg border p-4">
+		<Panel className="w-full max-w-3xl" padding="lg">
 			<h2 className="mb-2 text-xl font-bold">
 				{t(`title.${view.window}`, { season: view.seasonNo })}
 			</h2>
@@ -115,6 +115,6 @@ export function CoachWindow({
 					</table>
 				</div>
 			)}
-		</section>
+		</Panel>
 	);
 }

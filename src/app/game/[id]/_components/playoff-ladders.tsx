@@ -4,7 +4,7 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-
+import { Panel } from "~/components/ui/panel";
 import { leagueKeyOf } from "~/i18n/labels";
 import type {
 	SummaryPlayoff,
@@ -88,7 +88,7 @@ function Ladder({
 		? [final.home, final.away].find((c) => c.clubId === final.winnerClubId)
 		: undefined;
 	return (
-		<div className="border-border bg-surface rounded-lg border p-3 text-sm">
+		<Panel className="text-sm">
 			<h3 className="mb-2 text-base font-bold">
 				{key ? tl(key) : String(ladder.leagueApiId)}
 			</h3>
@@ -146,7 +146,7 @@ function Ladder({
 			) : (
 				<p className="text-muted-foreground">{t("finalPending")}</p>
 			)}
-		</div>
+		</Panel>
 	);
 }
 
