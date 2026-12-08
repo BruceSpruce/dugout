@@ -549,7 +549,7 @@
 		"confirm": "Potwierdź",
 		"cancel": "Anuluj",
 		"exit": "Wyjdź",
-		"injuryNotice": "Kontuzja: {player} ({minute}'). Zegar zatrzymany: zrób zmianę w zakładce Składy, inaczej zmiana zostanie wykonana automatycznie.",
+		"injuryNotice": "Kontuzja: {player} ({minute}'). Zegar zatrzymany: zrób zmianę w panelu zmian, inaczej zostanie wykonana automatycznie.",
 		"playerFallback": "zawodnik",
 		"tab": {
 			"feed": "Relacja",

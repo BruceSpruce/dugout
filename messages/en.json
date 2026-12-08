@@ -549,7 +549,7 @@
 		"confirm": "Confirm",
 		"cancel": "Cancel",
 		"exit": "Leave",
-		"injuryNotice": "Injury: {player} ({minute}'). Clock stopped: make a substitution in the Line-ups tab, otherwise it will be made automatically.",
+		"injuryNotice": "Injury: {player} ({minute}'). Clock stopped: make a substitution in the substitution panel, otherwise it will be made automatically.",
 		"playerFallback": "player",
 		"tab": {
 			"feed": "Commentary",
