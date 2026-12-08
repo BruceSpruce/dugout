@@ -22,8 +22,8 @@ export default async function MatchPage({
 	const tc = await getTranslations("common");
 
 	return (
-		<PageShell className="flex min-h-screen flex-col items-center gap-4 px-4 py-8">
-			<div className="w-full max-w-4xl">
+		<PageShell className="flex min-h-dvh flex-col gap-3 p-3 lg:h-dvh lg:overflow-hidden">
+			<div>
 				<BackLink href={`/game/${id}`}>{tc("backToRound")}</BackLink>
 			</div>
 			<MatchScreen gameId={gameId} />

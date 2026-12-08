@@ -150,6 +150,16 @@ export type RoundScreen = {
 		fixtures: CupMatchView[];
 		previous: { round: number; matches: CupMatchView[] } | null;
 	} | null;
+	/**
+	 * Fixtures of the user's league (not the league shown in the tab) in the current round; only
+	 * at a league position, empty at cup and play-off positions (cup ties are in `cup.fixtures`).
+	 */
+	currentRoundFixtures: {
+		fixtureId: number;
+		home: { clubId: number; name: string };
+		away: { clubId: number; name: string };
+		kickoff: Date;
+	}[];
 	/** Every tab and filter of the shown league's table (flashscore layout). */
 	standings: Standings;
 	/** Zone per table position of the shown league (index 0 = position 1). */
@@ -255,6 +265,16 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 		round: currentRound,
 		totalRounds,
 		cup,
+		currentRoundFixtures: CALENDAR.isLeaguePosition(input.currentStep)
+			? fixtures
+					.filter((f) => f.round === currentRound)
+					.map((f) => ({
+						fixtureId: f.fixtureId,
+						home: { clubId: f.homeClubId, name: nameOf(f.homeClubId) },
+						away: { clubId: f.awayClubId, name: nameOf(f.awayClubId) },
+						kickoff: f.kickoffAt,
+					}))
+			: [],
 		nextMatch:
 			cup?.round != null
 				? cupNextMatch(cup)

@@ -534,6 +534,7 @@
 	},
 	"match": {
 		"title": "Mecz",
+		"matchesOfTheDay": "Mecze dnia",
 		"noMatch": "Żaden mecz nie trwa.",
 		"startMatch": "Rozpocznij mecz",
 		"goToLineup": "Przejdź do składu",

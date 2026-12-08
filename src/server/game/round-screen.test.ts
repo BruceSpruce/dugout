@@ -706,3 +706,29 @@ describe("buildRoundScreen: League Cup", () => {
 		);
 	});
 });
+
+describe("buildRoundScreen: currentRoundFixtures (ui-compact-pastel p4)", () => {
+	it("league step lists every fixture of the round, the user's included", () => {
+		const s = buildRoundScreen({ ...base, currentStep: 2, currentRound: 2 });
+		const own = s.currentRoundFixtures.find((f) => f.fixtureId === 3);
+		expect(s.currentRoundFixtures.map((f) => f.fixtureId)).toEqual([3, 4]);
+		expect(s.currentRoundFixtures[0]).toMatchObject({
+			home: { clubId: 1, name: "Delta" },
+			away: { clubId: 3, name: "Charlie" },
+		});
+		expect(own).toBeDefined();
+		expect(s.currentRoundFixtures.some((f) => f.home.clubId === 1)).toBe(true);
+	});
+
+	it("cup and play-off positions give an empty list", () => {
+		const cupPos = CALENDAR.positionOfCupRound(1);
+		expect(
+			buildRoundScreen({ ...base, currentStep: cupPos, currentRound: 2 })
+				.currentRoundFixtures,
+		).toEqual([]);
+		expect(
+			buildRoundScreen({ ...base, currentStep: P.semi1, currentRound: 2 })
+				.currentRoundFixtures,
+		).toEqual([]);
+	});
+});

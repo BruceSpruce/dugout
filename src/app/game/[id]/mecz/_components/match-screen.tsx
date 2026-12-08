@@ -6,8 +6,10 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { buttonClass } from "~/components/ui/button";
+import { Tabs } from "~/components/ui/tabs";
 import { EXTRA_TIME_END, FULL_TIME } from "~/engine/live-match";
 import { FORMATIONS, type FormationId, type Style } from "~/engine/tactics";
+import { CALENDAR } from "~/engine/world-calendar";
 import { appErrorOf, type ErrorKey, errorText } from "~/i18n/error-text";
 import { cupRoundKey, isStyle, STYLE_IDS } from "~/i18n/labels";
 import { offOptions, offSuggestions, onOptions } from "~/server/game/sub-hints";
@@ -25,9 +27,6 @@ type SideStats = ViewSide["stats"];
 
 const FORMATION_IDS = Object.keys(FORMATIONS) as FormationId[];
 const SPEEDS = [1, 2, 4] as const;
-
-const TABS = ["feed", "stats", "lineups", "others", "table"] as const;
-type Tab = (typeof TABS)[number];
 
 const isFormation = (x: string): x is FormationId => x in FORMATIONS;
 
@@ -244,7 +243,7 @@ function PlayerLine({
 }) {
 	const t = useTranslations("match");
 	return (
-		<span className="text-muted-foreground block text-xs">
+		<span className="text-muted-foreground ml-2 text-xs whitespace-nowrap">
 			{[
 				stats.goals > 0 ? t("playerGoals", { n: stats.goals }) : null,
 				stats.assists > 0 ? t("playerAssists", { n: stats.assists }) : null,
@@ -275,8 +274,8 @@ function Pitch({
 	const t = useTranslations("match");
 	const tl = useTranslations("labels");
 	return (
-		<div className="border-border bg-surface rounded-lg border p-3">
-			<h3 className="mb-1 font-bold">
+		<div className="border-border bg-surface rounded-lg border p-2">
+			<h3 className="mb-1 text-sm font-bold">
 				{title ? `${title}: ` : null}
 				{side.name}{" "}
 				<span className="text-muted-foreground font-normal">
@@ -290,12 +289,12 @@ function Pitch({
 						// biome-ignore lint/suspicious/noArrayIndexKey: positional formation slots
 						key={i}
 					>
-						<span className="flex items-start">
+						<span className="flex min-w-0 items-center">
 							<span className="text-muted-foreground mr-2 inline-block w-8 shrink-0">
 								{tl(`role.${s.role}`)}
 							</span>
 							{s.player ? (
-								<span>
+								<span className="truncate">
 									{s.player.name}
 									{cardMarks(s.player) ? ` ${cardMarks(s.player)}` : ""}
 									{s.stats ? <PlayerLine stats={s.stats} /> : null}
@@ -322,7 +321,7 @@ function Pitch({
 								className="text-muted-foreground flex items-center justify-between gap-2 py-0.5"
 								key={p.playerId}
 							>
-								<span>
+								<span className="truncate">
 									{p.name}
 									<PlayerLine stats={p.stats} />
 								</span>
@@ -396,6 +395,47 @@ function StatsTable({ home, away }: { home: SideStats; away: SideStats }) {
 	);
 }
 
+/** "Matches of the day" on the start screen; the user's fixture is highlighted. */
+function MatchesOfTheDay({
+	rows,
+	clubId,
+	loading,
+}: {
+	rows: {
+		fixtureId: number;
+		home: string;
+		homeId: number;
+		away: string;
+		awayId: number;
+	}[];
+	clubId: number | undefined;
+	loading: boolean;
+}) {
+	const tm = useTranslations("match");
+	const tc = useTranslations("common");
+	if (loading) return <p className="text-muted-foreground">{tc("loading")}</p>;
+	if (rows.length === 0) return null;
+	return (
+		<div className="w-full">
+			<h2 className="mb-1 font-bold">{tm("matchesOfTheDay")}</h2>
+			<ul className="flex flex-col text-sm">
+				{rows.map((m) => (
+					<li
+						className={`border-border grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-t px-2 py-1 first:border-t-0 ${
+							m.homeId === clubId || m.awayId === clubId ? "bg-highlight" : ""
+						}`}
+						key={m.fixtureId}
+					>
+						<span className="text-right">{m.home}</span>
+						<span className="text-muted-foreground">–</span>
+						<span>{m.away}</span>
+					</li>
+				))}
+			</ul>
+		</div>
+	);
+}
+
 export function MatchScreen({ gameId }: { gameId: number }) {
 	const router = useRouter();
 	const t = useTranslations();
@@ -417,7 +457,8 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 	const exit = api.match.exit.useMutation();
 
 	const view = query.data ?? null;
-	const [tab, setTab] = useState<Tab>("feed");
+	// Start screen only: the fixtures of the step (the user's league, or the cup round).
+	const day = api.game.roundScreen.useQuery({ gameId }, { enabled: !view });
 	const [playing, setPlaying] = useState(false);
 	const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
 	/** Injury that stopped the clock (translated at render, so it follows the language). */
@@ -479,7 +520,6 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 		if (first && !view.finished) {
 			setPlaying(false);
 			setNotice({ player: first.playerName ?? null, minute: first.minute });
-			setTab("lineups");
 		}
 	}, [view]);
 
@@ -555,8 +595,8 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 		try {
 			await finish.mutateAsync({ gameId });
 			utils.match.view.setData({ gameId }, null);
+			await utils.game.roundScreen.reset();
 			router.push(`/game/${gameId}`);
-			router.refresh();
 		} catch (e) {
 			setError({ cause: e, fallback: "finishFailed" });
 		}
@@ -574,8 +614,8 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 			}
 			await exit.mutateAsync({ gameId });
 			utils.match.view.setData({ gameId }, null);
+			await utils.game.roundScreen.reset();
 			router.push(`/game/${gameId}`);
-			router.refresh();
 		} catch (e) {
 			exiting.current = false;
 			setExitStarted(false);
@@ -613,8 +653,26 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 		const errorCode = error ? appErrorOf(error.cause)?.code : undefined;
 		const skladHint =
 			errorCode === "savedLineupInvalid" || errorCode === "playerUnavailable";
+		const screen = day.data;
+		const dayRows = !screen
+			? []
+			: CALENDAR.isLeaguePosition(screen.step)
+				? screen.currentRoundFixtures.map((f) => ({
+						fixtureId: f.fixtureId,
+						home: f.home.name,
+						homeId: f.home.clubId,
+						away: f.away.name,
+						awayId: f.away.clubId,
+					}))
+				: (screen.cup?.fixtures ?? []).map((f) => ({
+						fixtureId: f.fixtureId,
+						home: f.home,
+						homeId: f.homeClubId,
+						away: f.away,
+						awayId: f.awayClubId,
+					}));
 		return (
-			<section className="border-border bg-surface flex w-full max-w-4xl flex-col items-start gap-3 rounded-lg border p-6">
+			<section className="border-border bg-surface mx-auto flex w-full max-w-4xl flex-col items-start gap-3 rounded-lg border p-6 lg:max-h-full lg:overflow-y-auto">
 				<h1 className="text-2xl font-extrabold">{tm("title")}</h1>
 				<p>{tm("noMatch")}</p>
 				<button
@@ -625,6 +683,11 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 				>
 					{tm("startMatch")}
 				</button>
+				<MatchesOfTheDay
+					clubId={day.data?.clubId}
+					loading={day.isLoading}
+					rows={dayRows}
+				/>
 				{errorMessage ? (
 					<p className="text-danger">
 						{errorMessage}
@@ -696,176 +759,186 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 	const events = revealedEvents(view.events, shootout.shown);
 	const best = bestRating([...ratingsOf(view.home), ...ratingsOf(view.away)]);
 
-	return (
-		<div className="flex w-full max-w-4xl flex-col gap-4">
-			<section className="border-border bg-surface rounded-lg border p-4">
-				<div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 text-center">
-					<div className="text-xl font-bold">{view.home.name}</div>
-					<div>
-						<div className="text-4xl font-extrabold tabular-nums">
-							{view.score.home} : {view.score.away}
-						</div>
-						<div className="text-muted-foreground tabular-nums">
-							{ended ? tm("ended") : `${view.minute}'`}
-						</div>
-						{view.minute > FULL_TIME ? (
-							<div className="text-warning text-sm">{tm("extraTime")}</div>
-						) : null}
-						{shootout.total > 0 ? (
-							<div className="text-warning font-bold tabular-nums">
-								{tm("penalties", shootout.score)}
-							</div>
-						) : null}
-						{view.aggregate ? (
-							<div className="text-muted-foreground text-sm tabular-nums">
-								{tm("aggregate", view.aggregate)}
-							</div>
-						) : null}
-						{view.cup ? (
-							<div className="text-muted-foreground text-sm">
-								{tcup("header", { round: tcup(cupRoundKey(view.cup.round)) })}
-							</div>
-						) : null}
-						{view.neutral ? (
-							<div className="text-muted-foreground text-sm">
-								{tm("neutral")}
-							</div>
-						) : null}
-					</div>
-					<div className="text-xl font-bold">{view.away.name}</div>
-				</div>
-				{ended && view.pointsPreview !== null ? (
-					<p
-						className={`mt-2 text-center font-bold tabular-nums ${deltaClass(view.pointsPreview)}`}
+	const others = (
+		<div className="border-border bg-surface rounded-lg border p-3">
+			<ul className="flex flex-col">
+				{view.others.map((m) => (
+					<li
+						className="border-border grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-t py-1.5 first:border-t-0"
+						key={m.fixtureId}
 					>
-						{tr("preview", {
-							delta: format.number(
-								view.pointsPreview,
-								deltaFormat(view.pointsPreview),
-							),
-						})}
-					</p>
-				) : null}
-				<div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-					{ended ? (
-						<button
-							className={btnActive}
-							disabled={finish.isPending}
-							onClick={() => void onFinish()}
-							type="button"
+						<span className="text-right">{m.home.name}</span>
+						<span className="font-bold tabular-nums">
+							{m.homeGoals} : {m.awayGoals}
+						</span>
+						<span>{m.away.name}</span>
+						{m.extraTime || m.penalties ? (
+							<span className="text-warning col-span-3 text-center text-xs">
+								{[
+									m.extraTime ? tp("aet") : null,
+									m.penalties ? tp("pens", m.penalties) : null,
+								]
+									.filter((x) => x !== null)
+									.join(", ")}
+							</span>
+						) : null}
+					</li>
+				))}
+			</ul>
+		</div>
+	);
+	return (
+		<div className="flex w-full flex-col gap-3 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-4 lg:grid-rows-1 lg:gap-3">
+			<div className="flex flex-col gap-3 lg:col-span-1 lg:min-h-0">
+				<section className="border-border bg-surface rounded-lg border p-4">
+					<div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 text-center">
+						<div className="text-xl font-bold">{view.home.name}</div>
+						<div>
+							<div className="text-4xl font-extrabold tabular-nums">
+								{view.score.home} : {view.score.away}
+							</div>
+							<div className="text-muted-foreground tabular-nums">
+								{ended ? tm("ended") : `${view.minute}'`}
+							</div>
+							{view.minute > FULL_TIME ? (
+								<div className="text-warning text-sm">{tm("extraTime")}</div>
+							) : null}
+							{shootout.total > 0 ? (
+								<div className="text-warning font-bold tabular-nums">
+									{tm("penalties", shootout.score)}
+								</div>
+							) : null}
+							{view.aggregate ? (
+								<div className="text-muted-foreground text-sm tabular-nums">
+									{tm("aggregate", view.aggregate)}
+								</div>
+							) : null}
+							{view.cup ? (
+								<div className="text-muted-foreground text-sm">
+									{tcup("header", { round: tcup(cupRoundKey(view.cup.round)) })}
+								</div>
+							) : null}
+							{view.neutral ? (
+								<div className="text-muted-foreground text-sm">
+									{tm("neutral")}
+								</div>
+							) : null}
+						</div>
+						<div className="text-xl font-bold">{view.away.name}</div>
+					</div>
+					{ended && view.pointsPreview !== null ? (
+						<p
+							className={`mt-2 text-center font-bold tabular-nums ${deltaClass(view.pointsPreview)}`}
 						>
-							{view.playoff ? tm("finishStage") : tm("finishRound")}
-						</button>
-					) : (
-						<>
+							{tr("preview", {
+								delta: format.number(
+									view.pointsPreview,
+									deltaFormat(view.pointsPreview),
+								),
+							})}
+						</p>
+					) : null}
+					<div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+						{ended ? (
 							<button
-								className={playing ? btn : btnActive}
-								disabled={start.isPending || confirmExit}
-								onClick={() => {
-									setNotice(null);
-									setPlaying((p) => !p);
-								}}
+								className={btnActive}
+								disabled={finish.isPending}
+								onClick={() => void onFinish()}
 								type="button"
 							>
-								{playing
-									? tm("pause")
-									: view.minute === 0
-										? tm("kickOff")
-										: tm("resume")}
+								{view.playoff ? tm("finishStage") : tm("finishRound")}
 							</button>
-							{SPEEDS.map((s) => (
+						) : (
+							<>
 								<button
-									className={speed === s ? btnActive : btn}
-									key={s}
-									onClick={() => setSpeed(s)}
-									type="button"
-								>
-									×{s}
-								</button>
-							))}
-							<button
-								className={btn}
-								disabled={advance.isPending || confirmExit}
-								onClick={() => {
-									setPlaying(false);
-									setNotice(null);
-									// In the shootout there is no minute left: only the kicks.
-									if (view.finished) setRevealed(shootout.total);
-									else void run(EXTRA_TIME_END, true);
-								}}
-								type="button"
-							>
-								{tm("toEnd")}
-							</button>
-							{confirmExit ? (
-								<span className="text-warning flex flex-wrap items-center gap-2 text-sm">
-									{tm("exitConfirm")}
-									<button
-										className={btnActive}
-										disabled={exitStarted}
-										onClick={() => void onExit()}
-										type="button"
-									>
-										{tm("confirm")}
-									</button>
-									<button
-										className={btn}
-										disabled={exitStarted}
-										onClick={() => setConfirmExit(false)}
-										type="button"
-									>
-										{tm("cancel")}
-									</button>
-								</span>
-							) : (
-								<button
-									className={btn}
-									disabled={busy}
+									className={playing ? btn : btnActive}
+									disabled={start.isPending || confirmExit}
 									onClick={() => {
-										setPlaying(false);
 										setNotice(null);
-										setConfirmExit(true);
+										setPlaying((p) => !p);
 									}}
 									type="button"
 								>
-									{tm("exit")}
+									{playing
+										? tm("pause")
+										: view.minute === 0
+											? tm("kickOff")
+											: tm("resume")}
 								</button>
-							)}
-						</>
-					)}
-				</div>
-				{notice ? (
-					<p className="text-warning mt-3 text-center">
-						{tm("injuryNotice", {
-							player: notice.player ?? tm("playerFallback"),
-							minute: notice.minute,
-						})}
-					</p>
-				) : null}
-				{errorMessage ? (
-					<p className="text-danger mt-3 text-center">{errorMessage}</p>
-				) : null}
-			</section>
-
-			<nav className="border-border flex gap-1 overflow-x-auto border-b">
-				{TABS.map((id) => (
-					<button
-						className={`shrink-0 px-4 py-2 text-sm font-semibold whitespace-nowrap ${
-							tab === id
-								? "border-ring text-foreground border-b-2"
-								: "text-muted-foreground hover:text-foreground"
-						}`}
-						key={id}
-						onClick={() => setTab(id)}
-						type="button"
-					>
-						{tm(`tab.${id}`)}
-					</button>
-				))}
-			</nav>
-
-			{tab === "feed" ? (
-				<section className="border-border bg-surface rounded-lg border p-4">
+								{SPEEDS.map((s) => (
+									<button
+										className={speed === s ? btnActive : btn}
+										key={s}
+										onClick={() => setSpeed(s)}
+										type="button"
+									>
+										×{s}
+									</button>
+								))}
+								<button
+									className={btn}
+									disabled={advance.isPending || confirmExit}
+									onClick={() => {
+										setPlaying(false);
+										setNotice(null);
+										// In the shootout there is no minute left: only the kicks.
+										if (view.finished) setRevealed(shootout.total);
+										else void run(EXTRA_TIME_END, true);
+									}}
+									type="button"
+								>
+									{tm("toEnd")}
+								</button>
+								{confirmExit ? (
+									<span className="text-warning flex flex-wrap items-center gap-2 text-sm">
+										{tm("exitConfirm")}
+										<button
+											className={btnActive}
+											disabled={exitStarted}
+											onClick={() => void onExit()}
+											type="button"
+										>
+											{tm("confirm")}
+										</button>
+										<button
+											className={btn}
+											disabled={exitStarted}
+											onClick={() => setConfirmExit(false)}
+											type="button"
+										>
+											{tm("cancel")}
+										</button>
+									</span>
+								) : (
+									<button
+										className={btn}
+										disabled={busy}
+										onClick={() => {
+											setPlaying(false);
+											setNotice(null);
+											setConfirmExit(true);
+										}}
+										type="button"
+									>
+										{tm("exit")}
+									</button>
+								)}
+							</>
+						)}
+					</div>
+					{notice ? (
+						<p className="text-warning mt-3 text-center">
+							{tm("injuryNotice", {
+								player: notice.player ?? tm("playerFallback"),
+								minute: notice.minute,
+							})}
+						</p>
+					) : null}
+					{errorMessage ? (
+						<p className="text-danger mt-3 text-center">{errorMessage}</p>
+					) : null}
+				</section>
+				<section className="border-border bg-surface min-h-0 rounded-lg border p-3 lg:flex-1 lg:overflow-y-auto">
 					{events.length === 0 ? (
 						<p className="text-muted-foreground">{tm("noEvents")}</p>
 					) : (
@@ -893,201 +966,183 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 						</ul>
 					)}
 				</section>
-			) : null}
-
-			{tab === "stats" ? (
-				<section className="border-border bg-surface rounded-lg border p-4">
-					<div className="mb-3 grid grid-cols-2 text-sm font-bold">
-						<span>{view.home.name}</span>
-						<span className="text-right">{view.away.name}</span>
-					</div>
-					<StatsTable away={view.away.stats} home={view.home.stats} />
-				</section>
-			) : null}
-
-			{tab === "lineups" ? (
-				<section className="flex flex-col gap-4">
-					{user && !view.finished ? (
-						<div className="bg-surface-muted flex flex-col gap-3 rounded-lg p-4">
-							<div className="flex flex-wrap items-end gap-3">
-								<label className="text-muted-foreground flex flex-col gap-1 text-sm">
-									{tm("subOut")}
-									<select
-										className={selectClass}
-										onChange={(e) => setOutId(e.target.value)}
-										value={outId}
-									>
-										<option value="">—</option>
-										{offList.suggestions.length > 0 ? (
-											<optgroup label={tm("suggested")}>
-												{offList.suggestions.map((o) => (
-													<option key={o.playerId} value={o.playerId}>
-														{offLabel(o)}
-													</option>
-												))}
-											</optgroup>
-										) : null}
-										{offList.all.map((o) => (
-											<option key={o.playerId} value={o.playerId}>
-												{offLabel(o)}
-											</option>
-										))}
-										{user.vacancies.map((playerId) => (
-											<option key={playerId} value={playerId}>
-												{view.events.find(
-													(e) => e.kind === "injury" && e.playerId === playerId,
-												)?.playerName ?? tm("playerFallback")}{" "}
-												{tm("injured")}
-											</option>
-										))}
-									</select>
-								</label>
-								<label className="text-muted-foreground flex flex-col gap-1 text-sm">
-									{tm("subIn")}
-									<select
-										className={selectClass}
-										onChange={(e) => setInId(e.target.value)}
-										value={inId}
-									>
-										<option value="">—</option>
-										{onList.map((o) => (
-											<option key={o.player.playerId} value={o.player.playerId}>
-												{joinParts([
-													o.player.name,
-													tl(`position.${o.player.position}`),
-													tm("expectedPct", { pct: o.expectedPct }),
-													`${Math.round(o.player.fitness)}%`,
-													cardMarks(o.player),
-													yellowMark(tm, o.player),
-												])}
-											</option>
-										))}
-									</select>
-								</label>
-								<button
-									className={btnActive}
-									disabled={
-										busy || outId === "" || inId === "" || user.subsLeft <= 0
-									}
-									onClick={() =>
-										void onChange({
-											kind: "sub",
-											out: Number(outId),
-											in: Number(inId),
-										})
-									}
-									type="button"
+			</div>
+			<div className="flex flex-col gap-3 lg:col-span-2 lg:min-h-0 lg:overflow-y-auto">
+				{user && !view.finished ? (
+					<div className="bg-surface-muted flex flex-col gap-3 rounded-lg p-4">
+						<div className="flex flex-wrap items-end gap-3">
+							<label className="text-muted-foreground flex flex-col gap-1 text-sm">
+								{tm("subOut")}
+								<select
+									className={selectClass}
+									onChange={(e) => setOutId(e.target.value)}
+									value={outId}
 								>
-									{tm("substitute")}
-								</button>
-								<span className="text-muted-foreground text-sm">
-									{tm("subsLeft", { n: user.subsLeft })}
-								</span>
-							</div>
-							<div className="flex flex-wrap items-end gap-3">
-								<label className="text-muted-foreground flex flex-col gap-1 text-sm">
-									{tm("formation")}
-									<select
-										className={selectClass}
-										onChange={(e) => {
-											if (isFormation(e.target.value))
-												setFormation(e.target.value);
-										}}
-										value={formation}
-									>
-										{FORMATION_IDS.map((f) => (
-											<option key={f} value={f}>
-												{f}
-											</option>
-										))}
-									</select>
-								</label>
-								<label className="text-muted-foreground flex flex-col gap-1 text-sm">
-									{tm("style")}
-									<select
-										className={selectClass}
-										onChange={(e) => {
-											if (isStyle(e.target.value)) setStyle(e.target.value);
-										}}
-										value={style}
-									>
-										{STYLE_IDS.map((id) => (
-											<option key={id} value={id}>
-												{tl(`style.${id}`)}
-											</option>
-										))}
-									</select>
-								</label>
-								<button
-									className={btn}
-									disabled={busy}
-									onClick={() =>
-										void onChange({ kind: "tactic", formation, style })
-									}
-									type="button"
+									<option value="">—</option>
+									{offList.suggestions.length > 0 ? (
+										<optgroup label={tm("suggested")}>
+											{offList.suggestions.map((o) => (
+												<option key={o.playerId} value={o.playerId}>
+													{offLabel(o)}
+												</option>
+											))}
+										</optgroup>
+									) : null}
+									{offList.all.map((o) => (
+										<option key={o.playerId} value={o.playerId}>
+											{offLabel(o)}
+										</option>
+									))}
+									{user.vacancies.map((playerId) => (
+										<option key={playerId} value={playerId}>
+											{view.events.find(
+												(e) => e.kind === "injury" && e.playerId === playerId,
+											)?.playerName ?? tm("playerFallback")}{" "}
+											{tm("injured")}
+										</option>
+									))}
+								</select>
+							</label>
+							<label className="text-muted-foreground flex flex-col gap-1 text-sm">
+								{tm("subIn")}
+								<select
+									className={selectClass}
+									onChange={(e) => setInId(e.target.value)}
+									value={inId}
 								>
-									{tm("applyTactic")}
-								</button>
-							</div>
-							<p className="text-muted-foreground text-xs">
-								{tm("changesHint", { minute: view.minute })}
-							</p>
-						</div>
-					) : null}
-					<div className="grid gap-4 sm:grid-cols-2">
-						<Pitch
-							best={best}
-							side={view.home}
-							title={view.neutral ? null : tm("home")}
-						/>
-						<Pitch
-							best={best}
-							side={view.away}
-							title={view.neutral ? null : tm("away")}
-						/>
-					</div>
-				</section>
-			) : null}
-
-			{tab === "others" ? (
-				<section className="border-border bg-surface rounded-lg border p-4">
-					<ul className="flex flex-col">
-						{view.others.map((m) => (
-							<li
-								className="border-border grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-t py-1.5 first:border-t-0"
-								key={m.fixtureId}
+									<option value="">—</option>
+									{onList.map((o) => (
+										<option key={o.player.playerId} value={o.player.playerId}>
+											{joinParts([
+												o.player.name,
+												tl(`position.${o.player.position}`),
+												tm("expectedPct", { pct: o.expectedPct }),
+												`${Math.round(o.player.fitness)}%`,
+												cardMarks(o.player),
+												yellowMark(tm, o.player),
+											])}
+										</option>
+									))}
+								</select>
+							</label>
+							<button
+								className={btnActive}
+								disabled={
+									busy || outId === "" || inId === "" || user.subsLeft <= 0
+								}
+								onClick={() =>
+									void onChange({
+										kind: "sub",
+										out: Number(outId),
+										in: Number(inId),
+									})
+								}
+								type="button"
 							>
-								<span className="text-right">{m.home.name}</span>
-								<span className="font-bold tabular-nums">
-									{m.homeGoals} : {m.awayGoals}
-								</span>
-								<span>{m.away.name}</span>
-								{m.extraTime || m.penalties ? (
-									<span className="text-warning col-span-3 text-center text-xs">
-										{[
-											m.extraTime ? tp("aet") : null,
-											m.penalties ? tp("pens", m.penalties) : null,
-										]
-											.filter((x) => x !== null)
-											.join(", ")}
-									</span>
-								) : null}
-							</li>
-						))}
-					</ul>
-				</section>
-			) : null}
+								{tm("substitute")}
+							</button>
+							<span className="text-muted-foreground text-sm">
+								{tm("subsLeft", { n: user.subsLeft })}
+							</span>
+						</div>
+						<div className="flex flex-wrap items-end gap-3">
+							<label className="text-muted-foreground flex flex-col gap-1 text-sm">
+								{tm("formation")}
+								<select
+									className={selectClass}
+									onChange={(e) => {
+										if (isFormation(e.target.value))
+											setFormation(e.target.value);
+									}}
+									value={formation}
+								>
+									{FORMATION_IDS.map((f) => (
+										<option key={f} value={f}>
+											{f}
+										</option>
+									))}
+								</select>
+							</label>
+							<label className="text-muted-foreground flex flex-col gap-1 text-sm">
+								{tm("style")}
+								<select
+									className={selectClass}
+									onChange={(e) => {
+										if (isStyle(e.target.value)) setStyle(e.target.value);
+									}}
+									value={style}
+								>
+									{STYLE_IDS.map((id) => (
+										<option key={id} value={id}>
+											{tl(`style.${id}`)}
+										</option>
+									))}
+								</select>
+							</label>
+							<button
+								className={btn}
+								disabled={busy}
+								onClick={() =>
+									void onChange({ kind: "tactic", formation, style })
+								}
+								type="button"
+							>
+								{tm("applyTactic")}
+							</button>
+						</div>
+						<p className="text-muted-foreground text-xs">
+							{tm("changesHint", { minute: view.minute })}
+						</p>
+					</div>
+				) : null}
 
-			{tab === "table" ? (
-				<section className="border-border bg-surface rounded-lg border p-4">
-					<LeagueTable
-						rows={view.table}
-						userClubId={user?.clubId ?? 0}
-						variant="live"
-						zones={view.zones}
+				<div className="grid gap-2 sm:grid-cols-2">
+					<Pitch
+						best={best}
+						side={view.home}
+						title={view.neutral ? null : tm("home")}
 					/>
-				</section>
-			) : null}
+					<Pitch
+						best={best}
+						side={view.away}
+						title={view.neutral ? null : tm("away")}
+					/>
+				</div>
+			</div>
+			<Tabs
+				className="lg:col-span-1 lg:min-h-0"
+				panelClassName="lg:flex-1 lg:overflow-y-auto"
+				tabs={[
+					{ id: "others", label: tm("tab.others"), content: others },
+					{
+						id: "table",
+						label: tm("tab.table"),
+						content: (
+							<div className="border-border bg-surface rounded-lg border p-3">
+								<LeagueTable
+									rows={view.table}
+									userClubId={user?.clubId ?? 0}
+									variant="live"
+									zones={view.zones}
+								/>
+							</div>
+						),
+					},
+					{
+						id: "stats",
+						label: tm("tab.stats"),
+						content: (
+							<div className="border-border bg-surface rounded-lg border p-3">
+								<div className="mb-3 grid grid-cols-2 text-sm font-bold">
+									<span>{view.home.name}</span>
+									<span className="text-right">{view.away.name}</span>
+								</div>
+								<StatsTable away={view.away.stats} home={view.home.stats} />
+							</div>
+						),
+					},
+				]}
+			/>
 		</div>
 	);
 }
