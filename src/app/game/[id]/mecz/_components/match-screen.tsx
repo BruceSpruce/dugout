@@ -274,7 +274,7 @@ function Pitch({
 	const t = useTranslations("match");
 	const tl = useTranslations("labels");
 	return (
-		<div className="border-border bg-surface rounded-lg border p-2">
+		<div className="border-border bg-surface min-w-0 rounded-lg border p-2">
 			<h3 className="mb-1 text-sm font-bold">
 				{title ? `${title}: ` : null}
 				{side.name}{" "}
