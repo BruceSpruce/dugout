@@ -4,6 +4,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useMemo, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Panel } from "~/components/ui/panel";
+import { PitchView, PlayerIcon } from "~/components/ui/pitch-view";
 import type {
 	AttributeId,
 	PlayerAttributes,
@@ -59,17 +60,6 @@ const STARTERS_SIZE = 11;
 const FORMATION_IDS = Object.keys(FORMATIONS) as FormationId[];
 
 const isFormation = (x: string): x is FormationId => x in FORMATIONS;
-
-/** Slot rows from attack down to the goalkeeper: consecutive equal roles share a row. */
-function pitchRows(formation: FormationId) {
-	const rows: { role: Role; indices: number[] }[] = [];
-	for (const [i, role] of FORMATIONS[formation].entries()) {
-		const last = rows[rows.length - 1];
-		if (last && last.role === role) last.indices.push(i);
-		else rows.push({ role, indices: [i] });
-	}
-	return rows.reverse();
-}
 
 /** Fixed 11-length slot array: the i-th id sits in the i-th slot, null = empty slot. */
 function padStarters(starters: number[]): (number | null)[] {
@@ -442,45 +432,42 @@ export function LineupEditor({
 				</div>
 			</Panel>
 
-			<section className="bg-surface-muted ring-border flex flex-col gap-3 rounded-lg p-3 ring-1">
-				{pitchRows(formation).map((row) => (
-					<div
-						className="flex justify-around gap-2"
-						key={`${row.role}-${row.indices[0]}`}
-					>
-						{row.indices.map((i) => {
-							const p = byId.get(starters[i] ?? -1);
-							return (
-								<div
-									className="bg-surface flex w-32 flex-col gap-1 rounded-md p-1.5"
-									key={i}
-								>
-									<div className="text-2xs text-muted-foreground flex items-center justify-between">
-										<span className="font-bold">{tl(`role.${row.role}`)}</span>
-										<span className="tabular-nums">{p ? p.overall : "—"}</span>
-									</div>
-									<select
-										aria-label={tLineup("slotAria", {
-											role: tl(`role.${row.role}`),
-											index: i,
-										})}
-										className={selectClass}
-										disabled={busy}
-										onChange={(e) => {
-											const v = e.target.value;
-											if (v !== "") place("starter", i, Number(v));
-										}}
-										value={starters[i] ?? ""}
-									>
-										<option value="">—</option>
-										<PlayerOptions role={row.role} squad={squad} />
-									</select>
-								</div>
-							);
-						})}
-					</div>
-				))}
-			</section>
+			<PitchView
+				formation={formation}
+				renderSlot={(i, role) => {
+					const p = byId.get(starters[i] ?? -1);
+					const off = p
+						? ROLE_POSITION[role] !== p.position || !p.status.available
+						: false;
+					return (
+						<div className="focus-within:ring-ring relative flex max-w-full min-w-0 justify-center rounded-md focus-within:ring-2">
+							<PlayerIcon
+								label={p ? p.overall : "—"}
+								muted={off}
+								name={p?.name ?? null}
+								role={tl(`role.${role}`)}
+								size="md"
+							/>
+							<select
+								aria-label={tLineup("slotAria", {
+									role: tl(`role.${role}`),
+									index: i,
+								})}
+								className="absolute inset-0 size-full cursor-pointer opacity-0"
+								disabled={busy}
+								onChange={(e) => {
+									const v = e.target.value;
+									if (v !== "") place("starter", i, Number(v));
+								}}
+								value={starters[i] ?? ""}
+							>
+								<option value="">—</option>
+								<PlayerOptions role={role} squad={squad} />
+							</select>
+						</div>
+					);
+				}}
+			/>
 
 			<Panel padding="lg">
 				<h2 className="mb-2 text-lg font-bold">{tLineup("bench")}</h2>

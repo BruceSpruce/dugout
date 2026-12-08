@@ -43,6 +43,11 @@
 	--badge-9: #a5b4fc;
 	--badge-10: #bef264;
 	--badge-foreground: #1e293b;
+	--pitch: #cfe8c6;
+	--pitch-line: #f7fbf5;
+	--pitch-foreground: #14301c;
+	--player-icon: #ffffff;
+	--player-icon-foreground: #1e293b;
 }
 
 @theme inline {
@@ -73,6 +78,11 @@
 	--color-zone-relegation: var(--zone-relegation);
 	--color-card-yellow: var(--card-yellow);
 	--color-card-red: var(--card-red);
+	--color-pitch: var(--pitch);
+	--color-pitch-line: var(--pitch-line);
+	--color-pitch-foreground: var(--pitch-foreground);
+	--color-player-icon: var(--player-icon);
+	--color-player-icon-foreground: var(--player-icon-foreground);
 	--color-rating-none: var(--rating-none);
 	--color-rating-best: var(--rating-best);
 	--color-rating-top: var(--rating-top);
