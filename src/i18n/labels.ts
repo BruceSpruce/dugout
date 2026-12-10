@@ -41,6 +41,19 @@ export function leagueKeyOf(leagueApiId: number | string): LeagueKey | null {
 		: null;
 }
 
+const LEAGUE_SHORT_KEYS = ["39", "40", "41", "42"] as const;
+
+/** The `career.leagueShort` key of a league id; null outside the four tiers (pool, cup, none). */
+export function leagueShortKeyOf(
+	leagueApiId: number | string | null | undefined,
+): (typeof LEAGUE_SHORT_KEYS)[number] | null {
+	if (leagueApiId === null || leagueApiId === undefined) return null;
+	const id = String(leagueApiId).trim();
+	return (LEAGUE_SHORT_KEYS as readonly string[]).includes(id)
+		? (id as (typeof LEAGUE_SHORT_KEYS)[number])
+		: null;
+}
+
 const CUP_ROUND_KEYS = [
 	"rounds.1",
 	"rounds.2",

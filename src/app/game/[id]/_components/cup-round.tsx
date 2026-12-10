@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 import { Panel } from "~/components/ui/panel";
 import type { CupMatchView } from "~/server/game/round-screen";
 import type { SummaryCup } from "~/server/game/season-summary";
+import { LeagueBadge } from "./league-badge";
 
 function ClubName({
 	club,
@@ -53,6 +54,7 @@ function MatchLine({
 			className={`border-border grid grid-cols-[1fr_3.5rem_1fr] items-center gap-x-2 border-t px-1.5 py-1 ${own ? "bg-highlight" : ""}`}
 		>
 			<span className="text-right">
+				<LeagueBadge leagueApiId={match.homeLeagueApiId} />
 				<ClubName
 					club={{ clubId: match.homeClubId, name: match.home }}
 					gameId={gameId}
@@ -66,6 +68,7 @@ function MatchLine({
 					club={{ clubId: match.awayClubId, name: match.away }}
 					gameId={gameId}
 				/>
+				<LeagueBadge leagueApiId={match.awayLeagueApiId} />
 			</span>
 			{status ? (
 				<span className="text-warning col-span-3 text-center text-xs">

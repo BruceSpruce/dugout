@@ -281,6 +281,12 @@
 			"48": "League Cup",
 			"900001": "Non-League A",
 			"900002": "Non-League B"
+		},
+		"leagueShort": {
+			"39": "PL",
+			"40": "CH",
+			"41": "L1",
+			"42": "L2"
 		}
 	},
 	"round": {
@@ -356,7 +362,16 @@
 			"playRound": "Play the round",
 			"fixtures": "Matches: {round}",
 			"previous": "Previous round: {round}",
-			"winner": "League Cup winner: {club}"
+			"winner": "League Cup winner: {club}",
+			"upcoming": "After this round: League Cup — {round}. Draw after the round.",
+			"tab": "League Cup",
+			"draw": {
+				"title": "Draw: {round}",
+				"skip": "Skip",
+				"close": "Close",
+				"watch": "Watch the draw",
+				"yourPair": "Your pair"
+			}
 		}
 	},
 	"ranking": {

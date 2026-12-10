@@ -281,6 +281,12 @@
 			"48": "Puchar Ligi",
 			"900001": "Pula spoza ligi A",
 			"900002": "Pula spoza ligi B"
+		},
+		"leagueShort": {
+			"39": "PL",
+			"40": "CH",
+			"41": "L1",
+			"42": "L2"
 		}
 	},
 	"round": {
@@ -356,7 +362,16 @@
 			"playRound": "Zagraj rundę",
 			"fixtures": "Mecze: {round}",
 			"previous": "Poprzednia runda: {round}",
-			"winner": "Zdobywca Pucharu Ligi: {club}"
+			"winner": "Zdobywca Pucharu Ligi: {club}",
+			"upcoming": "Po tej kolejce: Puchar Ligi — {round}. Losowanie po kolejce.",
+			"tab": "Puchar Ligi",
+			"draw": {
+				"title": "Losowanie: {round}",
+				"skip": "Pomiń",
+				"close": "Zamknij",
+				"watch": "Obejrzyj losowanie",
+				"yourPair": "Twoja para"
+			}
 		}
 	},
 	"ranking": {

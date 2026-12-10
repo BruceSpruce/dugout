@@ -15,7 +15,7 @@ import { Panel } from "~/components/ui/panel";
 import { type TabItem, Tabs } from "~/components/ui/tabs";
 import { CALENDAR } from "~/engine/world-calendar";
 import { errorText } from "~/i18n/error-text";
-import { cupRoundKey, leagueKeyOf } from "~/i18n/labels";
+import { cupRoundKey, leagueKeyOf, leagueShortKeyOf } from "~/i18n/labels";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { BoardGoal } from "./board-goal";
 import { CoachRankingTable } from "./coach-ranking-table";
@@ -60,6 +60,7 @@ export function RoundDashboard({
 	const tc = useTranslations("common");
 	const tcup = useTranslations("round.cup");
 	const tl = useTranslations("career.league");
+	const tshort = useTranslations("career.leagueShort");
 	const te = useTranslations();
 	const format = useFormatter();
 	const utils = api.useUtils();
@@ -145,8 +146,19 @@ export function RoundDashboard({
 	const nextMatchText = (m: NonNullable<typeof nextMatch>) => {
 		const date = formatDate(m.kickoffAt);
 		if (cupRound !== null) {
+			// The opponent's league (a tie across tiers), from the user's own pair of the round.
+			const ownPair = cup?.fixtures.find((f) => f.fixtureId === m.fixtureId);
+			const opponentLeague = ownPair
+				? leagueShortKeyOf(
+						ownPair.homeClubId === screen.clubId
+							? ownPair.awayLeagueApiId
+							: ownPair.homeLeagueApiId,
+					)
+				: null;
 			return t("cup.fixture", {
-				opponent: m.opponent,
+				opponent: opponentLeague
+					? `${m.opponent} (${tshort(opponentLeague)})`
+					: m.opponent,
 				venue: m.neutral ? "neutral" : m.home ? "home" : "away",
 				date,
 			});
@@ -405,6 +417,13 @@ export function RoundDashboard({
 						) : (
 							<p>{t("seasonFinished")}</p>
 						)}
+						{screen.upcomingCup && cupRound === null && !playoffs ? (
+							<p className="text-muted-foreground mt-2 text-sm">
+								{tcup("upcoming", {
+									round: tcup(cupRoundKey(screen.upcomingCup.round)),
+								})}
+							</p>
+						) : null}
 					</Panel>
 				)}
 

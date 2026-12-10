@@ -16,6 +16,7 @@ import { appErrorOf, type ErrorKey, errorText } from "~/i18n/error-text";
 import { cupRoundKey, isStyle, STYLE_IDS } from "~/i18n/labels";
 import { offList, onOptions } from "~/server/game/sub-hints";
 import { api, type RouterOutputs } from "~/trpc/react";
+import { LeagueBadge } from "../../_components/league-badge";
 import { LeagueTable } from "../../_components/league-table";
 import { deltaClass, deltaFormat } from "../../_components/points-format";
 import { ratingClass } from "../../_components/rating";
@@ -407,6 +408,8 @@ function MatchesOfTheDay({
 		homeId: number;
 		away: string;
 		awayId: number;
+		homeLeagueApiId?: number | null;
+		awayLeagueApiId?: number | null;
 	}[];
 	clubId: number | undefined;
 	loading: boolean;
@@ -426,9 +429,15 @@ function MatchesOfTheDay({
 						}`}
 						key={m.fixtureId}
 					>
-						<span className="text-right">{m.home}</span>
+						<span className="text-right">
+							<LeagueBadge leagueApiId={m.homeLeagueApiId ?? null} />
+							{m.home}
+						</span>
 						<span className="text-muted-foreground">–</span>
-						<span>{m.away}</span>
+						<span>
+							{m.away}
+							<LeagueBadge leagueApiId={m.awayLeagueApiId ?? null} />
+						</span>
 					</li>
 				))}
 			</ul>
@@ -673,6 +682,8 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 						homeId: f.homeClubId,
 						away: f.away,
 						awayId: f.awayClubId,
+						homeLeagueApiId: f.homeLeagueApiId,
+						awayLeagueApiId: f.awayLeagueApiId,
 					}));
 		return (
 			<Panel
@@ -680,7 +691,11 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 				className="mx-auto w-full max-w-4xl lg:max-h-full lg:overflow-y-auto"
 				padding="xl"
 			>
-				<h1 className="text-2xl font-extrabold">{tm("title")}</h1>
+				<h1 className="text-2xl font-extrabold">
+					{screen?.cup && screen.cup.round !== null
+						? tcup("header", { round: tcup(cupRoundKey(screen.cup.round)) })
+						: tm("title")}
+				</h1>
 				<p>{tm("noMatch")}</p>
 				<Button
 					disabled={start.isPending}
@@ -814,7 +829,10 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 			<div className="flex flex-col gap-3 lg:col-span-1 lg:min-h-0">
 				<Panel padding="lg">
 					<div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 text-center">
-						<div className="text-xl font-bold">{view.home.name}</div>
+						<div className="text-xl font-bold">
+							<LeagueBadge leagueApiId={view.cup?.homeLeagueApiId ?? null} />
+							{view.home.name}
+						</div>
 						<div>
 							<div className="text-4xl font-extrabold tabular-nums">
 								{view.score.home} : {view.score.away}
@@ -846,7 +864,10 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 								</div>
 							) : null}
 						</div>
-						<div className="text-xl font-bold">{view.away.name}</div>
+						<div className="text-xl font-bold">
+							{view.away.name}
+							<LeagueBadge leagueApiId={view.cup?.awayLeagueApiId ?? null} />
+						</div>
 					</div>
 					{ended && view.pointsPreview !== null ? (
 						<p
