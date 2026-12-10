@@ -356,7 +356,7 @@
 				"6": "semi-final",
 				"7": "final"
 			},
-			"fixture": "{opponent} ({venue, select, home {home} away {away} other {neutral venue}}) — {date}",
+			"fixture": "{opponent}{league, select, none {} other { ({league})}} ({venue, select, home {home} away {away} other {neutral venue}}) — {date}",
 			"noOwnMatch": "Your club does not play this round.",
 			"out": "Your club is out of the cup.",
 			"playRound": "Play the round",
@@ -370,7 +370,8 @@
 				"skip": "Skip",
 				"close": "Close",
 				"watch": "Watch the draw",
-				"yourPair": "Your pair"
+				"yourPair": "Your pair",
+				"yourPairIs": "Your pair: {home} – {away}"
 			}
 		}
 	},

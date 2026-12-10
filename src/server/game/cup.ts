@@ -421,29 +421,24 @@ export async function loadCupMatches(
 		home_pens: number | null;
 		away_pens: number | null;
 	}>(
-		sql`select f.id as fixture_id, f.round, f.kickoff_at, f.home_club_id, f.away_club_id,
+		sql`with league_club as (
+				select distinct x.club_id, cs.league_api_id
+				from dugout_game_competition lc
+				join dugout_competition_season cs on cs.id = lc.competition_season_id
+				join dugout_fixture lf on lf.competition_season_id = lc.competition_season_id
+				cross join lateral (values (lf.home_club_id), (lf.away_club_id)) x(club_id)
+				where lc.game_id = ${gameId} and lc.season_no = ${seasonNo} and lc.stage = 'league'
+					and lc.tier between 1 and ${CUP_LEAGUE_TIERS})
+			select f.id as fixture_id, f.round, f.kickoff_at, f.home_club_id, f.away_club_id,
 				h.name as home_name, a.name as away_name,
-				(select cs.league_api_id
-					from dugout_game_competition lc
-					join dugout_competition_season cs on cs.id = lc.competition_season_id
-					join dugout_fixture lf on lf.competition_season_id = lc.competition_season_id
-					where lc.game_id = gc.game_id and lc.season_no = gc.season_no
-						and lc.stage = 'league'
-						and f.home_club_id in (lf.home_club_id, lf.away_club_id)
-					limit 1) as home_league,
-				(select cs.league_api_id
-					from dugout_game_competition lc
-					join dugout_competition_season cs on cs.id = lc.competition_season_id
-					join dugout_fixture lf on lf.competition_season_id = lc.competition_season_id
-					where lc.game_id = gc.game_id and lc.season_no = gc.season_no
-						and lc.stage = 'league'
-						and f.away_club_id in (lf.home_club_id, lf.away_club_id)
-					limit 1) as away_league,
+				hl.league_api_id as home_league, al.league_api_id as away_league,
 				r.home_goals, r.away_goals, r.extra_time, r.home_pens, r.away_pens
 			from dugout_game_competition gc
 			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 			join dugout_club h on h.id = f.home_club_id
 			join dugout_club a on a.id = f.away_club_id
+			left join league_club hl on hl.club_id = f.home_club_id
+			left join league_club al on al.club_id = f.away_club_id
 			left join dugout_game_result r
 				on r.game_id = gc.game_id and r.season_no = gc.season_no and r.fixture_id = f.id
 			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'cup'
@@ -544,8 +539,6 @@ export async function loadCupFinals(
 		home_name: string;
 		away_club_id: number;
 		away_name: string;
-		home_league: number | null;
-		away_league: number | null;
 		home_goals: number | null;
 		away_goals: number | null;
 		extra_time: boolean | null;

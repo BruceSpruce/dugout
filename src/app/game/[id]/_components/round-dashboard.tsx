@@ -181,9 +181,8 @@ export function RoundDashboard({
 					)
 				: null;
 			return t("cup.fixture", {
-				opponent: opponentLeague
-					? `${m.opponent} (${tshort(opponentLeague)})`
-					: m.opponent,
+				opponent: m.opponent,
+				league: opponentLeague ? tshort(opponentLeague) : "none",
 				venue: m.neutral ? "neutral" : m.home ? "home" : "away",
 				date,
 			});
@@ -520,7 +519,6 @@ export function RoundDashboard({
 			</div>
 			{drawRound !== null && drawMatches && drawMatches.length > 0 ? (
 				<CupDrawLive
-					gameId={gameId}
 					matches={drawMatches}
 					onClose={() => setDrawRound(null)}
 					round={drawRound}

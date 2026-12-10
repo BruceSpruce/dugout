@@ -9,10 +9,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { cupRoundKey } from "~/i18n/labels";
 import type { CupMatchView } from "~/server/game/round-screen";
-import { revealedBalls } from "./cup-draw";
+import { BALL_MS, revealedBalls } from "./cup-draw";
 import { LeagueBadge } from "./league-badge";
-
-const TICK_MS = 100;
 
 export function CupDrawLive({
 	round,
@@ -23,7 +21,6 @@ export function CupDrawLive({
 	round: number;
 	matches: CupMatchView[];
 	userClubId: number;
-	gameId: number;
 	onClose: () => void;
 }) {
 	const t = useTranslations("round.cup");
@@ -36,14 +33,18 @@ export function CupDrawLive({
 
 	// Reduced motion: everything at once.
 	useEffect(() => {
-		if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-			setElapsed(Number.POSITIVE_INFINITY);
+		try {
+			if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+				setElapsed(Number.POSITIVE_INFINITY);
+			}
+		} catch {
+			// no matchMedia: keep the animation
 		}
 	}, []);
 
 	useEffect(() => {
 		if (done) return;
-		const id = setInterval(() => setElapsed((x) => x + TICK_MS), TICK_MS);
+		const id = setInterval(() => setElapsed((x) => x + BALL_MS), BALL_MS);
 		return () => clearInterval(id);
 	}, [done]);
 
@@ -73,9 +74,32 @@ export function CupDrawLive({
 		return () => document.removeEventListener("keydown", onKey);
 	}, []);
 
+	// Screen-reader line: the latest revealed pair (the list itself is not live).
+	const lastPair =
+		balls >= 2
+			? matches[Math.min(Math.floor(balls / 2), pairs) - 1]
+			: undefined;
+	const ownPair = matches.find(
+		(m, i) =>
+			balls > i * 2 + 1 &&
+			(m.homeClubId === userClubId || m.awayClubId === userClubId),
+	);
+	const status = [
+		lastPair ? `${lastPair.home} – ${lastPair.away}` : null,
+		ownPair
+			? t("draw.yourPairIs", { home: ownPair.home, away: ownPair.away })
+			: null,
+	]
+		.filter(Boolean)
+		.join(". ");
+
 	return (
+		// biome-ignore lint/a11y/noStaticElementInteractions: mouse-only backdrop; Esc closes from the keyboard
 		<div
 			className="bg-overlay/60 fixed inset-0 z-50 flex items-center justify-center p-4"
+			onClick={(e) => {
+				if (e.target === e.currentTarget) onClose();
+			}}
 			role="presentation"
 		>
 			<div
@@ -98,7 +122,10 @@ export function CupDrawLive({
 						{done ? t("draw.close") : t("draw.skip")}
 					</Button>
 				</div>
-				<ul aria-live="polite" className="text-sm">
+				<p aria-live="polite" className="sr-only" role="status">
+					{status}
+				</p>
+				<ul className="text-sm">
 					{matches.map((m, i) => {
 						const homeOut = balls > i * 2;
 						const awayOut = balls > i * 2 + 1;

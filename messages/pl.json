@@ -356,7 +356,7 @@
 				"6": "półfinał",
 				"7": "finał"
 			},
-			"fixture": "{opponent} ({venue, select, home {u siebie} away {na wyjeździe} other {boisko neutralne}}) — {date}",
+			"fixture": "{opponent}{league, select, none {} other { ({league})}} ({venue, select, home {u siebie} away {na wyjeździe} other {boisko neutralne}}) — {date}",
 			"noOwnMatch": "Twój klub nie gra w tej rundzie.",
 			"out": "Twój klub odpadł z pucharu.",
 			"playRound": "Zagraj rundę",
@@ -370,7 +370,8 @@
 				"skip": "Pomiń",
 				"close": "Zamknij",
 				"watch": "Obejrzyj losowanie",
-				"yourPair": "Twoja para"
+				"yourPair": "Twoja para",
+				"yourPairIs": "Twoja para: {home} – {away}"
 			}
 		}
 	},
