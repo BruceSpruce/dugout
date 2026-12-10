@@ -93,21 +93,30 @@ export type CoachSeat = {
 	clubId: number;
 	isHuman: boolean;
 	name: string;
+	nationality: string | null;
+	birthDate: string | null;
 	formation: string;
 };
 
 /**
  * The coaches of a new career, one per club of the world (duplicates ignored, input order kept),
  * each at his club from the start (createCareer opens their spells): AI seats take
- * the name and formation of the club's global coach (no coach = DEFAULT_TACTIC formation, empty
- * name); the human's club gets the human seat with `humanName` and its former AI coach's
+ * the name, nationality, birth date and formation of the club's global coach (no coach =
+ * DEFAULT_TACTIC formation, empty name, null profile); the human's club gets the human seat with
+ * the `human` profile and its former AI coach's
  * formation as the starting one. Throws when the human's club is not in `clubIds`.
  */
 export function coachSeats(
 	clubIds: number[],
-	coaches: { clubId: number; name: string; formation: string }[],
+	coaches: {
+		clubId: number;
+		name: string;
+		formation: string;
+		nationality?: string | null;
+		birthDate?: string | null;
+	}[],
 	humanClubId: number,
-	humanName: string,
+	human: { name: string; nationality: string; birthDate: string },
 ): CoachSeat[] {
 	const coachOf = new Map(coaches.map((c) => [c.clubId, c]));
 	const seats: CoachSeat[] = [];
@@ -119,8 +128,15 @@ export function coachSeats(
 		const formation = coach?.formation ?? DEFAULT_TACTIC.formation;
 		seats.push(
 			clubId === humanClubId
-				? { clubId, isHuman: true, name: humanName, formation }
-				: { clubId, isHuman: false, name: coach?.name ?? "", formation },
+				? { clubId, isHuman: true, ...human, formation }
+				: {
+						clubId,
+						isHuman: false,
+						name: coach?.name ?? "",
+						nationality: coach?.nationality ?? null,
+						birthDate: coach?.birthDate ?? null,
+						formation,
+					},
 		);
 	}
 	if (!seen.has(humanClubId)) {

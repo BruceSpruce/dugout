@@ -247,6 +247,10 @@ describe("planCoachWindow", () => {
 			expect("new" in hire.coach && hire.coach.new.name.length).toBeGreaterThan(
 				0,
 			);
+			if ("new" in hire.coach) {
+				expect(hire.coach.new.nationality).toEqual(expect.any(String));
+				expect(hire.coach.new.birthDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+			}
 		}
 		expect(checked).toBe(true);
 		expect(COACH_MARKET.poachMinShare).toBeGreaterThan(0);

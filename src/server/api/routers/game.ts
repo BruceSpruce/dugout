@@ -8,6 +8,7 @@ import {
 } from "~/engine/attributes";
 import { bestElevenFor, teamRatings } from "~/engine/tactics";
 import { LOCALE_COOKIE, resolveLocale } from "~/i18n/locale";
+import { isKnownNationality } from "~/i18n/nationality";
 import {
 	appTRPCError,
 	createTRPCRouter,
@@ -19,9 +20,14 @@ import { loadClubDashboard } from "~/server/game/club-dashboard";
 import { loadCoachDashboard } from "~/server/game/coach-dashboard";
 import { loadPlayerGoal, loadPlayerGoals } from "~/server/game/coach-goals";
 import { loadCoachWindow } from "~/server/game/coach-history";
+import {
+	COACH_AGE_MAX,
+	COACH_AGE_MIN,
+	humanCoachProfile,
+} from "~/server/game/coach-profile";
 import { loadRanking } from "~/server/game/coach-ranking";
 import { loadCupFinals } from "~/server/game/cup";
-import { loadDevelopment } from "~/server/game/development";
+import { loadDevelopment, seasonYearOf } from "~/server/game/development";
 import { zonesFor } from "~/server/game/league-zones";
 import {
 	aiProposal,
@@ -88,7 +94,7 @@ const formationInput = z.enum(FORMATION_IDS);
 const styleInput = z.enum(STYLE_IDS);
 const bench = z.array(id).max(9);
 
-const MAX_COACH_NAME = 60;
+const MAX_COACH_NAME = 30;
 
 /** The default coach name in the request's language (locale cookie, else Accept-Language). */
 function defaultCoachName(headers: Headers): string {
@@ -119,20 +125,28 @@ export const gameRouter = createTRPCRouter({
 	}),
 
 	/**
-	 * Creates a career: without `clubId` at a random League Two club; `coachName` empty = the
-	 * translated default ("Ty" / "You") of the request's language.
+	 * Creates a career: without `clubId` at a random League Two club; both names empty = the
+	 * translated default ("Ty" / "You") of the request's language; `age` is the coach's age in
+	 * season 1.
 	 */
 	create: publicProcedure
 		.input(
 			z.object({
 				clubId: id.optional(),
-				coachName: z.string().trim().max(MAX_COACH_NAME).optional(),
+				firstName: z.string().trim().max(MAX_COACH_NAME).optional(),
+				lastName: z.string().trim().max(MAX_COACH_NAME).optional(),
+				nationality: z.string().refine(isKnownNationality),
+				age: z.number().int().min(COACH_AGE_MIN).max(COACH_AGE_MAX),
 			}),
 		)
 		.mutation(async ({ ctx, input }) => {
 			const created = await createCareer(ctx.db, {
 				clubId: input.clubId,
-				coachName: input.coachName || defaultCoachName(ctx.headers),
+				coach: humanCoachProfile(
+					input,
+					defaultCoachName(ctx.headers),
+					seasonYearOf(1),
+				),
 				rng: Math.random,
 			});
 			if (!created.ok) {

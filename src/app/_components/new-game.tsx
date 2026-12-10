@@ -7,6 +7,7 @@ import { Button } from "~/components/ui/button";
 import { Panel } from "~/components/ui/panel";
 import { appErrorOf, type ErrorTranslator, errorText } from "~/i18n/error-text";
 import { leagueKeyOf } from "~/i18n/labels";
+import { COACH_AGE_DEFAULT } from "~/server/game/coach-profile";
 import { api } from "~/trpc/react";
 
 function leagueName(t: ErrorTranslator, leagueApiId: number | string): string {
@@ -37,7 +38,12 @@ export function NewGame() {
 	});
 	const busy = create.isPending || create.isSuccess;
 	const start = (clubId?: number) =>
-		create.mutate({ clubId, coachName: coachName.trim() || undefined });
+		create.mutate({
+			clubId,
+			firstName: coachName.trim() || undefined,
+			nationality: "England",
+			age: COACH_AGE_DEFAULT,
+		});
 	const competition = world.data?.find((c) => c.tier === tier);
 
 	const pill = (active: boolean) =>
@@ -63,7 +69,7 @@ export function NewGame() {
 						<input
 							className="bg-surface text-foreground ring-border placeholder:text-muted-foreground rounded px-2 py-1 ring-1"
 							disabled={busy}
-							maxLength={60}
+							maxLength={30}
 							onChange={(e) => setCoachName(e.target.value)}
 							placeholder={t("career.coachNamePlaceholder", {
 								name: t("career.defaultCoachName"),

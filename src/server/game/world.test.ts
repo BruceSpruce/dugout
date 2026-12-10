@@ -164,39 +164,60 @@ describe("coachSeats", () => {
 		clubId,
 		name: `Coach ${clubId}`,
 		formation: clubId % 2 === 0 ? "4-3-3" : "4-4-2",
+		nationality: clubId % 2 === 0 ? "Spain" : "England",
+		birthDate: `19${50 + (clubId % 40)}-03-05`,
 	}));
+	const human = {
+		name: "Mirek",
+		nationality: "Poland",
+		birthDate: "1985-01-01",
+	};
 
 	it("gives every club of the world one seat with exactly one human", () => {
-		const seats = coachSeats(clubIds, coaches, 100, "Mirek");
+		const seats = coachSeats(clubIds, coaches, 100, human);
 		expect(seats).toHaveLength(140);
 		expect(new Set(seats.map((s) => s.clubId)).size).toBe(140);
 		const humans = seats.filter((s) => s.isHuman);
 		expect(humans).toEqual([
-			{ clubId: 100, isHuman: true, name: "Mirek", formation: "4-3-3" },
+			{ clubId: 100, isHuman: true, ...human, formation: "4-3-3" },
 		]);
 	});
 
 	it("AI seats carry the global coach's name and formation", () => {
-		const seats = coachSeats(clubIds, coaches, 100, "Mirek");
+		const seats = coachSeats(clubIds, coaches, 100, human);
 		expect(seats[0]).toEqual({
 			clubId: 1,
 			isHuman: false,
 			name: "Coach 1",
+			nationality: "England",
+			birthDate: "1951-03-05",
 			formation: "4-4-2",
 		});
 		expect(seats.filter((s) => !s.isHuman)).toHaveLength(139);
 	});
 
 	it("skips duplicate clubs and falls back to the default formation", () => {
-		const seats = coachSeats([5, 6, 5], [], 6, "You");
+		const you = {
+			name: "You",
+			nationality: "England",
+			birthDate: "1990-01-01",
+		};
+		const seats = coachSeats([5, 6, 5], [], 6, you);
 		expect(seats).toEqual([
-			{ clubId: 5, isHuman: false, name: "", formation: "4-4-2" },
-			{ clubId: 6, isHuman: true, name: "You", formation: "4-4-2" },
+			{
+				clubId: 5,
+				isHuman: false,
+				name: "",
+				nationality: null,
+				birthDate: null,
+				formation: "4-4-2",
+			},
+			{ clubId: 6, isHuman: true, ...you, formation: "4-4-2" },
 		]);
 	});
 
 	it("throws when the human's club is not in the world", () => {
-		expect(() => coachSeats([1, 2], coaches, 999, "You")).toThrow();
+		expect(() => coachSeats([1, 2], coaches, 999, human)).toThrow();
 	});
 });
 

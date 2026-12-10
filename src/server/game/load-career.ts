@@ -232,7 +232,12 @@ type SeasonClub = Awaited<ReturnType<typeof loadSeasonClubs>>[number];
 export type WorldClubs = (WorldCompetition & {
 	name: string;
 	clubs: (SeasonClub & {
-		coach: { name: string; formation: string } | null;
+		coach: {
+			name: string;
+			formation: string;
+			nationality: string | null;
+			birthDate: string | null;
+		} | null;
 	})[];
 })[];
 
@@ -266,6 +271,8 @@ export async function loadWorldClubs(
 						clubId: coach.clubId,
 						name: coach.name,
 						formation: coach.formation,
+						nationality: coach.nationality,
+						birthDate: coach.birthDate,
 					})
 					.from(coach)
 					.where(inArray(coach.clubId, clubIds))
@@ -280,7 +287,12 @@ export async function loadWorldClubs(
 				return {
 					...k,
 					coach: found
-						? { name: found.name, formation: found.formation }
+						? {
+								name: found.name,
+								formation: found.formation,
+								nationality: found.nationality,
+								birthDate: found.birthDate,
+							}
 						: null,
 				};
 			}),
@@ -298,7 +310,11 @@ export async function loadWorldClubs(
  */
 export async function createCareer(
 	db: Db,
-	input: { clubId?: number; coachName: string; rng: () => number },
+	input: {
+		clubId?: number;
+		coach: { name: string; nationality: string; birthDate: string };
+		rng: () => number;
+	},
 ): Promise<
 	| { ok: true; gameId: number; clubId: number }
 	| { ok: false; error: AppErrorData }
@@ -326,7 +342,7 @@ export async function createCareer(
 			),
 		),
 		clubId,
-		input.coachName,
+		input.coach,
 	);
 	let gameId: number | null;
 	try {

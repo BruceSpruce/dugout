@@ -69,6 +69,7 @@ import type { DbOrTx } from "../src/server/db/types";
 import { loadClubDashboard } from "../src/server/game/club-dashboard";
 import { loadCoachDashboard } from "../src/server/game/coach-dashboard";
 import { loadCoachWindow } from "../src/server/game/coach-history";
+import { humanCoachProfile } from "../src/server/game/coach-profile";
 import { loadRanking } from "../src/server/game/coach-ranking";
 import {
 	createCupRound,
@@ -77,6 +78,7 @@ import {
 } from "../src/server/game/cup";
 import {
 	loadSeasonStartPoints,
+	seasonYearOf,
 	sumTenths,
 } from "../src/server/game/development";
 import { MIN_SQUAD_SIZE } from "../src/server/game/leagues";
@@ -2837,7 +2839,15 @@ async function main(): Promise<number> {
 			return { value, ms: performance.now() - t0, q: queries - q0 };
 		};
 		const creation = await timed(() =>
-			createCareer(db, { clubId, coachName: "Smoke", rng }),
+			createCareer(db, {
+				clubId,
+				coach: humanCoachProfile(
+					{ firstName: "Smoke", nationality: "England", age: 40 },
+					"Smoke",
+					seasonYearOf(1),
+				),
+				rng,
+			}),
 		);
 		const created = creation.value;
 		if (!created.ok) {

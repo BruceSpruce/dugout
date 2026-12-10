@@ -78,6 +78,8 @@ export type NewCoach = {
 	/** `game:<g>:coach:<n>`: the generator's key, so a replay gives the same coach. */
 	clubKey: string;
 	name: string;
+	nationality: string | null;
+	birthDate: string | null;
 	formation: string;
 	points: number;
 };
@@ -222,6 +224,8 @@ export function planCoachWindow(input: {
 					new: {
 						clubKey,
 						name: g.name,
+						nationality: g.nationality,
+						birthDate: g.birthDate,
 						formation: g.formation,
 						points: h.coachId.points,
 					},
@@ -434,6 +438,8 @@ export async function runCoachWindow(
 					clubId: h.clubId,
 					isHuman: false,
 					name: n.name,
+					nationality: n.nationality,
+					birthDate: n.birthDate,
 					formation: n.formation,
 					seedPoints: n.points,
 					points: n.points,

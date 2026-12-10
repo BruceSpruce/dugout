@@ -318,6 +318,9 @@ export const gameCoach = createTable(
 		clubId: integer("club_id").references(() => club.id),
 		isHuman: boolean("is_human").notNull().default(false),
 		name: text().notNull(),
+		// Profile of the seat; null for seats created before the profile existed.
+		nationality: text(),
+		birthDate: date("birth_date", { mode: "string" }),
 		formation: text().notNull(),
 		// Coach points: always seed_points + the sum of the seat's game_coach_match deltas.
 		points: doublePrecision().notNull().default(0),

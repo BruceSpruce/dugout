@@ -147,6 +147,13 @@ const CODES: Record<string, string> = {
 	Zimbabwe: "ZW",
 };
 
+/** Every nationality name of the map, for selects and input validation. */
+export const NATIONALITIES: readonly string[] = Object.keys(CODES);
+
+export function isKnownNationality(name: string): boolean {
+	return Object.hasOwn(CODES, name);
+}
+
 /** Code of a nationality name; null for null and for names outside the map. */
 export function nationalityCode(name: string | null): string | null {
 	if (name === null) return null;
