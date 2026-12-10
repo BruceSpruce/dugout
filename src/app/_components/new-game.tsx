@@ -1,13 +1,22 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { useMemo, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Panel } from "~/components/ui/panel";
 import { appErrorOf, type ErrorTranslator, errorText } from "~/i18n/error-text";
 import { leagueKeyOf } from "~/i18n/labels";
-import { COACH_AGE_DEFAULT } from "~/server/game/coach-profile";
+import {
+	NATIONALITIES,
+	nationalityCode,
+	nationalityLabel,
+} from "~/i18n/nationality";
+import {
+	COACH_AGE_DEFAULT,
+	COACH_AGE_MAX,
+	COACH_AGE_MIN,
+} from "~/server/game/coach-profile";
 import { api } from "~/trpc/react";
 
 function leagueName(t: ErrorTranslator, leagueApiId: number | string): string {
@@ -25,11 +34,21 @@ function careerErrorText(t: ErrorTranslator, error: unknown): string {
 	})} ${t("career.worldNotLoadedHint")}`;
 }
 
-/** New career: optional coach name, a random League Two club or a club of tiers 1-4. */
+const field =
+	"bg-surface text-foreground ring-border placeholder:text-muted-foreground rounded px-2 py-1 ring-1";
+
+/** New career: coach profile (names, nationality, age), a random League Two club or a club of tiers 1-4. */
 export function NewGame() {
 	const t = useTranslations();
 	const router = useRouter();
-	const [coachName, setCoachName] = useState("");
+	const locale = useLocale();
+	const tn = useTranslations("player.nation");
+	const [firstName, setFirstName] = useState("");
+	const [lastName, setLastName] = useState("");
+	const [nationality, setNationality] = useState(
+		locale === "pl" ? "Poland" : "England",
+	);
+	const [ageText, setAgeText] = useState(String(COACH_AGE_DEFAULT));
 	const [picking, setPicking] = useState(false);
 	const [tier, setTier] = useState(1);
 	const world = api.game.worldClubs.useQuery(undefined, { retry: false });
@@ -37,12 +56,30 @@ export function NewGame() {
 		onSuccess: ({ gameId }) => router.push(`/game/${gameId}`),
 	});
 	const busy = create.isPending || create.isSuccess;
+	const nationOptions = useMemo(() => {
+		const subregionNames = {
+			"GB-ENG": tn("GB-ENG"),
+			"GB-SCT": tn("GB-SCT"),
+			"GB-WLS": tn("GB-WLS"),
+			"GB-NIR": tn("GB-NIR"),
+		};
+		return NATIONALITIES.map((n) => ({
+			value: n,
+			label: nationalityLabel(nationalityCode(n), locale, subregionNames) ?? n,
+		})).sort((a, b) => a.label.localeCompare(b.label, locale));
+	}, [locale, tn]);
+	// An integer inside the allowed range, whatever was typed.
+	const age = Math.min(
+		COACH_AGE_MAX,
+		Math.max(COACH_AGE_MIN, Math.round(Number(ageText)) || COACH_AGE_DEFAULT),
+	);
 	const start = (clubId?: number) =>
 		create.mutate({
 			clubId,
-			firstName: coachName.trim() || undefined,
-			nationality: "England",
-			age: COACH_AGE_DEFAULT,
+			firstName: firstName.trim() || undefined,
+			lastName: lastName.trim() || undefined,
+			nationality,
+			age,
 		});
 	const competition = world.data?.find((c) => c.tier === tier);
 
@@ -62,22 +99,67 @@ export function NewGame() {
 			) : null}
 			{world.data ? (
 				<Panel bodyClassName="flex flex-col gap-4" padding="lg">
-					<label className="flex flex-col gap-1 sm:max-w-sm">
-						<span className="text-sm font-semibold">
-							{t("career.coachName")}
-						</span>
-						<input
-							className="bg-surface text-foreground ring-border placeholder:text-muted-foreground rounded px-2 py-1 ring-1"
-							disabled={busy}
-							maxLength={30}
-							onChange={(e) => setCoachName(e.target.value)}
-							placeholder={t("career.coachNamePlaceholder", {
-								name: t("career.defaultCoachName"),
-							})}
-							type="text"
-							value={coachName}
-						/>
-					</label>
+					<div className="grid gap-3 sm:grid-cols-2">
+						<label className="flex flex-col gap-1">
+							<span className="text-sm font-semibold">
+								{t("career.firstName")}
+							</span>
+							<input
+								className={field}
+								disabled={busy}
+								maxLength={30}
+								onChange={(e) => setFirstName(e.target.value)}
+								placeholder={t("career.namePlaceholder")}
+								type="text"
+								value={firstName}
+							/>
+						</label>
+						<label className="flex flex-col gap-1">
+							<span className="text-sm font-semibold">
+								{t("career.lastName")}
+							</span>
+							<input
+								className={field}
+								disabled={busy}
+								maxLength={30}
+								onChange={(e) => setLastName(e.target.value)}
+								placeholder={t("career.namePlaceholder")}
+								type="text"
+								value={lastName}
+							/>
+						</label>
+						<label className="flex flex-col gap-1">
+							<span className="text-sm font-semibold">
+								{t("career.nationality")}
+							</span>
+							<select
+								className={field}
+								disabled={busy}
+								onChange={(e) => setNationality(e.target.value)}
+								value={nationality}
+							>
+								{nationOptions.map((o) => (
+									<option key={o.value} value={o.value}>
+										{o.label}
+									</option>
+								))}
+							</select>
+						</label>
+						<label className="flex flex-col gap-1">
+							<span className="text-sm font-semibold">{t("career.age")}</span>
+							<input
+								className={field}
+								disabled={busy}
+								inputMode="numeric"
+								max={COACH_AGE_MAX}
+								min={COACH_AGE_MIN}
+								onBlur={() => setAgeText(String(age))}
+								onChange={(e) => setAgeText(e.target.value)}
+								type="number"
+								value={ageText}
+							/>
+						</label>
+					</div>
 					<div className="flex flex-wrap items-center gap-3">
 						<Button disabled={busy} onClick={() => start()} type="button">
 							{t("career.randomClub")}

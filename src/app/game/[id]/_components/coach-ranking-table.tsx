@@ -2,8 +2,13 @@
 // neighbourhood) and the ranking screen. No state: renders on the server.
 
 import Link from "next/link";
-import { useFormatter, useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 
+import {
+	flagEmoji,
+	nationalityCode,
+	nationalityLabel,
+} from "~/i18n/nationality";
 import type { RankingRow } from "~/server/game/ranking";
 import { ClubBadge } from "./club-badge";
 import {
@@ -57,6 +62,14 @@ export function CoachRankingTable({
 }) {
 	const t = useTranslations("ranking");
 	const format = useFormatter();
+	const locale = useLocale();
+	const tn = useTranslations("player.nation");
+	const subregionNames = {
+		"GB-ENG": tn("GB-ENG"),
+		"GB-SCT": tn("GB-SCT"),
+		"GB-WLS": tn("GB-WLS"),
+		"GB-NIR": tn("GB-NIR"),
+	};
 	const points = (x: number) =>
 		format.number(roundPoints(x), { maximumFractionDigits: 1 });
 
@@ -68,6 +81,7 @@ export function CoachRankingTable({
 						<th className={headLeft}>{t("col.rank")}</th>
 						<th className={headLeft}>{t("col.change")}</th>
 						<th className={headLeft}>{t("col.coach")}</th>
+						<th className={headRight}>{t("col.age")}</th>
 						<th className={headLeft}>{t("col.club")}</th>
 						{tierColumn ? <th className={headLeft}>{t("col.tier")}</th> : null}
 						<th className={headRight}>{t("col.lastMatch")}</th>
@@ -83,6 +97,8 @@ export function CoachRankingTable({
 				<tbody>
 					{rows.map((r) => {
 						const tier = tierKeyOf(r.tier);
+						const code = nationalityCode(r.nationality);
+						const flag = flagEmoji(code);
 						return (
 							<tr
 								className={
@@ -97,6 +113,18 @@ export function CoachRankingTable({
 									<RankChange change={r.rankChange} />
 								</td>
 								<td className={left}>
+									{flag ? (
+										<span
+											className="mr-1"
+											title={
+												nationalityLabel(code, locale, subregionNames) ??
+												r.nationality ??
+												undefined
+											}
+										>
+											{flag}
+										</span>
+									) : null}
 									<Link
 										className="hover:underline"
 										href={`/game/${gameId}/trener/${r.coachId}`}
@@ -104,6 +132,7 @@ export function CoachRankingTable({
 										{r.name || t("unnamedCoach")}
 									</Link>
 								</td>
+								<td className={right}>{r.age ?? "—"}</td>
 								<td className={left}>
 									{r.clubId === null ? (
 										<span className="text-muted-foreground">{t("noClub")}</span>

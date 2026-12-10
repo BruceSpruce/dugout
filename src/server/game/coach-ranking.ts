@@ -8,6 +8,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { pointsOfWrite, rankCoaches } from "~/engine/coach-points";
 import { FULL_TIME, playLive } from "~/engine/live-match";
 import { CALENDAR, CUP_ROUNDS } from "~/engine/world-calendar";
+import { POOL_SEASON } from "~/import/world/england";
 import { gameCoachMatch } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
 import { loadSeasonMatchModel } from "~/server/engine-input/competition-season";
@@ -209,14 +210,15 @@ export async function loadRanking(
 	db: DbOrTx,
 	gameId: number,
 ): Promise<Ranking | null> {
-	const rows = await db.execute<RankingSeatRow>(
+	const rows = await db.execute<RankingSeatRow & { season_no: number }>(
 		sql`with g as (
 				select id, season_no from dugout_game where id = ${gameId}
 			)
-			select h.id as coach_id, h.name, h.is_human, h.club_id, c.name as club_name, c.code,
+			select h.id as coach_id, h.name, h.is_human, h.nationality, h.birth_date::text as birth_date,
+				h.club_id, c.name as club_name, c.code,
 				c.logo_url, h.points, h.rank, h.prev_rank, w.tier,
 				coalesce(s.season_points, 0) + coalesce(b.delta, 0) as season_points,
-				l.delta as last_delta, l.expected as last_expected
+				l.delta as last_delta, l.expected as last_expected, g.season_no
 			from g
 			join dugout_game_coach h on h.game_id = g.id
 			-- The current club: null for an unemployed coach (no club, no tier).
@@ -250,7 +252,10 @@ export async function loadRanking(
 				limit 1
 			) l on true`,
 	);
-	return rows.length === 0 ? null : rankingOf([...rows]);
+	const first = rows[0];
+	return first === undefined
+		? null
+		: rankingOf([...rows], POOL_SEASON + first.season_no - 1);
 }
 
 /**

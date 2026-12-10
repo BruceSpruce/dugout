@@ -48,6 +48,8 @@ const seat = (
 	coach_id: coachId,
 	name: `T${coachId}`,
 	is_human: false,
+	nationality: "England",
+	birth_date: "1980-03-01",
 	club_id: coachId * 10,
 	club_name: `Club ${coachId}`,
 	code: null,
@@ -328,6 +330,16 @@ describe("coach effect (coach-strength-effect p3)", () => {
 		]);
 		expect(ranking.rows[0]?.coachEffect).toBe(COACH_EFFECT.maxRating);
 		expect(ranking.rows[2]?.coachEffect).toBe(-COACH_EFFECT.maxRating);
+	});
+
+	it("rankingOf: nationality and age (full years on 1 July of the season year; null without a year or a date)", () => {
+		const { rows } = rankingOf(
+			[seat(1), seat(2, { birth_date: null, nationality: null })],
+			2024,
+		);
+		expect(rows[0]).toMatchObject({ nationality: "England", age: 44 });
+		expect(rows[1]).toMatchObject({ nationality: null, age: null });
+		expect(rankingOf([seat(1)]).rows[0]?.age).toBeNull();
 	});
 
 	const seatRow = (

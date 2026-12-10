@@ -3,7 +3,7 @@
 // The definitions are those of context/changes/coach-dashboard/plan.md.
 
 import { sql } from "drizzle-orm";
-
+import { ageAt } from "~/engine/player-development";
 import type { Db } from "~/import/api-football/load";
 import { type GoalView, loadPlayerGoal } from "./coach-goals";
 import {
@@ -24,6 +24,7 @@ import {
 	type SeasonRow,
 	type TableStanding,
 } from "./dashboard-data";
+import { seasonYearOf } from "./development";
 import { coachEffectOf } from "./ranking";
 import { POOL_TIER } from "./world";
 
@@ -339,6 +340,9 @@ export type CoachRow = {
 	/** Empty for a seat without a coach name (the UI shows a placeholder). */
 	name: string;
 	isHuman: boolean;
+	nationality: string | null;
+	/** ISO date (`yyyy-mm-dd`) or null. */
+	birthDate: string | null;
 	/** Current club; null (with its name, code and logo) for an unemployed coach. */
 	clubId: number | null;
 	clubName: string | null;
@@ -362,6 +366,9 @@ export type CoachDashboard = {
 		coachId: number;
 		name: string;
 		isHuman: boolean;
+		nationality: string | null;
+		/** Full years in the current season; null without a birth date. */
+		age: number | null;
 		/** The current club; null for an unemployed coach. */
 		club: {
 			id: number;
@@ -424,6 +431,8 @@ export function assembleCoachDashboard(rows: DashboardRows): CoachDashboard {
 			coachId: coach.coachId,
 			name: coach.name,
 			isHuman: coach.isHuman,
+			nationality: coach.nationality,
+			age: ageAt(coach.birthDate, seasonYearOf(coach.seasonNo)),
 			club:
 				coach.clubId === null
 					? null
@@ -486,6 +495,8 @@ async function loadCoachRow(
 		coach_id: number;
 		name: string;
 		is_human: boolean;
+		nationality: string | null;
+		birth_date: string | null;
 		club_id: number | null;
 		club_name: string | null;
 		code: string | null;
@@ -498,7 +509,8 @@ async function loadCoachRow(
 		season_no: number;
 		seeded: boolean;
 	}>(
-		sql`select h.id as coach_id, h.name, h.is_human, h.club_id, c.name as club_name, c.code,
+		sql`select h.id as coach_id, h.name, h.is_human, h.nationality,
+				h.birth_date::text as birth_date, h.club_id, c.name as club_name, c.code,
 				c.logo_url, h.points, h.rank, h.prev_rank, h.best_rank, h.best_rank_season,
 				g.season_no, g.ranking_seeded_at is not null as seeded
 			from dugout_game g
@@ -511,6 +523,8 @@ async function loadCoachRow(
 		coachId: r.coach_id,
 		name: r.name,
 		isHuman: r.is_human,
+		nationality: r.nationality,
+		birthDate: r.birth_date,
 		clubId: r.club_id,
 		clubName: r.club_name,
 		clubCode: r.code,

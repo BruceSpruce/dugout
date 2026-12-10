@@ -6,6 +6,7 @@ import { coachRatingOffset } from "~/engine/coach-effect";
 import { type PointsMatch, pointsOfWrite } from "~/engine/coach-points";
 import { deriveSeed } from "~/engine/live-match";
 import type { MatchModel } from "~/engine/match";
+import { ageAt } from "~/engine/player-development";
 import { CALENDAR } from "~/engine/world-calendar";
 import type { RoundFinish } from "./match-flow";
 import { POOL_TIER } from "./world";
@@ -173,6 +174,9 @@ export type RankingSeatRow = {
 	coach_id: number;
 	name: string;
 	is_human: boolean;
+	nationality: string | null;
+	/** ISO date (`yyyy-mm-dd`) or null. */
+	birth_date: string | null;
 	/** Current club; null (with its name, code and logo) for an unemployed coach. */
 	club_id: number | null;
 	club_name: string | null;
@@ -198,6 +202,9 @@ export type RankingRow = {
 	/** Empty for a seat without a coach name (the UI shows a placeholder). */
 	name: string;
 	isHuman: boolean;
+	nationality: string | null;
+	/** Full years in the ranking's season; null without a birth date or a season year. */
+	age: number | null;
 	/** Current club; null for an unemployed coach. */
 	clubId: number | null;
 	clubName: string | null;
@@ -222,8 +229,14 @@ export type Ranking = {
 	lastMatch: LastMatch | null;
 };
 
-/** The ranking of a game from its seat rows; seats without a rank are left out. */
-export function rankingOf(seats: RankingSeatRow[]): Ranking {
+/**
+ * The ranking of a game from its seat rows; seats without a rank are left out. `seasonYear` (the
+ * calendar year of the game's current season) is the year the ages are counted in.
+ */
+export function rankingOf(
+	seats: RankingSeatRow[],
+	seasonYear?: number,
+): Ranking {
 	const rows = seats
 		.flatMap((s): RankingRow[] =>
 			s.rank === null
@@ -235,6 +248,11 @@ export function rankingOf(seats: RankingSeatRow[]): Ranking {
 							coachId: s.coach_id,
 							name: s.name,
 							isHuman: s.is_human,
+							nationality: s.nationality,
+							age:
+								seasonYear === undefined
+									? null
+									: ageAt(s.birth_date, seasonYear),
 							clubId: s.club_id,
 							clubName: s.club_name,
 							clubCode: s.code,

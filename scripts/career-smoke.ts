@@ -973,6 +973,44 @@ async function checkRanks(
 }
 
 /**
+ * The coach profile of a fresh career (season 1): the human seat keeps the entered nationality and
+ * its dashboard shows the entered age; every AI seat has a nationality that maps to a flag code.
+ */
+async function checkCoachProfile(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	expected: { nationality: string; age: number },
+) {
+	const seats = await db.execute<{
+		id: number;
+		is_human: boolean;
+		nationality: string | null;
+	}>(
+		sql`select id, is_human, nationality from dugout_game_coach where game_id = ${gameId}`,
+	);
+	const human = seats.find((s) => s.is_human);
+	check(
+		human?.nationality === expected.nationality,
+		`human seat nationality ${human?.nationality ?? "-"} (expected ${expected.nationality})`,
+	);
+	if (human) {
+		const d = await loadCoachDashboard(db, gameId, human.id);
+		check(
+			d?.status.age === expected.age &&
+				d.status.nationality === expected.nationality,
+			`human coach dashboard, season 1: age ${d?.status.age ?? "-"} (expected ${expected.age}), nationality ${d?.status.nationality ?? "-"}`,
+		);
+	}
+	const ai = seats.filter((s) => !s.is_human);
+	const unmapped = ai.filter((s) => nationalityCode(s.nationality) === null);
+	check(
+		unmapped.length === 0,
+		`${ai.length} AI seats with a mapped nationality: ${unmapped.length} without one (${[...new Set(unmapped.map((s) => s.nationality ?? "null"))].slice(0, 5).join(", ")})`,
+	);
+}
+
+/**
  * The evaluation of a finished season against its tables and play-off winners: every row evaluated,
  * its final place, move and outcome. Prints the outcomes and the bonuses per tier and the world's
  * points.
@@ -2858,6 +2896,10 @@ async function main(): Promise<number> {
 		}
 		gameId = created.gameId;
 		const id = gameId;
+		await checkCoachProfile(db, check, id, {
+			nationality: "England",
+			age: 40,
+		});
 		const first = await loadCareer(db, id);
 		if (!first) throw new Error("career not loaded after create");
 		console.log(

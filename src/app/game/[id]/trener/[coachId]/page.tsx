@@ -1,12 +1,17 @@
 import { TRPCError } from "@trpc/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { getFormatter, getTranslations } from "next-intl/server";
+import { getFormatter, getLocale, getTranslations } from "next-intl/server";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { Panel } from "~/components/ui/panel";
 import type { GoalId } from "~/engine/board-goal";
 import type { ClubMove } from "~/engine/season-transition";
 import { leagueKeyOf } from "~/i18n/labels";
+import {
+	flagEmoji,
+	nationalityCode,
+	nationalityLabel,
+} from "~/i18n/nationality";
 import { api } from "~/trpc/server";
 import { BoardGoal, outcomeClass } from "../../_components/board-goal";
 import { ClubBadge } from "../../_components/club-badge";
@@ -59,6 +64,8 @@ export default async function CoachDashboardPage({
 	const tg = await getTranslations("goal");
 	const tm = await getTranslations("history.move");
 	const tr = await getTranslations("ranking");
+	const tn = await getTranslations("player.nation");
+	const locale = await getLocale();
 	const format = await getFormatter();
 	const { status, ranking } = data;
 	const num = (v: number, digits: number) =>
@@ -103,6 +110,17 @@ export default async function CoachDashboardPage({
 		</div>
 	);
 
+	const natCode = nationalityCode(status.nationality);
+	const nationName = status.nationality
+		? (nationalityLabel(natCode, locale, {
+				"GB-ENG": tn("GB-ENG"),
+				"GB-SCT": tn("GB-SCT"),
+				"GB-WLS": tn("GB-WLS"),
+				"GB-NIR": tn("GB-NIR"),
+			}) ?? status.nationality)
+		: null;
+	const flag = flagEmoji(natCode);
+
 	const hasRecords = data.matchCount > 0;
 	const best = data.bestLeaguePlace;
 	const table = status.table;
@@ -125,6 +143,16 @@ export default async function CoachDashboardPage({
 						{status.isHuman ? t("human") : t("ai")}
 					</span>
 				</div>
+				{nationName || status.age !== null ? (
+					<p className="text-muted-foreground mt-2 text-sm">
+						{[
+							nationName ? `${flag ? `${flag} ` : ""}${nationName}` : null,
+							status.age === null ? null : t("age", { age: status.age }),
+						]
+							.filter((x): x is string => x !== null)
+							.join(" · ")}
+					</p>
+				) : null}
 				{status.club === null ? (
 					<p className="text-muted-foreground mt-2 font-semibold">
 						{t("noClub")}

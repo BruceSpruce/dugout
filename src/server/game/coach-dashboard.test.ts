@@ -19,6 +19,7 @@ import {
 	topPlayers,
 } from "./coach-dashboard";
 import type { CupFinal } from "./cup";
+import { seasonYearOf } from "./development";
 
 let fx = 0;
 const match = (
@@ -483,6 +484,8 @@ const coachRow = (over: Partial<CoachRow> = {}): CoachRow => ({
 	coachId: 7,
 	name: "",
 	isHuman: false,
+	nationality: "England",
+	birthDate: "1980-03-01",
 	clubId: 3,
 	clubName: "Club",
 	clubCode: null,
@@ -532,6 +535,9 @@ describe("assembleCoachDashboard", () => {
 		});
 		expect(d.status.rankChange).toBe(3);
 		expect(d.status.name).toBe("");
+		expect(d.status.nationality).toBe("England");
+		// born 1980-03-01, season 2 = POOL_SEASON + 1
+		expect(d.status.age).toBe(seasonYearOf(2) - 1980);
 		expect(d.status.coachEffect).not.toBe(0);
 		expect(d.ranking).toEqual({
 			points: 120,
