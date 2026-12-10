@@ -2,6 +2,7 @@
 
 /* Pastel light theme: values in :root, published to Tailwind by @theme inline. */
 :root {
+	color-scheme: light;
 	--background: #f3f7f2;
 	--surface: #ffffff;
 	--surface-muted: #e8efe6;
@@ -48,6 +49,58 @@
 	--pitch-foreground: #14301c;
 	--player-icon: #ffffff;
 	--player-icon-foreground: #1e293b;
+}
+
+/* Dark theme: the theme is set on <html> by the inline script from src/theme/theme.ts (and the
+   switcher); every colour variable of :root needs a value here (src/styles/theme-contrast.test.ts). */
+:root[data-theme="dark"] {
+	color-scheme: dark;
+	--background: #0f1a17;
+	--surface: #17241f;
+	--surface-muted: #1f2f29;
+	--foreground: #e5ede8;
+	--muted-foreground: #a3b3ab;
+	--border: #2f433b;
+	--primary: #5fbf84;
+	--primary-foreground: #0b2415;
+	--accent: #a995e0;
+	--accent-foreground: #1c1438;
+	--link: #7fe0a0;
+	--success: #5fd185;
+	--warning: #f0b36a;
+	--danger: #f58a8a;
+	--info: #8ab4ff;
+	--ring: #5fbf84;
+	--highlight: #4a4217;
+	--zone-promotion: #4f8fe0;
+	--zone-playoff: #e8873a;
+	--zone-europe: #27b8a6;
+	--zone-relegation-playoff: #d85f9e;
+	--zone-relegation: #e06666;
+	--card-yellow: #facc15;
+	--card-red: #ef4444;
+	--rating-none: #9aa8b5;
+	--rating-best: #8ab4ff;
+	--rating-top: #6fdc90;
+	--rating-high: #8bd67a;
+	--rating-mid: #f0a860;
+	--rating-low: #f58a8a;
+	--badge-1: #7fb0e8;
+	--badge-2: #e88f8f;
+	--badge-3: #70d890;
+	--badge-4: #bf98ec;
+	--badge-5: #eba35e;
+	--badge-6: #54cfe0;
+	--badge-7: #e6cc3a;
+	--badge-8: #e68fbb;
+	--badge-9: #8f9fe8;
+	--badge-10: #a8dc55;
+	--badge-foreground: #0f1a17;
+	--pitch: #1f4a2c;
+	--pitch-line: #8fbf9a;
+	--pitch-foreground: #e8f5ea;
+	--player-icon: #d9e4dc;
+	--player-icon-foreground: #14201a;
 }
 
 @theme inline {
