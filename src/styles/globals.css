@@ -49,6 +49,7 @@
 	--pitch-foreground: #14301c;
 	--player-icon: #ffffff;
 	--player-icon-foreground: #1e293b;
+	--overlay: #1e293b;
 }
 
 /* Dark theme: the theme is set on <html> by the inline script from src/theme/theme.ts (and the
@@ -101,6 +102,7 @@
 	--pitch-foreground: #e8f5ea;
 	--player-icon: #d9e4dc;
 	--player-icon-foreground: #14201a;
+	--overlay: #000000;
 }
 
 @theme inline {
@@ -136,6 +138,7 @@
 	--color-pitch-foreground: var(--pitch-foreground);
 	--color-player-icon: var(--player-icon);
 	--color-player-icon-foreground: var(--player-icon-foreground);
+	--color-overlay: var(--overlay);
 	--color-rating-none: var(--rating-none);
 	--color-rating-best: var(--rating-best);
 	--color-rating-top: var(--rating-top);
