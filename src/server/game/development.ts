@@ -25,7 +25,7 @@ import {
 } from "~/engine/player-development";
 import { createRng } from "~/engine/rng";
 import { CALENDAR } from "~/engine/world-calendar";
-import { POOL_SEASON } from "~/import/world/england";
+import { seasonYearOf } from "~/import/world/england";
 import {
 	gamePlayerAttributes,
 	gamePlayerDevelopment,
@@ -35,8 +35,7 @@ import { loadSeats } from "./coach-ranking";
 import { loadGameSquads } from "./player-attributes";
 import { focusShares, loadTrainingSteps } from "./training";
 
-/** Calendar year of season `seasonNo` of a game (its start year, as load-transition's yearOf). */
-export const seasonYearOf = (seasonNo: number) => POOL_SEASON + seasonNo - 1;
+export { seasonYearOf };
 
 /** Deltas on the 0.1 grid as integer tenths (the stored form of the history). */
 export function toTenths(

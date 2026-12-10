@@ -8,7 +8,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { pointsOfWrite, rankCoaches } from "~/engine/coach-points";
 import { FULL_TIME, playLive } from "~/engine/live-match";
 import { CALENDAR, CUP_ROUNDS } from "~/engine/world-calendar";
-import { POOL_SEASON } from "~/import/world/england";
+import { seasonYearOf } from "~/import/world/england";
 import { gameCoachMatch } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
 import { loadSeasonMatchModel } from "~/server/engine-input/competition-season";
@@ -255,7 +255,7 @@ export async function loadRanking(
 	const first = rows[0];
 	return first === undefined
 		? null
-		: rankingOf([...rows], POOL_SEASON + first.season_no - 1);
+		: rankingOf([...rows], seasonYearOf(first.season_no));
 }
 
 /**

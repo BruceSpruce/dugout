@@ -18,6 +18,9 @@ export const POOL_GROUP_SIZE = 24;
 /** Season of the pool (same as the real data: 2024/25). */
 export const POOL_SEASON = OPEN_SEASON;
 
+/** Calendar year of season `seasonNo` of a game (its start year, as load-transition's yearOf). */
+export const seasonYearOf = (seasonNo: number) => POOL_SEASON + seasonNo - 1;
+
 export type PoolGroup = {
 	/** Letter used in source keys: pool:<group>:<nr>. */
 	group: string;
