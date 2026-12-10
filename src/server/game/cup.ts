@@ -387,6 +387,9 @@ export type CupMatchRow = {
 	awayClubId: number;
 	homeName: string;
 	awayName: string;
+	/** League (api id) of the home club in the game's season; null when none is found. */
+	homeLeagueApiId: number | null;
+	awayLeagueApiId: number | null;
 	result: {
 		/** Goals after 90 or 120 minutes, without the shootout. */
 		homeGoals: number;
@@ -410,6 +413,8 @@ export async function loadCupMatches(
 		away_club_id: number;
 		home_name: string;
 		away_name: string;
+		home_league: number | null;
+		away_league: number | null;
 		home_goals: number | null;
 		away_goals: number | null;
 		extra_time: boolean | null;
@@ -418,6 +423,22 @@ export async function loadCupMatches(
 	}>(
 		sql`select f.id as fixture_id, f.round, f.kickoff_at, f.home_club_id, f.away_club_id,
 				h.name as home_name, a.name as away_name,
+				(select cs.league_api_id
+					from dugout_game_competition lc
+					join dugout_competition_season cs on cs.id = lc.competition_season_id
+					join dugout_fixture lf on lf.competition_season_id = lc.competition_season_id
+					where lc.game_id = gc.game_id and lc.season_no = gc.season_no
+						and lc.stage = 'league'
+						and f.home_club_id in (lf.home_club_id, lf.away_club_id)
+					limit 1) as home_league,
+				(select cs.league_api_id
+					from dugout_game_competition lc
+					join dugout_competition_season cs on cs.id = lc.competition_season_id
+					join dugout_fixture lf on lf.competition_season_id = lc.competition_season_id
+					where lc.game_id = gc.game_id and lc.season_no = gc.season_no
+						and lc.stage = 'league'
+						and f.away_club_id in (lf.home_club_id, lf.away_club_id)
+					limit 1) as away_league,
 				r.home_goals, r.away_goals, r.extra_time, r.home_pens, r.away_pens
 			from dugout_game_competition gc
 			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
@@ -436,6 +457,8 @@ export async function loadCupMatches(
 		awayClubId: r.away_club_id,
 		homeName: r.home_name,
 		awayName: r.away_name,
+		homeLeagueApiId: r.home_league,
+		awayLeagueApiId: r.away_league,
 		result:
 			r.home_goals !== null && r.away_goals !== null
 				? {
@@ -521,6 +544,8 @@ export async function loadCupFinals(
 		home_name: string;
 		away_club_id: number;
 		away_name: string;
+		home_league: number | null;
+		away_league: number | null;
 		home_goals: number | null;
 		away_goals: number | null;
 		extra_time: boolean | null;

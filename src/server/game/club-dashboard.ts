@@ -217,9 +217,21 @@ export type ClubFixture = {
 	} | null;
 };
 
-/** All matches of the season in step order (then round, kickoff, fixture id). */
-export function clubFixtures(rows: FixtureRow[]): ClubFixture[] {
+/**
+ * All matches of the season in step order (then round, kickoff, fixture id). A cup match whose
+ * position is after `currentStep` is left out: the next round is stored by the step write before
+ * it, but is revealed only by the live draw at its own position (same rule as RoundScreen.cup.rounds).
+ */
+export function clubFixtures(
+	rows: FixtureRow[],
+	currentStep: number = Number.POSITIVE_INFINITY,
+): ClubFixture[] {
 	return rows
+		.filter(
+			(r) =>
+				r.stage !== "cup" ||
+				CALENDAR.positionOfCupRound(r.round) <= currentStep,
+		)
 		.map((r): ClubFixture => {
 			const r0 = r.result;
 			return {
@@ -278,6 +290,8 @@ export type ClubRow = {
 	logoUrl: string | null;
 	/** The game's current season. */
 	seasonNo: number;
+	/** Position of the game in the season (dugout_game.current_round, see CALENDAR). */
+	currentStep: number;
 	league: ClubLeague | null;
 	coach: {
 		coachId: number;
@@ -343,7 +357,7 @@ export function assembleClubDashboard(rows: ClubDashboardRows): ClubDashboard {
 				: null,
 		},
 		table: rows.table,
-		fixtures: clubFixtures(rows.fixtures),
+		fixtures: clubFixtures(rows.fixtures, club.currentStep),
 		squad: squadRows(rows.squad),
 		leaders: clubLeaders(rows.squad),
 		seasons: seasonHistory(rows.seasons, rows.matches),
@@ -367,11 +381,12 @@ async function loadClubRow(
 		code: string | null;
 		logo_url: string | null;
 		season_no: number;
+		current_round: number;
 		coach_id: number;
 		coach_name: string;
 		is_human: boolean;
 	}>(
-		sql`select c.id as club_id, c.name, c.code, c.logo_url, g.season_no, h.id as coach_id,
+		sql`select c.id as club_id, c.name, c.code, c.logo_url, g.season_no, g.current_round, h.id as coach_id,
 				h.name as coach_name, h.is_human
 			from dugout_game g
 			join dugout_game_coach h on h.game_id = g.id
@@ -385,6 +400,7 @@ async function loadClubRow(
 		code: r.code,
 		logoUrl: r.logo_url,
 		seasonNo: r.season_no,
+		currentStep: r.current_round,
 		league: await loadClubLeague(db, gameId, r.club_id, r.season_no),
 		coach: { coachId: r.coach_id, name: r.coach_name, isHuman: r.is_human },
 	};

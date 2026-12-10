@@ -608,6 +608,8 @@ describe("buildRoundScreen: League Cup", () => {
 		awayClubId,
 		homeName: `Club ${homeClubId}`,
 		awayName: `Club ${awayClubId}`,
+		homeLeagueApiId: 39,
+		awayLeagueApiId: 40,
 		result,
 	});
 	const at = (
@@ -690,6 +692,48 @@ describe("buildRoundScreen: League Cup", () => {
 		expect(league.cup?.fixtures).toEqual([]);
 		expect(league.cup?.previous?.round).toBe(1);
 		expect(league.nextMatch?.round).not.toBeNull();
+	});
+
+	it("upcomingCup: the round of the next position, from a league position only, also before the cup exists", () => {
+		const league = (step: number) =>
+			buildRoundScreen({ ...base, currentStep: step });
+		expect(league(CALENDAR.positionOfCupRound(1) - 1).upcomingCup).toEqual({
+			round: 1,
+		});
+		expect(league(CALENDAR.positionOfCupRound(2) - 1).upcomingCup).toEqual({
+			round: 2,
+		});
+		expect(league(CALENDAR.positionOfCupRound(1) + 1).upcomingCup).toBeNull();
+		expect(league(CALENDAR.positionOfCupRound(1) + 2).upcomingCup).toBeNull();
+		expect(at(cup1, [row(1, 1, 1, 2)]).upcomingCup).toBeNull();
+	});
+
+	it("rounds: a round stored at the previous position stays hidden until its own position", () => {
+		const matches = [
+			row(1, 1, 1, 2, { homeGoals: 1, awayGoals: 0, extraTime: false }),
+			row(2, 1, 3, 4, { homeGoals: 2, awayGoals: 0, extraTime: false }),
+			row(3, 2, 1, 3),
+		];
+		const stored = CALENDAR.positionOfCupRound(2) - 3;
+		const hidden = at(stored, matches);
+		expect(hidden.cup?.rounds.map((r) => r.round)).toEqual([1]);
+		expect(hidden.cup?.rounds[0]?.matches.map((m) => m.fixtureId)).toEqual([
+			1, 2,
+		]);
+		expect(hidden.cup?.rounds[0]?.matches[0]).toMatchObject({
+			homeLeagueApiId: 39,
+			awayLeagueApiId: 40,
+		});
+		expect(
+			at(CALENDAR.positionOfCupRound(2) - 1, matches).cup?.rounds.map(
+				(r) => r.round,
+			),
+		).toEqual([1]);
+		expect(
+			at(CALENDAR.positionOfCupRound(2), matches).cup?.rounds.map(
+				(r) => r.round,
+			),
+		).toEqual([1, 2]);
 	});
 
 	it("the final is on a neutral pitch with extra time shown in the previous results", () => {

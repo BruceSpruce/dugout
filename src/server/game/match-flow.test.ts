@@ -2102,7 +2102,27 @@ describe("puchar ligi: startRound / playStage / matchView (league-cup p3)", () =
 			},
 		];
 		const early = matchView(atMinute(patched, 89), clubs, results, 39, CUP);
-		expect(early.cup).toEqual({ round: 2 });
+		expect(early.cup).toEqual({
+			round: 2,
+			homeLeagueApiId: null,
+			awayLeagueApiId: null,
+		});
+		const withLeagues = matchView(
+			atMinute(patched, 89),
+			clubs,
+			results,
+			39,
+			CUP,
+			new Map([
+				[1, 39],
+				[2, 40],
+			]),
+		);
+		expect(withLeagues.cup).toEqual({
+			round: 2,
+			homeLeagueApiId: 39,
+			awayLeagueApiId: 40,
+		});
 		expect(early.playoff).toBe(false);
 		expect(early.table).toEqual([]);
 		expect(early.zones).toEqual([]);

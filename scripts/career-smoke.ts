@@ -2451,10 +2451,15 @@ async function checkClubDashboards(
 		...ranking.rows.filter((r) => r.isHuman).filter(employed),
 		...new Set(picked),
 	];
-	const [cur] = await db.execute<{ season_no: number }>(
-		sql`select season_no from dugout_game where id = ${gameId}`,
+	const [cur] = await db.execute<{ season_no: number; current_round: number }>(
+		sql`select season_no, current_round from dugout_game where id = ${gameId}`,
 	);
 	const seasonNo = cur?.season_no ?? 1;
+	const step = cur?.current_round ?? 1;
+	// A cup round stored by the step write before its position is not revealed yet.
+	const revealedCupRounds = CALENDAR.cupAfter.filter(
+		(_, i) => CALENDAR.positionOfCupRound(i + 1) <= step,
+	).length;
 	const outcomes = new Map<
 		number,
 		Awaited<ReturnType<typeof loadSeasonOutcome>>
@@ -2478,7 +2483,8 @@ async function checkClubDashboards(
 					and (f.home_club_id = ${row.clubId} or f.away_club_id = ${row.clubId})
 				left join dugout_game_result r on r.game_id = gc.game_id
 					and r.season_no = gc.season_no and r.fixture_id = f.id
-				where gc.game_id = ${gameId} and gc.season_no = ${seasonNo}`,
+				where gc.game_id = ${gameId} and gc.season_no = ${seasonNo}
+					and (gc.stage <> 'cup' or f.round <= ${revealedCupRounds})`,
 		);
 		const playedHere = d.fixtures.filter((f) => f.result !== null).length;
 		check(

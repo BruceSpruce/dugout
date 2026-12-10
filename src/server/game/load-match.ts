@@ -329,20 +329,31 @@ export async function loadViewContext(
 	results: PlayedResult[];
 	leagueApiId: number;
 	competitionSeasonId: number;
+	/** Club id -> league api id of tiers 1-4; filled at a cup position only. */
+	leagueOfClub: Map<number, number>;
 } | null> {
 	const career = await loadCareer(db, gameId);
 	if (!career) return null;
 	const cup =
 		CALENDAR.cupRoundOf(career.step) === null ? undefined : career.cup[0];
-	const clubs = cup
-		? (
-				await Promise.all(
-					career.competitions
-						.filter((c) => c.tier <= CUP_LEAGUE_TIERS)
-						.map((c) => loadSeasonClubs(db, c.competitionSeasonId)),
-				)
-			).flat()
-		: await loadSeasonClubs(db, career.human.competitionSeasonId);
+	const leagueOfClub = new Map<number, number>();
+	let clubs: SeasonClub[];
+	if (cup) {
+		const leagues = career.competitions.filter(
+			(c) => c.tier <= CUP_LEAGUE_TIERS,
+		);
+		const perLeague = await Promise.all(
+			leagues.map((c) => loadSeasonClubs(db, c.competitionSeasonId)),
+		);
+		perLeague.forEach((list, i) => {
+			for (const club of list) {
+				leagueOfClub.set(club.clubId, leagues[i]?.leagueApiId ?? 0);
+			}
+		});
+		clubs = perLeague.flat();
+	} else {
+		clubs = await loadSeasonClubs(db, career.human.competitionSeasonId);
+	}
 	const rows = await db.execute<{
 		fixture_id: number;
 		home_club_id: number;
@@ -361,6 +372,7 @@ export async function loadViewContext(
 			: career.playoffs.find((c) => c.tier === career.human.tier);
 	return {
 		clubs,
+		leagueOfClub,
 		leagueApiId: career.human.leagueApiId,
 		competitionSeasonId:
 			cup?.competitionSeasonId ??

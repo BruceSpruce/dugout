@@ -345,6 +345,20 @@ describe("clubFixtures", () => {
 		});
 	});
 
+	it("hides a cup round stored before its position: round 2 is listed from position 7", () => {
+		const rows = [
+			fixture({ fixtureId: 1, stage: "cup", round: 1, totalRounds: 0 }),
+			fixture({ fixtureId: 2, stage: "cup", round: 2, totalRounds: 0 }),
+		];
+		const at = (step: number) =>
+			clubFixtures(rows, step).map((f) => f.fixtureId);
+		expect(at(CALENDAR.positionOfCupRound(1))).toEqual([1]);
+		expect(at(CALENDAR.positionOfCupRound(2) - 3)).toEqual([1]);
+		expect(at(CALENDAR.positionOfCupRound(2) - 1)).toEqual([1]);
+		expect(at(CALENDAR.positionOfCupRound(2))).toEqual([1, 2]);
+		expect(clubFixtures(rows)).toHaveLength(2);
+	});
+
 	it("is empty without fixtures", () => {
 		expect(clubFixtures([])).toEqual([]);
 	});
@@ -356,6 +370,7 @@ const clubRow: ClubRow = {
 	code: "CLB",
 	logoUrl: null,
 	seasonNo: 2,
+	currentStep: 1,
 	league: {
 		competitionSeasonId: 1,
 		name: "League Two",

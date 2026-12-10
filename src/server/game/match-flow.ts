@@ -1008,7 +1008,12 @@ export type MatchView = {
 	/** Play-off match (world step after the league): the round ends a stage, not a league round. */
 	playoff: boolean;
 	/** League Cup match: its round; null outside the cup positions. */
-	cup: { round: number } | null;
+	cup: {
+		round: number;
+		/** League (api id) of each club this season; null when `matchView` got no map. */
+		homeLeagueApiId: number | null;
+		awayLeagueApiId: number | null;
+	} | null;
 	/** Play-off final: neutral pitch. */
 	neutral: boolean;
 	/** Second leg of a tie: `score` plus the first leg, for this match's home and away club. */
@@ -1083,7 +1088,8 @@ function sideStats(
  * table hold only the matches of the row's step in the user's league (`competitionSeasonId`; null
  * = every competition of that step). In a play-off step `competitionSeasonId` is the play-off of
  * his league and the table is the final one: play-off matches do not count in it. At a cup position
- * `competitionSeasonId` is the cup and there is no table (nor zones).
+ * `competitionSeasonId` is the cup and there is no table (nor zones). `leagueOfClub` (club id ->
+ * league api id, cup positions only) gives `cup` the leagues of the two clubs.
  */
 export function matchView(
 	row: LiveRowLite,
@@ -1091,6 +1097,7 @@ export function matchView(
 	results: PlayedResult[],
 	leagueApiId: number | null = null,
 	competitionSeasonId: number | null = null,
+	leagueOfClub: ReadonlyMap<number, number> = new Map(),
 ): MatchView {
 	const names = new Map(clubs.map((c) => [c.clubId, c.name]));
 	const club = (clubId: number): ClubName => ({
@@ -1309,7 +1316,14 @@ export function matchView(
 				? FULL_TIME
 				: EXTRA_TIME_END,
 		playoff: CALENDAR.playoffRoundOf(row.round) !== null,
-		cup: cupRound === null ? null : { round: cupRound },
+		cup:
+			cupRound === null
+				? null
+				: {
+						round: cupRound,
+						homeLeagueApiId: leagueOfClub.get(row.setup.home.clubId) ?? null,
+						awayLeagueApiId: leagueOfClub.get(row.setup.away.clubId) ?? null,
+					},
 		neutral: row.setup.knockout?.neutral ?? false,
 		...(firstLeg
 			? {

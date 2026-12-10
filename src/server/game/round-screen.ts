@@ -149,7 +149,17 @@ export type RoundScreen = {
 		out: boolean;
 		fixtures: CupMatchView[];
 		previous: { round: number; matches: CupMatchView[] } | null;
+		/**
+		 * Every revealed round (its position <= the current step), ascending, matches in draw
+		 * order. A round stored by the step write before it is played stays out until its position.
+		 */
+		rounds: { round: number; matches: CupMatchView[] }[];
 	} | null;
+	/**
+	 * The cup round played at the next position, when the current one is a league position (the
+	 * announcement of the live draw); also present while no cup round is stored yet.
+	 */
+	upcomingCup: { round: number } | null;
 	/**
 	 * Fixtures of the user's league (not the league shown in the tab) in the current round; only
 	 * at a league position, empty at cup and play-off positions (cup ties are in `cup.fixtures`).
@@ -210,6 +220,8 @@ export type CupMatchView = {
 	home: string;
 	away: string;
 	result: CupMatchRow["result"];
+	homeLeagueApiId: number | null;
+	awayLeagueApiId: number | null;
 };
 
 /** The play-off rounds in order: both semi-final legs and the final (`round.playoffs.stage.*`). */
@@ -265,6 +277,7 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 		round: currentRound,
 		totalRounds,
 		cup,
+		upcomingCup: upcomingCupOf(input.currentStep),
 		currentRoundFixtures: CALENDAR.isLeaguePosition(input.currentStep)
 			? fixtures
 					.filter((f) => f.round === currentRound)
@@ -299,7 +312,16 @@ const cupViewOf = (m: CupMatchRow): CupMatchView => ({
 	home: m.homeName,
 	away: m.awayName,
 	result: m.result,
+	homeLeagueApiId: m.homeLeagueApiId,
+	awayLeagueApiId: m.awayLeagueApiId,
 });
+
+/** The cup round of the position after a league position (RoundScreen.upcomingCup). */
+function upcomingCupOf(step: number): RoundScreen["upcomingCup"] {
+	if (!CALENDAR.isLeaguePosition(step)) return null;
+	const round = CALENDAR.cupRoundOf(step + 1);
+	return round === null ? null : { round };
+}
 
 /** The League Cup part of the screen (see RoundScreen.cup); null while no round is drawn. */
 function cupOf(input: RoundScreenInput): RoundScreen["cup"] {
@@ -319,8 +341,16 @@ function cupOf(input: RoundScreenInput): RoundScreen["cup"] {
 	const home = own?.homeClubId === clubId;
 	const involves = (m: CupMatchRow) =>
 		m.homeClubId === clubId || m.awayClubId === clubId;
+	const rounds = new Map<number, CupMatchView[]>();
+	for (const m of sorted) {
+		if (CALENDAR.positionOfCupRound(m.round) > input.currentStep) continue;
+		const list = rounds.get(m.round) ?? [];
+		list.push(cupViewOf(m));
+		rounds.set(m.round, list);
+	}
 	return {
 		round,
+		rounds: [...rounds].map(([r, matches]) => ({ round: r, matches })),
 		out:
 			round !== null &&
 			!fixtures.some(involves) &&
