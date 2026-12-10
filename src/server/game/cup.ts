@@ -9,9 +9,9 @@ import { cupBonus } from "~/engine/board-goal";
 import {
 	CUP_TIER_SIZES,
 	type CupResult,
-	cupDraw,
 	cupEntrants,
 	cupRng,
+	cupRoundDraw,
 	cupWinner,
 } from "~/engine/league-cup";
 import { CALENDAR, CUP_ROUNDS, stepOfRound } from "~/engine/world-calendar";
@@ -116,7 +116,7 @@ export function cupKickoff(fixtures: CupLeagueFixture[], round: number): Date {
  * The matches of cup round `round` of season `seasonNo` of a game: entrants (cupEntrants with the
  * round-1 stream, so rounds 1 and 2 agree on the drawn tier-2 clubs) from the season's clubs per
  * tier and the winners of `previous` (the played matches of round `round - 1`, ignored in round 1),
- * then the seeded draw. Throws when a previous match has no winner.
+ * then the draw (pots in rounds 1-2, open later). Throws when a previous match has no winner.
  */
 export function cupRoundMatches(input: {
 	gameId: number;
@@ -134,15 +134,29 @@ export function cupRoundMatches(input: {
 		winners,
 		cupRng(gameId, seasonNo, 1),
 	);
-	return cupDraw(entrants, cupRng(gameId, seasonNo, DRAW_STREAM + round)).map(
-		(p) => ({
-			round,
-			home: p.home,
-			away: p.away,
-			kickoffAt: input.kickoffAt,
-			sourceKey: cupSourceKey(gameId, seasonNo, round, p.home),
-		}),
-	);
+	const tiers = new Map<number, number>();
+	for (const [tier, clubs] of input.clubsByTier) {
+		for (const club of clubs) tiers.set(club, tier);
+	}
+	const tierOf = (clubId: number): number => {
+		const tier = tiers.get(clubId);
+		if (tier === undefined) {
+			throw new Error(`cup: club ${clubId} is in no tier of clubsByTier`);
+		}
+		return tier;
+	};
+	return cupRoundDraw(
+		round,
+		entrants,
+		tierOf,
+		cupRng(gameId, seasonNo, DRAW_STREAM + round),
+	).map((p) => ({
+		round,
+		home: p.home,
+		away: p.away,
+		kickoffAt: input.kickoffAt,
+		sourceKey: cupSourceKey(gameId, seasonNo, round, p.home),
+	}));
 }
 
 /** The league fixtures of tiers 1-4 of a season of a game. */

@@ -3,6 +3,9 @@
 // tier-2 clubs and the 20 tier-1 clubs (64); then the winners, down to the final. Rounds 1-6 go
 // to penalties straight after a draw; the final is on a neutral pitch with extra time. Yellow
 // cards of the cup do not count toward league bans.
+// Draw: rounds 1-2 (CUP_SEEDED_ROUNDS) use pots: the better half of the entrants by league tier
+// (random within a tier) is seeded, the other half unseeded, and every pair is one seeded plus one
+// unseeded club; from round 3 the draw is open (cupDraw).
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
 import { deriveSeed, type Knockout } from "./live-match";
@@ -110,6 +113,57 @@ export function cupDraw(clubs: readonly number[], rng: Rng): CupPair[] {
 		pairs.push({ home: order[i] as number, away: order[i + 1] as number });
 	}
 	return pairs;
+}
+
+/** Rounds drawn from seeded and unseeded pots; later rounds are an open draw. */
+export const CUP_SEEDED_ROUNDS = 2;
+
+/**
+ * Seeded draw: entrants sorted by tier (higher league first, random order within a tier), the
+ * first half seeded, the second unseeded; each pot is shuffled and the i-th seeded club meets the
+ * i-th unseeded one. A coin flip of `rng` decides who is at home. Throws like cupDraw, and when
+ * `tierOf` returns a non-integer.
+ */
+export function cupSeededDraw(
+	clubs: readonly number[],
+	tierOf: (clubId: number) => number,
+	rng: Rng,
+): CupPair[] {
+	if (clubs.length % 2 !== 0 || new Set(clubs).size !== clubs.length) {
+		throw new Error(
+			`league-cup: draw of ${clubs.length} clubs needs an even number of distinct clubs`,
+		);
+	}
+	const tiers = new Map<number, number>();
+	for (const club of clubs) {
+		const tier = tierOf(club);
+		if (!Number.isInteger(tier)) {
+			throw new Error(`league-cup: club ${club} has non-integer tier ${tier}`);
+		}
+		tiers.set(club, tier);
+	}
+	const byTier = shuffled(clubs, rng).sort(
+		(a, b) => (tiers.get(a) as number) - (tiers.get(b) as number),
+	);
+	const half = byTier.length / 2;
+	const seeded = shuffled(byTier.slice(0, half), rng);
+	const unseeded = shuffled(byTier.slice(half), rng);
+	return seeded.map((s, i) => {
+		const u = unseeded[i] as number;
+		return rng() < 0.5 ? { home: s, away: u } : { home: u, away: s };
+	});
+}
+
+/** Draw of cup round `round`: pots in rounds 1..CUP_SEEDED_ROUNDS, open from round 3. */
+export function cupRoundDraw(
+	round: number,
+	clubs: readonly number[],
+	tierOf: (clubId: number) => number,
+	rng: Rng,
+): CupPair[] {
+	return round <= CUP_SEEDED_ROUNDS
+		? cupSeededDraw(clubs, tierOf, rng)
+		: cupDraw(clubs, rng);
 }
 
 /**

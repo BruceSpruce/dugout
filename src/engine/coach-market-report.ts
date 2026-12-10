@@ -29,7 +29,7 @@ import {
 	simulateWorld,
 	type WorldSeason,
 } from "./development-report";
-import { cupDraw, cupEntrants } from "./league-cup";
+import { cupEntrants, cupRoundDraw } from "./league-cup";
 import { deriveSeed } from "./live-match";
 import { MATCH_MODEL, type MatchModel, outcomeProbabilities } from "./match";
 import { createRng } from "./rng";
@@ -99,8 +99,10 @@ export function playCup(input: {
 			winners,
 			createRng(deriveSeed(input.seed, CUP_ENTRANTS)),
 		);
-		const pairs = cupDraw(
+		const pairs = cupRoundDraw(
+			round,
 			entrants,
+			input.tierOf,
 			createRng(deriveSeed(input.seed, CUP_DRAW + round)),
 		);
 		const rng = createRng(deriveSeed(input.seed, CUP_RESULT + round));

@@ -143,6 +143,31 @@ describe("cupRoundMatches", () => {
 		expect(sizes).toEqual([32, 16, 8, 4, 2, 1]);
 	});
 
+	it("rounds 1-2 are seeded: no tier-4 pair and no tier-1 pair; the draw is stable", () => {
+		const tierOf = (c: number) => Math.floor(c / 100);
+		for (const gameId of [1, 2, 3, 4, 5]) {
+			const at = (round: number, previous: ReturnType<typeof played>) =>
+				cupRoundMatches({
+					gameId,
+					seasonNo: 1,
+					round,
+					clubsByTier,
+					previous,
+					kickoffAt,
+				});
+			const r1 = at(1, []);
+			for (const m of r1) {
+				expect(tierOf(m.home) === 4 && tierOf(m.away) === 4).toBe(false);
+				expect(tierOf(m.home) === 2 && tierOf(m.away) === 2).toBe(false);
+			}
+			const r2 = at(2, played(r1));
+			for (const m of r2) {
+				expect(tierOf(m.home) === 1 && tierOf(m.away) === 1).toBe(false);
+			}
+			expect(at(2, played(r1))).toEqual(r2);
+		}
+	});
+
 	it("throws when a previous match has no winner", () => {
 		const r1 = roundOf(1, []);
 		const level = played(r1).map((m) => ({ ...m, awayGoals: 1 }));

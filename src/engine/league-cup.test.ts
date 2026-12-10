@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import {
+	CUP_SEEDED_ROUNDS,
 	CUP_TIER_SIZES,
 	cupDraw,
 	cupEntrants,
 	cupMatchKind,
 	cupRng,
+	cupRoundDraw,
 	cupRoundSize,
+	cupSeededDraw,
 	cupWinner,
 } from "./league-cup";
 import { createRng } from "./rng";
@@ -163,6 +166,120 @@ describe("league-cup (league-cup p1)", () => {
 				awayGoals: 1,
 				penalties: { home: 3, away: 3 },
 			}),
+		).toThrow();
+	});
+});
+
+describe("seeded draw of rounds 1-2 (cup-draw-live p1)", () => {
+	const seeds = Array.from({ length: 200 }, (_, i) => i + 1);
+	const round1 = (seed: number) =>
+		cupEntrants(1, world(), [], cupRng(seed, 1, 1));
+	/** Round 2: 28 arbitrary winners of round 1 plus the other 16 tier-2 and the 20 tier-1 clubs. */
+	const round2 = (seed: number) => {
+		const first = round1(seed);
+		const winners = cupDraw(first, cupRng(seed, 1, 101)).map((p) => p.home);
+		return cupEntrants(2, world(), winners, cupRng(seed, 1, 1));
+	};
+
+	it("round 1: every pair has one seeded and one unseeded club", () => {
+		const unseeded = (c: number) => tierOfClub(c) === 4 || tierOfClub(c) === 3;
+		for (const seed of seeds) {
+			const clubs = round1(seed);
+			expect(clubs).toHaveLength(56);
+			const pairs = cupSeededDraw(clubs, tierOfClub, cupRng(seed, 1, 101));
+			expect(pairs).toHaveLength(28);
+			expect(new Set(pairs.flatMap((p) => [p.home, p.away])).size).toBe(56);
+			for (const p of pairs) {
+				const tiers = [tierOfClub(p.home), tierOfClub(p.away)].sort();
+				expect(tiers[0] === 4 && tiers[1] === 4).toBe(false);
+				expect(tiers[0] === 2 && tiers[1] === 2).toBe(false);
+				// Exactly one of the pair is from the seeded pot (8 tier 2 + 20 tier 3).
+				expect(unseeded(p.home) || unseeded(p.away)).toBe(true);
+			}
+			// The unseeded pot has 24 tier-4 clubs: each is paired with a tier-2 or tier-3 club.
+			const t4 = pairs.filter(
+				(p) => tierOfClub(p.home) === 4 || tierOfClub(p.away) === 4,
+			);
+			expect(t4).toHaveLength(24);
+		}
+	});
+
+	it("round 2: all tier-1 clubs seeded, no tier1-tier1 pair", () => {
+		for (const seed of seeds) {
+			const clubs = round2(seed);
+			expect(clubs).toHaveLength(64);
+			const pairs = cupSeededDraw(clubs, tierOfClub, cupRng(seed, 1, 102));
+			expect(pairs).toHaveLength(32);
+			for (const p of pairs) {
+				expect(tierOfClub(p.home) === 1 && tierOfClub(p.away) === 1).toBe(
+					false,
+				);
+			}
+			expect(
+				pairs.filter(
+					(p) => tierOfClub(p.home) === 1 || tierOfClub(p.away) === 1,
+				),
+			).toHaveLength(20);
+		}
+	});
+
+	it("is deterministic for a seed and differs for another", () => {
+		const clubs = round1(3);
+		const draw = cupSeededDraw(clubs, tierOfClub, cupRng(3, 1, 101));
+		expect(cupSeededDraw(clubs, tierOfClub, cupRng(3, 1, 101))).toEqual(draw);
+		expect(cupSeededDraw(clubs, tierOfClub, cupRng(4, 1, 101))).not.toEqual(
+			draw,
+		);
+		// Input order does not matter for the pots (same rng, same sorted result is not required),
+		// but the result is a function of the rng stream and the input only.
+		expect(cupSeededDraw(clubs, tierOfClub, createRng(9))).toEqual(
+			cupSeededDraw(clubs, tierOfClub, createRng(9)),
+		);
+	});
+
+	it("home comes from both pots across seeds", () => {
+		const clubs = round1(1);
+		const seededIds = new Set(
+			[...clubs]
+				.sort((a, b) => tierOfClub(a) - tierOfClub(b))
+				.slice(0, 28)
+				.filter((c) => tierOfClub(c) <= 2),
+		);
+		let seededHome = 0;
+		let unseededHome = 0;
+		for (const seed of seeds) {
+			for (const p of cupSeededDraw(clubs, tierOfClub, createRng(seed))) {
+				if (tierOfClub(p.home) === 4) unseededHome++;
+				else if (tierOfClub(p.home) === 2 && seededIds.has(p.home))
+					seededHome++;
+			}
+		}
+		expect(seededHome).toBeGreaterThan(0);
+		expect(unseededHome).toBeGreaterThan(0);
+	});
+
+	it("cupRoundDraw: pots up to CUP_SEEDED_ROUNDS, cupDraw from round 3", () => {
+		expect(CUP_SEEDED_ROUNDS).toBe(2);
+		const clubs = Array.from({ length: 32 }, (_, i) => 100 + i);
+		for (const round of [3, 4, 7]) {
+			expect(cupRoundDraw(round, clubs, tierOfClub, createRng(5))).toEqual(
+				cupDraw(clubs, createRng(5)),
+			);
+		}
+		for (const round of [1, 2]) {
+			const entrants = round === 1 ? round1(2) : round2(2);
+			expect(cupRoundDraw(round, entrants, tierOfClub, createRng(5))).toEqual(
+				cupSeededDraw(entrants, tierOfClub, createRng(5)),
+			);
+		}
+	});
+
+	it("throws on odd count, duplicates and non-integer tiers", () => {
+		expect(() => cupSeededDraw([1, 2, 3], () => 1, createRng(1))).toThrow();
+		expect(() => cupSeededDraw([1, 1], () => 1, createRng(1))).toThrow();
+		expect(() => cupSeededDraw([1, 2], () => 1.5, createRng(1))).toThrow();
+		expect(() =>
+			cupSeededDraw([1, 2], () => Number.NaN, createRng(1)),
 		).toThrow();
 	});
 });
