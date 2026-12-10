@@ -7,9 +7,9 @@
 
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
-import { buttonClass } from "~/components/ui/button";
+import { Button, buttonClass } from "~/components/ui/button";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { Panel } from "~/components/ui/panel";
 import { type TabItem, Tabs } from "~/components/ui/tabs";
@@ -20,6 +20,8 @@ import { api, type RouterOutputs } from "~/trpc/react";
 import { BoardGoal } from "./board-goal";
 import { CoachRankingTable } from "./coach-ranking-table";
 import { CoachWindow } from "./coach-window";
+import { cupDrawSeenKey } from "./cup-draw";
+import { CupDrawLive } from "./cup-draw-live";
 import { CupFinalSummary, CupMatches } from "./cup-round";
 import { DevelopmentPanel } from "./development-panel";
 import { LeagueTable } from "./league-table";
@@ -109,6 +111,29 @@ export function RoundDashboard({
 		screen;
 	/** The cup round played at this position; null at the league and play-off positions. */
 	const cupRound = cup?.round ?? null;
+	// The live draw overlay: opens by itself the first time the round's position is shown, and on
+	// demand from the cup tab (a replay does not touch the seen key).
+	const [drawRound, setDrawRound] = useState<number | null>(null);
+	const autoDrawRound =
+		cup && cupRound !== null && cup.rounds.some((r) => r.round === cupRound)
+			? cupRound
+			: null;
+	useEffect(() => {
+		if (autoDrawRound === null) return;
+		const key = cupDrawSeenKey(gameId, screen.seasonNo, autoDrawRound);
+		try {
+			if (localStorage.getItem(key) !== null) return;
+			localStorage.setItem(key, "1");
+		} catch {
+			// blocked storage: no automatic draw (the cup tab still replays it)
+			return;
+		}
+		setDrawRound(autoDrawRound);
+	}, [gameId, screen.seasonNo, autoDrawRound]);
+	const drawMatches =
+		drawRound === null
+			? undefined
+			: cup?.rounds.find((r) => r.round === drawRound)?.matches;
 	const tabs = screen.tabs.map((x) => {
 		const key = leagueKeyOf(x.leagueApiId);
 		return {
@@ -211,6 +236,35 @@ export function RoundDashboard({
 			</div>
 		),
 	};
+	const cupTab: TabItem | null =
+		cup && cup.rounds.length > 0
+			? {
+					id: "cup",
+					label: tcup("tab"),
+					content: (
+						<div className="flex flex-col gap-3 text-sm">
+							{[...cup.rounds].reverse().map((r) => (
+								<div className="flex flex-col gap-1" key={r.round}>
+									<CupMatches
+										gameId={gameId}
+										matches={r.matches}
+										title={tcup(cupRoundKey(r.round))}
+										userClubId={screen.clubId}
+									/>
+									<Button
+										className="self-start"
+										onClick={() => setDrawRound(r.round)}
+										size="sm"
+										variant="secondary"
+									>
+										{tcup("draw.watch")}
+									</Button>
+								</div>
+							))}
+						</div>
+					),
+				}
+			: null;
 	const rankingTab: TabItem | null = ranking
 		? {
 				id: "ranking",
@@ -282,7 +336,7 @@ export function RoundDashboard({
 			</div>
 		),
 	};
-	const rightTabs = [tableTab, rankingTab, previousTab].filter(
+	const rightTabs = [tableTab, cupTab, rankingTab, previousTab].filter(
 		(x): x is TabItem => x !== null,
 	);
 
@@ -464,6 +518,15 @@ export function RoundDashboard({
 					tabs={rightTabs}
 				/>
 			</div>
+			{drawRound !== null && drawMatches && drawMatches.length > 0 ? (
+				<CupDrawLive
+					gameId={gameId}
+					matches={drawMatches}
+					onClose={() => setDrawRound(null)}
+					round={drawRound}
+					userClubId={screen.clubId}
+				/>
+			) : null}
 		</PageShell>
 	);
 }
