@@ -52,7 +52,7 @@ Dugout is a single-user, offline Premier League football manager game. Stack: T3
 
 ## UI
 
-- Pastel light theme. Tokens live in `src/styles/globals.css`: values in `:root`, published to Tailwind by `@theme inline` (`bg-surface`, `text-muted-foreground`, `bg-zone-promotion`, `text-rating-top`, `bg-badge-1`, `text-2xs`, ...).
+- Pastel light and dark themes. Tokens live in `src/styles/globals.css`: values in `:root` and `:root[data-theme="dark"]` (every new token in both blocks; contrast is enforced by `src/styles/theme-contrast.test.ts`), published to Tailwind by `@theme inline` (`bg-surface`, `text-muted-foreground`, `bg-zone-promotion`, `text-rating-top`, `bg-badge-1`, `text-2xs`, ...). The theme is set by `src/theme/theme.ts` (init script in the layout head plus `ThemeSwitcher` next to PL/EN; choice in localStorage, default system).
 - Shared components are in `src/components/ui/`: `Button`/`buttonClass` (also for a Next `<Link>`), `Panel`, `Tabs` (in-page tabs), `PageShell`/`BackLink`. Check there before creating a component.
 - No literal colours (hex, `rgb()`, palette classes such as `bg-green-500`) and no arbitrary values (`-[13px]`) in views: use token classes. `src/styles/no-literal-colors.test.ts` enforces it on the cleaned files (its `SCANNED` list grows as views are cleaned).
 

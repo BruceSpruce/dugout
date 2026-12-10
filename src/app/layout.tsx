@@ -6,6 +6,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { LocaleSwitcher } from "~/app/_components/locale-switcher";
+import { ThemeSwitcher } from "~/app/_components/theme-switcher";
 import { themeInitScript } from "~/theme/theme";
 import { TRPCReactProvider } from "~/trpc/react";
 
@@ -41,7 +42,11 @@ export default async function RootLayout({
 			</head>
 			<body>
 				<NextIntlClientProvider>
-					<LocaleSwitcher />
+					<div className="fixed top-3 right-3 z-50 flex gap-2">
+						<ThemeSwitcher />
+						<LocaleSwitcher />
+					</div>
+					<div aria-hidden className="h-10 sm:hidden" />
 					<TRPCReactProvider>{children}</TRPCReactProvider>
 				</NextIntlClientProvider>
 			</body>

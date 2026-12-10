@@ -4,6 +4,10 @@
 	},
 	"common": {
 		"language": "Język",
+		"theme": "Motyw",
+		"themeLight": "Jasny motyw",
+		"themeDark": "Ciemny motyw",
+		"themeSystem": "Motyw systemowy",
 		"switchToPl": "Przełącz na polski",
 		"switchToEn": "Przełącz na angielski",
 		"loading": "Ładowanie…",

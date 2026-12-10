@@ -26,7 +26,7 @@ export function LocaleSwitcher() {
 	return (
 		<fieldset
 			aria-label={t("language")}
-			className="border-border bg-surface text-foreground fixed top-3 right-3 z-50 flex overflow-hidden rounded-md border text-xs font-bold shadow"
+			className="border-border bg-surface text-foreground flex overflow-hidden rounded-md border text-xs font-bold shadow"
 		>
 			{LOCALES.map((locale) => {
 				const active = locale === current;
