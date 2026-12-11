@@ -6,7 +6,7 @@ Fixes #
 
 ## Checklist
 
-- [ ] The issue was assigned to me before I started
+- [ ] The maintainer confirmed the issue for me before I started
 - [ ] `npm test` passes
 - [ ] `npm run typecheck` passes
 - [ ] `npm run check` passes

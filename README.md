@@ -111,7 +111,7 @@ This is a fan project, not affiliated with any league, club or data provider.
 
 ## Contributing
 
-Bug reports and ideas are welcome as issues. To work on code, read [CONTRIBUTING.md](CONTRIBUTING.md) first: pick an issue labelled `help wanted` and wait until it is assigned to you.
+Bug reports and ideas are welcome as issues. To work on code, read [CONTRIBUTING.md](CONTRIBUTING.md) first: pick an issue labelled `help wanted` and wait until the maintainer confirms it for you.
 
 ## License
 

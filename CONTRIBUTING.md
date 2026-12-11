@@ -15,7 +15,7 @@ Open an issue with the **Feature request** template and describe the problem you
 ## Working on an issue
 
 1. Pick an issue labelled [`help wanted`](https://github.com/BruceSpruce/dugout/issues?q=is%3Aopen+label%3A%22help+wanted%22) or [`good first issue`](https://github.com/BruceSpruce/dugout/issues?q=is%3Aopen+label%3A%22good+first+issue%22). Other issues are reserved for the maintainer.
-2. Comment that you want to work on it and **wait until it is assigned to you**. Unassigned pull requests may be closed.
+2. Comment that you want to work on it and **wait until the maintainer confirms it** (an assignment or a reply in the issue). Pull requests for unconfirmed issues may be closed.
 3. Fork the repository, create a branch from `main`, and open a pull request against `main` that says `Fixes #<number>`.
 4. Keep the pull request small and limited to its issue. No unrelated formatting or refactoring.
 
