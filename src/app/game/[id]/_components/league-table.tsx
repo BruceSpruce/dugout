@@ -5,12 +5,21 @@
 
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
-import { useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 
+import { Pagination } from "~/components/ui/pagination";
+import { SortHeader } from "~/components/ui/sort-header";
+import { PAGE_SIZE, type SortState } from "~/components/ui/table-sort";
+import { useTable } from "~/components/ui/use-table";
+
+import type { LeagueRatingRow } from "~/server/game/league-ratings";
 import { ZONE_KINDS, type ZoneKind } from "~/server/game/league-zones";
 import {
 	HTFT_COMBOS,
+	type HtftCombo,
 	OVER_UNDER_THRESHOLDS,
+	type OverUnderRow,
+	type ScorerRow,
 	STANDINGS_FILTERS,
 	type StandingRow,
 	type Standings,
@@ -19,9 +28,47 @@ import {
 import { ClubBadge } from "./club-badge";
 import { FormStrip } from "./form-strip";
 import { pillClass } from "./pill";
+import { ratingClass } from "./rating";
 
-type Tab = "table" | "form" | "overUnder" | "htft" | "scorers";
-const TABS: Tab[] = ["table", "form", "overUnder", "htft", "scorers"];
+type Tab = "table" | "form" | "overUnder" | "htft" | "scorers" | "ratings";
+const TABS: Tab[] = [
+	"table",
+	"form",
+	"overUnder",
+	"htft",
+	"scorers",
+	"ratings",
+];
+
+const TABLE_ACCESSORS = {
+	position: (r: StandingRow) => r.position,
+	club: (r: StandingRow) => r.name,
+	played: (r: StandingRow) => r.played,
+	won: (r: StandingRow) => r.won,
+	drawn: (r: StandingRow) => r.drawn,
+	lost: (r: StandingRow) => r.lost,
+	goals: (r: StandingRow) => r.goalsFor,
+	goalDiff: (r: StandingRow) => r.goalDiff,
+	points: (r: StandingRow) => r.points,
+};
+
+type Ranked<T> = T & { rank: number };
+const ranked = <T,>(rows: readonly T[]): Ranked<T>[] =>
+	rows.map((r, i) => ({ ...r, rank: i + 1 }));
+
+type OuKey =
+	| "rank"
+	| "club"
+	| "played"
+	| "over"
+	| "under"
+	| "goals"
+	| "average";
+type HtftKey = "rank" | "club" | "played" | HtftCombo;
+type ScorerKey = "rank" | "player" | "club" | "goals";
+type RatingKey = "rank" | "player" | "club" | "apps" | "avg";
+
+const EMPTY_OU: OverUnderRow[] = [];
 
 export const ZONE_COLOR: Record<ZoneKind, string> = {
 	promotion: "bg-zone-promotion",
@@ -40,7 +87,6 @@ const cell = "px-1.5 py-1 text-right tabular-nums";
  * is not drawn by every browser). The user's own row gets none, so it keeps its highlight.
  */
 const HOVER_FILL = "bg-accent";
-const head = "px-1.5 py-1 text-right font-semibold";
 
 type LeagueTableProps = {
 	zones: (ZoneKind | null)[];
@@ -63,6 +109,8 @@ function liveStandings(rows: StandingRow[]): Standings {
 		overUnder: empty,
 		htft: empty,
 		scorers: [],
+		ratings: [],
+		ratingsMinApps: 1,
 		dataFromRound: null,
 	};
 }
@@ -83,6 +131,82 @@ export function LeagueTable(props: LeagueTableProps) {
 	const current: Tab = live ? "table" : tab;
 
 	const clubs = new Map(standings.table.all.map((r) => [r.clubId, r]));
+	const clubName = (id: number) => clubs.get(id)?.name ?? "";
+	const isUser = (r: { clubId: number }) => r.clubId === userClubId;
+
+	const mainRows =
+		current === "form"
+			? standings.formTable[filter]
+			: standings.table[live ? "all" : filter];
+	const mainTable = useTable(mainRows, { accessors: TABLE_ACCESSORS });
+
+	const ouRows = useMemo(
+		() =>
+			ranked(
+				standings.overUnder[filter].find((o) => o.threshold === threshold)
+					?.rows ?? EMPTY_OU,
+			),
+		[standings.overUnder, filter, threshold],
+	);
+	const ouTable = useTable(ouRows, {
+		accessors: {
+			rank: (r) => r.rank,
+			club: (r) => clubName(r.clubId),
+			played: (r) => r.played,
+			over: (r) => r.over,
+			under: (r) => r.under,
+			goals: (r) => r.goalsTotal,
+			average: (r) => (r.played ? r.goalsTotal / r.played : 0),
+		} satisfies Record<OuKey, (r: Ranked<OverUnderRow>) => number | string>,
+	});
+
+	const htftRows = useMemo(
+		() => ranked(standings.htft[filter]),
+		[standings.htft, filter],
+	);
+	const htftTable = useTable(htftRows, {
+		accessors: {
+			rank: (r) => r.rank,
+			club: (r) => clubName(r.clubId),
+			played: (r) => r.played,
+			...Object.fromEntries(
+				HTFT_COMBOS.map((c) => [
+					c,
+					(r: (typeof htftRows)[number]) => r.counts[c],
+				]),
+			),
+		} as Record<HtftKey, (r: (typeof htftRows)[number]) => number | string>,
+	});
+
+	const scorerTable = useTable(standings.scorers, {
+		accessors: {
+			rank: (r) => r.rank,
+			player: (r) => r.name,
+			club: (r) => clubName(r.clubId),
+			goals: (r) => r.goals,
+		} satisfies Record<ScorerKey, (r: ScorerRow) => number | string>,
+		isFocus: isUser,
+		pageSize: PAGE_SIZE,
+	});
+
+	const ratingRows = useMemo(
+		() => ranked(standings.ratings),
+		[standings.ratings],
+	);
+	const ratingTable = useTable(ratingRows, {
+		accessors: {
+			rank: (r) => r.rank,
+			player: (r) => r.name,
+			club: (r) => clubName(r.clubId),
+			apps: (r) => r.ratedApps,
+			avg: (r) => r.avg,
+		} satisfies Record<
+			RatingKey,
+			(r: Ranked<LeagueRatingRow>) => number | string
+		>,
+		isFocus: isUser,
+		pageSize: PAGE_SIZE,
+	});
 	const rowClass = (clubId: number) =>
 		clubId === userClubId ? "bg-highlight font-bold" : "border-t border-border";
 	const frame = (clubId: number) =>
@@ -108,7 +232,7 @@ export function LeagueTable(props: LeagueTableProps) {
 					))}
 				</div>
 			)}
-			{live || current === "scorers" ? null : (
+			{live || current === "scorers" || current === "ratings" ? null : (
 				<div className="flex flex-wrap gap-2">
 					{STANDINGS_FILTERS.map((f) => (
 						<button
@@ -143,19 +267,33 @@ export function LeagueTable(props: LeagueTableProps) {
 					<table className="w-full text-sm">
 						<thead className="text-muted-foreground">
 							<tr>
-								<th className="px-1.5 py-1 text-left font-semibold">
+								<Col left live={live} sortKey="position" state={mainTable}>
 									{t("position")}
-								</th>
-								<th className="px-1.5 py-1 text-left font-semibold">
+								</Col>
+								<Col left live={live} sortKey="club" state={mainTable}>
 									{t("club")}
-								</th>
-								<th className={head}>{t("played")}</th>
-								<th className={head}>{t("won")}</th>
-								<th className={head}>{t("drawn")}</th>
-								<th className={head}>{t("lost")}</th>
-								<th className={head}>{t("goals")}</th>
-								<th className={head}>{t("goalDiff")}</th>
-								<th className={head}>{t("points")}</th>
+								</Col>
+								<Col live={live} sortKey="played" state={mainTable}>
+									{t("played")}
+								</Col>
+								<Col live={live} sortKey="won" state={mainTable}>
+									{t("won")}
+								</Col>
+								<Col live={live} sortKey="drawn" state={mainTable}>
+									{t("drawn")}
+								</Col>
+								<Col live={live} sortKey="lost" state={mainTable}>
+									{t("lost")}
+								</Col>
+								<Col live={live} sortKey="goals" state={mainTable}>
+									{t("goals")}
+								</Col>
+								<Col live={live} sortKey="goalDiff" state={mainTable}>
+									{t("goalDiff")}
+								</Col>
+								<Col live={live} sortKey="points" state={mainTable}>
+									{t("points")}
+								</Col>
 								{live ? null : (
 									<th className="px-1.5 py-1 text-left font-semibold">
 										{t("form")}
@@ -164,10 +302,7 @@ export function LeagueTable(props: LeagueTableProps) {
 							</tr>
 						</thead>
 						<tbody>
-							{(current === "form"
-								? standings.formTable[filter]
-								: standings.table[live ? "all" : filter]
-							).map((r) => (
+							{mainTable.rows.map((r) => (
 								<tr className={rowClass(r.clubId)} key={r.clubId}>
 									<td className={`px-1.5 py-1 ${frame(r.clubId)}`}>
 										<Position
@@ -215,29 +350,35 @@ export function LeagueTable(props: LeagueTableProps) {
 					<table className="w-full text-sm">
 						<thead className="text-muted-foreground">
 							<tr>
-								<th className="px-1.5 py-1 text-left font-semibold">
+								<Col left sortKey="rank" state={ouTable}>
 									{t("position")}
-								</th>
-								<th className="px-1.5 py-1 text-left font-semibold">
+								</Col>
+								<Col left sortKey="club" state={ouTable}>
 									{t("club")}
-								</th>
-								<th className={head}>{t("played")}</th>
-								<th className={head}>{t("over")}</th>
-								<th className={head}>{t("under")}</th>
-								<th className={head}>{t("goals")}</th>
-								<th className={head}>{t("average")}</th>
+								</Col>
+								<Col sortKey="played" state={ouTable}>
+									{t("played")}
+								</Col>
+								<Col sortKey="over" state={ouTable}>
+									{t("over")}
+								</Col>
+								<Col sortKey="under" state={ouTable}>
+									{t("under")}
+								</Col>
+								<Col sortKey="goals" state={ouTable}>
+									{t("goals")}
+								</Col>
+								<Col sortKey="average" state={ouTable}>
+									{t("average")}
+								</Col>
 							</tr>
 						</thead>
 						<tbody>
-							{(
-								standings.overUnder[filter].find(
-									(o) => o.threshold === threshold,
-								)?.rows ?? []
-							).map((r, i) => {
+							{ouTable.rows.map((r) => {
 								const c = clubs.get(r.clubId);
 								return (
 									<tr className={rowClass(r.clubId)} key={r.clubId}>
-										<td className="px-1.5 py-1">{i + 1}.</td>
+										<td className="px-1.5 py-1">{r.rank}.</td>
 										<td className="px-1.5 py-1">
 											{c ? <Club gameId={props.gameId} row={c} /> : null}
 										</td>
@@ -262,26 +403,28 @@ export function LeagueTable(props: LeagueTableProps) {
 					<table className="w-full text-sm">
 						<thead className="text-muted-foreground">
 							<tr>
-								<th className="px-1.5 py-1 text-left font-semibold">
+								<Col left sortKey="rank" state={htftTable}>
 									{t("position")}
-								</th>
-								<th className="px-1.5 py-1 text-left font-semibold">
+								</Col>
+								<Col left sortKey="club" state={htftTable}>
 									{t("club")}
-								</th>
-								<th className={head}>{t("played")}</th>
+								</Col>
+								<Col sortKey="played" state={htftTable}>
+									{t("played")}
+								</Col>
 								{HTFT_COMBOS.map((c) => (
-									<th className={head} key={c}>
+									<Col key={c} sortKey={c} state={htftTable}>
 										{t(`htft.${c}`)}
-									</th>
+									</Col>
 								))}
 							</tr>
 						</thead>
 						<tbody>
-							{standings.htft[filter].map((r, i) => {
+							{htftTable.rows.map((r) => {
 								const c = clubs.get(r.clubId);
 								return (
 									<tr className={rowClass(r.clubId)} key={r.clubId}>
-										<td className="px-1.5 py-1">{i + 1}.</td>
+										<td className="px-1.5 py-1">{r.rank}.</td>
 										<td className="px-1.5 py-1">
 											{c ? <Club gameId={props.gameId} row={c} /> : null}
 										</td>
@@ -305,35 +448,32 @@ export function LeagueTable(props: LeagueTableProps) {
 						<table className="w-full text-sm">
 							<thead className="text-muted-foreground">
 								<tr>
-									<th className="px-1.5 py-1 text-left font-semibold">
+									<Col left sortKey="rank" state={scorerTable}>
 										{t("position")}
-									</th>
-									<th className="px-1.5 py-1 text-left font-semibold">
+									</Col>
+									<Col left sortKey="player" state={scorerTable}>
 										{t("player")}
-									</th>
-									<th className="px-1.5 py-1 text-left font-semibold">
+									</Col>
+									<Col left sortKey="club" state={scorerTable}>
 										{t("club")}
-									</th>
-									<th className={head}>{t("goalsScored")}</th>
+									</Col>
+									<Col sortKey="goals" state={scorerTable}>
+										{t("goalsScored")}
+									</Col>
 								</tr>
 							</thead>
 							<tbody>
-								{standings.scorers.map((s) => {
+								{scorerTable.rows.map((s) => {
 									const c = clubs.get(s.clubId);
 									return (
 										<tr className={rowClass(s.clubId)} key={s.playerId}>
 											<td className="px-1.5 py-1">{s.rank}.</td>
 											<td className="px-1.5 py-1">
-												{props.gameId === undefined ? (
-													s.name
-												) : (
-													<Link
-														className="hover:underline"
-														href={`/game/${props.gameId}/pilkarz/${s.playerId}`}
-													>
-														{s.name}
-													</Link>
-												)}
+												<PlayerName
+													gameId={props.gameId}
+													name={s.name}
+													playerId={s.playerId}
+												/>
 											</td>
 											<td className="px-1.5 py-1">
 												{c ? <Club gameId={props.gameId} row={c} /> : null}
@@ -346,7 +486,89 @@ export function LeagueTable(props: LeagueTableProps) {
 						</table>
 					)
 				) : null}
+
+				{current === "ratings" ? (
+					<div className="flex flex-col gap-2">
+						{ratingRows.length === 0 ? (
+							<p className="text-muted-foreground">{t("ratings.none")}</p>
+						) : (
+							<table className="w-full text-sm">
+								<thead className="text-muted-foreground">
+									<tr>
+										<Col left sortKey="rank" state={ratingTable}>
+											{t("position")}
+										</Col>
+										<Col left sortKey="player" state={ratingTable}>
+											{t("player")}
+										</Col>
+										<Col left sortKey="club" state={ratingTable}>
+											{t("club")}
+										</Col>
+										<Col sortKey="apps" state={ratingTable}>
+											{t("ratings.apps")}
+										</Col>
+										<Col sortKey="avg" state={ratingTable}>
+											{t("ratings.avg")}
+										</Col>
+									</tr>
+								</thead>
+								<tbody>
+									{ratingTable.rows.map((r) => {
+										const c = clubs.get(r.clubId);
+										return (
+											<tr
+												className={rowClass(r.clubId)}
+												key={`${r.playerId}-${r.clubId}`}
+											>
+												<td className="px-1.5 py-1">{r.rank}.</td>
+												<td className="px-1.5 py-1">
+													<PlayerName
+														gameId={props.gameId}
+														name={r.name}
+														playerId={r.playerId}
+													/>
+												</td>
+												<td className="px-1.5 py-1">
+													{c ? <Club gameId={props.gameId} row={c} /> : null}
+												</td>
+												<td className={cell}>{r.ratedApps}</td>
+												<td className={cell}>
+													<span
+														className={`text-surface inline-block rounded-sm px-1.5 font-bold ${ratingClass(r.avg, false)}`}
+													>
+														{format.number(r.avg, {
+															minimumFractionDigits: 1,
+															maximumFractionDigits: 1,
+														})}
+													</span>
+												</td>
+											</tr>
+										);
+									})}
+								</tbody>
+							</table>
+						)}
+						<p className="text-muted-foreground text-xs">
+							{t("ratings.minApps", { min: standings.ratingsMinApps })}
+						</p>
+					</div>
+				) : null}
 			</div>
+
+			{current === "scorers" && standings.scorers.length > 0 ? (
+				<Pagination
+					onPage={scorerTable.setPage}
+					page={scorerTable.page}
+					pages={scorerTable.pages}
+				/>
+			) : null}
+			{current === "ratings" && ratingRows.length > 0 ? (
+				<Pagination
+					onPage={ratingTable.setPage}
+					page={ratingTable.page}
+					pages={ratingTable.pages}
+				/>
+			) : null}
 
 			{(current === "htft" || current === "scorers") &&
 			standings.dataFromRound !== null ? (
@@ -370,6 +592,57 @@ export function LeagueTable(props: LeagueTableProps) {
 				</ul>
 			) : null}
 		</div>
+	);
+}
+
+function Col<K extends string>({
+	sortKey,
+	state,
+	left = false,
+	live = false,
+	children,
+}: {
+	sortKey: K;
+	state: { sort: SortState<K>; onSort: (key: K) => void };
+	left?: boolean;
+	/** The live variant has no sorting. */
+	live?: boolean;
+	children: ReactNode;
+}) {
+	const className = left
+		? "px-1.5 py-1 text-left font-semibold"
+		: "px-1.5 py-1 text-right font-semibold";
+	if (live) return <th className={className}>{children}</th>;
+	return (
+		<SortHeader
+			align={left ? "left" : "right"}
+			className={className}
+			onSort={state.onSort}
+			sort={state.sort}
+			sortKey={sortKey}
+		>
+			{children}
+		</SortHeader>
+	);
+}
+
+function PlayerName({
+	gameId,
+	name,
+	playerId,
+}: {
+	gameId?: number;
+	name: string;
+	playerId: number;
+}) {
+	if (gameId === undefined) return <>{name}</>;
+	return (
+		<Link
+			className="hover:underline"
+			href={`/game/${gameId}/pilkarz/${playerId}`}
+		>
+			{name}
+		</Link>
 	);
 }
 

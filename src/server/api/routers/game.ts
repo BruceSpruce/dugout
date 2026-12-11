@@ -55,6 +55,7 @@ import {
 	loadHumanLeagues,
 	loadSeasonGame,
 	loadSeasonGoals,
+	loadSeasonRatings,
 	loadSeasonResults,
 } from "~/server/game/load-season";
 import {
@@ -342,6 +343,12 @@ export const gameRouter = createTRPCRouter({
 				input.seasonNo,
 				g.competitionSeasonId,
 			);
+			const ratings = await loadSeasonRatings(
+				ctx.db,
+				input.gameId,
+				input.seasonNo,
+				g.competitionSeasonId,
+			);
 			const [cupFinal] = await loadCupFinals(
 				ctx.db,
 				input.gameId,
@@ -360,6 +367,7 @@ export const gameRouter = createTRPCRouter({
 				fixtures: results,
 				results,
 				goals,
+				ratings,
 			});
 			const transition = seasonTransition(
 				await loadSeasonOutcome(ctx.db, input.gameId, input.seasonNo),

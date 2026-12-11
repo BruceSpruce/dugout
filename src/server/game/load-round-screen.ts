@@ -7,7 +7,7 @@ import { type AppErrorData, appError } from "~/server/app-error";
 import { gameLiveMatch } from "~/server/db/schema";
 import { loadCupMatches } from "./cup";
 import { loadCareer } from "./load-career";
-import { loadSeasonGoals } from "./load-season";
+import { loadSeasonGoals, loadSeasonRatings } from "./load-season";
 import { loadLastPlayoffRound, loadPlayoffMatches } from "./load-transition";
 import type { LiveStatus } from "./match-flow";
 import type { RoundScreenInput } from "./round-screen";
@@ -166,6 +166,12 @@ export async function loadRoundScreenInput(
 		seasonNo,
 		human.competitionSeasonId,
 	);
+	const ratings = await loadSeasonRatings(
+		db,
+		gameId,
+		seasonNo,
+		human.competitionSeasonId,
+	);
 	// The play-offs of the season exist from the end of its last league step.
 	const playoffs =
 		career.playoffs.length > 0
@@ -191,6 +197,12 @@ export async function loadRoundScreenInput(
 					viewed.competitionSeasonId,
 				),
 				goals: await loadSeasonGoals(
+					db,
+					gameId,
+					seasonNo,
+					viewed.competitionSeasonId,
+				),
+				ratings: await loadSeasonRatings(
 					db,
 					gameId,
 					seasonNo,
@@ -236,6 +248,7 @@ export async function loadRoundScreenInput(
 			fixtures,
 			results: resultRows,
 			goals,
+			ratings,
 			playoffs: playoffs.matches,
 			playoffClubs: playoffs.clubs,
 			previousPlayoffRound,

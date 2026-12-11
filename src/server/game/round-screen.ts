@@ -9,6 +9,7 @@ import {
 	WORLD_STEPS,
 } from "~/engine/world-calendar";
 import type { CupMatchRow } from "./cup";
+import type { RatingInput } from "./league-ratings";
 import { type ZoneKind, zonesFor } from "./league-zones";
 import { aiTakeover, type LiveStatus } from "./match-flow";
 import { type SummaryPlayoff, summaryPlayoffs } from "./season-summary";
@@ -36,6 +37,8 @@ export type LeagueViewInput = {
 	/** Results of the current season of this league only. */
 	results: RoundScreenInput["results"];
 	goals: StandingsGoal[];
+	/** Rating totals per player of this league season. */
+	ratings?: RatingInput[];
 };
 
 export type RoundScreenInput = {
@@ -71,6 +74,8 @@ export type RoundScreenInput = {
 	results: { fixtureId: number; homeGoals: number; awayGoals: number }[];
 	/** Goals of the current season (game_goal); old rounds may have none. */
 	goals: StandingsGoal[];
+	/** Rating totals per player of the user's league in the current season. */
+	ratings?: RatingInput[];
 	/** Play-off matches of the current season in every league (none before the first play-off position). */
 	playoffs: (PlayoffMatch & { kickoffAt: Date })[];
 	/** The clubs of those matches. */
@@ -249,6 +254,7 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 					fixtures,
 					results,
 					goals: input.goals,
+					ratings: input.ratings ?? [],
 				},
 				currentRound,
 			);
@@ -515,6 +521,7 @@ function leagueScreen(
 			fixtures: league.fixtures,
 			results: league.results,
 			goals: league.goals,
+			ratings: league.ratings ?? [],
 			nextFixtures: unplayed(league),
 		}),
 		zones: zonesFor(league.leagueApiId, league.clubs.length),

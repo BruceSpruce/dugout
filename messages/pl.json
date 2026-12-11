@@ -38,6 +38,12 @@
 			"player": "Zawodnik",
 			"goalsScored": "Gole",
 			"threshold": "Próg",
+			"ratings": {
+				"apps": "Mecze z oceną",
+				"avg": "Średnia ocena",
+				"none": "Brak zawodników z wymaganą liczbą meczów z oceną",
+				"minApps": "Minimum meczów z oceną: {min}"
+			},
 			"noScorers": "Brak strzelców",
 			"dataFrom": "Dane od kolejki {round}",
 			"nextMatch": "Następny mecz",
@@ -48,7 +54,8 @@
 				"form": "Forma",
 				"overUnder": "Powyżej/Poniżej",
 				"htft": "HT/FT",
-				"scorers": "Strzelcy"
+				"scorers": "Strzelcy",
+				"ratings": "Oceny"
 			},
 			"filter": {
 				"all": "Ogółem",

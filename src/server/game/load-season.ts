@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 
 import type { FixtureResult } from "~/engine/club-strength";
 import type { Db } from "~/import/api-football/load";
+import type { RatingInput } from "./league-ratings";
 import { loadCareer } from "./load-career";
 import { loadSeasonClubs } from "./load-round-screen";
 import type { StandingsGoal } from "./standings";
@@ -192,5 +193,38 @@ export async function loadSeasonGoals(
 		side: r.side,
 		playerId: r.player_id,
 		playerName: r.player_name,
+	}));
+}
+
+/** Per player of one competition season of the game: rated matches and the sum of their ratings (tenths). */
+export async function loadSeasonRatings(
+	db: Db,
+	gameId: number,
+	seasonNo: number,
+	competitionSeasonId: number,
+): Promise<RatingInput[]> {
+	const rows = await db.execute<{
+		player_id: number;
+		player_name: string;
+		club_id: number;
+		rated_apps: number;
+		rating_sum: number;
+	}>(
+		sql`select pm.player_id, p.name as player_name, pm.club_id,
+				count(*)::int as rated_apps, sum(pm.rating)::int as rating_sum
+			from dugout_game_player_match pm
+			join dugout_fixture f on f.id = pm.fixture_id
+			join dugout_player p on p.id = pm.player_id
+			where pm.game_id = ${gameId} and pm.season_no = ${seasonNo}
+				and f.competition_season_id = ${competitionSeasonId}
+				and pm.rating is not null
+			group by pm.player_id, p.name, pm.club_id`,
+	);
+	return rows.map((r) => ({
+		playerId: r.player_id,
+		playerName: r.player_name,
+		clubId: r.club_id,
+		ratedApps: r.rated_apps,
+		ratingTenthsSum: r.rating_sum,
 	}));
 }

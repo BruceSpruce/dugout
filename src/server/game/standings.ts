@@ -1,6 +1,13 @@
 // League standings in the flashscore layout: table, form, over/under, HT/FT and top scorers for the
 // filters all/home/away. Pure module over one season of the game's own results, no DB.
 
+import {
+	type LeagueRatingRow,
+	leagueRatings,
+	type RatingInput,
+	ratingsMinApps,
+} from "./league-ratings";
+
 export type StandingsFilter = "all" | "home" | "away";
 export const STANDINGS_FILTERS: StandingsFilter[] = ["all", "home", "away"];
 
@@ -137,6 +144,10 @@ export type Standings = {
 	>;
 	htft: Record<StandingsFilter, HtftRow[]>;
 	scorers: ScorerRow[];
+	/** Players with enough rated matches, best average first (the "Ratings" tab). */
+	ratings: LeagueRatingRow[];
+	/** Rated matches a player needs to be listed in `ratings`. */
+	ratingsMinApps: number;
 	/** Smallest round from which every played match has complete goal data; null when all do. */
 	dataFromRound: number | null;
 };
@@ -170,6 +181,8 @@ export function buildStandings(input: {
 	fixtures: StandingsFixture[];
 	results: StandingsResult[];
 	goals: StandingsGoal[];
+	/** Per-player rating totals of the league season; omitted = none. */
+	ratings?: RatingInput[];
 	nextFixtures?: { homeClubId: number; awayClubId: number }[];
 }): Standings {
 	const fixtureById = new Map(input.fixtures.map((f) => [f.fixtureId, f]));
@@ -320,12 +333,20 @@ export function buildStandings(input: {
 		});
 	}
 
+	// League rounds played so far: the most matches of any club.
+	const roundsPlayed = Math.max(
+		0,
+		...[...matches.values()].map((list) => list.length),
+	);
+
 	return {
 		table,
 		formTable,
 		overUnder,
 		htft,
 		scorers: topScorers(input.goals, fixtureById),
+		ratings: leagueRatings(input.ratings ?? [], roundsPlayed),
+		ratingsMinApps: ratingsMinApps(roundsPlayed),
 		dataFromRound:
 			lastIncompleteRound === null ? null : lastIncompleteRound + 1,
 	};

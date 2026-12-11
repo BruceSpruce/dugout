@@ -38,6 +38,12 @@
 			"player": "Player",
 			"goalsScored": "Goals",
 			"threshold": "Line",
+			"ratings": {
+				"apps": "Rated matches",
+				"avg": "Average rating",
+				"none": "No player has enough rated matches yet",
+				"minApps": "Minimum rated matches: {min}"
+			},
 			"noScorers": "No scorers yet",
 			"dataFrom": "Data from round {round}",
 			"nextMatch": "Next match",
@@ -48,7 +54,8 @@
 				"form": "Form",
 				"overUnder": "Over/Under",
 				"htft": "HT/FT",
-				"scorers": "Top scorers"
+				"scorers": "Top scorers",
+				"ratings": "Ratings"
 			},
 			"filter": {
 				"all": "Overall",
