@@ -4,12 +4,21 @@
  */
 import "./src/env.js";
 
+import { PHASE_DEVELOPMENT_SERVER } from "next/constants.js";
 import createNextIntlPlugin from "next-intl/plugin";
-
-/** @type {import("next").NextConfig} */
-const config = {};
 
 // Finds ./src/i18n/request.ts on its own.
 const withNextIntl = createNextIntlPlugin();
 
-export default withNextIntl(config);
+/**
+ * `next dev` keeps `.next`; `next build` and `next start` use `.next-build`, so a build (for example
+ * the pre-commit gate) never overwrites the files of a running dev server.
+ *
+ * @param {string} phase
+ * @returns {import("next").NextConfig}
+ */
+export default function config(phase) {
+	return withNextIntl({
+		distDir: phase === PHASE_DEVELOPMENT_SERVER ? ".next" : ".next-build",
+	});
+}
