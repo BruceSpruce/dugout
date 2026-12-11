@@ -31,10 +31,14 @@ const PLAYOFF_STAGES = ["semi1", "semi2", "final"] as const;
 
 export default async function PlayerDashboardPage({
 	params,
+	searchParams,
 }: {
 	params: Promise<{ id: string; playerId: string }>;
+	searchParams: Promise<{ z?: string | string[] }>;
 }) {
 	const { id, playerId: playerParam } = await params;
+	const { z } = await searchParams;
+	const fromMatch = z === "mecz";
 	if (!/^[1-9]\d*$/.test(id) || !/^[1-9]\d*$/.test(playerParam)) notFound();
 	const gameId = Number(id);
 	const playerId = Number(playerParam);
@@ -162,7 +166,11 @@ export default async function PlayerDashboardPage({
 	return (
 		<PageShell className="flex min-h-screen flex-col items-center gap-8 px-4 py-10">
 			<div className="w-full max-w-3xl">
-				<BackLink href={`/game/${id}`}>{tc("backToRound")}</BackLink>
+				{fromMatch ? (
+					<BackLink href={`/game/${id}/mecz`}>{tc("backToMatch")}</BackLink>
+				) : (
+					<BackLink href={`/game/${id}`}>{tc("backToRound")}</BackLink>
+				)}
 				<div className="mt-2 flex flex-wrap items-center gap-3">
 					{header.club.crest ? (
 						// biome-ignore lint/performance/noImgElement: local crest as a data URI, nothing to optimise

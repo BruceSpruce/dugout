@@ -283,15 +283,38 @@ function SubPairMark({ pair }: { pair: number | null }) {
 	);
 }
 
-/** `title` = "home"/"away" label; null on a neutral pitch. */
+/** Name of a player: a link to his dashboard only when `gameId` is set (paused or finished match), plain text while the clock runs. */
+function MatchPlayerName({
+	gameId,
+	name,
+	playerId,
+}: {
+	gameId?: number;
+	name: string;
+	playerId: number;
+}) {
+	if (gameId === undefined) return <>{name}</>;
+	return (
+		<Link
+			className="hover:underline"
+			href={`/game/${gameId}/pilkarz/${playerId}?z=mecz`}
+		>
+			{name}
+		</Link>
+	);
+}
+
+/** `title` = "home"/"away" label; null on a neutral pitch. `gameId` set = names link to the player dashboard. */
 function Pitch({
 	side,
 	title,
 	best,
+	gameId,
 }: {
 	side: ViewSide;
 	title: string | null;
 	best: number | null;
+	gameId?: number;
 }) {
 	const t = useTranslations("match");
 	const tl = useTranslations("labels");
@@ -318,7 +341,11 @@ function Pitch({
 							{s.player ? (
 								<span className="truncate">
 									<SubPairMark pair={s.player.subPair} />
-									{s.player.name}
+									<MatchPlayerName
+										gameId={gameId}
+										name={s.player.name}
+										playerId={s.player.playerId}
+									/>
 									{cardMarks(s.player) ? ` ${cardMarks(s.player)}` : ""}
 									{s.stats ? <PlayerLine stats={s.stats} /> : null}
 								</span>
@@ -346,7 +373,11 @@ function Pitch({
 							>
 								<span className="truncate">
 									<SubPairMark pair={p.subPair} />
-									{p.name}
+									<MatchPlayerName
+										gameId={gameId}
+										name={p.name}
+										playerId={p.playerId}
+									/>
 									<PlayerLine stats={p.stats} />
 								</span>
 								<RatingBox best={best} rating={p.rating} />
@@ -359,7 +390,13 @@ function Pitch({
 			<ul className="text-sm">
 				{side.bench.map((p) => (
 					<li className="flex justify-between gap-2" key={p.playerId}>
-						<span>{p.name}</span>
+						<span>
+							<MatchPlayerName
+								gameId={gameId}
+								name={p.name}
+								playerId={p.playerId}
+							/>
+						</span>
 						<span className="text-muted-foreground tabular-nums">
 							{tl(`position.${p.position}`)}
 						</span>
@@ -1232,11 +1269,13 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 				<div className="grid gap-2 sm:grid-cols-2">
 					<Pitch
 						best={best}
+						gameId={playing && !view.finished ? undefined : gameId}
 						side={view.home}
 						title={view.neutral ? null : tm("home")}
 					/>
 					<Pitch
 						best={best}
+						gameId={playing && !view.finished ? undefined : gameId}
 						side={view.away}
 						title={view.neutral ? null : tm("away")}
 					/>
