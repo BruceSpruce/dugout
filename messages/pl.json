@@ -14,7 +14,14 @@
 		"backToRound": "← Kolejka",
 		"history": "Historia",
 		"ranking": "Ranking",
+		"pagination": {
+			"label": "Strony",
+			"prev": "Poprzednia",
+			"next": "Następna",
+			"page": "Strona {page} z {pages}"
+		},
 		"table": {
+			"sortBy": "Kliknij, aby sortować",
 			"position": "#",
 			"club": "Drużyna",
 			"played": "M",

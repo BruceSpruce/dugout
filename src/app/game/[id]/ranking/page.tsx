@@ -3,12 +3,9 @@ import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { api } from "~/trpc/server";
-import {
-	CoachRankingTable,
-	TIER_KEYS,
-	tierKeyOf,
-} from "../_components/coach-ranking-table";
+import { CoachRankingTable } from "../_components/coach-ranking-table";
 import { LeagueTabs } from "../_components/league-tabs";
+import { TIER_KEYS, tierKeyOf } from "../_components/ranking-tiers";
 
 export const dynamic = "force-dynamic";
 
@@ -70,6 +67,7 @@ export default async function RankingPage({
 				) : (
 					<CoachRankingTable
 						gameId={gameId}
+						paged
 						rows={rows}
 						seasonColumn
 						tierColumn={tier === null}

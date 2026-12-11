@@ -1,9 +1,14 @@
+"use client";
+
 // Coach ranking table in the flashscore layout, shared by the round screen (the user's
-// neighbourhood) and the ranking screen. No state: renders on the server.
+// neighbourhood) and the ranking screen. Sortable by every column; paged on the ranking screen.
 
 import Link from "next/link";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
-
+import { Pagination } from "~/components/ui/pagination";
+import { SortHeader } from "~/components/ui/sort-header";
+import { PAGE_SIZE } from "~/components/ui/table-sort";
+import { useTable } from "~/components/ui/use-table";
 import {
 	flagEmoji,
 	nationalityCode,
@@ -18,16 +23,34 @@ import {
 	effectFormat,
 	roundPoints,
 } from "./points-format";
+import { tierKeyOf } from "./ranking-tiers";
 
-/** Tiers of the career world in the order of the ranking tabs. */
-// "0" = coaches without a club.
-export const TIER_KEYS = ["1", "2", "3", "4", "5", "0"] as const;
-type TierKey = (typeof TIER_KEYS)[number];
+type SortKey =
+	| "rank"
+	| "change"
+	| "coach"
+	| "age"
+	| "club"
+	| "tier"
+	| "lastMatch"
+	| "season"
+	| "points"
+	| "effect";
 
-/** The message key of a tier (`ranking.tier.<key>`); null for anything else. */
-export function tierKeyOf(tier: number | string): TierKey | null {
-	return TIER_KEYS.find((k) => k === String(tier)) ?? null;
-}
+const ACCESSORS: Record<SortKey, (r: RankingRow) => number | string | null> = {
+	rank: (r) => r.rank,
+	change: (r) => r.rankChange,
+	coach: (r) => r.name,
+	age: (r) => r.age,
+	club: (r) => r.clubName,
+	tier: (r) => (r.clubId === null ? null : r.tier),
+	lastMatch: (r) => r.lastDelta,
+	season: (r) => r.seasonPoints,
+	points: (r) => r.points,
+	effect: (r) => r.coachEffect,
+};
+
+const isHuman = (r: RankingRow) => r.isHuman;
 
 const left = "px-1.5 py-1 text-left";
 const right = "px-1.5 py-1 text-right tabular-nums";
@@ -53,13 +76,21 @@ export function CoachRankingTable({
 	rows,
 	seasonColumn = false,
 	tierColumn = false,
+	paged = false,
 }: {
 	gameId: number;
 	rows: RankingRow[];
 	/** Points of the current season. */
 	seasonColumn?: boolean;
 	tierColumn?: boolean;
+	/** Pages of ~10 rows opening on the user's coach. */
+	paged?: boolean;
 }) {
+	const table = useTable(rows, {
+		accessors: ACCESSORS,
+		isFocus: isHuman,
+		pageSize: paged ? PAGE_SIZE : undefined,
+	});
 	const t = useTranslations("ranking");
 	const format = useFormatter();
 	const locale = useLocale();
@@ -74,117 +105,207 @@ export function CoachRankingTable({
 		format.number(roundPoints(x), { maximumFractionDigits: 1 });
 
 	return (
-		<div className="overflow-x-auto">
-			<table className="w-full text-sm">
-				<thead className="text-muted-foreground">
-					<tr>
-						<th className={headLeft}>{t("col.rank")}</th>
-						<th className={headLeft}>{t("col.change")}</th>
-						<th className={headLeft}>{t("col.coach")}</th>
-						<th className={headRight}>{t("col.age")}</th>
-						<th className={headLeft}>{t("col.club")}</th>
-						{tierColumn ? <th className={headLeft}>{t("col.tier")}</th> : null}
-						<th className={headRight}>{t("col.lastMatch")}</th>
-						{seasonColumn ? (
-							<th className={headRight}>{t("col.season")}</th>
-						) : null}
-						<th className={headRight}>{t("col.points")}</th>
-						<th className={headRight} title={t("coachEffectHint")}>
-							{t("col.coachEffect")}
-						</th>
-					</tr>
-				</thead>
-				<tbody>
-					{rows.map((r) => {
-						const tier = tierKeyOf(r.tier);
-						const code = nationalityCode(r.nationality);
-						const flag = flagEmoji(code);
-						return (
-							<tr
-								className={
-									r.isHuman
-										? "bg-highlight font-bold"
-										: "border-border border-t"
-								}
-								key={r.coachId}
+		<>
+			<div className="overflow-x-auto">
+				<table className="w-full text-sm">
+					<thead className="text-muted-foreground">
+						<tr>
+							<SortHeader
+								align="left"
+								className={headLeft}
+								onSort={table.onSort}
+								sort={table.sort}
+								sortKey="rank"
 							>
-								<td className={`${left} tabular-nums`}>{r.rank}.</td>
-								<td className={`${left} whitespace-nowrap tabular-nums`}>
-									<RankChange change={r.rankChange} />
-								</td>
-								<td className={left}>
-									{flag ? (
-										<span
-											className="mr-1"
-											title={
-												nationalityLabel(code, locale, subregionNames) ??
-												r.nationality ??
-												undefined
-											}
-										>
-											{flag}
-										</span>
-									) : null}
-									<Link
-										className="hover:underline"
-										href={`/game/${gameId}/trener/${r.coachId}`}
-									>
-										{r.name || t("unnamedCoach")}
-									</Link>
-								</td>
-								<td className={right}>{r.age ?? "—"}</td>
-								<td className={left}>
-									{r.clubId === null ? (
-										<span className="text-muted-foreground">{t("noClub")}</span>
-									) : (
-										<span className="flex items-center gap-2">
-											<ClubBadge
-												clubId={r.clubId}
-												code={r.clubCode}
-												logoUrl={r.clubLogoUrl}
-												name={r.clubName ?? ""}
-											/>
-											<Link
-												className="truncate hover:underline"
-												href={`/game/${gameId}/klub/${r.clubId}`}
-											>
-												{r.clubName}
-											</Link>
-										</span>
-									)}
-								</td>
-								{tierColumn ? (
-									<td className={`${left} whitespace-nowrap`}>
-										{r.clubId === null
-											? "–"
-											: tier
-												? t(`tier.${tier}`)
-												: r.tier}
+								{t("col.rank")}
+							</SortHeader>
+							<SortHeader
+								align="left"
+								className={headLeft}
+								onSort={table.onSort}
+								sort={table.sort}
+								sortKey="change"
+							>
+								{t("col.change")}
+							</SortHeader>
+							<SortHeader
+								align="left"
+								className={headLeft}
+								onSort={table.onSort}
+								sort={table.sort}
+								sortKey="coach"
+							>
+								{t("col.coach")}
+							</SortHeader>
+							<SortHeader
+								align="right"
+								className={headRight}
+								onSort={table.onSort}
+								sort={table.sort}
+								sortKey="age"
+							>
+								{t("col.age")}
+							</SortHeader>
+							<SortHeader
+								align="left"
+								className={headLeft}
+								onSort={table.onSort}
+								sort={table.sort}
+								sortKey="club"
+							>
+								{t("col.club")}
+							</SortHeader>
+							{tierColumn ? (
+								<SortHeader
+									align="left"
+									className={headLeft}
+									onSort={table.onSort}
+									sort={table.sort}
+									sortKey="tier"
+								>
+									{t("col.tier")}
+								</SortHeader>
+							) : null}
+							<SortHeader
+								align="right"
+								className={headRight}
+								onSort={table.onSort}
+								sort={table.sort}
+								sortKey="lastMatch"
+							>
+								{t("col.lastMatch")}
+							</SortHeader>
+							{seasonColumn ? (
+								<SortHeader
+									align="right"
+									className={headRight}
+									onSort={table.onSort}
+									sort={table.sort}
+									sortKey="season"
+								>
+									{t("col.season")}
+								</SortHeader>
+							) : null}
+							<SortHeader
+								align="right"
+								className={headRight}
+								onSort={table.onSort}
+								sort={table.sort}
+								sortKey="points"
+							>
+								{t("col.points")}
+							</SortHeader>
+							<SortHeader
+								align="right"
+								className={headRight}
+								onSort={table.onSort}
+								sort={table.sort}
+								sortKey="effect"
+								title={t("coachEffectHint")}
+							>
+								{t("col.coachEffect")}
+							</SortHeader>
+						</tr>
+					</thead>
+					<tbody>
+						{table.rows.map((r) => {
+							const tier = tierKeyOf(r.tier);
+							const code = nationalityCode(r.nationality);
+							const flag = flagEmoji(code);
+							return (
+								<tr
+									className={
+										r.isHuman
+											? "bg-highlight font-bold"
+											: "border-border border-t"
+									}
+									key={r.coachId}
+								>
+									<td className={`${left} tabular-nums`}>{r.rank}.</td>
+									<td className={`${left} whitespace-nowrap tabular-nums`}>
+										<RankChange change={r.rankChange} />
 									</td>
-								) : null}
-								<td className={right}>
-									{r.lastDelta === null ? (
-										t("noChange")
-									) : (
-										<span className={deltaClass(r.lastDelta)}>
-											{format.number(r.lastDelta, deltaFormat(r.lastDelta))}
+									<td className={left}>
+										{flag ? (
+											<span
+												className="mr-1"
+												title={
+													nationalityLabel(code, locale, subregionNames) ??
+													r.nationality ??
+													undefined
+												}
+											>
+												{flag}
+											</span>
+										) : null}
+										<Link
+											className="hover:underline"
+											href={`/game/${gameId}/trener/${r.coachId}`}
+										>
+											{r.name || t("unnamedCoach")}
+										</Link>
+									</td>
+									<td className={right}>{r.age ?? "—"}</td>
+									<td className={left}>
+										{r.clubId === null ? (
+											<span className="text-muted-foreground">
+												{t("noClub")}
+											</span>
+										) : (
+											<span className="flex items-center gap-2">
+												<ClubBadge
+													clubId={r.clubId}
+													code={r.clubCode}
+													logoUrl={r.clubLogoUrl}
+													name={r.clubName ?? ""}
+												/>
+												<Link
+													className="truncate hover:underline"
+													href={`/game/${gameId}/klub/${r.clubId}`}
+												>
+													{r.clubName}
+												</Link>
+											</span>
+										)}
+									</td>
+									{tierColumn ? (
+										<td className={`${left} whitespace-nowrap`}>
+											{r.clubId === null
+												? "–"
+												: tier
+													? t(`tier.${tier}`)
+													: r.tier}
+										</td>
+									) : null}
+									<td className={right}>
+										{r.lastDelta === null ? (
+											t("noChange")
+										) : (
+											<span className={deltaClass(r.lastDelta)}>
+												{format.number(r.lastDelta, deltaFormat(r.lastDelta))}
+											</span>
+										)}
+									</td>
+									{seasonColumn ? (
+										<td className={right}>{points(r.seasonPoints)}</td>
+									) : null}
+									<td className={`${right} font-bold`}>{points(r.points)}</td>
+									<td className={right}>
+										<span className={effectClass(r.coachEffect)}>
+											{format.number(r.coachEffect, effectFormat)}
 										</span>
-									)}
-								</td>
-								{seasonColumn ? (
-									<td className={right}>{points(r.seasonPoints)}</td>
-								) : null}
-								<td className={`${right} font-bold`}>{points(r.points)}</td>
-								<td className={right}>
-									<span className={effectClass(r.coachEffect)}>
-										{format.number(r.coachEffect, effectFormat)}
-									</span>
-								</td>
-							</tr>
-						);
-					})}
-				</tbody>
-			</table>
-		</div>
+									</td>
+								</tr>
+							);
+						})}
+					</tbody>
+				</table>
+			</div>
+			<Pagination
+				onPage={table.setPage}
+				page={table.page}
+				pages={table.pages}
+			/>
+		</>
 	);
 }

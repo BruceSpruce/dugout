@@ -14,7 +14,14 @@
 		"backToRound": "← Round",
 		"history": "History",
 		"ranking": "Ranking",
+		"pagination": {
+			"label": "Pages",
+			"prev": "Previous",
+			"next": "Next",
+			"page": "Page {page} of {pages}"
+		},
 		"table": {
+			"sortBy": "Click to sort",
 			"position": "#",
 			"club": "Team",
 			"played": "MP",
