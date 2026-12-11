@@ -22,6 +22,7 @@ import {
 } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
 import { yearOf } from "./load-transition";
+import type { StandingsGoal } from "./standings";
 
 /** League api id of the cup's competition (the EFL Cup id of API-Football: no league has it). */
 export const CUP_LEAGUE_API_ID = 48;
@@ -465,6 +466,37 @@ export async function loadCupMatches(
 							: {}),
 					}
 				: null,
+	}));
+}
+
+/** Goals of the game's cup competition in one season with the scorer's name (null scorer = unknown). */
+export async function loadCupGoals(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+): Promise<StandingsGoal[]> {
+	const rows = await db.execute<{
+		fixture_id: number;
+		minute: number;
+		side: "home" | "away";
+		player_id: number | null;
+		player_name: string | null;
+	}>(
+		sql`select g.fixture_id, g.minute, g.side, g.player_id, p.name as player_name
+			from dugout_game_competition gc
+			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+			join dugout_game_goal g on g.fixture_id = f.id
+				and g.game_id = gc.game_id and g.season_no = gc.season_no
+			left join dugout_player p on p.id = g.player_id
+			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'cup'
+			order by g.fixture_id, g.seq`,
+	);
+	return rows.map((r) => ({
+		fixtureId: r.fixture_id,
+		minute: r.minute,
+		side: r.side,
+		playerId: r.player_id,
+		playerName: r.player_name,
 	}));
 }
 

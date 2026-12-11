@@ -435,7 +435,7 @@ function tableRow(
 }
 
 /** Goals with a known scorer; goals desc, then name; equal goals share the rank (1, 1, 3). */
-function topScorers(
+export function topScorers(
 	goals: StandingsGoal[],
 	fixtureById: Map<number, StandingsFixture>,
 ): ScorerRow[] {

@@ -85,16 +85,21 @@ export function CupMatches({
 	matches,
 	userClubId,
 	gameId,
+	showTitle = true,
 }: {
 	title: string;
 	matches: CupMatchView[];
 	userClubId: number;
 	gameId?: number;
+	/** The "League Cup" heading above the block; the cup screen has its own page title. */
+	showTitle?: boolean;
 }) {
 	const tc = useTranslations("round.cup");
 	return (
 		<section className="w-full max-w-3xl">
-			<h2 className="mb-2 text-xl font-bold">{tc("title")}</h2>
+			{showTitle ? (
+				<h2 className="mb-2 text-xl font-bold">{tc("title")}</h2>
+			) : null}
 			<Panel className="text-sm">
 				<h3 className="text-muted-foreground mb-1">{title}</h3>
 				<ul>

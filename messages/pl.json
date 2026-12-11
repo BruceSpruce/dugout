@@ -382,7 +382,6 @@
 			"previous": "Poprzednia runda: {round}",
 			"winner": "Zdobywca Pucharu Ligi: {club}",
 			"upcoming": "Po tej kolejce: Puchar Ligi — {round}. Losowanie po kolejce.",
-			"tab": "Puchar Ligi",
 			"draw": {
 				"title": "Losowanie: {round}",
 				"skip": "Pomiń",
@@ -966,5 +965,18 @@
 			"poached": "Z klubu",
 			"new": "Nowy trener"
 		}
+	},
+	"cup": {
+		"title": "Puchar Ligi",
+		"rounds": "Rundy",
+		"own": "Twoje mecze",
+		"scorers": "Strzelcy Pucharu",
+		"winners": "Zdobywcy Pucharu",
+		"noRounds": "Puchar nie ma jeszcze rozegranych rund.",
+		"noWinners": "Żaden finał nie został jeszcze rozegrany.",
+		"season": "Sezon {season}",
+		"noOwn": "Twój klub nie rozegrał jeszcze meczu w pucharze.",
+		"aet": "po dogr.",
+		"pens": "karne {home}:{away}"
 	}
 }

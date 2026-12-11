@@ -26,7 +26,8 @@ import {
 	humanCoachProfile,
 } from "~/server/game/coach-profile";
 import { loadRanking } from "~/server/game/coach-ranking";
-import { loadCupFinals } from "~/server/game/cup";
+import { loadCupFinals, loadCupGoals, loadCupMatches } from "~/server/game/cup";
+import { buildCupScreen } from "~/server/game/cup-screen";
 import { loadDevelopment, seasonYearOf } from "~/server/game/development";
 import { zonesFor } from "~/server/game/league-zones";
 import {
@@ -43,6 +44,7 @@ import {
 } from "~/server/game/lineup";
 import {
 	createCareer,
+	loadCareer,
 	loadCareerList,
 	loadWorldClubs,
 } from "~/server/game/load-career";
@@ -212,6 +214,33 @@ export const gameRouter = createTRPCRouter({
 					loaded.input.currentStep,
 				),
 			};
+		}),
+
+	/**
+	 * The League Cup screen: revealed rounds with results, the user's cup matches, the season's cup
+	 * scorers and the winners of past finals. NOT_FOUND `gameNotFound` for an unknown game.
+	 */
+	cup: publicProcedure
+		.input(z.object({ gameId }))
+		.query(async ({ ctx, input }) => {
+			const career = await loadCareer(ctx.db, input.gameId);
+			if (!career) {
+				throw gameNotFound();
+			}
+			const { seasonNo } = career;
+			const [matches, goals, finals] = await Promise.all([
+				loadCupMatches(ctx.db, input.gameId, seasonNo),
+				loadCupGoals(ctx.db, input.gameId, seasonNo),
+				loadCupFinals(ctx.db, input.gameId),
+			]);
+			return buildCupScreen({
+				seasonNo,
+				clubId: career.human.clubId,
+				currentStep: career.step,
+				matches,
+				goals,
+				finals,
+			});
 		}),
 
 	/**

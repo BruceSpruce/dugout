@@ -235,35 +235,6 @@ export function RoundDashboard({
 			</div>
 		),
 	};
-	const cupTab: TabItem | null =
-		cup && cup.rounds.length > 0
-			? {
-					id: "cup",
-					label: tcup("tab"),
-					content: (
-						<div className="flex flex-col gap-3 text-sm">
-							{[...cup.rounds].reverse().map((r) => (
-								<div className="flex flex-col gap-1" key={r.round}>
-									<CupMatches
-										gameId={gameId}
-										matches={r.matches}
-										title={tcup(cupRoundKey(r.round))}
-										userClubId={screen.clubId}
-									/>
-									<Button
-										className="self-start"
-										onClick={() => setDrawRound(r.round)}
-										size="sm"
-										variant="secondary"
-									>
-										{tcup("draw.watch")}
-									</Button>
-								</div>
-							))}
-						</div>
-					),
-				}
-			: null;
 	const rankingTab: TabItem | null = ranking
 		? {
 				id: "ranking",
@@ -335,7 +306,7 @@ export function RoundDashboard({
 			</div>
 		),
 	};
-	const rightTabs = [tableTab, cupTab, rankingTab, previousTab].filter(
+	const rightTabs = [tableTab, rankingTab, previousTab].filter(
 		(x): x is TabItem => x !== null,
 	);
 
@@ -355,6 +326,14 @@ export function RoundDashboard({
 									href={`/game/${gameId}/historia`}
 								>
 									{tc("history")}
+								</Link>
+							) : null}
+							{cup && cup.rounds.length > 0 ? (
+								<Link
+									className={buttonClass("secondary", "sm")}
+									href={`/game/${gameId}/puchar`}
+								>
+									{tcup("title")}
 								</Link>
 							) : null}
 							<Link
@@ -487,6 +466,16 @@ export function RoundDashboard({
 						title={t("cup.fixtures", { round: tcup(cupRoundKey(cupRound)) })}
 						userClubId={screen.clubId}
 					/>
+				) : null}
+				{cup && cupRound !== null && cup.fixtures.length > 0 ? (
+					<Button
+						className="self-start"
+						onClick={() => setDrawRound(cupRound)}
+						size="sm"
+						variant="secondary"
+					>
+						{tcup("draw.watch")}
+					</Button>
 				) : null}
 
 				{playoffs ? (

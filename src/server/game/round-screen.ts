@@ -311,7 +311,7 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 	};
 }
 
-const cupViewOf = (m: CupMatchRow): CupMatchView => ({
+export const cupViewOf = (m: CupMatchRow): CupMatchView => ({
 	fixtureId: m.fixtureId,
 	homeClubId: m.homeClubId,
 	awayClubId: m.awayClubId,

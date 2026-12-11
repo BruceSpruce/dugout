@@ -382,7 +382,6 @@
 			"previous": "Previous round: {round}",
 			"winner": "League Cup winner: {club}",
 			"upcoming": "After this round: League Cup — {round}. Draw after the round.",
-			"tab": "League Cup",
 			"draw": {
 				"title": "Draw: {round}",
 				"skip": "Skip",
@@ -966,5 +965,18 @@
 			"poached": "From club",
 			"new": "New coach"
 		}
+	},
+	"cup": {
+		"title": "League Cup",
+		"rounds": "Rounds",
+		"own": "Your matches",
+		"scorers": "Cup scorers",
+		"winners": "Past winners",
+		"noRounds": "No cup round has been played yet.",
+		"noWinners": "No final has been played yet.",
+		"season": "Season {season}",
+		"noOwn": "Your club has not played a cup match yet.",
+		"aet": "a.e.t.",
+		"pens": "pens {home}:{away}"
 	}
 }
