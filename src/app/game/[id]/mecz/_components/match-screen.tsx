@@ -20,6 +20,7 @@ import { LeagueBadge } from "../../_components/league-badge";
 import { LeagueTable } from "../../_components/league-table";
 import { deltaClass, deltaFormat } from "../../_components/points-format";
 import { ratingClass } from "../../_components/rating";
+import { EXIT_TICK_TIMEOUT_MS, leaveMatch, waitUntilIdle } from "./leave";
 import { barShares, bestRating } from "./rating";
 import { revealedEvents, shootoutReveal } from "./shootout";
 
@@ -499,6 +500,28 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 	const exiting = useRef(false);
 	/** "Do końca" pressed while a tick was in flight: run it when the tick returns. */
 	const pendingToEnd = useRef(false);
+	/** Finish or exit succeeded: the buttons stay blocked until the screen unmounts. */
+	const [leaving, setLeaving] = useState(false);
+	/** Finish or exit succeeded: the cached view is dropped once the screen is gone. */
+	const left = useRef(false);
+	const mounted = useRef(false);
+	/**
+	 * Drops the cached match view after a successful finish/exit once the screen is gone, so /mecz
+	 * opens on the next match (the view stays on screen until the navigation is done).
+	 */
+	const dropLeftView = useRef(() => {});
+	dropLeftView.current = () => {
+		if (left.current && !mounted.current) {
+			utils.match.view.setData({ gameId }, null);
+		}
+	};
+	useEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
+			dropLeftView.current();
+		};
+	}, []);
 	const seenInjuries = useRef<Set<string> | null>(null);
 	/** Shootout kicks shown so far; starts over when the screen is opened again. */
 	const [revealed, setRevealed] = useState(0);
@@ -602,13 +625,24 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 		}
 	};
 
+	/** Sends finish/exit; on success marks the screen as left (and drops the view when it is gone). */
+	const sendLeave = async (send: () => Promise<unknown>) => {
+		await send();
+		left.current = true;
+		setLeaving(true);
+		// Unmounted during the request (e.g. "back to the round"): the cleanup already ran.
+		dropLeftView.current();
+	};
+	const leaveSteps = (send: () => Promise<unknown>) => ({
+		send: () => sendLeave(send),
+		resetRound: () => utils.game.roundScreen.reset(),
+		navigate: () => router.push(`/game/${gameId}`),
+	});
+
 	const onFinish = async () => {
 		setError(null);
 		try {
-			await finish.mutateAsync({ gameId });
-			utils.match.view.setData({ gameId }, null);
-			await utils.game.roundScreen.reset();
-			router.push(`/game/${gameId}`);
+			await leaveMatch(leaveSteps(() => finish.mutateAsync({ gameId })));
 		} catch (e) {
 			setError({ cause: e, fallback: "finishFailed" });
 		}
@@ -621,13 +655,19 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 		setPlaying(false);
 		pendingToEnd.current = false;
 		try {
-			while (inflight.current) {
-				await new Promise((r) => setTimeout(r, 50));
+			const outcome = await leaveMatch({
+				waitIdle: () =>
+					waitUntilIdle(() => inflight.current, {
+						timeoutMs: EXIT_TICK_TIMEOUT_MS,
+					}),
+				...leaveSteps(() => exit.mutateAsync({ gameId })),
+			});
+			if (outcome === "tickTimeout") {
+				exiting.current = false;
+				setExitStarted(false);
+				setConfirmExit(false);
+				setError({ cause: null, fallback: "exitTickTimeout" });
 			}
-			await exit.mutateAsync({ gameId });
-			utils.match.view.setData({ gameId }, null);
-			await utils.game.roundScreen.reset();
-			router.push(`/game/${gameId}`);
 		} catch (e) {
 			exiting.current = false;
 			setExitStarted(false);
@@ -790,6 +830,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 		change.isPending ||
 		finish.isPending ||
 		exit.isPending ||
+		leaving ||
 		confirmExit;
 	const nameOf = (side: "home" | "away" | null) =>
 		side ? view[side].name : "";
@@ -884,7 +925,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 					<div className="mt-4 flex flex-wrap items-center justify-center gap-2">
 						{ended ? (
 							<Button
-								disabled={finish.isPending}
+								disabled={finish.isPending || leaving}
 								onClick={() => void onFinish()}
 								size="sm"
 								type="button"
@@ -939,7 +980,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 									<span className="text-warning flex flex-wrap items-center gap-2 text-sm">
 										{tm("exitConfirm")}
 										<Button
-											disabled={exitStarted}
+											disabled={exitStarted || leaving}
 											onClick={() => void onExit()}
 											size="sm"
 											type="button"
@@ -947,7 +988,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 											{tm("confirm")}
 										</Button>
 										<Button
-											disabled={exitStarted}
+											disabled={exitStarted || leaving}
 											onClick={() => setConfirmExit(false)}
 											size="sm"
 											type="button"

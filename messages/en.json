@@ -95,6 +95,7 @@
 		"advanceFailed": "Could not advance the match.",
 		"finishFailed": "Could not finish the round.",
 		"exitFailed": "Could not leave the match.",
+		"exitTickTimeout": "The match is not responding, so you could not leave it. Try again.",
 		"changeFailed": "Could not make the change.",
 		"proposalFailed": "Could not load the proposal.",
 		"gameNotFound": "No such game.",

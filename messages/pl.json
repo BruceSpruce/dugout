@@ -95,6 +95,7 @@
 		"advanceFailed": "Nie udało się przesunąć meczu.",
 		"finishFailed": "Nie udało się zakończyć kolejki.",
 		"exitFailed": "Nie udało się wyjść z meczu.",
+		"exitTickTimeout": "Mecz nie odpowiada, więc nie udało się z niego wyjść. Spróbuj ponownie.",
 		"changeFailed": "Nie udało się wprowadzić zmiany.",
 		"proposalFailed": "Nie udało się pobrać propozycji.",
 		"gameNotFound": "Nie ma takiej gry.",
