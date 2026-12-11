@@ -306,7 +306,7 @@ export const gameCompetition = createTable(
 
 // Coaches of a game: at most one per club of the world (the club's current coach), AI or the
 // human (at most one per game); club_id null = unemployed. Club history is in game_coach_spell.
-// The formation of an AI coach drives his club's tactic; the human's is his starting formation.
+// The formation of an AI coach drives his club's tactic; the human's is the last formation he chose (Squad save or in-match change).
 export const gameCoach = createTable(
 	"game_coach",
 	{

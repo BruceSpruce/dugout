@@ -5,7 +5,7 @@
 
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 
 import { Pagination } from "~/components/ui/pagination";
 import { SortHeader } from "~/components/ui/sort-header";
@@ -130,8 +130,14 @@ export function LeagueTable(props: LeagueTableProps) {
 	const live = variant === "live";
 	const current: Tab = live ? "table" : tab;
 
-	const clubs = new Map(standings.table.all.map((r) => [r.clubId, r]));
-	const clubName = (id: number) => clubs.get(id)?.name ?? "";
+	const clubs = useMemo(
+		() => new Map(standings.table.all.map((r) => [r.clubId, r])),
+		[standings.table.all],
+	);
+	const clubName = useCallback(
+		(id: number) => clubs.get(id)?.name ?? "",
+		[clubs],
+	);
 	const isUser = (r: { clubId: number }) => r.clubId === userClubId;
 
 	const mainRows =
@@ -148,43 +154,54 @@ export function LeagueTable(props: LeagueTableProps) {
 			),
 		[standings.overUnder, filter, threshold],
 	);
-	const ouTable = useTable(ouRows, {
-		accessors: {
-			rank: (r) => r.rank,
-			club: (r) => clubName(r.clubId),
-			played: (r) => r.played,
-			over: (r) => r.over,
-			under: (r) => r.under,
-			goals: (r) => r.goalsTotal,
-			average: (r) => (r.played ? r.goalsTotal / r.played : 0),
-		} satisfies Record<OuKey, (r: Ranked<OverUnderRow>) => number | string>,
-	});
+	const ouAccessors = useMemo(
+		() =>
+			({
+				rank: (r) => r.rank,
+				club: (r) => clubName(r.clubId),
+				played: (r) => r.played,
+				over: (r) => r.over,
+				under: (r) => r.under,
+				goals: (r) => r.goalsTotal,
+				average: (r) => (r.played ? r.goalsTotal / r.played : 0),
+			}) satisfies Record<OuKey, (r: Ranked<OverUnderRow>) => number | string>,
+		[clubName],
+	);
+	const ouTable = useTable(ouRows, { accessors: ouAccessors });
 
 	const htftRows = useMemo(
 		() => ranked(standings.htft[filter]),
 		[standings.htft, filter],
 	);
-	const htftTable = useTable(htftRows, {
-		accessors: {
-			rank: (r) => r.rank,
-			club: (r) => clubName(r.clubId),
-			played: (r) => r.played,
-			...Object.fromEntries(
-				HTFT_COMBOS.map((c) => [
-					c,
-					(r: (typeof htftRows)[number]) => r.counts[c],
-				]),
-			),
-		} as Record<HtftKey, (r: (typeof htftRows)[number]) => number | string>,
-	});
+	const htftAccessors = useMemo(
+		() =>
+			({
+				rank: (r: (typeof htftRows)[number]) => r.rank,
+				club: (r: (typeof htftRows)[number]) => clubName(r.clubId),
+				played: (r: (typeof htftRows)[number]) => r.played,
+				...Object.fromEntries(
+					HTFT_COMBOS.map((c) => [
+						c,
+						(r: (typeof htftRows)[number]) => r.counts[c],
+					]),
+				),
+			}) as Record<HtftKey, (r: (typeof htftRows)[number]) => number | string>,
+		[clubName],
+	);
+	const htftTable = useTable(htftRows, { accessors: htftAccessors });
 
+	const scorerAccessors = useMemo(
+		() =>
+			({
+				rank: (r) => r.rank,
+				player: (r) => r.name,
+				club: (r) => clubName(r.clubId),
+				goals: (r) => r.goals,
+			}) satisfies Record<ScorerKey, (r: ScorerRow) => number | string>,
+		[clubName],
+	);
 	const scorerTable = useTable(standings.scorers, {
-		accessors: {
-			rank: (r) => r.rank,
-			player: (r) => r.name,
-			club: (r) => clubName(r.clubId),
-			goals: (r) => r.goals,
-		} satisfies Record<ScorerKey, (r: ScorerRow) => number | string>,
+		accessors: scorerAccessors,
 		isFocus: isUser,
 		pageSize: PAGE_SIZE,
 	});
@@ -193,17 +210,22 @@ export function LeagueTable(props: LeagueTableProps) {
 		() => ranked(standings.ratings),
 		[standings.ratings],
 	);
+	const ratingAccessors = useMemo(
+		() =>
+			({
+				rank: (r) => r.rank,
+				player: (r) => r.name,
+				club: (r) => clubName(r.clubId),
+				apps: (r) => r.ratedApps,
+				avg: (r) => r.avg,
+			}) satisfies Record<
+				RatingKey,
+				(r: Ranked<LeagueRatingRow>) => number | string
+			>,
+		[clubName],
+	);
 	const ratingTable = useTable(ratingRows, {
-		accessors: {
-			rank: (r) => r.rank,
-			player: (r) => r.name,
-			club: (r) => clubName(r.clubId),
-			apps: (r) => r.ratedApps,
-			avg: (r) => r.avg,
-		} satisfies Record<
-			RatingKey,
-			(r: Ranked<LeagueRatingRow>) => number | string
-		>,
+		accessors: ratingAccessors,
 		isFocus: isUser,
 		pageSize: PAGE_SIZE,
 	});

@@ -7,6 +7,7 @@ import { Panel } from "~/components/ui/panel";
 import { cupRoundKey } from "~/i18n/labels";
 import { api } from "~/trpc/server";
 import { CupMatches } from "../_components/cup-round";
+import { CupDrawButton } from "./_components/cup-draw-button";
 import { CupScorers } from "./_components/cup-scorers";
 
 export const dynamic = "force-dynamic";
@@ -80,14 +81,20 @@ export default async function CupPage({
 				) : (
 					<div className="flex flex-col gap-3">
 						{rounds.map((r) => (
-							<CupMatches
-								gameId={gameId}
-								key={r.round}
-								matches={r.matches}
-								showTitle={false}
-								title={tr(cupRoundKey(r.round))}
-								userClubId={userClubId}
-							/>
+							<div className="flex flex-col items-start gap-1" key={r.round}>
+								<CupMatches
+									gameId={gameId}
+									matches={r.matches}
+									showTitle={false}
+									title={tr(cupRoundKey(r.round))}
+									userClubId={userClubId}
+								/>
+								<CupDrawButton
+									matches={r.matches}
+									round={r.round}
+									userClubId={userClubId}
+								/>
+							</div>
 						))}
 					</div>
 				)}

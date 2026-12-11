@@ -622,13 +622,7 @@ export const gameRouter = createTRPCRouter({
 				bench: input.bench,
 			};
 			await ctx.db.transaction(async (tx) => {
-				await tx
-					.insert(gameLineup)
-					.values({ gameId: input.gameId, ...values })
-					.onConflictDoUpdate({
-						target: gameLineup.gameId,
-						set: { ...values, updatedAt: sql`now()` },
-					});
+				// Lock order game_coach then game_lineup, as in finishInTx (no deadlock between the two).
 				// The last saved formation is the default of the next match (also after a match).
 				await tx
 					.update(gameCoach)
@@ -639,6 +633,13 @@ export const gameRouter = createTRPCRouter({
 							eq(gameCoach.isHuman, true),
 						),
 					);
+				await tx
+					.insert(gameLineup)
+					.values({ gameId: input.gameId, ...values })
+					.onConflictDoUpdate({
+						target: gameLineup.gameId,
+						set: { ...values, updatedAt: sql`now()` },
+					});
 			});
 			return { ok: true as const };
 		}),

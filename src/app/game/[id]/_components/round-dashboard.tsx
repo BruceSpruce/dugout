@@ -112,7 +112,7 @@ export function RoundDashboard({
 	/** The cup round played at this position; null at the league and play-off positions. */
 	const cupRound = cup?.round ?? null;
 	// The live draw overlay: opens by itself the first time the round's position is shown, and on
-	// demand from the cup tab (a replay does not touch the seen key).
+	// demand from the cup screen (a replay does not touch the seen key).
 	const [drawRound, setDrawRound] = useState<number | null>(null);
 	const autoDrawRound =
 		cup && cupRound !== null && cup.rounds.some((r) => r.round === cupRound)
@@ -125,7 +125,7 @@ export function RoundDashboard({
 			if (localStorage.getItem(key) !== null) return;
 			localStorage.setItem(key, "1");
 		} catch {
-			// blocked storage: no automatic draw (the cup tab still replays it)
+			// blocked storage: no automatic draw (the cup screen still replays it)
 			return;
 		}
 		setDrawRound(autoDrawRound);
@@ -328,7 +328,7 @@ export function RoundDashboard({
 									{tc("history")}
 								</Link>
 							) : null}
-							{cup && cup.rounds.length > 0 ? (
+							{(cup && cup.rounds.length > 0) || screen.seasonNo > 1 ? (
 								<Link
 									className={buttonClass("secondary", "sm")}
 									href={`/game/${gameId}/puchar`}

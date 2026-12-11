@@ -1325,13 +1325,13 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 				<div className="grid gap-2 sm:grid-cols-2">
 					<Pitch
 						best={best}
-						gameId={playing && !view.finished ? undefined : gameId}
+						gameId={playing && !ended ? undefined : gameId}
 						side={view.home}
 						title={view.neutral ? null : tm("home")}
 					/>
 					<Pitch
 						best={best}
-						gameId={playing && !view.finished ? undefined : gameId}
+						gameId={playing && !ended ? undefined : gameId}
 						side={view.away}
 						title={view.neutral ? null : tm("away")}
 					/>

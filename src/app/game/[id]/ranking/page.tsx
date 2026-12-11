@@ -67,6 +67,7 @@ export default async function RankingPage({
 				) : (
 					<CoachRankingTable
 						gameId={gameId}
+						key={tier ?? "all"}
 						paged
 						rows={rows}
 						seasonColumn
