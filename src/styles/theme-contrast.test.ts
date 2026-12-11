@@ -65,6 +65,10 @@ const PAIRS: [string, string][] = [
 		"badge-foreground",
 		`badge-${i + 1}`,
 	]),
+	...Array.from({ length: 5 }, (_, i): [string, string] => [
+		"badge-foreground",
+		`sub-pair-${i + 1}`,
+	]),
 	["pitch-foreground", "pitch"],
 	["player-icon-foreground", "player-icon"],
 ];

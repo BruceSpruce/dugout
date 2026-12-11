@@ -33,6 +33,27 @@ describe("offOptions", () => {
 	});
 });
 
+describe("offSuggestions: substitutes", () => {
+	it("a substitute with the lowest rating and fitness is not suggested, but stays in the full list", () => {
+		const list = [
+			{ ...off(1, 20, 4), cameOn: true },
+			off(2, 60, 6),
+			off(3, 70, 7),
+		];
+		expect(offSuggestions(list).map((x) => x.playerId)).toEqual([2, 3]);
+		expect(offOptions(list).map((x) => x.playerId)).toEqual([1, 2, 3]);
+	});
+	it("an injured substitute is offered first by offList", () => {
+		const list = [{ ...off(1, 20, 4), cameOn: true }, off(2, 60, 6)];
+		const l = offList(list, [9]);
+		expect(
+			l.suggestions.map((e) =>
+				e.kind === "injured" ? 9 : e.candidate.playerId,
+			),
+		).toEqual([9, 2]);
+	});
+});
+
 describe("offSuggestions", () => {
 	it("gives the lowest rating and the lowest fitness", () => {
 		const s = offSuggestions([off(1, 90, 5.5), off(2, 50, 7), off(3, 70, 6)]);

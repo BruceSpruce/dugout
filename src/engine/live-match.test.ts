@@ -857,6 +857,28 @@ describe("przejecie meczu przez AI (exit-and-resume, faza 1)", () => {
 		expect(fatigue).toBeGreaterThanOrEqual(1);
 	});
 
+	it("AI nie zdejmuje zawodnika, ktory wszedl z lawki w tym meczu (poza kontuzjowanym)", () => {
+		let aiSubs = 0;
+		for (let seed = 1; seed <= 60; seed++) {
+			const r = playLive(
+				deep,
+				seed,
+				[sub(40, starter(HD, 10), benchAt(HD, 0)), takeover(41)],
+				90,
+			);
+			const injured = injuredHome(r);
+			const cameOn = new Set<number>();
+			for (const e of homeSubs(r)) {
+				if (e.by === "ai" && !injured.has(e.playerId as number)) {
+					expect(cameOn.has(e.playerId as number)).toBe(false);
+					aiSubs++;
+				}
+				if (e.inPlayerId !== undefined) cameOn.add(e.inPlayerId);
+			}
+		}
+		expect(aiSubs).toBeGreaterThanOrEqual(1);
+	});
+
 	it("po przejeciu kontuzjowany jest zmieniany w tej samej minucie, injuryAutoSubs nic nie dodaje", () => {
 		const firstHomeInjury = (s: number) =>
 			playLive(setup, s, [], 90, injuries).events.find(

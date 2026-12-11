@@ -922,6 +922,10 @@ export type MatchViewPlayer = {
 	yellowCount: number;
 	/** The next yellow count that brings a ban at this point of the season; null = none left. */
 	yellowBanAt: number | null;
+	/** Came on from the bench in this match. */
+	cameOn: boolean;
+	/** 0-based order of the side's substitution this player took part in (off or on); null = none. */
+	subPair: number | null;
 };
 
 /** Short statistics of a player so far, as the line-ups show them. */
@@ -1128,6 +1132,18 @@ export function matchView(
 		} else c.red = "red";
 		cardsOf.set(e.playerId, c);
 	}
+	// Substitutions: who came on, and the order (per side) of the substitution each player took part in.
+	const cameOnIds = new Set<number>();
+	const subPairOf = new Map<number, number>();
+	const subCount = { home: 0, away: 0 };
+	for (const e of live.events) {
+		if (e.kind !== "sub" || !e.side || e.playerId === null) continue;
+		if (e.inPlayerId === undefined) continue;
+		const pair = subCount[e.side]++;
+		subPairOf.set(e.playerId, pair);
+		subPairOf.set(e.inPlayerId, pair);
+		cameOnIds.add(e.inPlayerId);
+	}
 	const viewPlayer = (id: number, liveFit?: number): MatchViewPlayer | null => {
 		const p = players.get(id);
 		if (!p) return null;
@@ -1145,6 +1161,8 @@ export function matchView(
 				row.setup.round,
 				row.setup.totalRounds ?? 38,
 			),
+			cameOn: cameOnIds.has(id),
+			subPair: subPairOf.get(id) ?? null,
 		};
 	};
 	const nameOf = (id: number | null | undefined) =>

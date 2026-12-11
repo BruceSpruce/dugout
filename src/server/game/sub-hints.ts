@@ -17,6 +17,8 @@ export type OffCandidate = {
 	rating: number | null;
 	/** Dismissed (straight red or second yellow): cannot be taken off, he has left already. */
 	sentOff?: boolean;
+	/** Came on from the bench in this match: not suggested to be taken off (an injured player is not on the pitch, he is listed first by offList). */
+	cameOn?: boolean;
 };
 
 const byFitness = (a: OffCandidate, b: OffCandidate) =>
@@ -36,7 +38,9 @@ export function offOptions<T extends OffCandidate>(slots: T[]): T[] {
  * most tired one fills the second place. Order: lowest rating first.
  */
 export function offSuggestions<T extends OffCandidate>(slots: T[]): T[] {
-	const list = eligible(slots);
+	// Injured players are never in a slot (they are the vacancies offList puts first), so a
+	// substitute on the pitch is skipped outright; the full list is unchanged.
+	const list = eligible(slots).filter((s) => !s.cameOn);
 	const lowRating = list
 		.filter((s) => s.rating !== null)
 		.sort(

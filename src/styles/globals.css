@@ -44,6 +44,11 @@
 	--badge-9: #a5b4fc;
 	--badge-10: #bef264;
 	--badge-foreground: #1e293b;
+	--sub-pair-1: #7dd3fc;
+	--sub-pair-2: #fda4af;
+	--sub-pair-3: #a7f3d0;
+	--sub-pair-4: #c4b5fd;
+	--sub-pair-5: #fcd34d;
 	--pitch: #cfe8c6;
 	--pitch-line: #f7fbf5;
 	--pitch-foreground: #14301c;
@@ -97,6 +102,11 @@
 	--badge-9: #8f9fe8;
 	--badge-10: #a8dc55;
 	--badge-foreground: #0f1a17;
+	--sub-pair-1: #5bb8e8;
+	--sub-pair-2: #e87d90;
+	--sub-pair-3: #6fcfa6;
+	--sub-pair-4: #a392e8;
+	--sub-pair-5: #e0b53a;
 	--pitch: #1f4a2c;
 	--pitch-line: #8fbf9a;
 	--pitch-foreground: #e8f5ea;
@@ -156,6 +166,11 @@
 	--color-badge-9: var(--badge-9);
 	--color-badge-10: var(--badge-10);
 	--color-badge-foreground: var(--badge-foreground);
+	--color-sub-pair-1: var(--sub-pair-1);
+	--color-sub-pair-2: var(--sub-pair-2);
+	--color-sub-pair-3: var(--sub-pair-3);
+	--color-sub-pair-4: var(--sub-pair-4);
+	--color-sub-pair-5: var(--sub-pair-5);
 	--text-2xs: 0.6875rem;
 	--text-2xs--line-height: 1rem;
 }

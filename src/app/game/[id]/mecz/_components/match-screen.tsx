@@ -263,6 +263,26 @@ const ratingsOf = (side: ViewSide): (number | null)[] => [
 	...side.left.map((p) => p.rating),
 ];
 
+const SUB_PAIR_BG = [
+	"bg-sub-pair-1",
+	"bg-sub-pair-2",
+	"bg-sub-pair-3",
+	"bg-sub-pair-4",
+	"bg-sub-pair-5",
+] as const;
+
+/** Marker shared by the player taken off and the one who replaced him (colour and number of the substitution). */
+function SubPairMark({ pair }: { pair: number | null }) {
+	if (pair === null) return null;
+	return (
+		<span
+			className={`text-badge-foreground text-2xs mr-1 inline-block min-w-4 shrink-0 rounded-sm px-1 text-center font-bold ${SUB_PAIR_BG[pair % SUB_PAIR_BG.length]}`}
+		>
+			{pair + 1}
+		</span>
+	);
+}
+
 /** `title` = "home"/"away" label; null on a neutral pitch. */
 function Pitch({
 	side,
@@ -297,6 +317,7 @@ function Pitch({
 							</span>
 							{s.player ? (
 								<span className="truncate">
+									<SubPairMark pair={s.player.subPair} />
 									{s.player.name}
 									{cardMarks(s.player) ? ` ${cardMarks(s.player)}` : ""}
 									{s.stats ? <PlayerLine stats={s.stats} /> : null}
@@ -324,6 +345,7 @@ function Pitch({
 								key={p.playerId}
 							>
 								<span className="truncate">
+									<SubPairMark pair={p.subPair} />
 									{p.name}
 									<PlayerLine stats={p.stats} />
 								</span>
@@ -785,6 +807,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 						fitness: s.player.fitness,
 						rating: s.rating,
 						sentOff: s.player.cards.red !== null,
+						cameOn: s.player.cameOn,
 						player: s.player,
 					},
 				]
