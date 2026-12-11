@@ -50,8 +50,10 @@ import {
 	OUT_OF_POSITION_FACTOR,
 	ROLE_POSITION,
 	type Role,
+	type Slot,
 	type Style,
 	type Tactic,
+	teamRatings,
 } from "~/engine/tactics";
 import {
 	CALENDAR,
@@ -1002,6 +1004,16 @@ export type MatchView = {
 	 * current slots. Null without a user side.
 	 */
 	formationPreview: Record<FormationId, (number | null)[]> | null;
+	/**
+	 * Per formation, attack and defense (one decimal) of the user's side in that formation's
+	 * preview slots, each player at his current live value (fatigue in, injured and sent-off
+	 * players already out), with the current style; without the coach's rating shift (equal for
+	 * every formation). Null without a user side.
+	 */
+	formationStrength: Record<
+		FormationId,
+		{ attack: number; defense: number }
+	> | null;
 	/** Goals up to the current minute, without the shootout. */
 	score: { home: number; away: number };
 	/**
@@ -1095,6 +1107,35 @@ function sideStats(
  * `competitionSeasonId` is the cup and there is no table (nor zones). `leagueOfClub` (club id ->
  * league api id, cup positions only) gives `cup` the leagues of the two clubs.
  */
+/** Slots of a formation as player ids (null = empty slot). */
+export type SlotIds = { role: Role; playerId: number | null }[];
+
+/**
+ * Attack and defense (unrounded) of the user's side per formation: teamRatings of each
+ * formation's slots, every player's overall replaced by his live value (`values`; a player
+ * without one counts as an empty slot), with `style` for every formation.
+ */
+export function formationStrengthOf(
+	slotsOf: Record<FormationId, SlotIds>,
+	players: ReadonlyMap<number, PlayerAttributes>,
+	values: ReadonlyMap<number, number>,
+	style: Style,
+): Record<FormationId, { attack: number; defense: number }> {
+	const out = {} as Record<FormationId, { attack: number; defense: number }>;
+	for (const f of Object.keys(FORMATIONS) as FormationId[]) {
+		const slots: Slot[] = slotsOf[f].map((x) => {
+			const p = x.playerId === null ? undefined : players.get(x.playerId);
+			const v = x.playerId === null ? undefined : values.get(x.playerId);
+			return {
+				role: x.role,
+				player: p && v !== undefined ? { ...p, overall: v } : null,
+			};
+		});
+		out[f] = teamRatings(slots, { formation: f, style });
+	}
+	return out;
+}
+
 export function matchView(
 	row: LiveRowLite,
 	clubs: SeasonClub[],
@@ -1304,18 +1345,47 @@ export function matchView(
 	const shootout = live.outcome?.penalties;
 
 	let formationPreview: MatchView["formationPreview"] = null;
+	let formationStrength: MatchView["formationStrength"] = null;
 	if (row.setup.userSide !== null) {
 		const mine = live.sides[row.setup.userSide];
 		const onPitch = mine.slots.flatMap((x) => {
 			const p = x.playerId === null ? undefined : players.get(x.playerId);
 			return p ? [p] : [];
 		});
+		const slotsOf = {} as Record<FormationId, SlotIds>;
+		for (const f of Object.keys(FORMATIONS) as FormationId[]) {
+			slotsOf[f] =
+				f === mine.tactic.formation
+					? mine.slots.map((x) => ({ role: x.role, playerId: x.playerId }))
+					: bestElevenFor(onPitch, f).map((x) => ({
+							role: x.role,
+							playerId: x.player?.playerId ?? null,
+						}));
+		}
 		formationPreview = {} as Record<FormationId, (number | null)[]>;
 		for (const f of Object.keys(FORMATIONS) as FormationId[]) {
-			formationPreview[f] =
-				f === mine.tactic.formation
-					? mine.slots.map((x) => x.playerId)
-					: bestElevenFor(onPitch, f).map((x) => x.player?.playerId ?? null);
+			formationPreview[f] = slotsOf[f].map((x) => x.playerId);
+		}
+		const values = new Map(
+			mine.slots.flatMap((x) =>
+				x.playerId === null ? [] : [[x.playerId, x.value] as const],
+			),
+		);
+		const strength = formationStrengthOf(
+			slotsOf,
+			players,
+			values,
+			mine.tactic.style,
+		);
+		formationStrength = {} as Record<
+			FormationId,
+			{ attack: number; defense: number }
+		>;
+		for (const f of Object.keys(FORMATIONS) as FormationId[]) {
+			formationStrength[f] = {
+				attack: round1(strength[f].attack),
+				defense: round1(strength[f].defense),
+			};
 		}
 	}
 
@@ -1328,6 +1398,7 @@ export function matchView(
 		finished: live.finished,
 		userSide: row.setup.userSide,
 		formationPreview,
+		formationStrength,
 		score: live.score,
 		endMinute:
 			live.minute < FULL_TIME || (live.finished && live.minute === FULL_TIME)

@@ -11,6 +11,7 @@ import {
 	FORMATIONS,
 	type FormationId,
 	OUT_OF_POSITION_FACTOR,
+	teamRatings,
 } from "~/engine/tactics";
 import { CALENDAR, CUP_ROUNDS, WORLD_STEPS } from "~/engine/world-calendar";
 import type { AppErrorData } from "~/server/app-error";
@@ -24,6 +25,7 @@ import {
 	exitMatch,
 	type FlowFixture,
 	finishRound,
+	formationStrengthOf,
 	isAbandoned,
 	type LiveMatchRow,
 	matchView,
@@ -33,6 +35,7 @@ import {
 	possessionShares,
 	previewFinish,
 	type RoundAppearance,
+	type SlotIds,
 	STORED_STAT_KEYS,
 	type StartInput,
 	type StoredAppearance,
@@ -579,6 +582,71 @@ describe("matchView: formationPreview", () => {
 			[],
 		);
 		expect(view.formationPreview).toBeNull();
+		expect(view.formationStrength).toBeNull();
+	});
+});
+
+describe("matchView: formationStrength", () => {
+	const formations = Object.keys(FORMATIONS) as FormationId[];
+
+	it("biezaca formacja = teamRatings biezacych slotow z wartosciami na zywo", () => {
+		const w = world();
+		const row = atMinute(started(baseInput(w)), 60);
+		const side = row.setup.userSide;
+		if (side === null) throw new Error("no user side");
+		const live = playLive(row.setup, row.seed, row.changes, row.minute);
+		const mine = live.sides[side];
+		const team = row.setup[side];
+		const players = new Map(
+			[...team.eleven, ...team.bench].flatMap((p) =>
+				p ? [[p.playerId, p] as const] : [],
+			),
+		);
+		const values = new Map(
+			mine.slots.flatMap((x) =>
+				x.playerId === null ? [] : [[x.playerId, x.value] as const],
+			),
+		);
+		const slotsOf = Object.fromEntries(
+			formations.map((f) => [
+				f,
+				mine.slots.map((x) => ({ role: x.role, playerId: x.playerId })),
+			]),
+		) as Record<FormationId, SlotIds>;
+		const strength = formationStrengthOf(
+			slotsOf,
+			players,
+			values,
+			mine.tactic.style,
+		);
+		const expected = teamRatings(
+			mine.slots.map((x) => {
+				const p = x.playerId === null ? undefined : players.get(x.playerId);
+				return {
+					role: x.role,
+					player: p && x.playerId !== null ? { ...p, overall: x.value } : null,
+				};
+			}),
+			mine.tactic,
+		);
+		expect(strength[mine.tactic.formation]).toEqual(expected);
+		// Fatigue: live values are below the kick-off overall by minute 60.
+		const kickoff = teamRatings(
+			mine.slots.map((x) => ({
+				role: x.role,
+				player: x.playerId === null ? null : (players.get(x.playerId) ?? null),
+			})),
+			mine.tactic,
+		);
+		expect(expected.attack).toBeLessThan(kickoff.attack);
+
+		const view = matchView(row, w.clubs, []);
+		const shown = view.formationStrength?.[mine.tactic.formation];
+		expect(shown?.attack).toBeCloseTo(expected.attack, 1);
+		expect(shown?.defense).toBeCloseTo(expected.defense, 1);
+		for (const f of formations) {
+			expect(view.formationStrength?.[f]).toBeDefined();
+		}
 	});
 });
 

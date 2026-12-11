@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import {
@@ -15,7 +15,8 @@ import {
 	publicProcedure,
 } from "~/server/api/trpc";
 import { AppError, appError } from "~/server/app-error";
-import { game, gameLineup } from "~/server/db/schema";
+import { game, gameCoach, gameLineup } from "~/server/db/schema";
+import { isFormation } from "~/server/engine-input/coaches";
 import { loadClubDashboard } from "~/server/game/club-dashboard";
 import { loadCoachDashboard } from "~/server/game/coach-dashboard";
 import { loadPlayerGoal, loadPlayerGoals } from "~/server/game/coach-goals";
@@ -497,6 +498,15 @@ export const gameRouter = createTRPCRouter({
 				})
 				.from(gameLineup)
 				.where(eq(gameLineup.gameId, input.gameId));
+			// The human coach's formation: the last one saved (squad screen or a match change).
+			const [coach] = await ctx.db
+				.select({ formation: gameCoach.formation })
+				.from(gameCoach)
+				.where(
+					and(eq(gameCoach.gameId, input.gameId), eq(gameCoach.isHuman, true)),
+				);
+			const coachFormation =
+				coach && isFormation(coach.formation) ? coach.formation : "4-4-2";
 			const round = squadForRound(data.squad, data.states);
 			const order = new Map(
 				sortSquad(data.squad).map((p, i) => [p.playerId, i]),
@@ -531,7 +541,7 @@ export const gameRouter = createTRPCRouter({
 					),
 				),
 				saved: saved ?? null,
-				proposal: aiProposal(round.available, "4-4-2"),
+				proposal: aiProposal(round.available, coachFormation),
 				// Rating shift of the user's coach (attack and defense), unrounded; 0 before the
 				// career has its start points.
 				coachEffect: data.coachEffect,
@@ -611,13 +621,25 @@ export const gameRouter = createTRPCRouter({
 				starters: input.starters,
 				bench: input.bench,
 			};
-			await ctx.db
-				.insert(gameLineup)
-				.values({ gameId: input.gameId, ...values })
-				.onConflictDoUpdate({
-					target: gameLineup.gameId,
-					set: { ...values, updatedAt: sql`now()` },
-				});
+			await ctx.db.transaction(async (tx) => {
+				await tx
+					.insert(gameLineup)
+					.values({ gameId: input.gameId, ...values })
+					.onConflictDoUpdate({
+						target: gameLineup.gameId,
+						set: { ...values, updatedAt: sql`now()` },
+					});
+				// The last saved formation is the default of the next match (also after a match).
+				await tx
+					.update(gameCoach)
+					.set({ formation: input.formation })
+					.where(
+						and(
+							eq(gameCoach.gameId, input.gameId),
+							eq(gameCoach.isHuman, true),
+						),
+					);
+			});
 			return { ok: true as const };
 		}),
 

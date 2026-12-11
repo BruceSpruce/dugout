@@ -10,7 +10,8 @@ import {
 } from "~/engine/tactics";
 import type { Db } from "~/import/api-football/load";
 
-const isFormation = (x: string): x is FormationId =>
+/** Whether a stored formation id is one of FORMATIONS. */
+export const isFormation = (x: string): x is FormationId =>
 	Object.hasOwn(FORMATIONS, x);
 
 /** Coach's tactic: his formation in balanced style; an unknown formation id = DEFAULT_TACTIC. */

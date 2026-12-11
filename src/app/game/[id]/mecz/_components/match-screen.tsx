@@ -18,7 +18,11 @@ import { offList, onOptions } from "~/server/game/sub-hints";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { LeagueBadge } from "../../_components/league-badge";
 import { LeagueTable } from "../../_components/league-table";
-import { deltaClass, deltaFormat } from "../../_components/points-format";
+import {
+	deltaClass,
+	deltaFormat,
+	effectFormat,
+} from "../../_components/points-format";
 import { ratingClass } from "../../_components/rating";
 import { EXIT_TICK_TIMEOUT_MS, leaveMatch, waitUntilIdle } from "./leave";
 import { barShares, bestRating } from "./rating";
@@ -30,6 +34,10 @@ type ViewSide = MatchView["home"];
 type SideStats = ViewSide["stats"];
 
 const FORMATION_IDS = Object.keys(FORMATIONS) as FormationId[];
+const ONE_DECIMAL = {
+	minimumFractionDigits: 1,
+	maximumFractionDigits: 1,
+} as const;
 const SPEEDS = [1, 2, 4] as const;
 
 const isFormation = (x: string): x is FormationId => x in FORMATIONS;
@@ -835,6 +843,27 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 
 	const user = view.userSide ? view[view.userSide] : null;
 	const formationPreview = view.formationPreview?.[formation] ?? null;
+	// Strength per formation with the players on the pitch now; delta = (attack + defense) vs the
+	// current formation.
+	const strengthOf = (f: FormationId) => view.formationStrength?.[f] ?? null;
+	const currentStrength = user ? strengthOf(user.tactic.formation) : null;
+	const strengthDelta = (f: FormationId): number | null => {
+		const s = strengthOf(f);
+		return s && currentStrength
+			? s.attack + s.defense - currentStrength.attack - currentStrength.defense
+			: null;
+	};
+	const strengthLabel = (f: FormationId): string | null => {
+		const s = strengthOf(f);
+		return s
+			? tm("formationStrength", {
+					attack: format.number(s.attack, ONE_DECIMAL),
+					defense: format.number(s.defense, ONE_DECIMAL),
+				})
+			: null;
+	};
+	const selectedDelta = strengthDelta(formation);
+	const selectedStrength = strengthLabel(formation);
 	// Substitution lists: "off" by live fitness (two suggestions on top), "on" by the slot's role.
 	const offCandidates = (user?.slots ?? []).flatMap((s) =>
 		s.player
@@ -1197,13 +1226,40 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 									}}
 									value={formation}
 								>
-									{FORMATION_IDS.map((f) => (
-										<option key={f} value={f}>
-											{f}
-										</option>
-									))}
+									{FORMATION_IDS.map((f) => {
+										const label = strengthLabel(f);
+										const delta = strengthDelta(f);
+										return (
+											<option key={f} value={f}>
+												{[
+													f,
+													label,
+													f === user.tactic.formation
+														? `(${tm("formationCurrent")})`
+														: delta !== null
+															? `(${format.number(delta, effectFormat)})`
+															: null,
+												]
+													.filter(Boolean)
+													.join(" · ")}
+											</option>
+										);
+									})}
 								</select>
 							</label>
+							{selectedStrength ? (
+								<span className="flex flex-col pb-1 text-sm tabular-nums">
+									<span>{selectedStrength}</span>
+									{selectedDelta !== null &&
+									formation !== user.tactic.formation ? (
+										<span className={deltaClass(selectedDelta)}>
+											{tm("formationDelta", {
+												delta: format.number(selectedDelta, effectFormat),
+											})}
+										</span>
+									) : null}
+								</span>
+							) : null}
 							<label className="text-muted-foreground flex flex-col gap-1 text-sm">
 								{tm("style")}
 								<select

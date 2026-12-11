@@ -12,6 +12,7 @@ import type { DbOrTx } from "~/server/db/types";
 import { runCoachWindow, type WindowResult } from "./coach-market";
 import { applyCoachPoints } from "./coach-ranking";
 import { developWorld } from "./development";
+import { lastUserFormation, saveMatchFormation } from "./last-formation";
 import {
 	claimFinish,
 	insertLiveRow,
@@ -106,7 +107,8 @@ async function writeStep(
  * The end of the round inside a transaction, shared by finish, exit and settle: conditional
  * takeover of the live row at the end of the match, then the results of every match of the row's
  * steps, player states and the next step (with the play-off matches it needs), then the coach
- * points and the ranking. The live row is taken first (claimFinish), the game row in writeStep.
+ * points and the ranking, and the user's last formation change of the match (saveMatchFormation).
+ * The live row is taken first (claimFinish), the game row in writeStep.
  * `noMatchToFinish`, `matchStillRunning` or `roundMoved` (the transaction must roll back).
  */
 export async function finishInTx(
@@ -117,7 +119,14 @@ export async function finishInTx(
 	if (!row) throw new AppError("noMatchToFinish");
 	const finish = finishRound(row);
 	if (!finish.ok) throw AppError.from(finish.error);
-	return writeStep(tx, gameId, row.round, finish);
+	const summary = await writeStep(tx, gameId, row.round, finish);
+	// The user's last formation change of the match becomes the default of his next match.
+	const formation = lastUserFormation(row.changes);
+	const userSide = row.setup.userSide;
+	if (formation !== null && userSide !== null) {
+		await saveMatchFormation(tx, gameId, row.setup[userSide].clubId, formation);
+	}
+	return summary;
 }
 
 /**
