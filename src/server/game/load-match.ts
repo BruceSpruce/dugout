@@ -27,6 +27,7 @@ import { createPlayoffFinals, createPlayoffSemis } from "./load-transition";
 import type {
 	FlowCompetition,
 	FlowFixture,
+	GamePosition,
 	LiveMatchRow,
 	LiveRowLite,
 	LiveStatus,
@@ -132,6 +133,28 @@ export async function lockLiveRowAged(
 	if (!r) return null;
 	const { updatedAt, dbNow, ...row } = r;
 	return { row: asLite(row), updatedAt, dbNow: new Date(dbNow) };
+}
+
+/**
+ * Locks the game row (inside a transaction) and checks that the game is exactly at `at`, the
+ * position a step write starts from, like startSeasonInTx: a concurrent write of the same step
+ * waits for the lock and then sees the new position. `gameNotFound` or `roundMoved`.
+ */
+export async function lockGamePosition(
+	db: DbOrTx,
+	gameId: number,
+	at: GamePosition,
+): Promise<void> {
+	const [row] = await db.execute<{ season_no: number; current_round: number }>(
+		sql`select season_no, current_round from dugout_game where id = ${gameId} for update`,
+	);
+	if (!row) throw new AppError("gameNotFound");
+	if (
+		Number(row.season_no) !== at.seasonNo ||
+		Number(row.current_round) !== at.round
+	) {
+		throw new AppError("roundMoved");
+	}
 }
 
 /**

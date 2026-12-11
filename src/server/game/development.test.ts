@@ -15,6 +15,7 @@ import { POOL_SEASON } from "~/import/world/england";
 import {
 	type DevelopmentSourceRow,
 	type DevelopWorldInput,
+	developedWriteValues,
 	developmentCoachOffsets,
 	developPlayers,
 	seasonYearOf,
@@ -315,5 +316,60 @@ describe("developmentCoachOffsets", () => {
 				startPoints: new Map(),
 			}),
 		).toBeUndefined();
+	});
+});
+
+describe("developedWriteValues", () => {
+	const developed = developPlayers(base);
+
+	it("passes finite values on the 0.1 grid, unchanged otherwise", () => {
+		const written = developedWriteValues(developed);
+		expect(written.map((w) => w.playerId)).toEqual(
+			developed.map((d) => d.playerId),
+		);
+		for (const [k, w] of written.entries()) {
+			const d = developed[k];
+			if (!d) throw new Error("missing player");
+			for (const id of ATTRIBUTE_IDS) {
+				const expected =
+					id === "injuryProneness"
+						? d.values[id]
+						: Math.round(d.values[id] * 10) / 10;
+				expect(w.values[id]).toBe(expected);
+			}
+			expect(w.history).toBe(d.history);
+		}
+	});
+
+	const broken = (
+		k: number,
+		patch: (d: (typeof developed)[number]) => (typeof developed)[number],
+	) => developed.map((d, i) => (i === k ? patch(d) : d));
+
+	it("throws on NaN in an attribute, naming it and the player", () => {
+		const input = broken(3, (d) => ({
+			...d,
+			values: { ...d.values, passing: Number.NaN },
+		}));
+		expect(() => developedWriteValues(input)).toThrow(
+			/non-finite passing for player 103/,
+		);
+	});
+
+	it("throws on Infinity in an attribute", () => {
+		const input = broken(5, (d) => ({
+			...d,
+			values: { ...d.values, pace: Number.POSITIVE_INFINITY },
+		}));
+		expect(() => developedWriteValues(input)).toThrow(
+			/non-finite pace for player 105/,
+		);
+	});
+
+	it("throws on a NaN player id", () => {
+		const input = broken(0, (d) => ({ ...d, playerId: Number.NaN }));
+		expect(() => developedWriteValues(input)).toThrow(
+			/non-finite id for player NaN/,
+		);
 	});
 });

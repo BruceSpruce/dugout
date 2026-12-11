@@ -16,6 +16,7 @@ import {
 	claimFinish,
 	insertLiveRow,
 	loadStartInput,
+	lockGamePosition,
 	updateLiveProgress,
 	writeRoundFinish,
 } from "./load-match";
@@ -65,8 +66,11 @@ export type FinishSummary = {
 };
 
 /**
- * The writes of a played step inside its transaction: the step (its position guard throws
- * `roundMoved` on a repeat), the training focus of its league steps, the coach points, the winter
+ * The writes of a played step inside its transaction. The first statement locks the game row and
+ * checks its position (`roundMoved` when another write of the step won, or on a repeat); finish,
+ * exit and settle reach it holding the live row, playStage holds nothing, so every path takes the
+ * locks in one order (live -> game). Then the step (writeRoundFinish keeps its own position guard
+ * as a second line), the training focus of its league steps, the coach points, the winter
  * coach window when the write leaves its position, and with the move to
  * CALENDAR.SEASON_END_POSITION the development of the world.
  */
@@ -76,6 +80,7 @@ async function writeStep(
 	round: number,
 	finish: RoundFinish,
 ): Promise<FinishSummary> {
+	await lockGamePosition(tx, gameId, finish.from);
 	await writeRoundFinish(tx, gameId, finish);
 	await stampTrainingSteps(tx, gameId, finish.from, finish.next);
 	await applyCoachPoints(tx, gameId, finish);
@@ -101,7 +106,7 @@ async function writeStep(
  * The end of the round inside a transaction, shared by finish, exit and settle: conditional
  * takeover of the live row at the end of the match, then the results of every match of the row's
  * steps, player states and the next step (with the play-off matches it needs), then the coach
- * points and the ranking.
+ * points and the ranking. The live row is taken first (claimFinish), the game row in writeStep.
  * `noMatchToFinish`, `matchStillRunning` or `roundMoved` (the transaction must roll back).
  */
 export async function finishInTx(
@@ -119,7 +124,8 @@ export async function finishInTx(
  * A play-off or cup stage without the user's match: loads the world input, plays every match of
  * the stage at the game's step and writes them in one transaction, without a live row. `gameNotFound`, a
  * playStage code, or `roundMoved` when the position is not `expected` (the one the caller saw) or
- * moved since the input was read.
+ * moved since the input was read (the game row lock in writeStep is the transaction's first
+ * statement, so a concurrent write of the same stage waits and then gets `roundMoved`).
  */
 export async function playStageInDb(
 	db: Db,

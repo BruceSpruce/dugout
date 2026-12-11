@@ -2980,6 +2980,8 @@ async function main(): Promise<number> {
 		let cupExited = false;
 		let replayed = false;
 		let cupReplayed = false;
+		/** Whether a stage without the user's match was written by two concurrent playStage calls. */
+		let parallelStage = false;
 		/** Seasons whose winter coach window ran (one entry per window write). */
 		const winterWindows: number[] = [];
 		/** Plays up to `count` world steps from step 1 of season `seasonNo`; returns the position. */
@@ -3010,7 +3012,37 @@ async function main(): Promise<number> {
 				let start: { ms: number; q: number } | null = null;
 				let finish: Timed<FinishSummary>;
 				let note = "";
-				if (!live) {
+				if (!live && !parallelStage) {
+					// #11: two concurrent writes of the same stage; the game row lock makes the second
+					// wait and get roundMoved instead of a deadlock on the result rows.
+					parallelStage = true;
+					const at = await position();
+					const expected = { seasonNo: at.seasonNo, round: at.step };
+					const seeds = [stepSeed(), stepSeed()];
+					finish = await timed(async () => {
+						const both = await Promise.allSettled(
+							seeds.map((s) => playStageInDb(db, id, s, expected)),
+						);
+						const won = both.filter((r) => r.status === "fulfilled");
+						const lost = both.filter((r) => r.status === "rejected");
+						const reasons = lost.map((r) =>
+							r.reason instanceof AppError
+								? r.reason.code
+								: String(r.reason?.message ?? r.reason),
+						);
+						check(
+							won.length === 1 &&
+								lost.length === 1 &&
+								isAppError(lost[0]?.reason, "roundMoved"),
+							`concurrent playStage of position ${at.step} (season ${at.seasonNo}): ${won.length} written, rejected: ${reasons.join(", ") || "-"} (expected 1 written, roundMoved)`,
+						);
+						const first = won[0];
+						if (!first)
+							throw new Error(`no concurrent playStage won: ${reasons}`);
+						return first.value;
+					});
+					note = "stage, concurrent";
+				} else if (!live) {
 					finish = await timed(() => playStageInDb(db, id, stepSeed()));
 					note = "stage";
 				} else {
@@ -3493,6 +3525,11 @@ async function main(): Promise<number> {
 			check(
 				left?.n === 0,
 				`game ${id} deleted (use --keep to keep it): ${left?.n ?? "?"} rows of it left`,
+			);
+		}
+		if (!parallelStage) {
+			console.log(
+				"skipped concurrent playStage: no stage without the user's match in this run",
 			);
 		}
 		console.log(ok ? "consistency OK" : "consistency FAILED");

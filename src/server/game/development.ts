@@ -324,9 +324,12 @@ export async function developWorld(
 		humanShares: focusShares(steps),
 	});
 
+	// Checked as a whole before the first update: Postgres takes NaN in real[], so a bad value
+	// would otherwise be stored without an error.
+	const written = developedWriteValues(developed);
 	const t = gamePlayerAttributes;
-	for (let i = 0; i < developed.length; i += WRITE_CHUNK) {
-		const chunk = developed.slice(i, i + WRITE_CHUNK);
+	for (let i = 0; i < written.length; i += WRITE_CHUNK) {
+		const chunk = written.slice(i, i + WRITE_CHUNK);
 		const sets = sql.join(
 			DEVELOPING_ATTRIBUTES.map(
 				(id) => sql`${sql.identifier(t[id].name)} = v.${sql.identifier(id)}`,
@@ -337,8 +340,7 @@ export async function developWorld(
 			[
 				sql`${pgArray(chunk.map((d) => d.playerId))}::int[]`,
 				...DEVELOPING_ATTRIBUTES.map(
-					(id) =>
-						sql`${pgArray(chunk.map((d) => Math.round(d.values[id] * 10) / 10))}::real[]`,
+					(id) => sql`${pgArray(chunk.map((d) => d.values[id]))}::real[]`,
 				),
 			],
 			sql`, `,
@@ -357,7 +359,32 @@ export async function developWorld(
 		);
 		await tx.insert(gamePlayerDevelopment).values(chunk.map((d) => d.history));
 	}
-	return developed.length;
+	return written.length;
+}
+
+/**
+ * The developed players as written by developWorld: the developing attributes on the 0.1 grid.
+ * Throws on the first non-finite player id or value, so a regression never reaches the database.
+ */
+export function developedWriteValues(
+	developed: DevelopedPlayer[],
+): DevelopedPlayer[] {
+	return developed.map((d) => {
+		if (!Number.isFinite(d.playerId)) {
+			throw new Error(`development: non-finite id for player ${d.playerId}`);
+		}
+		const values = { ...d.values };
+		for (const id of DEVELOPING_ATTRIBUTES) {
+			const v = Math.round(d.values[id] * 10) / 10;
+			if (!Number.isFinite(v)) {
+				throw new Error(
+					`development: non-finite ${id} for player ${d.playerId} (${d.values[id]})`,
+				);
+			}
+			values[id] = v;
+		}
+		return { ...d, values };
+	});
 }
 
 export type DevelopmentRow = {
