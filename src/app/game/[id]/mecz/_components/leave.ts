@@ -30,6 +30,14 @@ export async function waitUntilIdle(
 }
 
 /**
+ * The cached match view is stale against the server: the round screen says no match is live, yet a
+ * view is still cached (e.g. an abandoned match the AI finished through settle).
+ */
+export function isStaleMatchView(live: boolean, cached: unknown): boolean {
+	return !live && cached !== null && cached !== undefined;
+}
+
+/**
  * The steps of leaving in order: wait for idle (exit only), send, reset the round screen,
  * navigate. `tickTimeout` without sending when the wait gives up; an error of `send` propagates
  * before the reset and the navigation.

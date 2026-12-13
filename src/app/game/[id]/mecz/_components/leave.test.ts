@@ -1,9 +1,32 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { EXIT_TICK_TIMEOUT_MS, leaveMatch, waitUntilIdle } from "./leave";
+import {
+	EXIT_TICK_TIMEOUT_MS,
+	isStaleMatchView,
+	leaveMatch,
+	waitUntilIdle,
+} from "./leave";
 
 afterEach(() => {
 	vi.useRealTimers();
+});
+
+describe("isStaleMatchView", () => {
+	it("is stale when no match is live but a view is cached", () => {
+		expect(isStaleMatchView(false, { minute: 40 })).toBe(true);
+	});
+
+	it("is not stale when the cache holds null", () => {
+		expect(isStaleMatchView(false, null)).toBe(false);
+	});
+
+	it("is not stale when nothing is cached", () => {
+		expect(isStaleMatchView(false, undefined)).toBe(false);
+	});
+
+	it("is not stale while a match is live", () => {
+		expect(isStaleMatchView(true, { minute: 40 })).toBe(false);
+	});
 });
 
 describe("waitUntilIdle", () => {

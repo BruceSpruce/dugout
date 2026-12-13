@@ -17,6 +17,7 @@ import { CALENDAR } from "~/engine/world-calendar";
 import { errorText } from "~/i18n/error-text";
 import { cupRoundKey, leagueKeyOf, leagueShortKeyOf } from "~/i18n/labels";
 import { api, type RouterOutputs } from "~/trpc/react";
+import { isStaleMatchView } from "../mecz/_components/leave";
 import { BoardGoal } from "./board-goal";
 import { CoachRankingTable } from "./coach-ranking-table";
 import { CoachWindow } from "./coach-window";
@@ -53,7 +54,10 @@ export function RoundDashboard({
 	/** The finished season (from CALENDAR.SEASON_END_POSITION), null while it is played. */
 	seasonData: SeasonData | null;
 	developmentData: DevelopmentData | null;
-	/** A match in progress: the match link says "back to the match". */
+	/**
+	 * A match in progress: the match link says "back to the match". Without one the screen also
+	 * drops a stale cached match view.
+	 */
 	live: boolean;
 	/** Server time just before `initialData` was read; a back/forward replay keeps the old value. */
 	renderedAt: number;
@@ -88,6 +92,14 @@ export function RoundDashboard({
 		}
 	}, [initialData]);
 	const screen = serverIsNewer ? initialData : query.data;
+
+	// An abandoned match that settle let the AI finish leaves its old view in the client cache
+	// (MatchScreen reads it with staleTime Infinity). Reset removes the entry, so /mecz refetches.
+	useEffect(() => {
+		if (isStaleMatchView(live, utils.match.view.getData({ gameId }))) {
+			void utils.match.view.reset({ gameId });
+		}
+	}, [live, gameId, utils]);
 
 	const atSeasonEnd = screen.step >= CALENDAR.SEASON_END_POSITION;
 	// Server data seeds only the season it was rendered for.
