@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { MatchViewEvent, MatchViewKick } from "~/server/game/match-flow";
-import { matchSoundCues, type SoundState } from "./match-sounds";
+import {
+	goalVolume,
+	matchSoundCues,
+	type SoundState,
+	whistleSchedule,
+} from "./match-sounds";
 
 const ev = (
 	minute: number,
@@ -18,7 +23,6 @@ const ev = (
 const state = (p: Partial<SoundState> = {}): SoundState => ({
 	fixtureId: 1,
 	minute: 10,
-	userSide: "home",
 	events: [],
 	revealedKicks: [],
 	...p,
@@ -42,7 +46,7 @@ describe("matchSoundCues", () => {
 		);
 	});
 
-	it("goal of the user is loud, of the rival quiet, neutral without a user side", () => {
+	it("home goal is loud, away goal quiet, neutral without a side", () => {
 		const prev = state({ minute: 10 });
 		const own = state({
 			minute: 11,
@@ -54,8 +58,7 @@ describe("matchSoundCues", () => {
 		});
 		const neutral = state({
 			minute: 11,
-			userSide: null,
-			events: [ev(11, "goal", { side: "away" })],
+			events: [ev(11, "goal", { side: null })],
 		});
 		expect(matchSoundCues(prev, own)).toEqual([{ sound: "goal", volume: 1 }]);
 		expect(matchSoundCues(prev, rival)).toEqual([
@@ -220,5 +223,60 @@ describe("matchSoundCues", () => {
 			events: [ev(45, "half-time"), ev(45, "sub", { by: "player" })],
 		});
 		expect(matchSoundCues(prev, next)).toEqual([]);
+	});
+});
+
+describe("goalVolume", () => {
+	it("home loud, away quiet, neutral without a side", () => {
+		expect(goalVolume("home")).toBe(1);
+		expect(goalVolume("away")).toBe(0.35);
+		expect(goalVolume(null)).toBe(0.7);
+	});
+
+	it("a scored home shootout kick is loud, an away one quiet", () => {
+		const prev = state({ minute: 120 });
+		const home = state({ minute: 120, revealedKicks: [kick("home", true)] });
+		const away = state({ minute: 120, revealedKicks: [kick("away", true)] });
+		expect(matchSoundCues(prev, home)).toContainEqual({
+			sound: "goal",
+			volume: 1,
+		});
+		expect(matchSoundCues(prev, away)).toContainEqual({
+			sound: "goal",
+			volume: 0.35,
+		});
+	});
+});
+
+describe("whistleSchedule", () => {
+	it("a free whistle plays a 2-blast series at 0 and 700, then pauses 2000", () => {
+		const r = whistleSchedule(5000, 0, 2);
+		expect(r.delays).toEqual([0, 700]);
+		expect(r.freeAt).toBe(5000 + 700 + 2000);
+	});
+
+	it("repeat below 1 counts as 1", () => {
+		const r = whistleSchedule(100, 0, 0);
+		expect(r.delays).toEqual([0]);
+		expect(r.freeAt).toBe(100 + 700);
+	});
+
+	it("a resume 1000 ms (1x) or 250 ms (4x) after half-time waits for the pause", () => {
+		const half = whistleSchedule(10000, 0, 2);
+		expect(half.freeAt - (10000 + 700)).toBeGreaterThanOrEqual(2000);
+		const resume1 = whistleSchedule(11000, half.freeAt, 1);
+		expect(11000 + (resume1.delays[0] ?? 0)).toBe(half.freeAt);
+		const resume4 = whistleSchedule(10250, half.freeAt, 1);
+		expect(10250 + (resume4.delays[0] ?? 0)).toBe(half.freeAt);
+	});
+
+	it("a single whistle 300 ms after a single one waits until 700 ms", () => {
+		const first = whistleSchedule(1000, 0, 1);
+		const second = whistleSchedule(1300, first.freeAt, 1);
+		expect(1300 + (second.delays[0] ?? 0)).toBe(1700);
+	});
+
+	it("a freeAt in the past starts now", () => {
+		expect(whistleSchedule(9000, 100, 3).delays).toEqual([0, 700, 1400]);
 	});
 });

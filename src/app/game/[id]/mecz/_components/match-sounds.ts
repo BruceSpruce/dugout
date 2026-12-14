@@ -13,20 +13,47 @@ export type SoundCue = {
 export type SoundState = {
 	fixtureId: number;
 	minute: number;
-	userSide: Side | null;
 	/** Newest first, as in the match view. */
 	events: MatchViewEvent[];
 	revealedKicks: MatchViewKick[];
 };
 
-const GOAL_OWN = 1;
-const GOAL_RIVAL = 0.35;
+const GOAL_HOME = 1;
+const GOAL_AWAY = 0.35;
 const GOAL_NEUTRAL = 0.7;
 const OH_VOLUME = 0.8;
 
-function goalVolume(userSide: Side | null, side: Side | null): number {
-	if (userSide === null || side === null) return GOAL_NEUTRAL;
-	return side === userSide ? GOAL_OWN : GOAL_RIVAL;
+/** Home crowd roars, away fans are quieter; neutral when the side is unknown. */
+export function goalVolume(side: Side | null): number {
+	if (side === null) return GOAL_NEUTRAL;
+	return side === "home" ? GOAL_HOME : GOAL_AWAY;
+}
+
+/** Gap between blasts of one whistle series. */
+export const WHISTLE_GAP_MS = 700;
+/** Quiet time after a series of 2+ blasts (half-time, full-time) before the next whistle. */
+export const SERIES_PAUSE_MS = 2000;
+
+/**
+ * When to play the blasts of a new series so it does not overlap the previous one.
+ * `delays` are ms from `now`; `freeAt` (same time scale as `now`) is when the next series may start.
+ */
+export function whistleSchedule(
+	now: number,
+	freeAt: number,
+	repeat: number,
+): { delays: number[]; freeAt: number } {
+	const count = Math.max(1, repeat);
+	const start = Math.max(now, freeAt);
+	const delays: number[] = [];
+	for (let i = 0; i < count; i++) {
+		delays.push(start - now + i * WHISTLE_GAP_MS);
+	}
+	const last = start + (count - 1) * WHISTLE_GAP_MS;
+	return {
+		delays,
+		freeAt: last + (count >= 2 ? SERIES_PAUSE_MS : WHISTLE_GAP_MS),
+	};
 }
 
 /** Minute thresholds crossed by a view jump: start, second half, extra time halves. */
@@ -59,7 +86,7 @@ export function matchSoundCues(
 	for (const e of next.events.filter((e) => e.minute > prev.minute)) {
 		switch (e.kind) {
 			case "goal":
-				goalCue(goalVolume(next.userSide, e.side));
+				goalCue(goalVolume(e.side));
 				if (e.penalty) whistleSeries(1);
 				break;
 			case "shot":
@@ -91,7 +118,7 @@ export function matchSoundCues(
 
 	for (const kick of next.revealedKicks.slice(prev.revealedKicks.length)) {
 		whistleSeries(1);
-		if (kick.scored) goalCue(goalVolume(next.userSide, kick.side));
+		if (kick.scored) goalCue(goalVolume(kick.side));
 		else ohCue();
 	}
 

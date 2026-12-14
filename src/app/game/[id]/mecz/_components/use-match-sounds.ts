@@ -9,7 +9,12 @@ import {
 	SOUND_STORAGE_KEY,
 } from "~/sound/sound";
 import type { RouterOutputs } from "~/trpc/react";
-import { matchSoundCues, type SoundCue, type SoundState } from "./match-sounds";
+import {
+	matchSoundCues,
+	type SoundCue,
+	type SoundState,
+	whistleSchedule,
+} from "./match-sounds";
 
 type MatchView = NonNullable<RouterOutputs["match"]["view"]>;
 
@@ -22,7 +27,6 @@ const FILES = {
 type SoundName = keyof typeof FILES;
 
 const AMBIENCE_VOLUME = 0.15;
-const WHISTLE_GAP_MS = 700;
 
 function readSoundOn(): boolean {
 	try {
@@ -56,6 +60,8 @@ export function useMatchSounds(
 	const audioRef = useRef<Record<SoundName, HTMLAudioElement> | null>(null);
 	const prevRef = useRef<SoundState | null>(null);
 	const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+	// performance.now() time at which the next whistle series may start.
+	const whistleFreeAtRef = useRef(0);
 
 	function audios(): Record<SoundName, HTMLAudioElement> {
 		if (!audioRef.current) {
@@ -97,7 +103,6 @@ export function useMatchSounds(
 		const next: SoundState = {
 			fixtureId: view.fixtureId,
 			minute: view.minute,
-			userSide: view.userSide,
 			events: view.events,
 			revealedKicks,
 		};
@@ -114,13 +119,19 @@ export function useMatchSounds(
 		if (cues.length === 0) return;
 		const play = (cue: SoundCue) => {
 			if (cue.sound === "whistle") {
-				for (let i = 0; i < (cue.repeat ?? 1); i++) {
-					if (i === 0) playClip(a.whistle, cue.volume);
+				const schedule = whistleSchedule(
+					performance.now(),
+					whistleFreeAtRef.current,
+					cue.repeat ?? 1,
+				);
+				whistleFreeAtRef.current = schedule.freeAt;
+				for (const delay of schedule.delays) {
+					if (delay <= 0) playClip(a.whistle, cue.volume);
 					else {
 						const timer = setTimeout(() => {
 							timersRef.current = timersRef.current.filter((t) => t !== timer);
 							if (soundOnRef.current) playClip(a.whistle, cue.volume);
-						}, i * WHISTLE_GAP_MS);
+						}, delay);
 						timersRef.current.push(timer);
 					}
 				}
