@@ -1,0 +1,213 @@
+import { describe, expect, it } from "vitest";
+import type { MatchViewEvent, MatchViewKick } from "~/server/game/match-flow";
+import { matchSoundCues, type SoundState } from "./match-sounds";
+
+const ev = (
+	minute: number,
+	kind: MatchViewEvent["kind"],
+	extra: Partial<MatchViewEvent> = {},
+): MatchViewEvent => ({
+	minute,
+	side: "home",
+	kind,
+	playerId: null,
+	playerName: null,
+	...extra,
+});
+
+const state = (p: Partial<SoundState> = {}): SoundState => ({
+	fixtureId: 1,
+	minute: 10,
+	userSide: "home",
+	events: [],
+	revealedKicks: [],
+	...p,
+});
+
+const kick = (side: "home" | "away", scored: boolean): MatchViewKick => ({
+	side,
+	playerId: null,
+	playerName: null,
+	scored,
+});
+
+const whistle = (repeat: number) => ({ sound: "whistle", volume: 1, repeat });
+
+describe("matchSoundCues", () => {
+	it("plays nothing for the first view or another match", () => {
+		const next = state({ events: [ev(5, "goal")] });
+		expect(matchSoundCues(null, next)).toEqual([]);
+		expect(matchSoundCues(state({ fixtureId: 2, minute: 0 }), next)).toEqual(
+			[],
+		);
+	});
+
+	it("goal of the user is loud, of the rival quiet, neutral without a user side", () => {
+		const prev = state({ minute: 10 });
+		const own = state({
+			minute: 11,
+			events: [ev(11, "goal", { side: "home" })],
+		});
+		const rival = state({
+			minute: 11,
+			events: [ev(11, "goal", { side: "away" })],
+		});
+		const neutral = state({
+			minute: 11,
+			userSide: null,
+			events: [ev(11, "goal", { side: "away" })],
+		});
+		expect(matchSoundCues(prev, own)).toEqual([{ sound: "goal", volume: 1 }]);
+		expect(matchSoundCues(prev, rival)).toEqual([
+			{ sound: "goal", volume: 0.35 },
+		]);
+		expect(matchSoundCues(prev, neutral)).toEqual([
+			{ sound: "goal", volume: 0.7 },
+		]);
+	});
+
+	it("penalty goal adds a whistle", () => {
+		const next = state({
+			minute: 11,
+			events: [ev(11, "goal", { penalty: true })],
+		});
+		expect(matchSoundCues(state(), next)).toEqual([
+			whistle(1),
+			{ sound: "goal", volume: 1 },
+		]);
+	});
+
+	it("cards and injuries whistle once", () => {
+		for (const kind of ["yellow", "second-yellow", "red", "injury"] as const) {
+			const next = state({ minute: 11, events: [ev(11, kind)] });
+			expect(matchSoundCues(state(), next)).toEqual([whistle(1)]);
+		}
+	});
+
+	it("half-time x2, full-time x3", () => {
+		const prev = state({ minute: 44 });
+		expect(
+			matchSoundCues(
+				prev,
+				state({ minute: 45, events: [ev(45, "half-time")] }),
+			),
+		).toEqual([whistle(2)]);
+		expect(
+			matchSoundCues(
+				state({ minute: 89 }),
+				state({ minute: 90, events: [ev(90, "full-time")] }),
+			),
+		).toEqual([whistle(3)]);
+	});
+
+	it("start and second half whistle once", () => {
+		expect(matchSoundCues(state({ minute: 0 }), state({ minute: 1 }))).toEqual([
+			whistle(1),
+		]);
+		expect(
+			matchSoundCues(state({ minute: 45 }), state({ minute: 46 })),
+		).toEqual([whistle(1)]);
+		expect(
+			matchSoundCues(state({ minute: 20 }), state({ minute: 21 })),
+		).toEqual([]);
+	});
+
+	it("extra time thresholds cross at 90 and 105 only beyond them", () => {
+		expect(
+			matchSoundCues(state({ minute: 89 }), state({ minute: 90 })),
+		).toEqual([]);
+		expect(
+			matchSoundCues(state({ minute: 90 }), state({ minute: 91 })),
+		).toEqual([whistle(1)]);
+		expect(
+			matchSoundCues(state({ minute: 105 }), state({ minute: 106 })),
+		).toEqual([whistle(1)]);
+		expect(
+			matchSoundCues(
+				state({ minute: 89 }),
+				state({ minute: 90, events: [ev(90, "extraTimeStart")] }),
+			),
+		).toEqual([whistle(2)]);
+		expect(
+			matchSoundCues(
+				state({ minute: 119 }),
+				state({ minute: 120, events: [ev(120, "extraTimeEnd")] }),
+			),
+		).toEqual([whistle(3)]);
+	});
+
+	it("saved penalty gives whistle and oh", () => {
+		const next = state({
+			minute: 11,
+			events: [ev(11, "shot", { penalty: true, outcome: "saved" })],
+		});
+		expect(matchSoundCues(state(), next)).toEqual([
+			whistle(1),
+			{ sound: "oh", volume: 0.8 },
+		]);
+	});
+
+	it("a plain shot, errors, subs, tactics, shootout rows are ignored", () => {
+		const next = state({
+			minute: 11,
+			events: [
+				ev(11, "shot"),
+				ev(11, "error"),
+				ev(11, "sub"),
+				ev(11, "tactic"),
+				ev(11, "penalty"),
+				ev(11, "shootoutEnd"),
+			],
+		});
+		expect(matchSoundCues(state(), next)).toEqual([]);
+	});
+
+	it("shootout kicks come from newly revealed kicks", () => {
+		const prev = state({ minute: 120, revealedKicks: [kick("home", true)] });
+		const goal = state({
+			minute: 120,
+			revealedKicks: [kick("home", true), kick("away", true)],
+		});
+		const miss = state({
+			minute: 120,
+			revealedKicks: [kick("home", true), kick("away", false)],
+		});
+		expect(matchSoundCues(prev, goal)).toEqual([
+			whistle(1),
+			{ sound: "goal", volume: 0.35 },
+		]);
+		expect(matchSoundCues(prev, miss)).toEqual([
+			whistle(1),
+			{ sound: "oh", volume: 0.8 },
+		]);
+		expect(matchSoundCues(prev, prev)).toEqual([]);
+	});
+
+	it("a jump to the end collapses to one goal and one whistle series", () => {
+		const prev = state({ minute: 10 });
+		const next = state({
+			minute: 90,
+			events: [
+				ev(90, "full-time"),
+				ev(80, "goal", { side: "away" }),
+				ev(70, "red"),
+				ev(60, "goal", { side: "home" }),
+				ev(45, "half-time"),
+				ev(30, "goal", { side: "away" }),
+			],
+		});
+		expect(matchSoundCues(prev, next)).toEqual([
+			whistle(3),
+			{ sound: "goal", volume: 1 },
+		]);
+	});
+
+	it("a user change at 45 inserted below half-time yields nothing", () => {
+		const prev = state({ minute: 45, events: [ev(45, "half-time")] });
+		const next = state({
+			minute: 45,
+			events: [ev(45, "half-time"), ev(45, "sub", { by: "player" })],
+		});
+		expect(matchSoundCues(prev, next)).toEqual([]);
+	});
+});
