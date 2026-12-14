@@ -39,7 +39,6 @@ export function SoundSwitcher() {
 	return (
 		<button
 			aria-label={label}
-			aria-pressed={on === true}
 			className="border-border bg-surface text-foreground hover:bg-surface-muted rounded-md border px-2 py-1 text-xs font-bold shadow"
 			onClick={toggle}
 			title={label}

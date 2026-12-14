@@ -47,7 +47,10 @@ export function useMatchSounds(
 	revealedKicks: MatchViewKick[],
 	ended: boolean,
 ): void {
-	const [soundOn, setSoundOn] = useState(DEFAULT_SOUND_ON);
+	// Read on the client at once, so a muted player gets no ambience burst before the first sync.
+	const [soundOn, setSoundOn] = useState(() =>
+		typeof window === "undefined" ? DEFAULT_SOUND_ON : readSoundOn(),
+	);
 	const soundOnRef = useRef(soundOn);
 	soundOnRef.current = soundOn;
 	const audioRef = useRef<Record<SoundName, HTMLAudioElement> | null>(null);
@@ -114,11 +117,11 @@ export function useMatchSounds(
 				for (let i = 0; i < (cue.repeat ?? 1); i++) {
 					if (i === 0) playClip(a.whistle, cue.volume);
 					else {
-						timersRef.current.push(
-							setTimeout(() => {
-								if (soundOnRef.current) playClip(a.whistle, cue.volume);
-							}, i * WHISTLE_GAP_MS),
-						);
+						const timer = setTimeout(() => {
+							timersRef.current = timersRef.current.filter((t) => t !== timer);
+							if (soundOnRef.current) playClip(a.whistle, cue.volume);
+						}, i * WHISTLE_GAP_MS);
+						timersRef.current.push(timer);
 					}
 				}
 			} else {
@@ -131,6 +134,10 @@ export function useMatchSounds(
 	const hasView = view !== null;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: audios() only touches a ref
 	useEffect(() => {
+		if (!soundOn && audioRef.current) {
+			// Mute stops every clip at once, not only the ambience.
+			for (const clip of Object.values(audioRef.current)) clip.pause();
+		}
 		if (!hasView || ended || !soundOn) {
 			audioRef.current?.ambience.pause();
 			return;

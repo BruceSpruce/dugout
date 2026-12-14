@@ -147,6 +147,17 @@ describe("matchSoundCues", () => {
 		]);
 	});
 
+	it("missed penalty (off target) also gives whistle and oh", () => {
+		const next = state({
+			minute: 11,
+			events: [ev(11, "shot", { penalty: true, outcome: "off" })],
+		});
+		expect(matchSoundCues(state(), next)).toEqual([
+			whistle(1),
+			{ sound: "oh", volume: 0.8 },
+		]);
+	});
+
 	it("a plain shot, errors, subs, tactics, shootout rows are ignored", () => {
 		const next = state({
 			minute: 11,
