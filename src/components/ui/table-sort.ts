@@ -1,6 +1,29 @@
 // Pure helpers of sortable and paged lists (no React): shared by every table with a sort header.
 
 export const PAGE_SIZE = 10;
+export const MIN_PAGE_SIZE = 5;
+
+/** Rows that fit between the table top and the bottom of the window; never below MIN_PAGE_SIZE. */
+export function fitPageSize({
+	viewportHeight,
+	tableTop,
+	headerHeight,
+	rowHeight,
+	reserve,
+}: {
+	viewportHeight: number;
+	tableTop: number;
+	headerHeight: number;
+	rowHeight: number;
+	reserve: number;
+}): number {
+	if (!(rowHeight > 0)) return PAGE_SIZE;
+	const rows = Math.floor(
+		(viewportHeight - tableTop - headerHeight - reserve) / rowHeight,
+	);
+	if (!Number.isFinite(rows)) return PAGE_SIZE;
+	return Math.max(MIN_PAGE_SIZE, rows);
+}
 
 export type SortDir = "desc" | "asc";
 export type SortState<K> = { key: K; dir: SortDir } | null;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+	fitPageSize,
 	focusPage,
 	nextSort,
 	pageCount,
@@ -62,10 +63,34 @@ describe("paging", () => {
 		expect(pageCount(0, 10)).toBe(1);
 		expect(pageCount(21, 10)).toBe(3);
 	});
+	it("keeps the first row of the chosen page on screen after a size change", () => {
+		expect(pageOf(30, 16)).toBe(1);
+		expect(pageOf(30, 10)).toBe(3);
+	});
 	it("focuses the page of the first focus row", () => {
 		const list = Array.from({ length: 30 }, (_, i) => i);
 		expect(focusPage(list, (x) => x === 23, 10)).toBe(2);
 		expect(focusPage(list, (x) => x === 99, 10)).toBe(0);
 		expect(focusPage(list, undefined, 10)).toBe(0);
+	});
+});
+
+describe("fitPageSize", () => {
+	const base = {
+		viewportHeight: 900,
+		tableTop: 200,
+		headerHeight: 40,
+		rowHeight: 36,
+		reserve: 64,
+	};
+	it("fits whole rows into the free height", () => {
+		expect(fitPageSize(base)).toBe(16);
+	});
+	it("never goes below the minimum", () => {
+		expect(fitPageSize({ ...base, tableTop: 800 })).toBe(5);
+		expect(fitPageSize({ ...base, viewportHeight: 300 })).toBe(5);
+	});
+	it("falls back to the default for a zero row height", () => {
+		expect(fitPageSize({ ...base, rowHeight: 0 })).toBe(10);
 	});
 });

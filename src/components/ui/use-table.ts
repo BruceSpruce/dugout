@@ -6,6 +6,7 @@ import {
 	focusPage,
 	nextSort,
 	pageCount,
+	pageOf,
 	type SortState,
 	sortRows,
 } from "./table-sort";
@@ -30,9 +31,12 @@ export function useTable<T, K extends string>(
 	);
 	const size = pageSize ?? Math.max(1, sorted.length);
 	const pages = pageSize ? pageCount(sorted.length, size) : 1;
-	const [chosen, setChosen] = useState<number | null>(null);
+	// The chosen page is kept as the index of its first row, so a page-size change keeps that row on screen.
+	const [chosenStart, setChosenStart] = useState<number | null>(null);
 	const page = Math.min(
-		chosen ?? focusPage(sorted, isFocus, size),
+		chosenStart === null
+			? focusPage(sorted, isFocus, size)
+			: pageOf(chosenStart, size),
 		Math.max(0, pages - 1),
 	);
 	const visible = pageSize
@@ -44,10 +48,11 @@ export function useTable<T, K extends string>(
 		onSort: (key: K) => {
 			setSort((s) => nextSort(s, key));
 			// Back to the focus row's page (computed from the new order on render).
-			setChosen(null);
+			setChosenStart(null);
 		},
 		page,
-		setPage: (p: number) => setChosen(Math.max(0, Math.min(p, pages - 1))),
+		setPage: (p: number) =>
+			setChosenStart(Math.max(0, Math.min(p, pages - 1)) * size),
 		pages,
 	};
 }
