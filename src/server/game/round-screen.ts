@@ -179,12 +179,19 @@ export type RoundScreen = {
 	standings: Standings;
 	/** Zone per table position of the shown league (index 0 = position 1). */
 	zones: (ZoneKind | null)[];
-	/** The shown league's last round played before the current world step. */
+	/**
+	 * The shown league's last round played before the current world step. Club ids link/highlight the names;
+	 * positions are the clubs' CURRENT places in the overall table (`standings.table.all`), null when a club is not in it.
+	 */
 	previousRound: {
 		round: number;
 		matches: {
 			home: string;
 			away: string;
+			homeClubId: number;
+			awayClubId: number;
+			homePosition: number | null;
+			awayPosition: number | null;
 			homeGoals: number;
 			awayGoals: number;
 		}[];
@@ -201,6 +208,8 @@ export type RoundScreen = {
 			matches: {
 				home: string;
 				away: string;
+				homeClubId: number;
+				awayClubId: number;
 				homeGoals: number;
 				awayGoals: number;
 				extraTime: boolean;
@@ -414,6 +423,8 @@ function previousPlayoffOf(
 		list.push({
 			home: nameOf(m.homeClubId),
 			away: nameOf(m.awayClubId),
+			homeClubId: m.homeClubId,
+			awayClubId: m.awayClubId,
 			homeGoals: m.result.homeGoals,
 			awayGoals: m.result.awayGoals,
 			extraTime: m.result.extraTime,
@@ -510,20 +521,24 @@ function leagueScreen(
 	const nameOf = (id: number) => names.get(id) ?? `#${id}`;
 	const fixtureById = new Map(league.fixtures.map((f) => [f.fixtureId, f]));
 	const previous = currentRound - 1;
+	const standings = buildStandings({
+		clubs: league.clubs.map((c) => ({
+			clubId: c.clubId,
+			name: c.name,
+			code: c.code ?? null,
+			logoUrl: c.logoUrl ?? null,
+		})),
+		fixtures: league.fixtures,
+		results: league.results,
+		goals: league.goals,
+		ratings: league.ratings ?? [],
+		nextFixtures: unplayed(league),
+	});
+	const positionOf = new Map(
+		standings.table.all.map((r) => [r.clubId, r.position]),
+	);
 	return {
-		standings: buildStandings({
-			clubs: league.clubs.map((c) => ({
-				clubId: c.clubId,
-				name: c.name,
-				code: c.code ?? null,
-				logoUrl: c.logoUrl ?? null,
-			})),
-			fixtures: league.fixtures,
-			results: league.results,
-			goals: league.goals,
-			ratings: league.ratings ?? [],
-			nextFixtures: unplayed(league),
-		}),
+		standings,
 		zones: zonesFor(league.leagueApiId, league.clubs.length),
 		previousRound:
 			previous >= 1
@@ -536,6 +551,10 @@ function leagueScreen(
 										{
 											home: nameOf(f.homeClubId),
 											away: nameOf(f.awayClubId),
+											homeClubId: f.homeClubId,
+											awayClubId: f.awayClubId,
+											homePosition: positionOf.get(f.homeClubId) ?? null,
+											awayPosition: positionOf.get(f.awayClubId) ?? null,
 											homeGoals: r.homeGoals,
 											awayGoals: r.awayGoals,
 										},

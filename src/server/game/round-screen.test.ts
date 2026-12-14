@@ -99,13 +99,38 @@ describe("buildRoundScreen", () => {
 		);
 		expect(pts).toEqual({ Delta: 3, Alfa: 0, Charlie: 4, Bravo: 4 });
 		expect(s.standings.table.all[0]?.name).toBe("Bravo");
+		const posOf = (id: number) =>
+			s.standings.table.all.find((r) => r.clubId === id)?.position ?? null;
+		expect(posOf(4)).toBe(1);
 		expect(s.previousRound).toEqual({
 			round: 2,
 			matches: [
-				{ home: "Delta", away: "Charlie", homeGoals: 0, awayGoals: 1 },
-				{ home: "Bravo", away: "Alfa", homeGoals: 3, awayGoals: 0 },
+				{
+					home: "Delta",
+					away: "Charlie",
+					homeClubId: 1,
+					awayClubId: 3,
+					homePosition: posOf(1),
+					awayPosition: posOf(3),
+					homeGoals: 0,
+					awayGoals: 1,
+				},
+				{
+					home: "Bravo",
+					away: "Alfa",
+					homeClubId: 4,
+					awayClubId: 2,
+					homePosition: 1,
+					awayPosition: posOf(2),
+					homeGoals: 3,
+					awayGoals: 0,
+				},
 			],
 		});
+		for (const m of s.previousRound?.matches ?? []) {
+			expect(m.homePosition).not.toBeNull();
+			expect(m.awayPosition).not.toBeNull();
+		}
 		expect(s.nextMatch).toMatchObject({ fixtureId: 5, opponent: "Bravo" });
 	});
 
@@ -382,13 +407,19 @@ describe("buildRoundScreen: zakladki lig swiata (career-world-l2 p4)", () => {
 		);
 		expect(pts).toEqual({ Kilo: 4, Lima: 0, Mike: 1, November: 6 });
 		// Round 2 of League Two (step 16) is its last one before step 17.
-		expect(s.previousRound).toEqual({
+		expect(s.previousRound).toMatchObject({
 			round: 2,
 			matches: [
 				{ home: "Kilo", away: "Mike", homeGoals: 2, awayGoals: 2 },
 				{ home: "November", away: "Lima", homeGoals: 1, awayGoals: 0 },
 			],
 		});
+		for (const m of s.previousRound?.matches ?? []) {
+			const pos = (id: number) =>
+				s.standings.table.all.find((r) => r.clubId === id)?.position ?? null;
+			expect(m.homePosition).toBe(pos(m.homeClubId));
+			expect(m.awayPosition).toBe(pos(m.awayClubId));
+		}
 		// The user's own tile stays: his club, his round and his next match.
 		expect(s.clubName).toBe("Delta");
 		expect(s.round).toBe(2);
@@ -553,6 +584,8 @@ describe("buildRoundScreen: play-off steps (season-transition p6)", () => {
 			{
 				home: "Club 2",
 				away: "Club 1",
+				homeClubId: 2,
+				awayClubId: 1,
 				homeGoals: 1,
 				awayGoals: 0,
 				extraTime: false,
@@ -560,6 +593,8 @@ describe("buildRoundScreen: play-off steps (season-transition p6)", () => {
 			{
 				home: "Club 4",
 				away: "Club 3",
+				homeClubId: 4,
+				awayClubId: 3,
 				homeGoals: 0,
 				awayGoals: 2,
 				extraTime: false,
@@ -570,6 +605,8 @@ describe("buildRoundScreen: play-off steps (season-transition p6)", () => {
 		expect(s49?.leagues[0]?.matches[0]).toEqual({
 			home: "Club 1",
 			away: "Club 2",
+			homeClubId: 1,
+			awayClubId: 2,
 			homeGoals: 2,
 			awayGoals: 1,
 			extraTime: true,
