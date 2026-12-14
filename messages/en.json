@@ -324,6 +324,7 @@
 		"table": "Table",
 		"previousRound": "Previous round",
 		"noPreviousRound": "None — this is the first round",
+		"tablePosition": "Table position: {position}",
 		"leagues": "World leagues",
 		"tabs": {
 			"table": "Table",

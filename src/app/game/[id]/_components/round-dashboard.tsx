@@ -29,6 +29,7 @@ import { LeagueTable } from "./league-table";
 import { LeagueTabs } from "./league-tabs";
 import { PlayoffLadders } from "./playoff-ladders";
 import { RankingStrip } from "./ranking-strip";
+import { RoundResults } from "./round-results";
 import { PlayStageButton, StartSeasonButton } from "./season-actions";
 import { SeasonOverview } from "./season-overview";
 
@@ -283,35 +284,29 @@ export function RoundDashboard({
 									<h3 className="text-muted-foreground font-semibold">
 										{key ? tl(key) : String(l.leagueApiId)}
 									</h3>
-									<ul className="flex flex-col gap-1">
-										{l.matches.map((m) => (
-											<li key={`${m.home}-${m.away}`}>
-												{m.home} {m.homeGoals}:{m.awayGoals} {m.away}
-												{m.extraTime || m.penalties
-													? ` (${[
-															m.extraTime ? t("playoffs.aet") : null,
-															m.penalties
-																? t("playoffs.pens", m.penalties)
-																: null,
-														]
-															.filter((x) => x !== null)
-															.join(", ")})`
-													: ""}
-											</li>
-										))}
-									</ul>
+									<RoundResults
+										gameId={gameId}
+										matches={l.matches.map((m) => ({
+											...m,
+											note: [
+												m.extraTime ? t("playoffs.aet") : null,
+												m.penalties ? t("playoffs.pens", m.penalties) : null,
+											]
+												.filter((x) => x !== null)
+												.join(", "),
+										}))}
+										userClubId={screen.clubId}
+									/>
 								</div>
 							);
 						})}
 					</>
 				) : previousRound ? (
-					<ul className="flex flex-col gap-1">
-						{previousRound.matches.map((m) => (
-							<li key={`${m.home}-${m.away}`}>
-								{m.home} {m.homeGoals}:{m.awayGoals} {m.away}
-							</li>
-						))}
-					</ul>
+					<RoundResults
+						gameId={gameId}
+						matches={previousRound.matches}
+						userClubId={screen.clubId}
+					/>
 				) : (
 					<p>{t("noPreviousRound")}</p>
 				)}

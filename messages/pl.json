@@ -324,6 +324,7 @@
 		"table": "Tabela",
 		"previousRound": "Poprzednia kolejka",
 		"noPreviousRound": "Brak — to pierwsza kolejka",
+		"tablePosition": "Pozycja w tabeli: {position}",
 		"leagues": "Ligi świata",
 		"tabs": {
 			"table": "Tabela",
