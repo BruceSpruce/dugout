@@ -6,6 +6,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { LocaleSwitcher } from "~/app/_components/locale-switcher";
+import { SoundSwitcher } from "~/app/_components/sound-switcher";
 import { ThemeSwitcher } from "~/app/_components/theme-switcher";
 import { themeInitScript } from "~/theme/theme";
 import { TRPCReactProvider } from "~/trpc/react";
@@ -43,6 +44,7 @@ export default async function RootLayout({
 			<body>
 				<NextIntlClientProvider>
 					<div className="fixed top-3 right-3 z-50 flex gap-2">
+						<SoundSwitcher />
 						<ThemeSwitcher />
 						<LocaleSwitcher />
 					</div>

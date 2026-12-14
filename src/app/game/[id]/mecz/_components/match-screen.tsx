@@ -27,6 +27,7 @@ import { ratingClass } from "../../_components/rating";
 import { EXIT_TICK_TIMEOUT_MS, leaveMatch, waitUntilIdle } from "./leave";
 import { barShares, bestRating } from "./rating";
 import { revealedEvents, shootoutReveal } from "./shootout";
+import { useMatchSounds } from "./use-match-sounds";
 
 type MatchView = NonNullable<RouterOutputs["match"]["view"]>;
 type ViewEvent = MatchView["events"][number];
@@ -595,6 +596,11 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 	const shootout = shootoutReveal(view?.penalties?.kicks ?? [], revealed);
 	/** The match is over and shown to its last kick. */
 	const ended = Boolean(view?.finished) && shootout.done;
+	useMatchSounds(
+		view,
+		view?.penalties?.kicks.slice(0, shootout.shown) ?? [],
+		ended,
+	);
 
 	const publish = useCallback(
 		(v: MatchView) => {
