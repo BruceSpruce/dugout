@@ -9,7 +9,8 @@ import { type ReactNode, useCallback, useMemo, useState } from "react";
 
 import { Pagination } from "~/components/ui/pagination";
 import { SortHeader } from "~/components/ui/sort-header";
-import { PAGE_SIZE, type SortState } from "~/components/ui/table-sort";
+import type { SortState } from "~/components/ui/table-sort";
+import { useFitPageSize } from "~/components/ui/use-fit-page-size";
 import { useTable } from "~/components/ui/use-table";
 
 import type { LeagueRatingRow } from "~/server/game/league-ratings";
@@ -200,10 +201,11 @@ export function LeagueTable(props: LeagueTableProps) {
 			}) satisfies Record<ScorerKey, (r: ScorerRow) => number | string>,
 		[clubName],
 	);
+	const scorerFit = useFitPageSize();
 	const scorerTable = useTable(standings.scorers, {
 		accessors: scorerAccessors,
 		isFocus: isUser,
-		pageSize: PAGE_SIZE,
+		pageSize: scorerFit.pageSize,
 	});
 
 	const ratingRows = useMemo(
@@ -224,10 +226,11 @@ export function LeagueTable(props: LeagueTableProps) {
 			>,
 		[clubName],
 	);
+	const ratingFit = useFitPageSize();
 	const ratingTable = useTable(ratingRows, {
 		accessors: ratingAccessors,
 		isFocus: isUser,
-		pageSize: PAGE_SIZE,
+		pageSize: ratingFit.pageSize,
 	});
 	const rowClass = (clubId: number) =>
 		clubId === userClubId ? "bg-highlight font-bold" : "border-t border-border";
@@ -467,7 +470,7 @@ export function LeagueTable(props: LeagueTableProps) {
 					standings.scorers.length === 0 ? (
 						<p className="text-muted-foreground">{t("noScorers")}</p>
 					) : (
-						<table className="w-full text-sm">
+						<table className="w-full text-sm" ref={scorerFit.ref}>
 							<thead className="text-muted-foreground">
 								<tr>
 									<Col left sortKey="rank" state={scorerTable}>
@@ -514,7 +517,7 @@ export function LeagueTable(props: LeagueTableProps) {
 						{ratingRows.length === 0 ? (
 							<p className="text-muted-foreground">{t("ratings.none")}</p>
 						) : (
-							<table className="w-full text-sm">
+							<table className="w-full text-sm" ref={ratingFit.ref}>
 								<thead className="text-muted-foreground">
 									<tr>
 										<Col left sortKey="rank" state={ratingTable}>

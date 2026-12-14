@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 
 import { Pagination } from "~/components/ui/pagination";
 import { SortHeader } from "~/components/ui/sort-header";
-import { PAGE_SIZE } from "~/components/ui/table-sort";
+import { useFitPageSize } from "~/components/ui/use-fit-page-size";
 import { useTable } from "~/components/ui/use-table";
 import type { CupScreenScorer } from "~/server/game/cup-screen";
 
@@ -30,10 +30,11 @@ export function CupScorers({
 	userClubId: number;
 }) {
 	const t = useTranslations("common.table");
+	const fit = useFitPageSize();
 	const table = useTable(rows, {
 		accessors: ACCESSORS,
 		isFocus: (r) => r.clubId === userClubId,
-		pageSize: PAGE_SIZE,
+		pageSize: fit.pageSize,
 	});
 	if (rows.length === 0) {
 		return <p className="text-muted-foreground">{t("noScorers")}</p>;
@@ -55,7 +56,7 @@ export function CupScorers({
 	);
 	return (
 		<div className="flex flex-col gap-2">
-			<table className="w-full text-sm">
+			<table className="w-full text-sm" ref={fit.ref}>
 				<thead className="text-muted-foreground">
 					<tr>
 						{head("rank", t("position"), true)}

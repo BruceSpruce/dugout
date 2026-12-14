@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 
 import { Pagination } from "~/components/ui/pagination";
 import { SortHeader } from "~/components/ui/sort-header";
-import { PAGE_SIZE } from "~/components/ui/table-sort";
+import { useFitPageSize } from "~/components/ui/use-fit-page-size";
 import { useTable } from "~/components/ui/use-table";
 import type { RouterOutputs } from "~/trpc/react";
 
@@ -54,10 +54,11 @@ export function AllTimeTable({
 	const t = useTranslations("history");
 	const tc = useTranslations("common");
 	const numbered: Row[] = rows.map((r, i) => ({ ...r, position: i + 1 }));
+	const fit = useFitPageSize();
 	const table = useTable(numbered, {
 		accessors: ACCESSORS,
 		isFocus: (r) => r.clubId === userClubId,
-		pageSize: PAGE_SIZE,
+		pageSize: fit.pageSize,
 	});
 	const head = (key: SortKey, label: string, cls: string, align?: "right") => (
 		<SortHeader
@@ -74,7 +75,7 @@ export function AllTimeTable({
 	return (
 		<>
 			<div className="overflow-x-auto">
-				<table className="w-full text-left text-sm">
+				<table className="w-full text-left text-sm" ref={fit.ref}>
 					<thead className="text-muted-foreground">
 						<tr>
 							{head("position", tc("table.position"), left)}

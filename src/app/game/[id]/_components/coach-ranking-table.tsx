@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { Pagination } from "~/components/ui/pagination";
 import { SortHeader } from "~/components/ui/sort-header";
-import { PAGE_SIZE } from "~/components/ui/table-sort";
+import { useFitPageSize } from "~/components/ui/use-fit-page-size";
 import { useTable } from "~/components/ui/use-table";
 import {
 	flagEmoji,
@@ -83,13 +83,14 @@ export function CoachRankingTable({
 	/** Points of the current season. */
 	seasonColumn?: boolean;
 	tierColumn?: boolean;
-	/** Pages of ~10 rows opening on the user's coach. */
+	/** Pages that fit the screen, opening on the user's coach. */
 	paged?: boolean;
 }) {
+	const fit = useFitPageSize();
 	const table = useTable(rows, {
 		accessors: ACCESSORS,
 		isFocus: isHuman,
-		pageSize: paged ? PAGE_SIZE : undefined,
+		pageSize: paged ? fit.pageSize : undefined,
 	});
 	const t = useTranslations("ranking");
 	const format = useFormatter();
@@ -107,7 +108,7 @@ export function CoachRankingTable({
 	return (
 		<>
 			<div className="overflow-x-auto">
-				<table className="w-full text-sm">
+				<table className="w-full text-sm" ref={fit.ref}>
 					<thead className="text-muted-foreground">
 						<tr>
 							<SortHeader
