@@ -28,6 +28,7 @@ import type { LiveChange, LiveSetup } from "~/engine/live-match";
 import type { TrainingFocus } from "~/engine/player-development";
 import type { RedCard } from "~/engine/player-state";
 import type { ClubMove } from "~/engine/season-transition";
+import type { InboxKind, InboxMessageParams } from "~/server/game/inbox-model";
 import type { StoredBackground } from "~/server/game/match-flow";
 
 export const createTable = pgTableCreator((name) => `dugout_${name}`);
@@ -523,6 +524,41 @@ export const gameCoachMove = createTable(
 			sql`(${t.kind} = 'sacked' and ${t.reason} in ('losses', 'relegation', 'cupUpset', 'random') and ${t.source} is null and ${t.fromClubId} is null)
 				or (${t.kind} = 'hired' and ${t.reason} is null and ${t.source} in ('unemployed', 'poached', 'new')
 					and (${t.source} = 'poached') = (${t.fromClubId} is not null))`,
+		),
+	],
+);
+
+// Inbox of a game (src/server/game/inbox-model.ts): one row per message, written by the step that
+// causes it (cup draw, coach window, season end, world moves). `position` is the CALENDAR position
+// at which it arrived; `key` is unique per game and season, so a replayed write adds nothing.
+// `params` holds only ids and numbers (never text), the screen renders the message in the language
+// of the reader. `read_at` null = unread.
+export const gameMessage = createTable(
+	"game_message",
+	{
+		id: integer().primaryKey().generatedByDefaultAsIdentity(),
+		gameId: integer("game_id")
+			.notNull()
+			.references(() => game.id, { onDelete: "cascade" }),
+		seasonNo: integer("season_no").notNull(),
+		position: integer().notNull(),
+		kind: text().$type<InboxKind>().notNull(),
+		key: text().notNull(),
+		params: jsonb().$type<InboxMessageParams>().notNull(),
+		readAt: timestamp("read_at", { withTimezone: true }),
+		createdAt: timestamp("created_at", { withTimezone: true })
+			.notNull()
+			.default(sql`now()`),
+	},
+	(t) => [
+		unique("game_message_key_uq").on(t.gameId, t.seasonNo, t.key),
+		index("game_message_game_idx").on(t.gameId, t.id),
+		index("game_message_unread_idx")
+			.on(t.gameId)
+			.where(sql`${t.readAt} is null`),
+		check(
+			"game_message_kind_ck",
+			sql`${t.kind} in ('cupDraw', 'coachWindow', 'seasonEnd', 'worldMoves')`,
 		),
 	],
 );

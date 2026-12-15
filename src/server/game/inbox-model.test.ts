@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import {
+	type InboxMessage,
+	messageHref,
+	messageKey,
+	parseParams,
+} from "./inbox-model";
+
+const cup: InboxMessage = {
+	kind: "cupDraw",
+	params: { round: 3, userIn: true, opponentClubId: 12 },
+};
+const window: InboxMessage = {
+	kind: "coachWindow",
+	params: { window: "winter", sacked: 4, hired: 4 },
+};
+const end: InboxMessage = {
+	kind: "seasonEnd",
+	params: {
+		clubId: 1,
+		tier: 2,
+		place: 3,
+		outcome: "met",
+		move: "playoff",
+	},
+};
+const world: InboxMessage = {
+	kind: "worldMoves",
+	params: { promoted: 10, relegated: 10 },
+};
+
+describe("messageKey", () => {
+	it("is unique per kind and discriminator", () => {
+		expect(messageKey(cup)).toBe("cupDraw:3");
+		expect(messageKey(window)).toBe("coachWindow:winter");
+		expect(messageKey(end)).toBe("seasonEnd");
+		expect(messageKey(world)).toBe("worldMoves");
+	});
+});
+
+describe("messageHref", () => {
+	it("links every kind", () => {
+		expect(messageHref(7, { ...cup, seasonNo: 2 })).toBe("/game/7/puchar");
+		expect(messageHref(7, { ...window, seasonNo: 2 })).toBe(
+			"/game/7/okno#s2-winter",
+		);
+		expect(messageHref(7, { ...end, seasonNo: 2 })).toBe("/game/7/sezon/2");
+		expect(messageHref(7, { ...world, seasonNo: 2 })).toBe("/game/7/sezon/2");
+	});
+});
+
+describe("parseParams", () => {
+	it("accepts valid params of all kinds", () => {
+		for (const m of [cup, window, end, world]) {
+			expect(parseParams(m.kind, m.params)).toEqual(m.params);
+		}
+	});
+
+	it("accepts cupDraw with the user out and no opponent", () => {
+		const p = { round: 7, userIn: false, opponentClubId: null };
+		expect(parseParams("cupDraw", p)).toEqual(p);
+	});
+
+	it("accepts seasonEnd with nulls", () => {
+		const p = {
+			clubId: 1,
+			tier: 4,
+			place: null,
+			outcome: null,
+			move: null,
+		};
+		expect(parseParams("seasonEnd", p)).toEqual(p);
+	});
+
+	it("rejects bad params", () => {
+		expect(parseParams("nope", cup.params)).toBeNull();
+		expect(parseParams("cupDraw", window.params)).toBeNull();
+		expect(parseParams("cupDraw", { ...cup.params, round: "3" })).toBeNull();
+		expect(parseParams("cupDraw", { ...cup.params, round: 8 })).toBeNull();
+		expect(parseParams("cupDraw", { ...cup.params, round: 1.5 })).toBeNull();
+		expect(parseParams("cupDraw", { ...cup.params, userIn: "yes" })).toBeNull();
+		expect(
+			parseParams("coachWindow", { ...window.params, window: "spring" }),
+		).toBeNull();
+		expect(
+			parseParams("coachWindow", { ...window.params, sacked: 1.2 }),
+		).toBeNull();
+		expect(
+			parseParams("worldMoves", { promoted: 1, relegated: 2, extra: 1 }),
+		).toBeNull();
+		expect(parseParams("worldMoves", { promoted: 1 })).toBeNull();
+		expect(
+			parseParams("seasonEnd", { ...end.params, outcome: "great" }),
+		).toBeNull();
+		expect(parseParams("worldMoves", null)).toBeNull();
+		expect(parseParams("toString", {})).toBeNull();
+	});
+});
