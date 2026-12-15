@@ -47,6 +47,7 @@ import {
 import { EXTRA_TIME_END, kickoffRatings } from "../src/engine/live-match";
 import { outcomeProbabilities } from "../src/engine/match";
 import { DEVELOPMENT_MODEL } from "../src/engine/player-development";
+import { scorerAwards } from "../src/engine/scorer-bonus";
 import {
 	CAREER_LEAGUE_SIZES,
 	CAREER_RULES,
@@ -625,6 +626,104 @@ async function checkCupBonus(
 }
 
 /**
+ * The top-5 scorers bonus of a season after its last step, recomputed from the raw goals: per league
+ * competition (its tier) and per League Cup (tier 1) the goals per player (his club from the side of
+ * the fixture), competition ranks, scorerAwards; each club's points go to the coach with a whole-season
+ * spell at it. Compared with scorer_delta of every season row (0 for rows without a whole-season seat).
+ */
+async function checkScorerBonus(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	seasonNo: number,
+) {
+	const perPlayer = await db.execute<{
+		competition_season_id: number;
+		tier: number;
+		stage: string;
+		player_id: number;
+		club_id: number;
+		goals: number;
+	}>(
+		sql`select gc.competition_season_id, gc.tier, gc.stage, g.player_id,
+				case when g.side = 'home' then f.home_club_id else f.away_club_id end as club_id,
+				count(*)::int as goals
+			from dugout_game_competition gc
+			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+			join dugout_game_goal g on g.fixture_id = f.id
+				and g.game_id = gc.game_id and g.season_no = gc.season_no
+			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo}
+				and gc.stage in ('league', 'cup') and g.player_id is not null
+			group by 1, 2, 3, 4, 5`,
+	);
+	const byComp = new Map<number, (typeof perPlayer)[number][]>();
+	for (const r of perPlayer) {
+		const list = byComp.get(r.competition_season_id) ?? [];
+		list.push(r);
+		byComp.set(r.competition_season_id, list);
+	}
+	const clubPoints = new Map<number, number>();
+	for (const list of byComp.values()) {
+		const first = list[0];
+		if (!first) continue;
+		const tier = first.stage === "cup" ? 1 : Number(first.tier);
+		const ranked = list.map((r) => ({
+			playerId: r.player_id,
+			clubId: r.club_id,
+			rank: 1 + list.filter((o) => Number(o.goals) > Number(r.goals)).length,
+		}));
+		for (const a of scorerAwards(ranked, tier)) {
+			clubPoints.set(a.clubId, (clubPoints.get(a.clubId) ?? 0) + a.points);
+		}
+	}
+	const seats = await db.execute<{ coach_id: number; club_id: number }>(
+		sql`select distinct coach_id, club_id from dugout_game_coach_spell
+			where game_id = ${gameId}
+				and (from_season < ${seasonNo} or (from_season = ${seasonNo} and from_position = 1))
+				and (to_season is null or to_season > ${seasonNo})`,
+	);
+	const expected = new Map<string, number>();
+	for (const s of seats) {
+		expected.set(`${s.coach_id}:${s.club_id}`, clubPoints.get(s.club_id) ?? 0);
+	}
+	const rows = await db.execute<{
+		coach_id: number;
+		club_id: number;
+		name: string;
+		scorer_delta: number;
+		left_position: number | null;
+	}>(
+		sql`select s.coach_id, s.club_id, c.name, s.scorer_delta::float8 as scorer_delta,
+				s.left_position
+			from dugout_game_coach_season s
+			join dugout_game_coach c on c.id = s.coach_id
+			where s.game_id = ${gameId} and s.season_no = ${seasonNo}`,
+	);
+	let wrong = 0;
+	let awarded = 0;
+	let sum = 0;
+	let top: { name: string; pts: number } | null = null;
+	for (const r of rows) {
+		const want =
+			r.left_position === null
+				? (expected.get(`${r.coach_id}:${r.club_id}`) ?? 0)
+				: 0;
+		const got = Number(r.scorer_delta);
+		if (Math.abs(got - want) >= 1e-9) wrong++;
+		if (got > 0) {
+			awarded++;
+			sum += got;
+			if (!top || got > top.pts) top = { name: r.name, pts: got };
+		}
+	}
+	const awardedClubs = [...clubPoints.values()].filter((v) => v > 0).length;
+	check(
+		wrong === 0 && rows.length > 0 && awardedClubs > 0,
+		`scorer bonus: ${awarded} coaches awarded, ${sum.toFixed(2)} pts, top ${top?.name ?? "?"} ${top ? top.pts.toFixed(2) : "?"}${wrong > 0 ? ` (${wrong} rows differ from the recomputation)` : ""}`,
+	);
+}
+
+/**
  * The write of a played cup position once more (its finish, from the finished live row): the
  * position guard gives `roundMoved` and rolls it back; then the creation of the next round again
  * (inside a rolled-back transaction) adds no fixture. Cup fixtures and results are unchanged.
@@ -894,7 +993,7 @@ async function checkPoints(db: DbOrTx, check: Check, gameId: number) {
 				where game_id = ${gameId} group by coach_id
 			) m on m.coach_id = h.id
 			left join (
-				select coach_id, sum(goal_delta + move_delta + cup_delta) as delta
+				select coach_id, sum(goal_delta + move_delta + cup_delta + scorer_delta) as delta
 				from dugout_game_coach_season
 				where game_id = ${gameId} group by coach_id
 			) b on b.coach_id = h.id
@@ -905,7 +1004,7 @@ async function checkPoints(db: DbOrTx, check: Check, gameId: number) {
 	);
 	check(
 		sums !== undefined && sums.seats > 0 && sums.wrong === 0,
-		`points = seed_points + sum of deltas + bonuses (goal, move, cup): ${sums?.wrong ?? "?"} wrong of ${sums?.seats ?? 0} seats`,
+		`points = seed_points + sum of deltas + bonuses (goal, move, cup, scorer): ${sums?.wrong ?? "?"} wrong of ${sums?.seats ?? 0} seats`,
 	);
 	check(
 		sums?.below === 0,
@@ -1321,7 +1420,7 @@ async function checkCoachOffsets(
 						+ coalesce((select sum(m.delta) from dugout_game_coach_match m
 							where m.game_id = h.game_id and m.coach_id = h.id
 								and m.season_no < ${seasonNo}), 0)
-						+ coalesce((select sum(b.goal_delta + b.move_delta + b.cup_delta)
+						+ coalesce((select sum(b.goal_delta + b.move_delta + b.cup_delta + b.scorer_delta)
 							from dugout_game_coach_season b
 							where b.game_id = h.game_id and b.coach_id = h.id
 								and b.season_no < ${seasonNo}), 0))::float8 as p0
@@ -3238,6 +3337,7 @@ async function main(): Promise<number> {
 			const winners = await checkPlayoffs(db, check, id, 1, tables);
 			await checkCup(db, check, id, 1);
 			await checkCupBonus(db, check, id, 1);
+			await checkScorerBonus(db, check, id, 1);
 			// Before startSeason: the points and ranks as the last step of the season left them.
 			await checkEvaluation(db, check, id, 1, tables, winners);
 			await checkPoints(db, check, id);
