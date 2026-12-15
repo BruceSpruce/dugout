@@ -1,11 +1,18 @@
 // Writing the inbox messages: one row per career event, inside the transaction of the event.
 // The key is unique per game and season, so a replayed write adds nothing.
 
-import { sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
-import { gameMessage } from "~/server/db/schema";
+import { club, gameMessage } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
-import { type InboxMessage, messageKey } from "./inbox-model";
+import {
+	type InboxKind,
+	type InboxMessage,
+	type InboxMessageParams,
+	messageHref,
+	messageKey,
+	parseParams,
+} from "./inbox-model";
 
 export type NewMessage = InboxMessage & {
 	seasonNo: number;
@@ -43,4 +50,106 @@ export async function loadHumanClubId(
 		sql`select club_id from dugout_game_coach where game_id = ${gameId} and is_human`,
 	);
 	return r?.club_id ?? null;
+}
+
+export type InboxItem = {
+	id: number;
+	seasonNo: number;
+	position: number;
+	kind: InboxKind;
+	params: InboxMessageParams;
+	readAt: Date | null;
+	href: string;
+	/** Names of the clubs in `params` by id (cup opponent, the club of the season end). */
+	clubNames: Record<number, string>;
+};
+
+function clubIdsOf(kind: InboxKind, params: InboxMessageParams): number[] {
+	if (kind === "cupDraw" && "opponentClubId" in params) {
+		return params.opponentClubId === null ? [] : [params.opponentClubId];
+	}
+	if (kind === "seasonEnd" && "clubId" in params) return [params.clubId];
+	return [];
+}
+
+/** Messages of the game, newest first; rows whose params do not parse are skipped. */
+export async function loadInbox(
+	db: DbOrTx,
+	gameId: number,
+): Promise<InboxItem[]> {
+	const rows = await db
+		.select()
+		.from(gameMessage)
+		.where(eq(gameMessage.gameId, gameId))
+		.orderBy(desc(gameMessage.id));
+	const parsed = rows.flatMap((r) => {
+		const params = parseParams(r.kind, r.params);
+		return params ? [{ row: r, params }] : [];
+	});
+	const ids = [
+		...new Set(parsed.flatMap((x) => clubIdsOf(x.row.kind, x.params))),
+	];
+	const names: Record<number, string> = {};
+	if (ids.length > 0) {
+		const clubs = await db
+			.select({ id: club.id, name: club.name })
+			.from(club)
+			.where(inArray(club.id, ids));
+		for (const c of clubs) names[c.id] = c.name;
+	}
+	return parsed.map(({ row, params }) => {
+		const message = {
+			kind: row.kind,
+			params,
+			seasonNo: row.seasonNo,
+		} as InboxMessage & { seasonNo: number };
+		const clubNames: Record<number, string> = {};
+		for (const cid of clubIdsOf(row.kind, params)) {
+			const name = names[cid];
+			if (name !== undefined) clubNames[cid] = name;
+		}
+		return {
+			id: row.id,
+			seasonNo: row.seasonNo,
+			position: row.position,
+			kind: row.kind,
+			params,
+			readAt: row.readAt,
+			href: messageHref(gameId, message),
+			clubNames,
+		};
+	});
+}
+
+export async function countUnread(db: DbOrTx, gameId: number): Promise<number> {
+	const [r] = await db
+		.select({ n: sql<number>`count(*)::int` })
+		.from(gameMessage)
+		.where(and(eq(gameMessage.gameId, gameId), isNull(gameMessage.readAt)));
+	return r?.n ?? 0;
+}
+
+/** Marks one message of the game as read (nothing for another game's message). */
+export async function markRead(
+	db: DbOrTx,
+	gameId: number,
+	messageId: number,
+): Promise<void> {
+	await db
+		.update(gameMessage)
+		.set({ readAt: sql`now()` })
+		.where(
+			and(
+				eq(gameMessage.gameId, gameId),
+				eq(gameMessage.id, messageId),
+				isNull(gameMessage.readAt),
+			),
+		);
+}
+
+export async function markAllRead(db: DbOrTx, gameId: number): Promise<void> {
+	await db
+		.update(gameMessage)
+		.set({ readAt: sql`now()` })
+		.where(and(eq(gameMessage.gameId, gameId), isNull(gameMessage.readAt)));
 }

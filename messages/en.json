@@ -985,5 +985,41 @@
 		"noOwn": "Your club has not played a cup match yet.",
 		"aet": "a.e.t.",
 		"pens": "pens {home}:{away}"
+	},
+	"inbox": {
+		"title": "Inbox",
+		"empty": "Your inbox is empty.",
+		"markAll": "Mark all as read",
+		"open": "Inbox",
+		"openUnread": "Inbox, {count} unread",
+		"unread": "New",
+		"place": {
+			"league": "Season {season} · stage {step}"
+		},
+		"window": {
+			"summer": "summer",
+			"winter": "winter"
+		},
+		"cupDraw": {
+			"title": "League Cup draw: {round}",
+			"opponent": "Your opponent: {club}",
+			"noOpponent": "Your club plays in this round.",
+			"out": "Your club is not in this round."
+		},
+		"coachWindow": {
+			"title": "Coach window ({window})",
+			"body": "{sacked, plural, one {# sacking} other {# sackings}}, {hired, plural, one {# hiring} other {# hirings}}"
+		},
+		"seasonEnd": {
+			"title": "Season {season} over",
+			"body": "{club} ({tier}), place {place, number}",
+			"bodyNoPlace": "{club} ({tier})",
+			"outcome": "Board objective: {outcome}",
+			"move": "Move: {move}"
+		},
+		"worldMoves": {
+			"title": "Promotions and relegations",
+			"body": "{promoted, plural, one {# promotion} other {# promotions}}, {relegated, plural, one {# relegation} other {# relegations}}"
+		}
 	}
 }

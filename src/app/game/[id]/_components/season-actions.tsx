@@ -52,6 +52,7 @@ function OnceButton({
 		}
 		// The new position (or the one another tab moved to) before the button is usable again.
 		await utils.game.roundScreen.invalidate().catch(() => undefined);
+		void utils.game.inboxUnread.invalidate();
 		sending.current = false;
 		setSent(false);
 	};

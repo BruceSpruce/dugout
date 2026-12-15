@@ -985,5 +985,41 @@
 		"noOwn": "Twój klub nie rozegrał jeszcze meczu w pucharze.",
 		"aet": "po dogr.",
 		"pens": "karne {home}:{away}"
+	},
+	"inbox": {
+		"title": "Poczta",
+		"empty": "Skrzynka jest pusta.",
+		"markAll": "Oznacz wszystkie jako przeczytane",
+		"open": "Poczta",
+		"openUnread": "Poczta, nieprzeczytane: {count}",
+		"unread": "Nowa",
+		"place": {
+			"league": "Sezon {season} · etap {step}"
+		},
+		"window": {
+			"summer": "letnie",
+			"winter": "zimowe"
+		},
+		"cupDraw": {
+			"title": "Losowanie Pucharu Ligi: {round}",
+			"opponent": "Twój rywal: {club}",
+			"noOpponent": "Twój klub gra w tej rundzie.",
+			"out": "Twojego klubu nie ma w tej rundzie."
+		},
+		"coachWindow": {
+			"title": "Okno trenerów ({window})",
+			"body": "{sacked, plural, one {# zwolnienie} few {# zwolnienia} many {# zwolnień} other {# zwolnienia}}, {hired, plural, one {# zatrudnienie} few {# zatrudnienia} many {# zatrudnień} other {# zatrudnienia}}"
+		},
+		"seasonEnd": {
+			"title": "Koniec sezonu {season}",
+			"body": "{club} ({tier}), miejsce {place, number}",
+			"bodyNoPlace": "{club} ({tier})",
+			"outcome": "Cel zarządu: {outcome}",
+			"move": "Ruch: {move}"
+		},
+		"worldMoves": {
+			"title": "Awanse i spadki",
+			"body": "{promoted, plural, one {# awans} few {# awanse} many {# awansów} other {# awansu}}, {relegated, plural, one {# spadek} few {# spadki} many {# spadków} other {# spadku}}"
+		}
 	}
 }

@@ -90,6 +90,8 @@ export function RoundDashboard({
 				{ gameId, competitionSeasonId },
 				initialData,
 			);
+			// New server props = a step was written: the step may have added messages.
+			void utils.game.inboxUnread.invalidate();
 		}
 	}, [initialData]);
 	const screen = serverIsNewer ? initialData : query.data;

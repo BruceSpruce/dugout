@@ -30,6 +30,12 @@ import { loadRanking } from "~/server/game/coach-ranking";
 import { loadCupFinals, loadCupGoals, loadCupMatches } from "~/server/game/cup";
 import { buildCupScreen } from "~/server/game/cup-screen";
 import { loadDevelopment, seasonYearOf } from "~/server/game/development";
+import {
+	countUnread,
+	loadInbox,
+	markAllRead,
+	markRead,
+} from "~/server/game/inbox";
 import { zonesFor } from "~/server/game/league-zones";
 import {
 	aiProposal,
@@ -215,6 +221,35 @@ export const gameRouter = createTRPCRouter({
 					loaded.input.currentStep,
 				),
 			};
+		}),
+
+	/** The inbox of the game, newest first. NOT_FOUND `gameNotFound` for an unknown game. */
+	inbox: publicProcedure
+		.input(z.object({ gameId }))
+		.query(async ({ ctx, input }) => {
+			if (!(await loadCareer(ctx.db, input.gameId))) throw gameNotFound();
+			return { messages: await loadInbox(ctx.db, input.gameId) };
+		}),
+
+	inboxUnread: publicProcedure
+		.input(z.object({ gameId }))
+		.query(async ({ ctx, input }) => {
+			if (!(await loadCareer(ctx.db, input.gameId))) throw gameNotFound();
+			return { count: await countUnread(ctx.db, input.gameId) };
+		}),
+
+	readMessage: publicProcedure
+		.input(z.object({ gameId, messageId: id }))
+		.mutation(async ({ ctx, input }) => {
+			await markRead(ctx.db, input.gameId, input.messageId);
+			return { ok: true as const };
+		}),
+
+	readAllMessages: publicProcedure
+		.input(z.object({ gameId }))
+		.mutation(async ({ ctx, input }) => {
+			await markAllRead(ctx.db, input.gameId);
+			return { ok: true as const };
 		}),
 
 	/**

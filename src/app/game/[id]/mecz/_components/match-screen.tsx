@@ -708,7 +708,10 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 	};
 	const leaveSteps = (send: () => Promise<unknown>) => ({
 		send: () => sendLeave(send),
-		resetRound: () => utils.game.roundScreen.reset(),
+		resetRound: () => {
+			void utils.game.inboxUnread.invalidate();
+			return utils.game.roundScreen.reset();
+		},
 		navigate: () => router.push(`/game/${gameId}`),
 	});
 

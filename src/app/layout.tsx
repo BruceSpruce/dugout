@@ -5,6 +5,7 @@ import { Geist } from "next/font/google";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
 
+import { InboxButton } from "~/app/_components/inbox-button";
 import { LocaleSwitcher } from "~/app/_components/locale-switcher";
 import { SoundSwitcher } from "~/app/_components/sound-switcher";
 import { ThemeSwitcher } from "~/app/_components/theme-switcher";
@@ -43,13 +44,16 @@ export default async function RootLayout({
 			</head>
 			<body>
 				<NextIntlClientProvider>
-					<div className="fixed top-3 right-3 z-50 flex gap-2">
-						<SoundSwitcher />
-						<ThemeSwitcher />
-						<LocaleSwitcher />
-					</div>
-					<div aria-hidden className="h-10 sm:hidden" />
-					<TRPCReactProvider>{children}</TRPCReactProvider>
+					<TRPCReactProvider>
+						<div className="fixed top-3 right-3 z-50 flex gap-2">
+							<InboxButton />
+							<SoundSwitcher />
+							<ThemeSwitcher />
+							<LocaleSwitcher />
+						</div>
+						<div aria-hidden className="h-10 sm:hidden" />
+						{children}
+					</TRPCReactProvider>
 				</NextIntlClientProvider>
 			</body>
 		</html>
