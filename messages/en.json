@@ -24,6 +24,10 @@
 			"page": "Page {page} of {pages}"
 		},
 		"table": {
+			"speech": {
+				"say": "Pronunciation: {language}",
+				"noVoice": "No system voice: {language}"
+			},
 			"sortBy": "Click to sort",
 			"position": "#",
 			"club": "Team",

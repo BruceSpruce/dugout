@@ -27,6 +27,7 @@ import {
 	type StandingsFilter,
 } from "~/server/game/standings";
 import { ClubBadge } from "./club-badge";
+import { ClubSpeakers, useSpeechVoices } from "./club-speakers";
 import { FormStrip } from "./form-strip";
 import { pillClass } from "./pill";
 import { ratingClass } from "./rating";
@@ -123,6 +124,7 @@ export function LeagueTable(props: LeagueTableProps) {
 		props.variant === "live" ? liveStandings(props.rows) : props.standings;
 	const t = useTranslations("common.table");
 	const format = useFormatter();
+	const voices = useSpeechVoices();
 	const [tab, setTab] = useState<Tab>("table");
 	const [filter, setFilter] = useState<StandingsFilter>("all");
 	const [threshold, setThreshold] = useState(2.5);
@@ -340,7 +342,7 @@ export function LeagueTable(props: LeagueTableProps) {
 										/>
 									</td>
 									<td className={`px-1.5 py-1 ${frame(r.clubId)}`}>
-										<Club gameId={props.gameId} row={r} />
+										<Club gameId={props.gameId} row={r} voices={voices} />
 									</td>
 									<td className={`${cell} ${frame(r.clubId)}`}>{r.played}</td>
 									<td className={`${cell} ${frame(r.clubId)}`}>{r.won}</td>
@@ -687,7 +689,16 @@ function Position({
 	);
 }
 
-function Club({ row, gameId }: { row: StandingRow; gameId?: number }) {
+function Club({
+	row,
+	gameId,
+	voices,
+}: {
+	row: StandingRow;
+	gameId?: number;
+	/** Set = speaker buttons after the name (null = voices not available yet). */
+	voices?: readonly SpeechSynthesisVoice[] | null;
+}) {
 	return (
 		<span className="flex items-center gap-2">
 			<ClubBadge
@@ -705,6 +716,9 @@ function Club({ row, gameId }: { row: StandingRow; gameId?: number }) {
 				>
 					{row.name}
 				</Link>
+			)}
+			{voices === undefined ? null : (
+				<ClubSpeakers country={row.country} name={row.name} voices={voices} />
 			)}
 		</span>
 	);
