@@ -15,10 +15,15 @@ function gameIdOf(pathname: string | null): number | null {
 	return Number.isSafeInteger(n) && n <= 2147483647 ? n : null;
 }
 
+/** The live match screen `/game/<id>/mecz` (and below): no way out while the clock may run. */
+function isMatchPath(pathname: string | null): boolean {
+	return /^\/game\/[^/]+\/mecz(?:\/|$)/.test(pathname ?? "");
+}
+
 /** Envelope with the unread count in the global bar; only on the screens of a game. */
 export function InboxButton() {
 	const pathname = usePathname();
-	const gameId = gameIdOf(pathname);
+	const gameId = isMatchPath(pathname) ? null : gameIdOf(pathname);
 	const t = useTranslations("inbox");
 	const unread = api.game.inboxUnread.useQuery(
 		{ gameId: gameId ?? 1 },

@@ -651,6 +651,16 @@ async function checkInbox(
 			[...wantDraws].every((k) => haveDraws.has(k)),
 		`${label} inbox: cupDraw messages ${draws.length} = drawn cup rounds ${cupRounds.length} (season 1: ${draws.filter((r) => r.season_no === 1).length})`,
 	);
+	const cupPositionOff = draws.filter((d) => {
+		const round = (d.p as { round: number } | null)?.round;
+		return (
+			round === undefined || d.position !== CALENDAR.positionOfCupRound(round)
+		);
+	});
+	check(
+		cupPositionOff.length === 0,
+		`${label} inbox: cupDraw position = calendar position of its cup round (${cupPositionOff.length} differ)`,
+	);
 	let opponentMismatch = 0;
 	for (const d of draws) {
 		const p = d.p as {
@@ -3619,6 +3629,7 @@ async function main(): Promise<number> {
 				`human's club: place ${place} in ${first.human.leagueApiId} -> season 2 in ${now?.human.leagueApiId ?? "?"} (fixtures: ${clubLeague ?? "?"})`,
 			);
 			at = await playSteps(2, season2Steps);
+			await checkInbox(db, check, id, "season 2 steps", 1, true);
 			if (season2Steps > 0) await checkSeasonTwoPoints(db, check, id);
 		} else {
 			console.log(

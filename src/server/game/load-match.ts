@@ -602,7 +602,7 @@ export async function writeRoundFinish(
 			db,
 			gameId,
 			finish.from.seasonNo,
-			finish.next.round,
+			CALENDAR.positionOfCupRound(cupRound + 1),
 			cupRound + 1,
 			await createCupRound(db, gameId, finish.from.seasonNo, cupRound + 1),
 		);

@@ -21,9 +21,11 @@ const ACCESSORS = { id: (m: Item) => m.id };
 export function InboxList({
 	gameId,
 	initial,
+	renderedAt,
 }: {
 	gameId: number;
 	initial: Inbox;
+	renderedAt: number;
 }) {
 	const t = useTranslations("inbox");
 	const tcup = useTranslations("round.cup");
@@ -35,7 +37,11 @@ export function InboxList({
 	const utils = api.useUtils();
 	const query = api.game.inbox.useQuery(
 		{ gameId },
-		{ initialData: initial, refetchOnWindowFocus: false },
+		{
+			initialData: initial,
+			initialDataUpdatedAt: renderedAt,
+			refetchOnWindowFocus: false,
+		},
 	);
 	const read = api.game.readMessage.useMutation();
 	const readAll = api.game.readAllMessages.useMutation();

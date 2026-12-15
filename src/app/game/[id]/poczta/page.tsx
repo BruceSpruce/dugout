@@ -24,6 +24,7 @@ export default async function InboxPage({
 	const { settled } = await api.match.settle({ gameId });
 	if (settled) redirect(`/game/${gameId}`);
 
+	const renderedAt = Date.now();
 	let inbox: Awaited<ReturnType<typeof api.game.inbox>>;
 	try {
 		inbox = await api.game.inbox({ gameId });
@@ -41,7 +42,7 @@ export default async function InboxPage({
 				<h1 className="mt-2 text-3xl font-extrabold">{t("title")}</h1>
 			</div>
 			<section className="w-full max-w-3xl">
-				<InboxList gameId={gameId} initial={inbox} />
+				<InboxList gameId={gameId} initial={inbox} renderedAt={renderedAt} />
 			</section>
 		</PageShell>
 	);

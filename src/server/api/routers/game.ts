@@ -242,6 +242,7 @@ export const gameRouter = createTRPCRouter({
 	readMessage: publicProcedure
 		.input(z.object({ gameId, messageId: id }))
 		.mutation(async ({ ctx, input }) => {
+			if (!(await loadCareer(ctx.db, input.gameId))) throw gameNotFound();
 			await markRead(ctx.db, input.gameId, input.messageId);
 			return { ok: true as const };
 		}),
@@ -249,6 +250,7 @@ export const gameRouter = createTRPCRouter({
 	readAllMessages: publicProcedure
 		.input(z.object({ gameId }))
 		.mutation(async ({ ctx, input }) => {
+			if (!(await loadCareer(ctx.db, input.gameId))) throw gameNotFound();
 			await markAllRead(ctx.db, input.gameId);
 			return { ok: true as const };
 		}),
