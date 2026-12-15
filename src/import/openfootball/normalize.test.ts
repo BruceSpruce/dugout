@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { OPEN_LEAGUES, OPEN_SEASON } from "./leagues";
+import { CLUB_COUNTRY, OPEN_LEAGUES, OPEN_SEASON } from "./leagues";
 import {
 	localToUtc,
 	normalizeOpenSeason,
@@ -176,5 +176,30 @@ describe("slugKey", () => {
 	it("strips diacritics and punctuation", () => {
 		expect(slugKey("1. FC Union Berlin")).toBe("1-fc-union-berlin");
 		expect(slugKey("Real Betis Balompié")).toBe("real-betis-balompie");
+	});
+});
+
+describe("CLUB_COUNTRY", () => {
+	const normalize = (code: string) =>
+		normalizeOpenSeason(load(code), league(code), OPEN_SEASON);
+
+	it("gives the Welsh clubs of en.2 Wales and the rest their league's country", () => {
+		const clubs = normalize("en.2").clubs;
+		const country = (name: string) =>
+			clubs.find((c) => c.name === name)?.country;
+		expect(country("Cardiff City FC")).toBe("Wales");
+		expect(country("Swansea City AFC")).toBe("Wales");
+		expect(clubs.some((c) => c.country === "England")).toBe(true);
+		expect(normalize("en.2").competition.country).toBe("England");
+	});
+
+	it("only lists keys that occur in the configured leagues", () => {
+		const keys = new Set(
+			OPEN_LEAGUES.flatMap((l) =>
+				normalize(l.code).clubs.map((c) => c.sourceKey),
+			),
+		);
+		for (const key of Object.keys(CLUB_COUNTRY))
+			expect(keys.has(key)).toBe(true);
 	});
 });

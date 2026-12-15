@@ -71,6 +71,14 @@ const BASE: Omit<OpenLeague, "name">[] = [
 	},
 ];
 
+// Clubs whose country differs from their league's (Welsh clubs in the English pyramid).
+export const CLUB_COUNTRY: Record<string, string> = {
+	"of:cardiff-city-fc": "Wales",
+	"of:swansea-city-afc": "Wales",
+	"of:wrexham-afc": "Wales",
+	"of:newport-county": "Wales",
+};
+
 export const OPEN_SEASON = 2024;
 
 export const OPEN_LEAGUES: OpenLeague[] = BASE.map((l) => {

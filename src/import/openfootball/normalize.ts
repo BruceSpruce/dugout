@@ -1,4 +1,4 @@
-import type { OpenLeague } from "./leagues";
+import { CLUB_COUNTRY, type OpenLeague } from "./leagues";
 
 export type RawMatch = {
 	round: string;
@@ -164,7 +164,7 @@ export function normalizeOpenSeason(
 		clubs: [...clubNames].map(([sourceKey, name]) => ({
 			sourceKey,
 			name,
-			country: league.country,
+			country: CLUB_COUNTRY[sourceKey] ?? league.country,
 		})),
 		fixtures,
 		skipped,
