@@ -23,6 +23,7 @@ export type SeasonGame = {
 		name: string;
 		code: string | null;
 		logoUrl: string | null;
+		country: string | null;
 	}[];
 };
 

@@ -46,6 +46,7 @@ export type StandingsClub = {
 	name: string;
 	code: string | null;
 	logoUrl: string | null;
+	country: string | null;
 };
 
 export type StandingsFixture = {
@@ -76,6 +77,7 @@ export type StandingRow = {
 	name: string;
 	code: string | null;
 	logoUrl: string | null;
+	country: string | null;
 	played: number;
 	won: number;
 	drawn: number;
@@ -394,6 +396,7 @@ function tableRow(
 		name: club.name,
 		code: club.code,
 		logoUrl: club.logoUrl,
+		country: club.country,
 		played: list.length,
 		won,
 		drawn,

@@ -22,6 +22,7 @@ export async function loadSeasonClubs(
 		name: string;
 		code: string | null;
 		logoUrl: string | null;
+		country: string | null;
 	}[]
 > {
 	const rows = await db.execute<{
@@ -29,13 +30,14 @@ export async function loadSeasonClubs(
 		name: string;
 		code: string | null;
 		logo_url: string | null;
+		country: string | null;
 	}>(
 		sql`with season_clubs as (
 				select home_club_id as club_id from dugout_fixture where competition_season_id = ${competitionSeasonId}
 				union
 				select away_club_id from dugout_fixture where competition_season_id = ${competitionSeasonId}
 			)
-			select c.id as club_id, c.name, c.code, c.logo_url
+			select c.id as club_id, c.name, c.code, c.logo_url, c.country
 			from season_clubs sc join dugout_club c on c.id = sc.club_id order by c.name`,
 	);
 	return rows.map((r) => ({
@@ -43,6 +45,7 @@ export async function loadSeasonClubs(
 		name: r.name,
 		code: r.code,
 		logoUrl: r.logo_url,
+		country: r.country,
 	}));
 }
 

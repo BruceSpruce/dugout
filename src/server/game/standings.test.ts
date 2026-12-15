@@ -15,6 +15,7 @@ const club = (clubId: number, name: string): StandingsClub => ({
 	name,
 	code: null,
 	logoUrl: null,
+	country: null,
 });
 
 const A = club(1, "Alpha");

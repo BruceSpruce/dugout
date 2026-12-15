@@ -133,8 +133,9 @@ export async function loadTableStanding(
 			name: string;
 			code: string | null;
 			logo_url: string | null;
+			country: string | null;
 		}>(
-			sql`select c.id as club_id, c.name, c.code, c.logo_url
+			sql`select c.id as club_id, c.name, c.code, c.logo_url, c.country
 				from dugout_club c
 				where c.id in (
 					select home_club_id from dugout_fixture where competition_season_id = ${csId}
@@ -152,6 +153,7 @@ export async function loadTableStanding(
 			name: c.name,
 			code: c.code,
 			logoUrl: c.logo_url,
+			country: c.country,
 		})),
 		fixtures,
 		results,

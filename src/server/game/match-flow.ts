@@ -868,6 +868,7 @@ export type ClubName = { clubId: number; name: string };
 export type SeasonClub = ClubName & {
 	code?: string | null;
 	logoUrl?: string | null;
+	country?: string | null;
 };
 
 /** A game result of an earlier round (game_result joined with its fixture). */
@@ -1334,6 +1335,7 @@ export function matchView(
 						name: c.name,
 						code: c.code ?? null,
 						logoUrl: c.logoUrl ?? null,
+						country: c.country ?? null,
 					})),
 					// Round order does not matter here: the live table shows no form.
 					fixtures: played.map((r) => ({ ...r, round: 0 })),

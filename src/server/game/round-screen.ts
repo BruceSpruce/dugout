@@ -63,6 +63,7 @@ export type RoundScreenInput = {
 		name: string;
 		code?: string | null;
 		logoUrl?: string | null;
+		country?: string | null;
 	}[];
 	fixtures: {
 		fixtureId: number;
@@ -527,6 +528,7 @@ function leagueScreen(
 			name: c.name,
 			code: c.code ?? null,
 			logoUrl: c.logoUrl ?? null,
+			country: c.country ?? null,
 		})),
 		fixtures: league.fixtures,
 		results: league.results,

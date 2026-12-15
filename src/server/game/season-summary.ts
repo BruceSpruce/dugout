@@ -117,6 +117,7 @@ export function seasonSummary(input: {
 			name: c.name,
 			code: null,
 			logoUrl: null,
+			country: null,
 		})),
 		fixtures: numbered.map((r) => ({ ...r, round: 0 })),
 		results: numbered,
