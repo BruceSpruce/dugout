@@ -20,6 +20,7 @@ import { loadGameCoachTactics } from "~/server/engine-input/coaches";
 import { loadSeasonMatchModel } from "~/server/engine-input/competition-season";
 import { loadSeats } from "./coach-ranking";
 import { CUP_LEAGUE_TIERS, createCupRound } from "./cup";
+import { insertMessage, loadHumanClubId } from "./inbox";
 import { loadPlayerStates } from "./lineup";
 import { loadCareer, loadTotalRounds, loadWorldSquads } from "./load-career";
 import { loadSeasonClubs } from "./load-round-screen";
@@ -444,6 +445,40 @@ const APPEARANCE_CHUNK = Math.min(
 );
 
 /**
+ * The inbox message of a cup draw: the user's opponent in the round, or userIn false when his
+ * club is not in it (knocked out, not drawn, a pool club outside the cup tiers).
+ */
+async function writeCupDrawMessage(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+	position: number,
+	round: number,
+	pairs: { home: number; away: number }[],
+): Promise<void> {
+	const clubId = await loadHumanClubId(db, gameId);
+	const pair =
+		clubId === null
+			? undefined
+			: pairs.find((p) => p.home === clubId || p.away === clubId);
+	await insertMessage(db, gameId, {
+		kind: "cupDraw",
+		seasonNo,
+		position,
+		params: {
+			round,
+			userIn: pair !== undefined,
+			opponentClubId:
+				pair === undefined
+					? null
+					: pair.home === clubId
+						? pair.away
+						: pair.home,
+		},
+	});
+}
+
+/**
  * Writes a step (of a live row or of playStage): results, goals and appearances of every match of
  * its steps in `finish.from.seasonNo` (on conflict do nothing), player states (upsert in chunks);
  * after the last league step yellow cards 0 for every player state of the game and the play-offs
@@ -552,11 +587,25 @@ export async function writeRoundFinish(
 	// The League Cup: round 1 before its position, every later round in the write of the round
 	// before (after its results above, which decide the winners).
 	if (CALENDAR.cupRoundOf(finish.next.round) === 1) {
-		await createCupRound(db, gameId, finish.from.seasonNo, 1);
+		await writeCupDrawMessage(
+			db,
+			gameId,
+			finish.from.seasonNo,
+			finish.next.round,
+			1,
+			await createCupRound(db, gameId, finish.from.seasonNo, 1),
+		);
 	}
 	const cupRound = CALENDAR.cupRoundOf(finish.from.round);
 	if (cupRound !== null && cupRound < CUP_ROUNDS) {
-		await createCupRound(db, gameId, finish.from.seasonNo, cupRound + 1);
+		await writeCupDrawMessage(
+			db,
+			gameId,
+			finish.from.seasonNo,
+			finish.next.round,
+			cupRound + 1,
+			await createCupRound(db, gameId, finish.from.seasonNo, cupRound + 1),
+		);
 	}
 	const advanced = await db.execute(
 		sql`update dugout_game

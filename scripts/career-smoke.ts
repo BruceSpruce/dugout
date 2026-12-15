@@ -82,6 +82,7 @@ import {
 	seasonYearOf,
 	sumTenths,
 } from "../src/server/game/development";
+import { messageKey, parseParams } from "../src/server/game/inbox-model";
 import { MIN_SQUAD_SIZE } from "../src/server/game/leagues";
 import { createCareer, loadCareer } from "../src/server/game/load-career";
 import {
@@ -569,6 +570,185 @@ async function checkCup(
 	}
 	console.log(
 		`season ${seasonNo} cup: lower-tier club won ${lowerWins} of ${between} matches between tiers (${between === 0 ? "-" : ((100 * lowerWins) / between).toFixed(1)}%)`,
+	);
+}
+
+/**
+ * The inbox of a game after the events of seasons 1..`finished` (`started`: season `finished + 1`
+ * has started too): cupDraw exactly for the rounds with fixtures in each season's cup (with the
+ * user's opponent of that round, userIn false when he has no fixture there), coachWindow exactly
+ * for the (season, window) pairs with coach moves (counts as in the moves), one seasonEnd per
+ * finished season when the user's season row is evaluated, one worldMoves per started transition
+ * with the promotions and relegations of the rules; every params passes parseParams, the key is
+ * the one of its kind and params, keys are unique per season, nothing is read.
+ */
+async function checkInbox(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	label: string,
+	finished: number,
+	started: boolean,
+) {
+	const rows = await db.execute<{
+		season_no: number;
+		position: number;
+		kind: string;
+		key: string;
+		params: unknown;
+		read_at: Date | null;
+	}>(
+		sql`select season_no, position, kind, key, params, read_at from dugout_game_message
+			where game_id = ${gameId} order by id`,
+	);
+	const parsed = rows.map((r) => ({
+		...r,
+		p: parseParams(r.kind, r.params),
+	}));
+	const bad = parsed.filter((r) => r.p === null);
+	check(
+		bad.length === 0,
+		`${label} inbox: ${rows.length} messages, ${bad.length} with params that fail parseParams`,
+	);
+	const keyed = new Set(rows.map((r) => `${r.season_no}|${r.key}`));
+	const wrongKey = parsed.filter(
+		(r) =>
+			r.p !== null &&
+			messageKey({ kind: r.kind, params: r.p } as Parameters<
+				typeof messageKey
+			>[0]) !== r.key,
+	);
+	check(
+		keyed.size === rows.length && wrongKey.length === 0,
+		`${label} inbox: keys unique per season (${keyed.size}/${rows.length}), ${wrongKey.length} differ from messageKey`,
+	);
+	check(
+		rows.every((r) => r.read_at === null),
+		`${label} inbox: nothing read yet`,
+	);
+	const [human] = await db.execute<{ club_id: number | null }>(
+		sql`select club_id from dugout_game_coach where game_id = ${gameId} and is_human`,
+	);
+	// cupDraw: the rounds of every finished season's cup, plus the one of a started season.
+	const cupRounds = await db.execute<{ season_no: number; round: number }>(
+		sql`select distinct gc.season_no, f.round
+			from dugout_game_competition gc
+			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+			where gc.game_id = ${gameId} and gc.stage = 'cup'`,
+	);
+	const draws = parsed.filter((r) => r.kind === "cupDraw");
+	const drawKey = (s: number, round: number) => `${s}|${round}`;
+	const haveDraws = new Set(
+		draws.map((r) =>
+			drawKey(r.season_no, (r.p as { round: number } | null)?.round ?? -1),
+		),
+	);
+	const wantDraws = new Set(
+		cupRounds.map((r) => drawKey(r.season_no, r.round)),
+	);
+	check(
+		draws.length === cupRounds.length &&
+			[...wantDraws].every((k) => haveDraws.has(k)),
+		`${label} inbox: cupDraw messages ${draws.length} = drawn cup rounds ${cupRounds.length} (season 1: ${draws.filter((r) => r.season_no === 1).length})`,
+	);
+	let opponentMismatch = 0;
+	for (const d of draws) {
+		const p = d.p as {
+			round: number;
+			userIn: boolean;
+			opponentClubId: number | null;
+		} | null;
+		if (!p) continue;
+		const [mine] = await db.execute<{ home: number; away: number }>(
+			sql`select f.home_club_id as home, f.away_club_id as away
+				from dugout_game_competition gc
+				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+				where gc.game_id = ${gameId} and gc.season_no = ${d.season_no}
+					and gc.stage = 'cup' and f.round = ${p.round}
+					and (f.home_club_id = ${human?.club_id ?? -1} or f.away_club_id = ${human?.club_id ?? -1})`,
+		);
+		const opponent = mine
+			? mine.home === human?.club_id
+				? mine.away
+				: mine.home
+			: null;
+		if (p.userIn !== (mine !== undefined) || p.opponentClubId !== opponent) {
+			opponentMismatch++;
+		}
+	}
+	check(
+		opponentMismatch === 0,
+		`${label} inbox: cupDraw opponent matches the user's cup fixture of the round (${opponentMismatch} differ)`,
+	);
+	// coachWindow: exactly the (season, window) pairs with moves, counts as in the moves.
+	const windows = await db.execute<{
+		season_no: number;
+		window: string;
+		sacked: number;
+		hired: number;
+	}>(
+		sql`select season_no, "window" as window,
+				count(*) filter (where kind = 'sacked')::int as sacked,
+				count(*) filter (where kind = 'hired')::int as hired
+			from dugout_game_coach_move where game_id = ${gameId}
+			group by season_no, "window"`,
+	);
+	const windowMessages = parsed.filter((r) => r.kind === "coachWindow");
+	const windowsMatch =
+		windowMessages.length === windows.length &&
+		windows.every((w) =>
+			windowMessages.some((m) => {
+				const p = m.p as {
+					window: string;
+					sacked: number;
+					hired: number;
+				} | null;
+				return (
+					m.season_no === w.season_no &&
+					p?.window === w.window &&
+					p.sacked === w.sacked &&
+					p.hired === w.hired
+				);
+			}),
+		);
+	check(
+		windowsMatch,
+		`${label} inbox: coachWindow messages ${windowMessages.length} = windows with moves ${windows.length} (${windows.map((w) => `s${w.season_no} ${w.window} -${w.sacked}/+${w.hired}`).join(", ") || "-"})`,
+	);
+	// seasonEnd: one per finished season with an evaluated row of the user.
+	const [evaluated] = await db.execute<{ n: number }>(
+		sql`select count(*)::int as n
+			from dugout_game_coach h
+			join dugout_game_coach_season s on s.game_id = h.game_id and s.coach_id = h.id
+			where h.game_id = ${gameId} and h.is_human and s.season_no <= ${finished}
+				and s.left_position is null and s.outcome is not null`,
+	);
+	const ends = parsed.filter((r) => r.kind === "seasonEnd");
+	check(
+		ends.length === (evaluated?.n ?? 0) &&
+			ends.every((r) => r.position === CALENDAR.SEASON_END_POSITION),
+		`${label} inbox: seasonEnd messages ${ends.length} = evaluated seasons of the user ${evaluated?.n ?? "?"}`,
+	);
+	// worldMoves: one per started transition, the counts of the rules.
+	const rules = Object.values(CAREER_RULES);
+	const promoted = rules.reduce(
+		(n, r) => n + r.promoted + (r.playoff ? 1 : 0),
+		0,
+	);
+	const relegated = rules.reduce((n, r) => n + r.relegated, 0);
+	const moves = parsed.filter((r) => r.kind === "worldMoves");
+	const moveParams = moves[0]?.p as {
+		promoted: number;
+		relegated: number;
+	} | null;
+	check(
+		moves.length === (started ? 1 : 0) &&
+			(!started ||
+				(moves[0]?.season_no === finished &&
+					moves[0]?.position === CALENDAR.SEASON_END_POSITION &&
+					moveParams?.promoted === promoted &&
+					moveParams?.relegated === relegated)),
+		`${label} inbox: worldMoves messages ${moves.length} (expected ${started ? 1 : 0}), promoted ${moveParams?.promoted ?? "-"}/${promoted}, relegated ${moveParams?.relegated ?? "-"}/${relegated}`,
 	);
 }
 
@@ -3338,6 +3518,7 @@ async function main(): Promise<number> {
 			await checkCup(db, check, id, 1);
 			await checkCupBonus(db, check, id, 1);
 			await checkScorerBonus(db, check, id, 1);
+			await checkInbox(db, check, id, "season 1 end", 1, false);
 			// Before startSeason: the points and ranks as the last step of the season left them.
 			await checkEvaluation(db, check, id, 1, tables, winners);
 			await checkPoints(db, check, id);
@@ -3363,6 +3544,7 @@ async function main(): Promise<number> {
 			console.log(
 				`startSeason (with the summer coach window): ${started.ms.toFixed(0)} ms, ${started.q} queries, ${started.value.fixtures} fixtures of season ${started.value.seasonNo}; at risk: loss run ${summer.atRisk.losses}, cup upset ${summer.atRisk.cupUpset}, relegated ${summer.atRisk.relegated}; sacked ${summer.sacked.length} (${summer.sacked.map((x) => x.reason).join(", ") || "-"}), hired ${summer.hires.length} (${summer.hires.map((h) => h.source).join(", ") || "-"})`,
 			);
+			await checkInbox(db, check, id, "season 2 start", 1, true);
 			await checkCoachMarket(db, check, id, created.clubId, "season 2 summer");
 			await checkCoachMarketDashboards(db, check, id, "season 2 summer");
 			await checkPoints(db, check, id);

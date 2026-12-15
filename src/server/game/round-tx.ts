@@ -4,6 +4,8 @@
 
 import { sql } from "drizzle-orm";
 
+import type { GoalOutcome } from "~/engine/board-goal";
+import type { ClubMove } from "~/engine/season-transition";
 import { CALENDAR, isWinterWindowWrite } from "~/engine/world-calendar";
 
 import type { Db } from "~/import/api-football/load";
@@ -12,6 +14,7 @@ import type { DbOrTx } from "~/server/db/types";
 import { runCoachWindow, type WindowResult } from "./coach-market";
 import { applyCoachPoints } from "./coach-ranking";
 import { developWorld } from "./development";
+import { insertMessage, loadHumanClubId } from "./inbox";
 import { lastUserFormation, saveMatchFormation } from "./last-formation";
 import {
 	claimFinish,
@@ -67,6 +70,49 @@ export type FinishSummary = {
 };
 
 /**
+ * The season-end message from the human's evaluated season row (the one he finished with); no row
+ * (a career from before the board goals) writes nothing.
+ */
+async function writeSeasonEndMessage(
+	tx: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+): Promise<void> {
+	const clubId = await loadHumanClubId(tx, gameId);
+	if (clubId === null) return;
+	const [row] = await tx.execute<{
+		tier: number;
+		final_place: number | null;
+		outcome: GoalOutcome | null;
+		move: ClubMove["kind"] | null;
+	}>(
+		sql`select gc.tier, s.final_place, s.outcome, s.move
+			from dugout_game_coach h
+			join dugout_game_coach_season s
+				on s.game_id = h.game_id and s.coach_id = h.id
+					and s.season_no = ${seasonNo} and s.left_position is null
+			join dugout_game_competition gc
+				on gc.game_id = s.game_id and gc.season_no = s.season_no and gc.stage = 'league'
+			join dugout_competition_season cs
+				on cs.id = gc.competition_season_id and cs.league_api_id = s.league_api_id
+			where h.game_id = ${gameId} and h.is_human`,
+	);
+	if (!row) return;
+	await insertMessage(tx, gameId, {
+		kind: "seasonEnd",
+		seasonNo,
+		position: CALENDAR.SEASON_END_POSITION,
+		params: {
+			clubId,
+			tier: row.tier,
+			place: row.final_place,
+			outcome: row.outcome,
+			move: row.move,
+		},
+	});
+}
+
+/**
  * The writes of a played step inside its transaction. The first statement locks the game row and
  * checks its position (`roundMoved` when another write of the step won, or on a repeat); finish,
  * exit and settle reach it holding the live row, playStage holds nothing, so every path takes the
@@ -91,7 +137,20 @@ async function writeStep(
 				position: finish.next.round,
 			})
 		: null;
+	if (coachWindow !== null && coachWindow.sacked.length > 0) {
+		await insertMessage(tx, gameId, {
+			kind: "coachWindow",
+			seasonNo: finish.from.seasonNo,
+			position: finish.next.round,
+			params: {
+				window: "winter",
+				sacked: coachWindow.sacked.length,
+				hired: coachWindow.hires.length,
+			},
+		});
+	}
 	if (finish.next.round === CALENDAR.SEASON_END_POSITION) {
+		await writeSeasonEndMessage(tx, gameId, finish.from.seasonNo);
 		await developWorld(tx, gameId, finish.from.seasonNo);
 	}
 	return {

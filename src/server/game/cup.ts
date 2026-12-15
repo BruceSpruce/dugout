@@ -321,13 +321,14 @@ async function loadCupResults(
  * 1 also creates the cup competition (model of the season's Championship) and its game_competition
  * row; a later round draws the winners of the round before (their results must be written). The
  * fixtures are inserted with on conflict do nothing on source_key, so a repeated write adds none.
+ * Returns the drawn pairs.
  */
 export async function createCupRound(
 	tx: DbOrTx,
 	gameId: number,
 	seasonNo: number,
 	round: number,
-): Promise<void> {
+): Promise<{ home: number; away: number }[]> {
 	const leagueFixtures = await loadCupLeagueFixtures(tx, gameId, seasonNo);
 	const kickoffAt = cupKickoff(leagueFixtures, round);
 	let competitionSeasonId: number;
@@ -377,6 +378,9 @@ export async function createCupRound(
 			})),
 		)
 		.onConflictDoNothing({ target: fixture.sourceKey });
+	// The draw is deterministic (seed of game, season and round, results of the round before), so
+	// on a repeat these are the pairs already stored.
+	return matches.map((m) => ({ home: m.home, away: m.away }));
 }
 
 /** A cup match of the current season with the clubs' names and its result (null = not played). */

@@ -15,6 +15,7 @@ import { AppError } from "~/server/app-error";
 import type { DbOrTx } from "~/server/db/types";
 import { assignSeasonGoals, loadSeasonMinutes } from "./coach-goals";
 import { runCoachWindow, type WindowResult } from "./coach-market";
+import { insertMessage } from "./inbox";
 import { loadWorldSquads } from "./load-career";
 import {
 	type GameCompetitionPlan,
@@ -114,6 +115,30 @@ export async function startSeasonInTx(
 		relegated: new Set(
 			moves.filter((m) => m.kind === "relegated").map((m) => m.clubId),
 		),
+	});
+	if (coachWindow.sacked.length > 0) {
+		await insertMessage(tx, gameId, {
+			kind: "coachWindow",
+			seasonNo: next,
+			position: 1,
+			params: {
+				window: "summer",
+				sacked: coachWindow.sacked.length,
+				hired: coachWindow.hires.length,
+			},
+		});
+	}
+	// The promotions and relegations belong to the finished season.
+	await insertMessage(tx, gameId, {
+		kind: "worldMoves",
+		seasonNo: finished,
+		position: CALENDAR.SEASON_END_POSITION,
+		params: {
+			promoted: moves.filter(
+				(m) => m.kind === "promoted" || m.kind === "playoff",
+			).length,
+			relegated: moves.filter((m) => m.kind === "relegated").length,
+		},
 	});
 	// Injuries, bans and form carry over to the new season.
 	await tx.execute(
