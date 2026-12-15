@@ -424,6 +424,9 @@ export const gameCoachSeason = createTable(
 		moveDelta: doublePrecision("move_delta").notNull().default(0),
 		// Trophy bonus of the League Cup winner's coach (0 for every other seat).
 		cupDelta: doublePrecision("cup_delta").notNull().default(0),
+		// Season-end bonus for the coach's players in the top 5 scorers of the league and of the League
+		// Cup (#40), only for a coach who led the club the whole season; 0 for every other seat.
+		scorerDelta: doublePrecision("scorer_delta").notNull().default(0),
 	},
 	(t) => [
 		primaryKey({ columns: [t.gameId, t.seasonNo, t.coachId, t.clubId] }),

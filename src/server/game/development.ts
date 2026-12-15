@@ -197,8 +197,8 @@ export function developmentCoachOffsets(input: {
 
 /**
  * Points of every coach of the game at the start of `seasonNo`: greatest(0, seed_points + the
- * match deltas and the board and League Cup bonuses of the earlier seasons), as loadPointSums at
- * that moment.
+ * match deltas and the board, League Cup and top-scorer bonuses of the earlier seasons), as
+ * loadPointSums at that moment.
  */
 export async function loadSeasonStartPoints(
 	db: DbOrTx,
@@ -216,7 +216,7 @@ export async function loadSeasonStartPoints(
 				group by coach_id
 			) m on m.coach_id = h.id
 			left join (
-				select coach_id, sum(goal_delta + move_delta + cup_delta) as delta
+				select coach_id, sum(goal_delta + move_delta + cup_delta + scorer_delta) as delta
 				from dugout_game_coach_season
 				where game_id = ${gameId} and season_no < ${seasonNo}
 				group by coach_id

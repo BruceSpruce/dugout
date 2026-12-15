@@ -28,6 +28,7 @@ import {
 	rankingOf,
 	type SeatRow,
 } from "./ranking";
+import { awardScorerBonus } from "./scorer-bonus";
 import { POOL_TIER, type StartPlace, startPlaces, startRanking } from "./world";
 
 type RankedSeat = { coachId: number; points: number; rank: number };
@@ -238,7 +239,7 @@ export async function loadRanking(
 			) s on s.coach_id = h.id
 			-- One row per club the coach led in the season: zero until the season is evaluated.
 			left join (
-				select b.coach_id, sum(b.goal_delta + b.move_delta + b.cup_delta) as delta
+				select b.coach_id, sum(b.goal_delta + b.move_delta + b.cup_delta + b.scorer_delta) as delta
 				from g
 				join dugout_game_coach_season b on b.game_id = g.id and b.season_no = g.season_no
 				group by b.coach_id
@@ -260,8 +261,8 @@ export async function loadRanking(
 
 /**
  * Points by coach id from the tables: seed_points + the ledger's sum + the bonuses of every season
- * (goal, move and League Cup trophy), never below zero (the bonuses are cut to that, a sum in
- * another order may miss it by a float's rounding).
+ * (goal, move, League Cup trophy and top scorers), never below zero (the bonuses are cut to that,
+ * a sum in another order may miss it by a float's rounding).
  */
 async function loadPointSums(
 	tx: DbOrTx,
@@ -277,7 +278,7 @@ async function loadPointSums(
 				group by coach_id
 			) m on m.coach_id = h.id
 			left join (
-				select coach_id, sum(goal_delta + move_delta + cup_delta) as delta
+				select coach_id, sum(goal_delta + move_delta + cup_delta + scorer_delta) as delta
 				from dugout_game_coach_season
 				where game_id = ${gameId}
 				group by coach_id
@@ -291,11 +292,12 @@ async function loadPointSums(
  * The coach points of a step write, inside its transaction (after writeRoundFinish): start points
  * when the game has none, the deltas of every match of the write (pointsOfWrite) appended to the
  * ledger with the club each coach led (on conflict do nothing), at the write that ends the season
- * the goal evaluation and its bonuses (cut against the points after those matches), at the write
- * that leaves the cup final the winner's trophy bonus (awardCupBonus), then rerankCoaches (every
- * coach of the game, the unemployed too), once for the matches and the bonuses. Models come
- * from the row; a competition without one (older rows) is read from its version. Any error rolls
- * the whole step write back.
+ * the top-scorer bonus (awardScorerBonus) and then the goal evaluation and its bonuses (cut
+ * against the points after those matches and that bonus), at the write that leaves the cup
+ * final the winner's trophy bonus (awardCupBonus), then rerankCoaches (every coach of the game,
+ * the unemployed too), once for the matches and the bonuses. Models come from the row; a
+ * competition without one (older rows) is read from its version. Any error rolls the whole step
+ * write back.
  */
 export async function applyCoachPoints(
 	tx: DbOrTx,
@@ -342,18 +344,22 @@ export async function applyCoachPoints(
 					})),
 				)
 			: 0;
-	const evaluated =
-		finish.next.round === CALENDAR.SEASON_END_POSITION
-			? await evaluateSeasonGoals(
-					tx,
-					gameId,
-					seasonNo,
-					await loadPointSums(tx, gameId),
-				)
-			: 0;
+	// The write that ends the season: the top-scorer bonus first, so the goal evaluation's penalty
+	// cap (loadPointSums) already counts it.
+	const seasonEnd = finish.next.round === CALENDAR.SEASON_END_POSITION;
+	const scorers = seasonEnd ? await awardScorerBonus(tx, gameId, seasonNo) : 0;
+	const evaluated = seasonEnd
+		? await evaluateSeasonGoals(
+				tx,
+				gameId,
+				seasonNo,
+				await loadPointSums(tx, gameId),
+			)
+		: 0;
 	// A write that added nothing (all conflicts), awarded and evaluated nothing changes no points:
 	// keep the ranks and rank changes.
-	if (inserted === 0 && awarded === 0 && evaluated === 0) return;
+	if (inserted === 0 && awarded === 0 && scorers === 0 && evaluated === 0)
+		return;
 
 	await rerankCoaches(tx, gameId, seasonNo);
 }

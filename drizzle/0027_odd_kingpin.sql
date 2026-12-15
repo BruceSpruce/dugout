@@ -1,0 +1,1 @@
+ALTER TABLE "dugout_game_coach_season" ADD COLUMN "scorer_delta" double precision DEFAULT 0 NOT NULL;
