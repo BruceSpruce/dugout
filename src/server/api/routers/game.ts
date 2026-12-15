@@ -20,7 +20,7 @@ import { isFormation } from "~/server/engine-input/coaches";
 import { loadClubDashboard } from "~/server/game/club-dashboard";
 import { loadCoachDashboard } from "~/server/game/coach-dashboard";
 import { loadPlayerGoal, loadPlayerGoals } from "~/server/game/coach-goals";
-import { loadCoachWindow } from "~/server/game/coach-history";
+import { loadCoachWindows } from "~/server/game/coach-history";
 import {
 	COACH_AGE_MAX,
 	COACH_AGE_MIN,
@@ -213,13 +213,6 @@ export const gameRouter = createTRPCRouter({
 				...buildRoundScreen(loaded.input),
 				ranking: ranking ? rankingSummary(ranking) : null,
 				goal: await loadPlayerGoal(ctx.db, input.gameId, loaded.input.seasonNo),
-				// Latest coach window of the season until the next league step after it.
-				coachWindow: await loadCoachWindow(
-					ctx.db,
-					input.gameId,
-					loaded.input.seasonNo,
-					loaded.input.currentStep,
-				),
 			};
 		}),
 
@@ -229,6 +222,14 @@ export const gameRouter = createTRPCRouter({
 		.query(async ({ ctx, input }) => {
 			if (!(await loadCareer(ctx.db, input.gameId))) throw gameNotFound();
 			return { messages: await loadInbox(ctx.db, input.gameId) };
+		}),
+
+	/** Every coach window of the career, newest first. NOT_FOUND `gameNotFound` for an unknown game. */
+	coachWindows: publicProcedure
+		.input(z.object({ gameId }))
+		.query(async ({ ctx, input }) => {
+			if (!(await loadCareer(ctx.db, input.gameId))) throw gameNotFound();
+			return { windows: await loadCoachWindows(ctx.db, input.gameId) };
 		}),
 
 	inboxUnread: publicProcedure

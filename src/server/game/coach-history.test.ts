@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
 	clubCoaches,
 	coachSpells,
+	groupCoachWindows,
 	type MoveRow,
 	type SpellRow,
-	visibleCoachWindow,
 } from "./coach-history";
 
 const spell = (over: Partial<SpellRow>): SpellRow => ({
@@ -108,46 +108,49 @@ describe("coachSpells / clubCoaches", () => {
 	});
 });
 
-describe("visibleCoachWindow", () => {
-	const winter = [
-		move({ seq: 1 }),
-		move({
-			seq: 2,
-			kind: "hired",
-			coachId: 2,
-			coachName: "Bob",
-			reason: null,
-			source: "poached",
-			fromClubId: 11,
-			fromClubName: "Beta",
-		}),
-	];
+describe("groupCoachWindows", () => {
+	it("groups by season and window, newest first, winter before summer, moves in seq order", () => {
+		const rows = [
+			move({ seasonNo: 1, window: "summer", position: 1, seq: 1, coachId: 1 }),
+			move({ seasonNo: 2, window: "summer", position: 1, seq: 2, coachId: 6 }),
+			move({ seasonNo: 1, window: "winter", seq: 2, coachId: 3 }),
+			move({ seasonNo: 2, window: "summer", position: 1, seq: 1, coachId: 5 }),
+			move({ seasonNo: 1, window: "winter", seq: 1, coachId: 2 }),
+			move({ seasonNo: 2, window: "winter", seq: 1, coachId: 4 }),
+		];
+		const out = groupCoachWindows(rows);
+		expect(out.map((w) => `${w.seasonNo}${w.window}`)).toEqual([
+			"2winter",
+			"2summer",
+			"1winter",
+			"1summer",
+		]);
+		expect(out.map((w) => w.moves.map((m) => m.coachId))).toEqual([
+			[4],
+			[5, 6],
+			[2, 3],
+			[1],
+		]);
+	});
 
-	it("shows the latest window of the season in move order until a league step is played after it", () => {
-		const v = visibleCoachWindow([...winter].reverse(), 1, 25);
-		expect(v?.window).toBe("winter");
-		expect(v?.moves.map((m) => m.kind)).toEqual(["sacked", "hired"]);
-		expect(v?.moves[1]).toMatchObject({
+	it("keeps the move details", () => {
+		const out = groupCoachWindows([
+			move({
+				kind: "hired",
+				source: "poached",
+				reason: null,
+				fromClubId: 11,
+				fromClubName: "Beta",
+			}),
+		]);
+		expect(out[0]?.moves[0]).toMatchObject({
+			kind: "hired",
 			source: "poached",
 			fromClubName: "Beta",
 		});
-		expect(visibleCoachWindow(winter, 1, 26)).toBeNull();
 	});
 
-	it("prefers winter over summer in one season and ignores other seasons", () => {
-		const rows = [
-			...winter,
-			move({ window: "summer", position: 1, coachId: 9 }),
-			move({ seasonNo: 2, window: "summer", position: 1, coachId: 8 }),
-		];
-		expect(visibleCoachWindow(rows, 1, 25)?.window).toBe("winter");
-		const summer = visibleCoachWindow(rows, 2, 1);
-		expect(summer?.window).toBe("summer");
-		expect(summer?.moves.map((m) => m.coachId)).toEqual([8]);
-		expect(visibleCoachWindow(rows, 2, 2)).toBeNull();
-	});
-
-	it("is null without moves", () => {
-		expect(visibleCoachWindow([], 1, 1)).toBeNull();
+	it("is empty without moves", () => {
+		expect(groupCoachWindows([])).toEqual([]);
 	});
 });

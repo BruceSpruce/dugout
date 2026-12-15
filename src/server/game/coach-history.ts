@@ -1,5 +1,5 @@
 // Coach careers across clubs for the dashboards and the round screen (S-17): the spells of a
-// coach or of a club (game_coach_spell) and the latest coach window of the season
+// coach or of a club (game_coach_spell) and the coach windows of the career
 // (game_coach_move). Pure assembly functions on rows in memory and thin loaders at the end.
 
 import { sql } from "drizzle-orm";
@@ -119,38 +119,43 @@ export type CoachWindowView = {
 };
 
 /**
- * The window panel of the round screen: the latest window of `seasonNo` (winter after summer),
- * kept while no league step has been played after it, i.e. while the current position is not past
- * the position its moves hold from. Null without moves or once a step moved on.
+ * All windows of a career grouped by (season, window), newest first: season descending, winter
+ * before summer within a season; the moves of a window in `seq` order (pure).
  */
-export function visibleCoachWindow(
-	rows: MoveRow[],
-	seasonNo: number,
-	currentPosition: number,
-): CoachWindowView | null {
-	const own = rows.filter((r) => r.seasonNo === seasonNo);
-	if (own.length === 0) return null;
-	const window = own.some((r) => r.window === "winter") ? "winter" : "summer";
-	const moves = own
-		.filter((r) => r.window === window)
-		.sort((a, b) => a.seq - b.seq);
-	const first = moves[0];
-	if (!first || currentPosition > first.position) return null;
-	return {
-		seasonNo,
-		window,
-		moves: moves.map((m) => ({
-			kind: m.kind,
-			coachId: m.coachId,
-			coachName: m.coachName,
-			clubId: m.clubId,
-			clubName: m.clubName,
-			reason: m.reason,
-			source: m.source,
-			fromClubId: m.fromClubId,
-			fromClubName: m.fromClubName,
-		})),
-	};
+export function groupCoachWindows(rows: MoveRow[]): CoachWindowView[] {
+	const groups = new Map<string, MoveRow[]>();
+	for (const r of rows) {
+		const key = `${r.seasonNo}:${r.window}`;
+		const list = groups.get(key);
+		if (list) list.push(r);
+		else groups.set(key, [r]);
+	}
+	return [...groups.values()]
+		.map((list) => {
+			const sorted = [...list].sort((a, b) => a.seq - b.seq);
+			return {
+				seasonNo: sorted[0]?.seasonNo ?? 0,
+				window: sorted[0]?.window ?? "summer",
+				moves: sorted.map(
+					(m): CoachWindowMove => ({
+						kind: m.kind,
+						coachId: m.coachId,
+						coachName: m.coachName,
+						clubId: m.clubId,
+						clubName: m.clubName,
+						reason: m.reason,
+						source: m.source,
+						fromClubId: m.fromClubId,
+						fromClubName: m.fromClubName,
+					}),
+				),
+			};
+		})
+		.sort(
+			(a, b) =>
+				b.seasonNo - a.seasonNo ||
+				(a.window === b.window ? 0 : a.window === "winter" ? -1 : 1),
+		);
 }
 
 type SpellSql = {
@@ -211,11 +216,11 @@ export async function loadClubSpells(
 	return rows.map(spellOf);
 }
 
-/** The moves of the windows of one season with names (one query). */
+/** The moves of the windows of one season, or of every season when `seasonNo` is null, with names (one query). */
 export async function loadCoachMoves(
 	db: Db,
 	gameId: number,
-	seasonNo: number,
+	seasonNo: number | null,
 ): Promise<MoveRow[]> {
 	const rows = await db.execute<{
 		season_no: number;
@@ -239,7 +244,8 @@ export async function loadCoachMoves(
 			join dugout_game_coach h on h.id = m.coach_id
 			join dugout_club c on c.id = m.club_id
 			left join dugout_club fc on fc.id = m.from_club_id
-			where m.game_id = ${gameId} and m.season_no = ${seasonNo}`,
+			where m.game_id = ${gameId}
+				and (${seasonNo}::int is null or m.season_no = ${seasonNo})`,
 	);
 	return rows.map((r) => ({
 		seasonNo: r.season_no,
@@ -258,16 +264,10 @@ export async function loadCoachMoves(
 	}));
 }
 
-/** The coach window panel for the round screen (one query). */
-export async function loadCoachWindow(
+/** Every window of the career, newest first (one query). */
+export async function loadCoachWindows(
 	db: Db,
 	gameId: number,
-	seasonNo: number,
-	currentPosition: number,
-): Promise<CoachWindowView | null> {
-	return visibleCoachWindow(
-		await loadCoachMoves(db, gameId, seasonNo),
-		seasonNo,
-		currentPosition,
-	);
+): Promise<CoachWindowView[]> {
+	return groupCoachWindows(await loadCoachMoves(db, gameId, null));
 }

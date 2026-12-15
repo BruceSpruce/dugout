@@ -20,7 +20,6 @@ import { api, type RouterOutputs } from "~/trpc/react";
 import { isStaleMatchView } from "../mecz/_components/leave";
 import { BoardGoal } from "./board-goal";
 import { CoachRankingTable } from "./coach-ranking-table";
-import { CoachWindow } from "./coach-window";
 import { cupDrawSeenKey } from "./cup-draw";
 import { CupDrawLive } from "./cup-draw-live";
 import { CupFinalSummary, CupMatches } from "./cup-round";
@@ -66,6 +65,7 @@ export function RoundDashboard({
 	const t = useTranslations("round");
 	const tc = useTranslations("common");
 	const tcup = useTranslations("round.cup");
+	const tcw = useTranslations("coachWindow");
 	const tl = useTranslations("career.league");
 	const tshort = useTranslations("career.leagueShort");
 	const te = useTranslations();
@@ -347,6 +347,12 @@ export function RoundDashboard({
 							) : null}
 							<Link
 								className={buttonClass("secondary", "sm")}
+								href={`/game/${gameId}/okno`}
+							>
+								{tcw("menu")}
+							</Link>
+							<Link
+								className={buttonClass("secondary", "sm")}
 								href={`/game/${gameId}/ranking`}
 							>
 								{tc("ranking")}
@@ -370,8 +376,6 @@ export function RoundDashboard({
 				{ranking ? <RankingStrip gameId={gameId} ranking={ranking} /> : null}
 
 				{screen.goal ? <BoardGoal goal={screen.goal} /> : null}
-
-				<CoachWindow gameId={gameId} window={screen.coachWindow} />
 
 				{atSeasonEnd ? (
 					<>

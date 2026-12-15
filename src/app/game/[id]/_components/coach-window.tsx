@@ -1,10 +1,8 @@
-// The coach window panel of the round screen (S-17): the AI clubs' sackings and hires of the
-// latest window, kept until the next league step. No state: renders on the server; nothing
-// without moves. Names link to the dashboards only when `gameId` is set.
+// The moves tables of one coach window (S-17): the AI clubs' sackings and hires. No state:
+// renders on the server. Names link to the dashboards only when `gameId` is set.
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { Panel } from "~/components/ui/panel";
 import type {
 	CoachWindowMove,
 	CoachWindowView,
@@ -13,16 +11,15 @@ import type {
 const left = "px-1.5 py-1 text-left";
 const headLeft = `${left} font-semibold`;
 
-export function CoachWindow({
+export function CoachWindowTables({
 	window: view,
 	gameId,
 }: {
-	window: CoachWindowView | null;
+	window: CoachWindowView;
 	gameId?: number;
 }) {
 	const t = useTranslations("coachWindow");
 	const tr = useTranslations("ranking");
-	if (!view || view.moves.length === 0) return null;
 	const sacked = view.moves.filter((m) => m.kind === "sacked");
 	const hired = view.moves.filter((m) => m.kind === "hired");
 
@@ -59,10 +56,7 @@ export function CoachWindow({
 	};
 
 	return (
-		<Panel className="w-full max-w-3xl" padding="lg">
-			<h2 className="mb-2 text-xl font-bold">
-				{t(`title.${view.window}`, { season: view.seasonNo })}
-			</h2>
+		<>
 			<h3 className="text-muted-foreground font-semibold">{t("sacked")}</h3>
 			{sacked.length === 0 ? (
 				<p className="text-muted-foreground mb-2">{t("noneSacked")}</p>
@@ -115,6 +109,6 @@ export function CoachWindow({
 					</table>
 				</div>
 			)}
-		</Panel>
+		</>
 	);
 }

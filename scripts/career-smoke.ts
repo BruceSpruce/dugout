@@ -69,7 +69,7 @@ import * as schema from "../src/server/db/schema";
 import type { DbOrTx } from "../src/server/db/types";
 import { loadClubDashboard } from "../src/server/game/club-dashboard";
 import { loadCoachDashboard } from "../src/server/game/coach-dashboard";
-import { loadCoachWindow } from "../src/server/game/coach-history";
+import { loadCoachWindows } from "../src/server/game/coach-history";
 import { humanCoachProfile } from "../src/server/game/coach-profile";
 import { loadRanking } from "../src/server/game/coach-ranking";
 import {
@@ -2324,36 +2324,67 @@ async function checkCoachMarketDashboards(
 			(ranking?.rows.filter((r) => r.clubId === null).length ?? 0) === un?.n,
 		`${label}: ranking lists ${noClub.length} coaches with no club = ${un?.n ?? "?"} unemployed, the "no club" filter returns exactly them`,
 	);
-	// The round screen panel.
-	const [pos] = await db.execute<{ season_no: number; current_round: number }>(
-		sql`select season_no, current_round from dugout_game where id = ${gameId}`,
+	// The coach windows screen: every (season, window) with moves is listed once, newest first,
+	// moves in seq order, counts as in the move log.
+	const windows = await loadCoachWindows(db, gameId);
+	const logged = await db.execute<{
+		season_no: number;
+		window: string;
+		n: number;
+		sacked: number;
+		hired: number;
+		seqs: number[];
+	}>(
+		sql`select season_no, "window" as window, count(*)::int as n,
+				count(*) filter (where kind = 'sacked')::int as sacked,
+				count(*) filter (where kind = 'hired')::int as hired,
+				array_agg(seq order by seq) as seqs
+			from dugout_game_coach_move where game_id = ${gameId}
+			group by season_no, "window"`,
 	);
-	if (!pos) return;
-	const winterRows = await db.execute<{ n: number }>(
-		sql`select count(*)::int as n from dugout_game_coach_move
-			where game_id = ${gameId} and season_no = ${pos.season_no} and "window" = 'winter'`,
-	);
-	const win = await loadCoachWindow(
-		db,
-		gameId,
-		pos.season_no,
-		pos.current_round,
-	);
-	const winter = (winterRows[0]?.n ?? 0) > 0;
-	const [first] = await db.execute<{ position: number; n: number }>(
-		sql`select min(position) as position, count(*)::int as n from dugout_game_coach_move
-			where game_id = ${gameId} and season_no = ${pos.season_no}
-				and "window" = ${winter ? "winter" : "summer"}`,
-	);
-	const shouldShow =
-		first !== undefined && first.n > 0 && pos.current_round <= first.position;
+	const listed = new Map(windows.map((w) => [`${w.seasonNo}:${w.window}`, w]));
+	const everyListed = logged.every((l) => {
+		const w = listed.get(`${l.season_no}:${l.window}`);
+		return (
+			w !== undefined &&
+			w.moves.length === l.n &&
+			w.moves.filter((m) => m.kind === "sacked").length === l.sacked &&
+			w.moves.filter((m) => m.kind === "hired").length === l.hired
+		);
+	});
+	const orderOk = windows.every((w, i) => {
+		const prev = windows[i - 1];
+		return (
+			prev === undefined ||
+			prev.seasonNo > w.seasonNo ||
+			(prev.seasonNo === w.seasonNo &&
+				prev.window === "winter" &&
+				w.window === "summer")
+		);
+	});
 	check(
-		shouldShow
-			? win !== null &&
-					win.window === (winter ? "winter" : "summer") &&
-					win.moves.length === first?.n
-			: win === null,
-		`${label}: round screen coach window at position ${pos.current_round}: ${win ? `${win.window}, ${win.moves.length} moves` : "none"} (expected ${shouldShow ? `${winter ? "winter" : "summer"}, ${first?.n} moves` : "none"})`,
+		windows.length === logged.length &&
+			listed.size === windows.length &&
+			everyListed &&
+			orderOk,
+		`${label}: coach windows screen lists ${windows.length} windows = ${logged.length} with moves, counts as in the log, newest first`,
+	);
+	const seqOrdered = await Promise.all(
+		windows.map(async (w) => {
+			const rows = await db.execute<{ coach_id: number; kind: string }>(
+				sql`select coach_id, kind from dugout_game_coach_move
+					where game_id = ${gameId} and season_no = ${w.seasonNo} and "window" = ${w.window}
+					order by seq`,
+			);
+			return (
+				rows.map((r) => `${r.kind}${r.coach_id}`).join() ===
+				w.moves.map((m) => `${m.kind}${m.coachId}`).join()
+			);
+		}),
+	);
+	check(
+		seqOrdered.every(Boolean),
+		`${label}: moves of every listed window are in seq order`,
 	);
 }
 

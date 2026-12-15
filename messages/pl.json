@@ -947,6 +947,8 @@
 		}
 	},
 	"coachWindow": {
+		"menu": "Okno trenerów",
+		"empty": "Żadne okno trenerów nie miało jeszcze miejsca.",
 		"title": {
 			"winter": "Okno transferowe trenerów (zima, sezon {season})",
 			"summer": "Okno transferowe trenerów (lato, sezon {season})"

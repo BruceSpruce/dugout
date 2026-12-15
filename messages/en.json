@@ -947,6 +947,8 @@
 		}
 	},
 	"coachWindow": {
+		"menu": "Coach windows",
+		"empty": "No coach window has taken place yet.",
 		"title": {
 			"winter": "Coach window (winter, season {season})",
 			"summer": "Coach window (summer, season {season})"
