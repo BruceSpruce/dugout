@@ -979,6 +979,23 @@
 			"new": "Nowy trener"
 		}
 	},
+	"startSwap": {
+		"title": "Wymiany na starcie",
+		"intro": "Przed pierwszym meczem możesz wymienić do trzech piłkarzy z klubami ligi wyżej.",
+		"swapOf": "Wymiana {swapNo} z {total}",
+		"leaving": "Oddajesz",
+		"candidates": "Do wyboru",
+		"noCandidates": "Brak kandydatów do tej wymiany.",
+		"pick": "Wybierz",
+		"skip": "Pomiń tę wymianę",
+		"finish": "Zakończ wymiany",
+		"closed": "Wymiany są zamknięte.",
+		"toRound": "Do kolejki",
+		"age": "{age} lat",
+		"ageUnknown": "Wiek nieznany",
+		"overall": "OVR {overall}",
+		"button": "Wymiany ({left}/{total})"
+	},
 	"cup": {
 		"title": "Puchar Ligi",
 		"rounds": "Rundy",

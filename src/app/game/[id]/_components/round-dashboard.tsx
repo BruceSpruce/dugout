@@ -13,6 +13,7 @@ import { Button, buttonClass } from "~/components/ui/button";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { Panel } from "~/components/ui/panel";
 import { type TabItem, Tabs } from "~/components/ui/tabs";
+import { START_SWAPS } from "~/engine/start-swap";
 import { CALENDAR } from "~/engine/world-calendar";
 import { errorText } from "~/i18n/error-text";
 import { cupRoundKey, leagueKeyOf, leagueShortKeyOf } from "~/i18n/labels";
@@ -66,6 +67,7 @@ export function RoundDashboard({
 	const tc = useTranslations("common");
 	const tcup = useTranslations("round.cup");
 	const tcw = useTranslations("coachWindow");
+	const tsw = useTranslations("startSwap");
 	const tl = useTranslations("career.league");
 	const tshort = useTranslations("career.leagueShort");
 	const te = useTranslations();
@@ -343,6 +345,17 @@ export function RoundDashboard({
 									href={`/game/${gameId}/puchar`}
 								>
 									{tcup("title")}
+								</Link>
+							) : null}
+							{screen.startSwapsLeft > 0 ? (
+								<Link
+									className={buttonClass("secondary", "sm")}
+									href={`/game/${gameId}/wymiany`}
+								>
+									{tsw("button", {
+										left: screen.startSwapsLeft,
+										total: START_SWAPS,
+									})}
 								</Link>
 							) : null}
 							<Link

@@ -53,7 +53,8 @@ export function NewGame() {
 	const [tier, setTier] = useState(1);
 	const world = api.game.worldClubs.useQuery(undefined, { retry: false });
 	const create = api.game.create.useMutation({
-		onSuccess: ({ gameId }) => router.push(`/game/${gameId}`),
+		onSuccess: ({ gameId, startSwaps }) =>
+			router.push(startSwaps ? `/game/${gameId}/wymiany` : `/game/${gameId}`),
 	});
 	const busy = create.isPending || create.isSuccess;
 	const nationOptions = useMemo(() => {

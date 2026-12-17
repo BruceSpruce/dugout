@@ -979,6 +979,23 @@
 			"new": "New coach"
 		}
 	},
+	"startSwap": {
+		"title": "Start swaps",
+		"intro": "Before the first match you can swap up to three players with clubs of the league above.",
+		"swapOf": "Swap {swapNo} of {total}",
+		"leaving": "Leaving",
+		"candidates": "Candidates",
+		"noCandidates": "No candidates for this swap.",
+		"pick": "Pick",
+		"skip": "Skip this swap",
+		"finish": "Finish swaps",
+		"closed": "The swaps are closed.",
+		"toRound": "To the round",
+		"age": "Age {age}",
+		"ageUnknown": "Age unknown",
+		"overall": "OVR {overall}",
+		"button": "Swaps ({left}/{total})"
+	},
 	"cup": {
 		"title": "League Cup",
 		"rounds": "Rounds",

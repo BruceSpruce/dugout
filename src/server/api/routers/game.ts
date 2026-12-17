@@ -90,6 +90,7 @@ import {
 	loadStartSwap,
 	pickStartSwap,
 	skipStartSwap,
+	startSwapsLeft,
 } from "~/server/game/start-swap";
 import { nextYellowBan } from "~/server/game/sub-hints";
 import {
@@ -268,6 +269,7 @@ export const gameRouter = createTRPCRouter({
 				...buildRoundScreen(loaded.input),
 				ranking: ranking ? rankingSummary(ranking) : null,
 				goal: await loadPlayerGoal(ctx.db, input.gameId, loaded.input.seasonNo),
+				startSwapsLeft: await startSwapsLeft(ctx.db, input.gameId),
 			};
 		}),
 
