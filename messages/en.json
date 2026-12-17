@@ -983,8 +983,9 @@
 		}
 	},
 	"startSwap": {
-		"title": "Start swaps",
-		"intro": "Before the first match you can swap up to three players with clubs of the league above.",
+		"title": "Start swap",
+		"intro": "Before the first match you can swap one player with a club of the league above.",
+		"attributes": "Attributes",
 		"swapOf": "Swap {swapNo} of {total}",
 		"leaving": "Leaving",
 		"candidates": "Candidates",

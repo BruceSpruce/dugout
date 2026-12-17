@@ -983,8 +983,9 @@
 		}
 	},
 	"startSwap": {
-		"title": "Wymiany na starcie",
-		"intro": "Przed pierwszym meczem możesz wymienić do trzech piłkarzy z klubami ligi wyżej.",
+		"title": "Wymiana na starcie",
+		"intro": "Przed pierwszym meczem możesz wymienić jednego piłkarza z klubem ligi wyżej.",
+		"attributes": "Atrybuty",
 		"swapOf": "Wymiana {swapNo} z {total}",
 		"leaving": "Oddajesz",
 		"candidates": "Do wyboru",

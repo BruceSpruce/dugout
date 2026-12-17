@@ -10,6 +10,7 @@ import { Button, buttonClass } from "~/components/ui/button";
 import { Panel } from "~/components/ui/panel";
 import { errorText } from "~/i18n/error-text";
 import { api, type RouterOutputs } from "~/trpc/react";
+import { AttributeCompare } from "./attribute-compare";
 
 type StartSwapState = RouterOutputs["game"]["startSwap"];
 type SwapPlayer = Extract<StartSwapState, { open: true }>["leaving"];
@@ -114,6 +115,13 @@ export function SwapScreen({
 					</ul>
 				)}
 			</section>
+			<AttributeCompare
+				columns={[state.leaving, ...state.candidates].map((p) => ({
+					key: String(p.playerId),
+					name: p.name,
+					values: p.attributes,
+				}))}
+			/>
 			<div className="flex flex-wrap items-center gap-2">
 				<Button
 					disabled={busy}
@@ -122,13 +130,15 @@ export function SwapScreen({
 				>
 					{t("skip")}
 				</Button>
-				<Button
-					disabled={busy}
-					onClick={() => finish.mutate({ gameId })}
-					variant="secondary"
-				>
-					{t("finish")}
-				</Button>
+				{state.swapNo < state.total ? (
+					<Button
+						disabled={busy}
+						onClick={() => finish.mutate({ gameId })}
+						variant="secondary"
+					>
+						{t("finish")}
+					</Button>
+				) : null}
 			</div>
 			{error ? (
 				<p className="text-danger text-sm" role="alert">
