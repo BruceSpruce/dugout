@@ -22,6 +22,10 @@ export default async function LineupPage({
 	const { settled } = await api.match.settle({ gameId });
 	if (settled) redirect(`/game/${gameId}`);
 
+	// No club: the round screen explains it (offers or idle play).
+	const { employed } = await api.game.offers({ gameId });
+	if (!employed) redirect(`/game/${gameId}`);
+
 	let data: Awaited<ReturnType<typeof api.game.lineup>>;
 	try {
 		data = await api.game.lineup({ gameId });

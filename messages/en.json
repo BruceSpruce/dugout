@@ -525,6 +525,7 @@
 		}
 	},
 	"club": {
+		"noCoach": "No coach",
 		"coach": "Coach:",
 		"tiles": {
 			"strength": "Strength",
@@ -959,6 +960,23 @@
 			"rating": "Rating",
 			"overall": "Overall"
 		}
+	},
+	"offers": {
+		"title": "Job offers ({window})",
+		"titleNoWindow": "Job offers",
+		"intro": "You cannot play on until you decide. Accept one offer to take the job.",
+		"introEmployed": "You cannot play on until you decide. Accept one offer to change clubs, or decline them all and stay at your club.",
+		"vacancy": "Vacant post",
+		"replace": "Replaces {coach}",
+		"tier": "Tier {tier}",
+		"accept": "Accept",
+		"declineAll": "Decline all",
+		"unemployedTitle": "No club",
+		"unemployedBody": "You are without a club. New job offers come in the next coach window; until then the season plays on without you.",
+		"nextRound": "Next round",
+		"skipToWindow": "Skip to the window",
+		"skipped": "{steps, plural, =0 {Nothing to skip: the season is over.} one {Skipped # round.} other {Skipped # rounds.}}",
+		"noClub": "No club"
 	},
 	"coachWindow": {
 		"menu": "Coach windows",

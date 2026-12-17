@@ -60,7 +60,7 @@ export function SavedGames({ games }: { games: SavedGame[] }) {
 						>
 							{t("home.gameItem", {
 								coach: g.coachName,
-								club: g.clubName ?? "",
+								club: g.clubName ?? t("offers.noClub"),
 								league: leagueName(g),
 								season: g.seasonNo,
 								stage: stageName(g),

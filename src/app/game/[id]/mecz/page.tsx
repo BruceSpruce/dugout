@@ -19,6 +19,9 @@ export default async function MatchPage({
 	// The AI finished an abandoned match: the round screen shows the notice.
 	const { settled } = await api.match.settle({ gameId });
 	if (settled) redirect(`/game/${gameId}`);
+	// No club: the round screen explains it (offers or idle play).
+	const { employed } = await api.game.offers({ gameId });
+	if (!employed) redirect(`/game/${gameId}`);
 	const tc = await getTranslations("common");
 
 	return (

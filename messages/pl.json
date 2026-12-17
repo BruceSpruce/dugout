@@ -525,6 +525,7 @@
 		}
 	},
 	"club": {
+		"noCoach": "Brak trenera",
 		"coach": "Trener:",
 		"tiles": {
 			"strength": "Siła",
@@ -959,6 +960,23 @@
 			"rating": "Ocena",
 			"overall": "Overall"
 		}
+	},
+	"offers": {
+		"title": "Oferty pracy ({window})",
+		"titleNoWindow": "Oferty pracy",
+		"intro": "Nie zagrasz dalej, dopóki nie zdecydujesz. Przyjmij jedną ofertę, aby objąć klub.",
+		"introEmployed": "Nie zagrasz dalej, dopóki nie zdecydujesz. Przyjmij ofertę, aby zmienić klub, albo odrzuć wszystkie i zostań w swoim klubie.",
+		"vacancy": "Wolna posada",
+		"replace": "Zastępuje: {coach}",
+		"tier": "Poziom {tier}",
+		"accept": "Przyjmij",
+		"declineAll": "Odrzuć wszystkie",
+		"unemployedTitle": "Bez klubu",
+		"unemployedBody": "Jesteś bez klubu. Nowe oferty pracy przyjdą w następnym oknie trenerskim; do tego czasu sezon toczy się bez ciebie.",
+		"nextRound": "Następna kolejka",
+		"skipToWindow": "Przewiń do okna",
+		"skipped": "{steps, plural, =0 {Nie ma co przewijać: sezon się skończył.} one {Przewinięto # kolejkę.} few {Przewinięto # kolejki.} many {Przewinięto # kolejek.} other {Przewinięto # kolejki.}}",
+		"noClub": "Bez klubu"
 	},
 	"coachWindow": {
 		"menu": "Okno trenerów",

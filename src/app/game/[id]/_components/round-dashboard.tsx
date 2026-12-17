@@ -20,6 +20,7 @@ import { cupRoundKey, leagueKeyOf, leagueShortKeyOf } from "~/i18n/labels";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { isStaleMatchView } from "../mecz/_components/leave";
 import { BoardGoal } from "./board-goal";
+import { CoachOffers } from "./coach-offers";
 import { CoachRankingTable } from "./coach-ranking-table";
 import { cupDrawSeenKey } from "./cup-draw";
 import { CupDrawLive } from "./cup-draw-live";
@@ -32,6 +33,7 @@ import { RankingStrip } from "./ranking-strip";
 import { RoundResults } from "./round-results";
 import { PlayStageButton, StartSeasonButton } from "./season-actions";
 import { SeasonOverview } from "./season-overview";
+import { UnemployedPanel } from "./unemployed-panel";
 
 type RoundScreenData = RouterOutputs["game"]["roundScreen"];
 type SeasonData = RouterOutputs["game"]["season"];
@@ -68,6 +70,7 @@ export function RoundDashboard({
 	const tcup = useTranslations("round.cup");
 	const tcw = useTranslations("coachWindow");
 	const tsw = useTranslations("startSwap");
+	const to = useTranslations("offers");
 	const tl = useTranslations("career.league");
 	const tshort = useTranslations("career.leagueShort");
 	const te = useTranslations();
@@ -331,7 +334,9 @@ export function RoundDashboard({
 						{t("backToGames")}
 					</BackLink>
 					<div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-						<h1 className="text-2xl font-extrabold">{screen.clubName}</h1>
+						<h1 className="text-2xl font-extrabold">
+							{screen.clubName ?? to("noClub")}
+						</h1>
 						<div className="flex gap-2">
 							{screen.seasonNo > 1 || atSeasonEnd ? (
 								<Link
@@ -394,7 +399,9 @@ export function RoundDashboard({
 
 				{screen.goal ? <BoardGoal goal={screen.goal} /> : null}
 
-				{atSeasonEnd ? (
+				{screen.employment.pendingOffers > 0 ? (
+					<CoachOffers gameId={gameId} />
+				) : atSeasonEnd ? (
 					<>
 						{aiNotice}
 						<div className="flex flex-wrap items-start gap-3">
@@ -433,6 +440,12 @@ export function RoundDashboard({
 							/>
 						) : null}
 					</>
+				) : !screen.employment.employed ? (
+					<UnemployedPanel
+						gameId={gameId}
+						seasonNo={screen.seasonNo}
+						step={screen.step}
+					/>
 				) : (
 					<Panel>
 						{aiNotice ? <div className="mb-2">{aiNotice}</div> : null}

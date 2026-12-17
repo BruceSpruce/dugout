@@ -169,7 +169,7 @@ export default async function ClubDashboardPage({
 						</>
 					) : (
 						// A vacancy (held by the user's job offer): no coach.
-						<span>—</span>
+						<span>{t("noCoach")}</span>
 					)}
 				</p>
 				{table ? (
