@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { PlayerAttributes } from "~/engine/attributes";
+import { ATTRIBUTE_IDS, type PlayerAttributes } from "~/engine/attributes";
 import { buildSwapState, replaceLineupId } from "./start-swap";
 
 describe("replaceLineupId", () => {
@@ -28,6 +28,10 @@ describe("buildSwapState", () => {
 			clubId,
 			position: "Defender",
 			overall,
+			values: {
+				...Object.fromEntries(ATTRIBUTE_IDS.map((id, i) => [id, i + 1])),
+				class: 50,
+			},
 		}) as PlayerAttributes;
 	const players = new Map([
 		[1, mk(1, 10, 55.5)],
@@ -49,12 +53,16 @@ describe("buildSwapState", () => {
 		expect(s.open).toBe(true);
 		if (!s.open) return;
 		expect(s.swapNo).toBe(2);
-		expect(s.total).toBe(3);
+		expect(s.total).toBe(1);
 		expect(s.leaving.clubName).toBe("Mine");
 		expect(s.leaving.age).toBeNull();
 		expect(s.candidates.map((c) => c.clubName)).toEqual(["Up A", "#21"]);
 		expect(s.candidates[0]?.age).toBeGreaterThan(20);
 		expect(s.candidates[0]?.overall).toBe(60);
+		const attrs = s.leaving.attributes;
+		expect(Object.keys(attrs).sort()).toEqual([...ATTRIBUTE_IDS].sort());
+		expect("class" in attrs).toBe(false);
+		expect(attrs[ATTRIBUTE_IDS[0]]).toBe(1);
 	});
 
 	it("is open with no candidates when the draw has none", () => {

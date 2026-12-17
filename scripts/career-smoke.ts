@@ -53,6 +53,7 @@ import {
 	CAREER_RULES,
 	type CareerLeagueId,
 } from "../src/engine/season-transition";
+import { START_SWAPS } from "../src/engine/start-swap";
 import {
 	CALENDAR,
 	CUP_ROUNDS,
@@ -120,6 +121,7 @@ import {
 	loadStartSwap,
 	pickStartSwap,
 	skipStartSwap,
+	startSwapsLeft,
 } from "../src/server/game/start-swap";
 import { finalTables, transitionSeed } from "../src/server/game/transition";
 
@@ -3202,8 +3204,9 @@ async function checkPlayerDashboards(
 
 /**
  * Exercises the start swaps of a random-club career through the server code: refresh keeps the
- * draw, an out-of-order pick is refused, swap 1 picks candidate 1 (clubs exchanged, squad sizes and
- * lineup kept), swap 2 is skipped, finish closes the rest.
+ * draw, creation made START_SWAPS rows, the shown players carry 18 attributes, an out-of-order
+ * pick is refused, swap 1 picks candidate 1 (clubs exchanged, squad sizes and lineup kept) and
+ * closes the window; pending rows 2-3 of an old career (inserted here) do not reopen it.
  */
 async function checkStartSwaps(
 	db: Db,
@@ -3218,6 +3221,28 @@ async function checkStartSwaps(
 		`start swap 1 open and deterministic on refresh`,
 	);
 	if (!first.open) return;
+	const rowCount = await db
+		.select({ swapNo: schema.gameStartSwap.swapNo })
+		.from(schema.gameStartSwap)
+		.where(eq(schema.gameStartSwap.gameId, gameId));
+	check(
+		rowCount.length === START_SWAPS,
+		`start swap rows created: ${rowCount.length} (expected ${START_SWAPS})`,
+	);
+	check(
+		[first.leaving, ...first.candidates].every(
+			(p) =>
+				Object.keys(p.attributes).length === ATTRIBUTE_IDS.length &&
+				ATTRIBUTE_IDS.every((id) => typeof p.attributes[id] === "number") &&
+				!("class" in p.attributes),
+		),
+		`start swap players carry ${ATTRIBUTE_IDS.length} attributes, no class`,
+	);
+	// An old career: pending rows 2-3 beyond START_SWAPS.
+	await db
+		.insert(schema.gameStartSwap)
+		.values([2, 3].map((swapNo) => ({ gameId, swapNo })))
+		.onConflictDoNothing();
 	let refused = false;
 	try {
 		await skipStartSwap(db, gameId, 2);
@@ -3270,9 +3295,11 @@ async function checkStartSwaps(
 	} else {
 		await skipStartSwap(db, gameId, first.swapNo);
 	}
-	const second = await loadStartSwap(db, gameId);
-	check(second.open && second.swapNo === 2, "start swap 2 is next");
-	if (second.open) await skipStartSwap(db, gameId, second.swapNo);
+	const closed = await loadStartSwap(db, gameId);
+	check(
+		!closed.open && (await startSwapsLeft(db, gameId)) === 0,
+		"start swap window closed after swap 1 (legacy rows 2-3 stay unused)",
+	);
 	await finishStartSwaps(db, gameId);
 	const done = await loadStartSwap(db, gameId);
 	check(!done.open, "start swaps closed after finish");

@@ -6,8 +6,8 @@ import type { Position } from "./attributes";
 import { deriveSeed } from "./live-match";
 import { createRng, hashString } from "./rng";
 
-/** Swaps a random career start offers. */
-export const START_SWAPS = 3;
+/** Swaps a random career start offers (older careers may hold up to 3 pending rows; only the first START_SWAPS count). */
+export const START_SWAPS = 1;
 
 /** Minutes of the source season a candidate needs (10 full matches): no fringe players. */
 export const SWAP_MIN_MINUTES = 900;

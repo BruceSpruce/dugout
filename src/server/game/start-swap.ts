@@ -1,12 +1,17 @@
-// Pre-season swaps of a career started at a random club: the state of the current swap, a pick, a
-// skip. The draw is the pure one of ~/engine/start-swap.ts, recomputed from the stored state on
+// Pre-season swap of a career started at a random club (START_SWAPS = 1; pending rows beyond it, of
+// older careers, are ignored): the state of the current swap, a pick, a skip. The draw is the pure
+// one of ~/engine/start-swap.ts, recomputed from the stored state on
 // every call (deterministic per game and swap number), so a refresh never rerolls and the server
 // accepts only a candidate of the current draw. The swap itself exchanges `club_id` of two rows of
 // dugout_game_player_attributes (the game's only per-career club of a player).
 
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 
-import type { PlayerAttributes } from "~/engine/attributes";
+import {
+	ATTRIBUTE_IDS,
+	type AttributeId,
+	type PlayerAttributes,
+} from "~/engine/attributes";
 import { ageAt } from "~/engine/player-development";
 import {
 	bottomHalf,
@@ -41,6 +46,8 @@ export type SwapPlayer = {
 	clubId: number;
 	clubName: string;
 	overall: number;
+	/** The 18 visible attributes (never the hidden class). */
+	attributes: Record<AttributeId, number>;
 };
 
 export type StartSwapState =
@@ -77,6 +84,8 @@ export function buildSwapState(input: {
 	const view = (playerId: number): SwapPlayer => {
 		const p = input.players.get(playerId);
 		if (!p) throw new Error(`start swap: player ${playerId} not loaded`);
+		const attributes = {} as Record<AttributeId, number>;
+		for (const id of ATTRIBUTE_IDS) attributes[id] = p.values[id];
 		return {
 			playerId,
 			name: p.name,
@@ -85,6 +94,7 @@ export function buildSwapState(input: {
 			clubId: p.clubId,
 			clubName: input.clubNames.get(p.clubId) ?? `#${p.clubId}`,
 			overall: p.overall,
+			attributes,
 		};
 	};
 	return {
@@ -95,6 +105,14 @@ export function buildSwapState(input: {
 		candidates: input.draw.candidateIds.map(view),
 	};
 }
+
+/** Pending swaps that count: rows of older careers beyond START_SWAPS stay unused. */
+const pendingSwap = (gameId: number) =>
+	and(
+		eq(gameStartSwap.gameId, gameId),
+		isNull(gameStartSwap.decidedAt),
+		lte(gameStartSwap.swapNo, START_SWAPS),
+	);
 
 type Current = {
 	state: StartSwapState;
@@ -125,9 +143,7 @@ async function currentSwap(
 	const pendingQuery = tx
 		.select({ swapNo: gameStartSwap.swapNo })
 		.from(gameStartSwap)
-		.where(
-			and(eq(gameStartSwap.gameId, gameId), isNull(gameStartSwap.decidedAt)),
-		)
+		.where(pendingSwap(gameId))
 		.orderBy(asc(gameStartSwap.swapNo));
 	const pending = await (lock ? pendingQuery.for("update") : pendingQuery);
 	const first = pending[0];
@@ -268,9 +284,7 @@ export async function startSwapsLeft(
 	const rows = await db
 		.select({ swapNo: gameStartSwap.swapNo })
 		.from(gameStartSwap)
-		.where(
-			and(eq(gameStartSwap.gameId, gameId), isNull(gameStartSwap.decidedAt)),
-		);
+		.where(pendingSwap(gameId));
 	return rows.length;
 }
 
@@ -349,7 +363,7 @@ export async function skipStartSwap(
 	});
 }
 
-/** Skips every pending swap. */
+/** Skips every pending swap that counts (swap_no <= START_SWAPS). */
 export async function finishStartSwaps(
 	db: DbOrTx,
 	gameId: number,
@@ -357,7 +371,5 @@ export async function finishStartSwaps(
 	await db
 		.update(gameStartSwap)
 		.set({ skipped: true, decidedAt: sql`now()` })
-		.where(
-			and(eq(gameStartSwap.gameId, gameId), isNull(gameStartSwap.decidedAt)),
-		);
+		.where(pendingSwap(gameId));
 }

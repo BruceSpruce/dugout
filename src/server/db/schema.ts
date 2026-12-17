@@ -528,8 +528,9 @@ export const gameCoachMove = createTable(
 	],
 );
 
-// Pre-season swaps of a career started at a random club (src/engine/start-swap.ts): 3 rows created
-// pending (`decided_at` null) at career creation; a pick sets the leaving and incoming player and
+// Pre-season swaps of a career started at a random club (src/engine/start-swap.ts): START_SWAPS rows created
+// pending (`decided_at` null) at career creation (older careers may hold up to 3, the check allows
+// 1-3; rows beyond START_SWAPS are ignored); a pick sets the leaving and incoming player and
 // the club on the other side, a skip sets `skipped`. The draw itself is deterministic from the game id.
 export const gameStartSwap = createTable(
 	"game_start_swap",
