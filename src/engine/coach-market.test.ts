@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
 	COACH_MARKET,
 	hiringChain,
+	humanOffers,
 	longestLossRun,
 	type MarketSeat,
 	median,
@@ -29,7 +30,7 @@ const constant =
 		value;
 
 describe("sackings", () => {
-	it("never sacks the human or a tier-5 coach, even with every criterion met", () => {
+	it("never sacks a tier-5 coach, and skips the human without humanRng", () => {
 		const bad = {
 			lossRunSinceLastWindow: 20,
 			cupUpsetSinceLastWindow: true,
@@ -45,6 +46,61 @@ describe("sackings", () => {
 			rng: constant(0),
 		});
 		expect(out).toEqual([{ coachId: 1003, reason: "losses" }]);
+	});
+
+	it("sacks the human by the same criteria with humanRng, tier 5 never", () => {
+		const bad = { lossRunSinceLastWindow: 20 };
+		const seats = [
+			seat({ clubId: 1, isHuman: true, ...bad }),
+			seat({ clubId: 2, tier: 5, isHuman: true, ...bad }),
+		];
+		// The AI rng never fires, the human's does: the human stream decides.
+		expect(
+			sackings({
+				window: "winter",
+				seats,
+				rng: constant(0.99),
+				humanRng: constant(0),
+			}),
+		).toEqual([{ coachId: 1001, reason: "losses" }]);
+		expect(
+			sackings({
+				window: "winter",
+				seats,
+				rng: constant(0),
+				humanRng: constant(0.99),
+			}),
+		).toEqual([]);
+	});
+
+	it("AI draws are identical with and without a human seat", () => {
+		const ai = Array.from({ length: 40 }, (_, i) =>
+			seat({
+				clubId: i * 2 + 2,
+				tier: 1 + (i % 4),
+				lossRunSinceLastWindow: i % 7,
+				cupUpsetSinceLastWindow: i % 5 === 0,
+				relegated: i % 9 === 0,
+			}),
+		);
+		const human = seat({
+			clubId: 5,
+			isHuman: true,
+			coachId: 9999,
+			lossRunSinceLastWindow: 9,
+		});
+		const without = sackings({
+			window: "summer",
+			seats: ai,
+			rng: createRng(7),
+		});
+		const withHuman = sackings({
+			window: "summer",
+			seats: [...ai, human],
+			rng: createRng(7),
+			humanRng: createRng(8),
+		}).filter((s) => s.coachId !== 9999);
+		expect(withHuman).toEqual(without);
 	});
 
 	it("sacks a club relegated into the pool by its previous tier", () => {
@@ -265,6 +321,126 @@ describe("hiringChain", () => {
 		});
 		check(hires, vacant);
 		expect(hires.some((h) => typeof h.from === "object")).toBe(true);
+	});
+});
+
+describe("humanOffers", () => {
+	const tierMedians = { 1: 1000, 2: 600, 3: 400, 4: 200, 5: 100 };
+	const base = {
+		humanTier: 2,
+		points: 500,
+		tierMedians,
+		replaceable: [],
+	};
+	const v = (clubId: number, tier: number) => ({ clubId, tier });
+
+	it("employed: exactly poachMinShare x median qualifies, below does not", () => {
+		const at = COACH_MARKET.poachMinShare * tierMedians[1];
+		const offer = (points: number) =>
+			humanOffers({
+				...base,
+				status: "employed",
+				points,
+				vacancies: [v(1, 1)],
+			});
+		expect(offer(at)).toHaveLength(1);
+		expect(offer(at - 1)).toEqual([]);
+	});
+
+	it("employed: no lower tier, none without a median or a vacancy, max 3 in order", () => {
+		const offers = humanOffers({
+			...base,
+			status: "employed",
+			points: 5000,
+			vacancies: [
+				v(9, 2),
+				v(8, 3),
+				v(7, 1),
+				v(3, 2),
+				v(2, 1),
+				v(1, 2),
+				v(6, 9),
+			],
+		});
+		expect(offers.map((o) => [o.tier, o.clubId])).toEqual([
+			[1, 2],
+			[1, 7],
+			[2, 1],
+		]);
+		expect(offers.every((o) => o.kind === "vacancy")).toBe(true);
+		expect(humanOffers({ ...base, status: "employed", vacancies: [] })).toEqual(
+			[],
+		);
+		expect(
+			humanOffers({
+				...base,
+				status: "employed",
+				points: 5000,
+				tierMedians: { 1: 1000 },
+				vacancies: [v(1, 2)],
+			}),
+		).toEqual([]);
+	});
+
+	it("unemployed: target tier from points, vacancies of that tier and lower", () => {
+		const offers = humanOffers({
+			...base,
+			status: "unemployed",
+			humanTier: null,
+			points: 300,
+			vacancies: [v(1, 1), v(2, 2), v(4, 3), v(3, 3), v(5, 4), v(6, 4)],
+		});
+		// 300 >= 0.5 x 600 (tier 2) but < 0.5 x 1000: target tier 2.
+		expect(offers.map((o) => [o.tier, o.clubId])).toEqual([
+			[2, 2],
+			[3, 3],
+			[3, 4],
+		]);
+	});
+
+	it("unemployed: below every median falls back to tier 5", () => {
+		const offers = humanOffers({
+			...base,
+			status: "unemployed",
+			humanTier: null,
+			points: 1,
+			vacancies: [v(1, 4), v(2, 5)],
+		});
+		expect(offers.map((o) => [o.tier, o.clubId])).toEqual([[5, 2]]);
+	});
+
+	it("unemployed: replace offer only without a vacancy, lowest points, next tier down", () => {
+		const replaceable = [
+			{ coachId: 31, clubId: 11, tier: 2, points: 400 },
+			{ coachId: 30, clubId: 12, tier: 2, points: 400 },
+			{ coachId: 32, clubId: 13, tier: 2, points: 700 },
+			{ coachId: 41, clubId: 14, tier: 3, points: 10 },
+		];
+		const input = {
+			...base,
+			status: "unemployed" as const,
+			humanTier: null,
+			points: 300,
+			replaceable,
+		};
+		expect(humanOffers({ ...input, vacancies: [] })).toEqual([
+			{ clubId: 12, tier: 2, kind: "replace", replacedCoachId: 30 },
+		]);
+		// A qualifying vacancy suppresses the replace offer.
+		expect(
+			humanOffers({ ...input, vacancies: [v(20, 4)] }).map((o) => o.kind),
+		).toEqual(["vacancy"]);
+		// Nobody replaceable in the target tier (moved coaches are not passed): next lower tier.
+		expect(
+			humanOffers({
+				...input,
+				vacancies: [],
+				replaceable: replaceable.filter((r) => r.tier !== 2),
+			}),
+		).toEqual([{ clubId: 14, tier: 3, kind: "replace", replacedCoachId: 41 }]);
+		expect(humanOffers({ ...input, vacancies: [], replaceable: [] })).toEqual(
+			[],
+		);
 	});
 });
 

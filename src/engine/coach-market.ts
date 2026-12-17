@@ -3,7 +3,9 @@
 // window the AI clubs of tiers 1-4 sack coaches by the PRD criteria (a run of losses, relegation,
 // a cup exit against a lower-tier club, bad luck), then every vacancy is filled from the
 // unemployed coaches, by poaching a good coach of a lower-tier club (which opens a vacancy filled
-// in the same window) or with a new coach. The human coach is never sacked or poached.
+// in the same window) or with a new coach. The human coach is sacked by the same criteria when the
+// caller passes a separate rng for him (humanRng; AI draws stay as they are), is never poached, and
+// gets his own offers from `humanOffers`.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
 import { seedPoints } from "./coach-points";
@@ -73,13 +75,15 @@ export type Sacking = { coachId: number; reason: SackReason };
  * The coaches sacked in a window. Seats are taken by club id; every AI seat of tiers 1-4 takes
  * exactly three rng() calls (loss run, relegation or cup, random), so a seat's draw does not depend
  * on the others' criteria. The first reason that fires wins: losses, relegation (summer), cup
- * upset, random. Humans and tier 5 are never sacked and take no draws (eligibility by the higher
- * of `tier` and `previousTier`).
+ * upset, random. Tier 5 is never sacked and takes no draws (eligibility by the higher of `tier`
+ * and `previousTier`). A human seat is evaluated the same way with three draws from `humanRng`
+ * (never from `rng`, so the AI draws do not change); without `humanRng` the human is skipped.
  */
 export function sackings(input: {
 	window: CoachWindow;
 	seats: MarketSeat[];
 	rng: Rng;
+	humanRng?: Rng;
 }): Sacking[] {
 	const out: Sacking[] = [];
 	const seats = [...input.seats].sort(
@@ -87,8 +91,10 @@ export function sackings(input: {
 	);
 	for (const s of seats) {
 		const tier = Math.min(s.tier, s.previousTier ?? s.tier);
-		if (s.isHuman || tier < 1 || tier > SACKING_MAX_TIER) continue;
-		const [losses, event, random] = [input.rng(), input.rng(), input.rng()];
+		if (tier < 1 || tier > SACKING_MAX_TIER) continue;
+		const draw = s.isHuman ? input.humanRng : input.rng;
+		if (!draw) continue;
+		const [losses, event, random] = [draw(), draw(), draw()];
 		let reason: SackReason | null = null;
 		if (
 			s.lossRunSinceLastWindow >= COACH_MARKET.lossRun &&
@@ -226,6 +232,102 @@ export function hiringChain(input: {
 		}
 	}
 	return hires;
+}
+
+export type HumanOffer = {
+	clubId: number;
+	tier: number;
+	kind: "vacancy" | "replace";
+	/** The AI coach displaced by a `replace` offer. */
+	replacedCoachId: number | null;
+};
+
+/** Most offers the human gets in one window. */
+export const MAX_HUMAN_OFFERS = 3;
+
+/**
+ * The offers of the human coach in a window.
+ * - employed (not sacked in this window): vacancies of tier <= `humanTier` when his points are >=
+ *   poachMinShare x the median of the vacancy's tier (no median = no offer); best tier first, then
+ *   club id, at most 3.
+ * - unemployed: target tier = the highest tier (lowest number) whose median he reaches by
+ *   poachMinShare (tiers without a median are skipped; none = 5). Vacancies of tier >= target, best
+ *   tier first, at most 3. Without one: a single `replace` offer, the club of the `replaceable` AI
+ *   coach with the lowest points (tie: lower coach id) of the target tier, else of the next lower
+ *   tier up to 5; none = no offers.
+ */
+export function humanOffers(input: {
+	status: "employed" | "unemployed";
+	humanTier: number | null;
+	points: number;
+	vacancies: Vacancy[];
+	tierMedians: Record<number, number>;
+	replaceable: {
+		coachId: number;
+		clubId: number;
+		tier: number;
+		points: number;
+	}[];
+}): HumanOffer[] {
+	const byOrder = (a: Vacancy, b: Vacancy) =>
+		a.tier - b.tier || a.clubId - b.clubId;
+	const qualifies = (tier: number) => {
+		const med = input.tierMedians[tier];
+		return (
+			med !== undefined && input.points >= COACH_MARKET.poachMinShare * med
+		);
+	};
+	const asOffer = (v: Vacancy): HumanOffer => ({
+		clubId: v.clubId,
+		tier: v.tier,
+		kind: "vacancy",
+		replacedCoachId: null,
+	});
+	if (input.status === "employed") {
+		const humanTier = input.humanTier;
+		if (humanTier === null) return [];
+		return input.vacancies
+			.filter((v) => v.tier <= humanTier && qualifies(v.tier))
+			.sort(byOrder)
+			.slice(0, MAX_HUMAN_OFFERS)
+			.map(asOffer);
+	}
+	let target = 5;
+	for (let tier = 1; tier <= 5; tier++) {
+		if (qualifies(tier)) {
+			target = tier;
+			break;
+		}
+	}
+	const open = input.vacancies
+		.filter((v) => v.tier >= target)
+		.sort(byOrder)
+		.slice(0, MAX_HUMAN_OFFERS);
+	if (open.length > 0) return open.map(asOffer);
+	for (let tier = target; tier <= 5; tier++) {
+		let best: (typeof input.replaceable)[number] | null = null;
+		for (const r of input.replaceable) {
+			if (r.tier !== tier) continue;
+			if (
+				!best ||
+				r.points < best.points ||
+				(r.points === best.points && r.coachId < best.coachId)
+			) {
+				best = r;
+			}
+		}
+		if (best) {
+			return [
+				{
+					clubId: best.clubId,
+					tier,
+					kind: "replace",
+					replacedCoachId: best.coachId,
+				},
+			];
+		}
+	}
+	return [];
 }
 
 /** Median of `xs` (0 for none). */
