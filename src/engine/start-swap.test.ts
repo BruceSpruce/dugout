@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Position } from "./attributes";
-import { bottomHalf, drawStartSwap, startSwapSeed } from "./start-swap";
+import {
+	bottomHalf,
+	drawStartSwap,
+	SWAP_MIN_MINUTES,
+	startSwapSeed,
+} from "./start-swap";
 
 const POSITIONS: Position[] = [
 	"Goalkeeper",
@@ -16,6 +21,7 @@ const pool = Array.from({ length: 60 }, (_, i) => ({
 	playerId: 100 + i,
 	clubId: 1 + (i % 12),
 	position: POSITIONS[i % 4] as Position,
+	minutes: 900 + i * 10,
 }));
 const posOf = new Map([...squad, ...pool].map((p) => [p.playerId, p.position]));
 
@@ -47,6 +53,21 @@ describe("drawStartSwap", () => {
 				expect(excludedIds.has(id)).toBe(false);
 		}
 	});
+	it("never draws a candidate below SWAP_MIN_MINUTES", () => {
+		const fringe = pool.map((p, i) => ({
+			...p,
+			minutes: i % 2 === 0 ? SWAP_MIN_MINUTES - 1 : p.minutes,
+		}));
+		for (let seed = 0; seed < 50; seed++) {
+			const d = drawStartSwap({
+				seed,
+				squad,
+				pool: fringe,
+				excludedIds: new Set(),
+			});
+			for (const id of d?.candidateIds ?? []) expect((id - 100) % 2).toBe(1);
+		}
+	});
 	it("never draws a staying player as the leaving one", () => {
 		const stayingIds = new Set(squad.slice(0, 19).map((p) => p.playerId));
 		for (let seed = 0; seed < 20; seed++) {
@@ -62,7 +83,12 @@ describe("drawStartSwap", () => {
 	});
 	it("returns fewer than 3 candidates for a small pool", () => {
 		const small = [
-			{ playerId: 500, clubId: 1, position: "Defender" as Position },
+			{
+				playerId: 500,
+				clubId: 1,
+				position: "Defender" as Position,
+				minutes: 900,
+			},
 		];
 		const d = drawStartSwap({
 			seed: 1,

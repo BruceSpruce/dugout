@@ -9,6 +9,9 @@ import { createRng, hashString } from "./rng";
 /** Swaps a random career start offers. */
 export const START_SWAPS = 3;
 
+/** Minutes of the source season a candidate needs (10 full matches): no fringe players. */
+export const SWAP_MIN_MINUTES = 900;
+
 /** Candidates offered per swap. */
 export const SWAP_CANDIDATES = 3;
 
@@ -30,13 +33,19 @@ export function bottomHalf(
 export type StartSwapDraw = { leavingId: number; candidateIds: number[] };
 
 /**
- * Draws the leaving player and up to 3 same-position candidates; independent of input order.
+ * Draws the leaving player and up to 3 same-position candidates with at least SWAP_MIN_MINUTES;
+ * independent of input order.
  * `candidateIds` is empty when the pool has no player of his position; null only for an empty squad.
  */
 export function drawStartSwapOpen(input: {
 	seed: number;
 	squad: { playerId: number; position: Position }[];
-	pool: { playerId: number; clubId: number; position: Position }[];
+	pool: {
+		playerId: number;
+		clubId: number;
+		position: Position;
+		minutes: number;
+	}[];
 	excludedIds: Set<number>;
 	/** Players who came in earlier swaps: they never leave. */
 	stayingIds?: Set<number>;
@@ -51,7 +60,9 @@ export function drawStartSwapOpen(input: {
 	const pool = input.pool
 		.filter(
 			(p) =>
-				p.position === leaving.position && !input.excludedIds.has(p.playerId),
+				p.position === leaving.position &&
+				p.minutes >= SWAP_MIN_MINUTES &&
+				!input.excludedIds.has(p.playerId),
 		)
 		.sort((a, b) => a.playerId - b.playerId);
 	const candidateIds: number[] = [];
