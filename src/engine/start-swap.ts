@@ -29,8 +29,11 @@ export function bottomHalf(
 
 export type StartSwapDraw = { leavingId: number; candidateIds: number[] };
 
-/** Draws the leaving player and up to 3 same-position candidates; independent of input order. */
-export function drawStartSwap(input: {
+/**
+ * Draws the leaving player and up to 3 same-position candidates; independent of input order.
+ * `candidateIds` is empty when the pool has no player of his position; null only for an empty squad.
+ */
+export function drawStartSwapOpen(input: {
 	seed: number;
 	squad: { playerId: number; position: Position }[];
 	pool: { playerId: number; clubId: number; position: Position }[];
@@ -47,11 +50,18 @@ export function drawStartSwap(input: {
 				p.position === leaving.position && !input.excludedIds.has(p.playerId),
 		)
 		.sort((a, b) => a.playerId - b.playerId);
-	if (pool.length === 0) return null;
 	const candidateIds: number[] = [];
 	while (candidateIds.length < SWAP_CANDIDATES && pool.length > 0) {
 		const [picked] = pool.splice(Math.floor(rng() * pool.length), 1);
 		if (picked) candidateIds.push(picked.playerId);
 	}
 	return { leavingId: leaving.playerId, candidateIds };
+}
+
+/** As drawStartSwapOpen, but null also when no candidate exists. */
+export function drawStartSwap(
+	input: Parameters<typeof drawStartSwapOpen>[0],
+): StartSwapDraw | null {
+	const draw = drawStartSwapOpen(input);
+	return draw && draw.candidateIds.length > 0 ? draw : null;
 }

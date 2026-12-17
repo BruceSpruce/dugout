@@ -114,6 +114,12 @@ import {
 } from "../src/server/game/round-tx";
 import { startSeason } from "../src/server/game/season-start";
 import { seasonTransition } from "../src/server/game/season-summary";
+import {
+	finishStartSwaps,
+	loadStartSwap,
+	pickStartSwap,
+	skipStartSwap,
+} from "../src/server/game/start-swap";
 import { finalTables, transitionSeed } from "../src/server/game/transition";
 
 const USAGE =
@@ -3149,6 +3155,84 @@ async function checkPlayerDashboards(
 	return maxMs;
 }
 
+/**
+ * Exercises the start swaps of a random-club career through the server code: refresh keeps the
+ * draw, an out-of-order pick is refused, swap 1 picks candidate 1 (clubs exchanged, squad sizes and
+ * lineup kept), swap 2 is skipped, finish closes the rest.
+ */
+async function checkStartSwaps(
+	db: Db,
+	check: Check,
+	gameId: number,
+	userClubId: number,
+): Promise<void> {
+	const first = await loadStartSwap(db, gameId);
+	const again = await loadStartSwap(db, gameId);
+	check(
+		first.open && JSON.stringify(first) === JSON.stringify(again),
+		`start swap 1 open and deterministic on refresh`,
+	);
+	if (!first.open) return;
+	let refused = false;
+	try {
+		await skipStartSwap(db, gameId, 2);
+	} catch (e) {
+		refused = isAppError(e, "startSwapInvalid");
+	}
+	check(refused, "start swap 2 refused before swap 1 is decided");
+	const sizes = async (clubIds: number[]) => {
+		const squads = await loadGameSquads(db, gameId, clubIds);
+		return clubIds.map((c) => squads.get(c)?.length ?? 0);
+	};
+	const candidate = first.candidates[0];
+	if (candidate) {
+		const before = await sizes([userClubId, candidate.clubId]);
+		// A lineup holding the leaving player, to see it replaced.
+		const [lineup] = await db
+			.select()
+			.from(schema.gameLineup)
+			.where(eq(schema.gameLineup.gameId, gameId));
+		await pickStartSwap(db, gameId, first.swapNo, candidate.playerId);
+		const after = await sizes([userClubId, candidate.clubId]);
+		check(
+			before.join() === after.join(),
+			`start swap pick: squad sizes unchanged (${before.join("/")} -> ${after.join("/")})`,
+		);
+		const rows = await db
+			.select({
+				playerId: schema.gamePlayerAttributes.playerId,
+				clubId: schema.gamePlayerAttributes.clubId,
+			})
+			.from(schema.gamePlayerAttributes)
+			.where(eq(schema.gamePlayerAttributes.gameId, gameId));
+		const clubOf = new Map(rows.map((r) => [r.playerId, r.clubId]));
+		check(
+			clubOf.get(first.leaving.playerId) === candidate.clubId &&
+				clubOf.get(candidate.playerId) === userClubId,
+			"start swap pick: the two players changed clubs",
+		);
+		if (lineup) {
+			const [now] = await db
+				.select()
+				.from(schema.gameLineup)
+				.where(eq(schema.gameLineup.gameId, gameId));
+			check(
+				now !== undefined &&
+					![...now.starters, ...now.bench].includes(first.leaving.playerId),
+				"start swap pick: lineup holds no leaving player",
+			);
+		}
+	} else {
+		await skipStartSwap(db, gameId, first.swapNo);
+	}
+	const second = await loadStartSwap(db, gameId);
+	check(second.open && second.swapNo === 2, "start swap 2 is next");
+	if (second.open) await skipStartSwap(db, gameId, second.swapNo);
+	await finishStartSwaps(db, gameId);
+	const done = await loadStartSwap(db, gameId);
+	check(!done.open, "start swaps closed after finish");
+}
+
 async function main(): Promise<number> {
 	const url = process.env.DATABASE_URL;
 	if (!url) {
@@ -3229,6 +3313,8 @@ async function main(): Promise<number> {
 			`createCareer: ${creation.ms.toFixed(0)} ms, ${creation.q} queries`,
 		);
 		await checkGoals(db, check, id, 1);
+		const swapsOpened = created.startSwaps;
+		if (swapsOpened) await checkStartSwaps(db, check, id, created.clubId);
 		const position = async () => {
 			const c = await loadCareer(db, id);
 			if (!c) throw new Error("career not loaded");
@@ -3544,6 +3630,10 @@ async function main(): Promise<number> {
 		};
 
 		let at = await playSteps(1, steps);
+		if (swapsOpened && at.step > 1) {
+			const after = await loadStartSwap(db, id);
+			check(!after.open, "start swaps closed after step 1");
+		}
 		const winterPosition = CALENDAR.positionOfLeagueStep(
 			WINTER_WINDOW_AFTER_LEAGUE_STEP,
 		);
@@ -3661,6 +3751,22 @@ async function main(): Promise<number> {
 		// Attributes stored at the creation = recomputed now from the season stats.
 		const stored = [...(await loadGameSquads(db, id)).values()].flat();
 		const recomputed = await computeWorldAttributes(db, id);
+		// Start swaps changed the clubs of the picked players: apply them to the recomputed world.
+		const picks = await db
+			.select()
+			.from(schema.gameStartSwap)
+			.where(eq(schema.gameStartSwap.gameId, id));
+		for (const pick of picks) {
+			if (pick.incomingPlayerId === null || pick.leavingPlayerId === null)
+				continue;
+			const out = recomputed.find((p) => p.playerId === pick.leavingPlayerId);
+			const inc = recomputed.find((p) => p.playerId === pick.incomingPlayerId);
+			if (out && inc) {
+				const outClub = out.clubId;
+				out.clubId = inc.clubId;
+				inc.clubId = outClub;
+			}
+		}
 		const developmentDeltas = await loadDevelopmentDeltas(db, id);
 		const cmp = compareWorldAttributes(stored, recomputed, developmentDeltas);
 		check(

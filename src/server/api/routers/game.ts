@@ -8,6 +8,7 @@ import {
 } from "~/engine/attributes";
 import { bestElevenFor, teamRatings } from "~/engine/tactics";
 import { isKnownNationality } from "~/i18n/nationality";
+import type { Db } from "~/import/api-football/load";
 import {
 	appTRPCError,
 	createTRPCRouter,
@@ -84,6 +85,12 @@ import {
 	seasonTransition,
 } from "~/server/game/season-summary";
 import { buildStandings } from "~/server/game/standings";
+import {
+	finishStartSwaps,
+	loadStartSwap,
+	pickStartSwap,
+	skipStartSwap,
+} from "~/server/game/start-swap";
 import { nextYellowBan } from "~/server/game/sub-hints";
 import {
 	isTrainingFocus,
@@ -110,6 +117,27 @@ function visibleValues(
 	return Object.fromEntries(
 		ATTRIBUTE_IDS.map((id) => [id, values[id]]),
 	) as Record<AttributeId, number>;
+}
+
+/** NOT_FOUND `gameNotFound` for an unknown game. */
+async function requireGame(db: Db, gameId: number): Promise<void> {
+	const rows = await db
+		.select({ id: game.id })
+		.from(game)
+		.where(eq(game.id, gameId));
+	if (rows.length === 0) throw gameNotFound();
+}
+
+/** Runs a swap decision; an AppError `startSwapInvalid` becomes BAD_REQUEST. */
+async function startSwapAction(run: () => Promise<void>): Promise<void> {
+	try {
+		await run();
+	} catch (e) {
+		if (e instanceof AppError && e.code === "startSwapInvalid") {
+			throw appTRPCError("BAD_REQUEST", e.toData());
+		}
+		throw e;
+	}
 }
 
 export const gameRouter = createTRPCRouter({
@@ -151,10 +179,55 @@ export const gameRouter = createTRPCRouter({
 							: "INTERNAL_SERVER_ERROR";
 				throw appTRPCError(status, created.error);
 			}
-			return { gameId: created.gameId };
+			return { gameId: created.gameId, startSwaps: created.startSwaps };
 		}),
 
 	list: publicProcedure.query(({ ctx }) => loadCareerList(ctx.db)),
+
+	/** The start swap to decide next (`open: false` when none); NOT_FOUND `gameNotFound`. */
+	startSwap: publicProcedure
+		.input(z.object({ gameId }))
+		.query(async ({ ctx, input }) => {
+			await requireGame(ctx.db, input.gameId);
+			return loadStartSwap(ctx.db, input.gameId);
+		}),
+
+	/** Picks a candidate of the current swap; BAD_REQUEST `startSwapInvalid`. */
+	startSwapPick: publicProcedure
+		.input(
+			z.object({
+				gameId,
+				swapNo: z.number().int().min(1).max(3),
+				playerId: id,
+			}),
+		)
+		.mutation(async ({ ctx, input }) => {
+			await requireGame(ctx.db, input.gameId);
+			await startSwapAction(() =>
+				pickStartSwap(ctx.db, input.gameId, input.swapNo, input.playerId),
+			);
+			return { gameId: input.gameId };
+		}),
+
+	/** Skips the current swap; BAD_REQUEST `startSwapInvalid`. */
+	startSwapSkip: publicProcedure
+		.input(z.object({ gameId, swapNo: z.number().int().min(1).max(3) }))
+		.mutation(async ({ ctx, input }) => {
+			await requireGame(ctx.db, input.gameId);
+			await startSwapAction(() =>
+				skipStartSwap(ctx.db, input.gameId, input.swapNo),
+			);
+			return { gameId: input.gameId };
+		}),
+
+	/** Skips every pending swap. */
+	startSwapFinish: publicProcedure
+		.input(z.object({ gameId }))
+		.mutation(async ({ ctx, input }) => {
+			await requireGame(ctx.db, input.gameId);
+			await finishStartSwaps(ctx.db, input.gameId);
+			return { gameId: input.gameId };
+		}),
 
 	/** Deletes a saved game; its results, goals, lineup, player states and live match cascade. */
 	delete: publicProcedure

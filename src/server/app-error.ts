@@ -52,6 +52,8 @@ export const APP_ERROR_CODES = [
 	"unavailableSuspension",
 	// training
 	"badTrainingFocus",
+	// start swaps
+	"startSwapInvalid",
 	// data import
 	"dataKeyMissing",
 	"dataKeySaveFailed",

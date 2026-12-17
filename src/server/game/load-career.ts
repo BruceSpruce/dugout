@@ -5,6 +5,7 @@
 import { inArray, sql } from "drizzle-orm";
 
 import type { PlayerAttributes } from "~/engine/attributes";
+import { START_SWAPS } from "~/engine/start-swap";
 import type { Db } from "~/import/api-football/load";
 import { AppError, type AppErrorData, appError } from "~/server/app-error";
 import {
@@ -13,6 +14,7 @@ import {
 	gameCoach,
 	gameCoachSpell,
 	gameCompetition,
+	gameStartSwap,
 } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
 import { assignSeasonGoals, squadMinutes } from "./coach-goals";
@@ -316,7 +318,7 @@ export async function createCareer(
 		rng: () => number;
 	},
 ): Promise<
-	| { ok: true; gameId: number; clubId: number }
+	| { ok: true; gameId: number; clubId: number; startSwaps: boolean }
 	| { ok: false; error: AppErrorData }
 > {
 	const loaded = await loadWorldClubs(db);
@@ -344,6 +346,10 @@ export async function createCareer(
 		clubId,
 		input.coach,
 	);
+	// Swaps only for a career at a random club below the top tier.
+	const startSwaps =
+		input.clubId === undefined &&
+		world.some((c) => c.tier > 1 && c.clubs.some((k) => k.clubId === clubId));
 	let gameId: number | null;
 	try {
 		gameId = await db.transaction(async (tx) => {
@@ -396,6 +402,14 @@ export async function createCareer(
 				minutes: squadMinutes(squads),
 				squads,
 			});
+			if (startSwaps) {
+				await tx.insert(gameStartSwap).values(
+					Array.from({ length: START_SWAPS }, (_, i) => ({
+						gameId: created.id,
+						swapNo: i + 1,
+					})),
+				);
+			}
 			return created.id;
 		});
 	} catch (e) {
@@ -406,5 +420,5 @@ export async function createCareer(
 	}
 	if (gameId === null)
 		return { ok: false, error: appError("gameCreateFailed") };
-	return { ok: true, gameId, clubId };
+	return { ok: true, gameId, clubId, startSwaps };
 }

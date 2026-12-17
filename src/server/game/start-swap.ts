@@ -1,0 +1,352 @@
+// Pre-season swaps of a career started at a random club: the state of the current swap, a pick, a
+// skip. The draw is the pure one of ~/engine/start-swap.ts, recomputed from the stored state on
+// every call (deterministic per game and swap number), so a refresh never rerolls and the server
+// accepts only a candidate of the current draw. The swap itself exchanges `club_id` of two rows of
+// dugout_game_player_attributes (the game's only per-career club of a player).
+
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+
+import type { PlayerAttributes } from "~/engine/attributes";
+import { ageAt } from "~/engine/player-development";
+import {
+	bottomHalf,
+	drawStartSwapOpen,
+	START_SWAPS,
+	type StartSwapDraw,
+	startSwapSeed,
+} from "~/engine/start-swap";
+import type { Db } from "~/import/api-football/load";
+import { seasonYearOf } from "~/import/world/england";
+import { AppError } from "~/server/app-error";
+import {
+	club,
+	game,
+	gameCoach,
+	gameLineup,
+	gameLiveMatch,
+	gamePlayerAttributes,
+	gameStartSwap,
+	player,
+} from "~/server/db/schema";
+import type { DbOrTx } from "~/server/db/types";
+import { loadGameSquads } from "./player-attributes";
+import { POOL_TIER, startPlaces } from "./world";
+
+export type SwapPlayer = {
+	playerId: number;
+	name: string;
+	position: PlayerAttributes["position"];
+	/** Age in season 1; null without a birth date. */
+	age: number | null;
+	clubId: number;
+	clubName: string;
+	overall: number;
+};
+
+export type StartSwapState =
+	| { open: false }
+	| {
+			open: true;
+			swapNo: number;
+			total: number;
+			leaving: SwapPlayer;
+			candidates: SwapPlayer[];
+	  };
+
+/** A saved lineup with `leavingId` replaced by `incomingId` in the same slot (starters and bench). */
+export function replaceLineupId<
+	T extends { starters: number[]; bench: number[] },
+>(lineup: T, leavingId: number, incomingId: number): T {
+	const swap = (ids: number[]) =>
+		ids.map((x) => (x === leavingId ? incomingId : x));
+	return {
+		...lineup,
+		starters: swap(lineup.starters),
+		bench: swap(lineup.bench),
+	};
+}
+
+/** The view of a draw: players, clubs and birth dates looked up; a missing player or club is a bug. */
+export function buildSwapState(input: {
+	swapNo: number;
+	draw: StartSwapDraw;
+	players: Map<number, PlayerAttributes>;
+	clubNames: Map<number, string>;
+	birthDates: Map<number, string | null>;
+}): StartSwapState {
+	const view = (playerId: number): SwapPlayer => {
+		const p = input.players.get(playerId);
+		if (!p) throw new Error(`start swap: player ${playerId} not loaded`);
+		return {
+			playerId,
+			name: p.name,
+			position: p.position,
+			age: ageAt(input.birthDates.get(playerId) ?? null, seasonYearOf(1)),
+			clubId: p.clubId,
+			clubName: input.clubNames.get(p.clubId) ?? `#${p.clubId}`,
+			overall: p.overall,
+		};
+	};
+	return {
+		open: true,
+		swapNo: input.swapNo,
+		total: START_SWAPS,
+		leaving: view(input.draw.leavingId),
+		candidates: input.draw.candidateIds.map(view),
+	};
+}
+
+type Current = {
+	state: StartSwapState;
+	/** Lowest pending swap number; null = nothing to decide or the window is closed. */
+	swapNo: number | null;
+	leavingId: number | null;
+	candidateIds: number[];
+	userClubId: number | null;
+};
+
+const CLOSED: Current = {
+	state: { open: false },
+	swapNo: null,
+	leavingId: null,
+	candidateIds: [],
+	userClubId: null,
+};
+
+/**
+ * The current swap of a game. With `lock` (inside a transaction) the pending rows are locked
+ * `for update`, so concurrent decisions serialise.
+ */
+async function currentSwap(
+	tx: DbOrTx,
+	gameId: number,
+	lock: boolean,
+): Promise<Current> {
+	const pendingQuery = tx
+		.select({ swapNo: gameStartSwap.swapNo })
+		.from(gameStartSwap)
+		.where(
+			and(eq(gameStartSwap.gameId, gameId), isNull(gameStartSwap.decidedAt)),
+		)
+		.orderBy(asc(gameStartSwap.swapNo));
+	const pending = await (lock ? pendingQuery.for("update") : pendingQuery);
+	const first = pending[0];
+	if (!first) return CLOSED;
+	const [g] = await tx
+		.select({ seasonNo: game.seasonNo, currentRound: game.currentRound })
+		.from(game)
+		.where(eq(game.id, gameId));
+	if (g?.seasonNo !== 1 || g.currentRound !== 1) return CLOSED;
+	const live = await tx
+		.select({ gameId: gameLiveMatch.gameId })
+		.from(gameLiveMatch)
+		.where(eq(gameLiveMatch.gameId, gameId));
+	if (live.length > 0) return CLOSED;
+	const [human] = await tx
+		.select({ clubId: gameCoach.clubId })
+		.from(gameCoach)
+		.where(and(eq(gameCoach.gameId, gameId), eq(gameCoach.isHuman, true)));
+	const userClubId = human?.clubId ?? null;
+	if (userClubId === null) return CLOSED;
+
+	// Real places of season 1 (as the coach start points); the league one tier above the user's.
+	const fixtures = await tx.execute<{
+		competition_season_id: number;
+		tier: number;
+		home_club_id: number;
+		away_club_id: number;
+		home_goals: number | null;
+		away_goals: number | null;
+	}>(
+		sql`select gc.competition_season_id, gc.tier, f.home_club_id, f.away_club_id,
+				f.home_goals, f.away_goals
+			from dugout_game_competition gc
+			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+			where gc.game_id = ${gameId} and gc.season_no = 1 and gc.stage = 'league'
+				and gc.tier < ${POOL_TIER}`,
+	);
+	const fixtureClubs = [
+		...new Set(fixtures.flatMap((f) => [f.home_club_id, f.away_club_id])),
+	];
+	const names = await tx
+		.select({ id: club.id, name: club.name })
+		.from(club)
+		.where(inArray(club.id, fixtureClubs.length > 0 ? fixtureClubs : [0]));
+	const places = startPlaces(
+		names.map((n) => ({ clubId: n.id, clubName: n.name, sourceKey: null })),
+		fixtures.map((f) => ({
+			competitionSeasonId: f.competition_season_id,
+			tier: f.tier,
+			homeClubId: f.home_club_id,
+			awayClubId: f.away_club_id,
+			homeGoals: f.home_goals,
+			awayGoals: f.away_goals,
+		})),
+	);
+	const userTier = places.get(userClubId)?.tier;
+	if (userTier === undefined || userTier <= 1) return CLOSED;
+	const poolClubs = bottomHalf(
+		[...places]
+			.filter(([, p]) => p.tier === userTier - 1)
+			.map(([clubId, p]) => ({ clubId, position: p.position })),
+	);
+
+	const squads = await loadGameSquads(tx, gameId, [userClubId, ...poolClubs]);
+	const squad = squads.get(userClubId) ?? [];
+	const pool = poolClubs.flatMap((id) => squads.get(id) ?? []);
+	const left = await tx
+		.select({ id: gameStartSwap.leavingPlayerId })
+		.from(gameStartSwap)
+		.where(
+			and(
+				eq(gameStartSwap.gameId, gameId),
+				sql`${gameStartSwap.incomingPlayerId} is not null`,
+			),
+		);
+	const excludedIds = new Set(
+		left.flatMap((r) => (r.id === null ? [] : [r.id])),
+	);
+	const draw = drawStartSwapOpen({
+		seed: startSwapSeed(gameId, first.swapNo),
+		squad,
+		pool,
+		excludedIds,
+	});
+	if (!draw) return CLOSED;
+
+	const players = new Map([...squad, ...pool].map((p) => [p.playerId, p]));
+	const wanted = [draw.leavingId, ...draw.candidateIds];
+	const births = await tx
+		.select({ id: player.id, birthDate: player.birthDate })
+		.from(player)
+		.where(inArray(player.id, wanted));
+	const state = buildSwapState({
+		swapNo: first.swapNo,
+		draw,
+		players,
+		clubNames: new Map(names.map((n) => [n.id, n.name])),
+		birthDates: new Map(births.map((b) => [b.id, b.birthDate])),
+	});
+	return {
+		state,
+		swapNo: first.swapNo,
+		leavingId: draw.leavingId,
+		candidateIds: draw.candidateIds,
+		userClubId,
+	};
+}
+
+/** The swap to decide next, or `{ open: false }` (no pending swap, season/round moved, match exists). */
+export async function loadStartSwap(
+	db: DbOrTx,
+	gameId: number,
+): Promise<StartSwapState> {
+	return (await currentSwap(db, gameId, false)).state;
+}
+
+const invalid = (reason: string) =>
+	new AppError("startSwapInvalid", { reason });
+
+/** Number of swaps still pending (0 once decided or the window closed). */
+export async function startSwapsLeft(
+	db: DbOrTx,
+	gameId: number,
+): Promise<number> {
+	const current = await currentSwap(db, gameId, false);
+	if (!current.state.open) return 0;
+	const rows = await db
+		.select({ swapNo: gameStartSwap.swapNo })
+		.from(gameStartSwap)
+		.where(
+			and(eq(gameStartSwap.gameId, gameId), isNull(gameStartSwap.decidedAt)),
+		);
+	return rows.length;
+}
+
+/** Picks `playerId` of the current draw: the two players change clubs, the lineup follows. */
+export async function pickStartSwap(
+	db: Db,
+	gameId: number,
+	swapNo: number,
+	playerId: number,
+): Promise<void> {
+	await db.transaction(async (tx) => {
+		const cur = await currentSwap(tx, gameId, true);
+		if (cur.swapNo === null || cur.leavingId === null) {
+			throw invalid("closed");
+		}
+		if (cur.swapNo !== swapNo) throw invalid("order");
+		if (!cur.candidateIds.includes(playerId)) throw invalid("candidate");
+		const incoming = cur.state.open
+			? cur.state.candidates.find((c) => c.playerId === playerId)
+			: undefined;
+		if (!incoming || cur.userClubId === null) throw invalid("candidate");
+		const leavingId = cur.leavingId;
+		await tx
+			.update(gamePlayerAttributes)
+			.set({
+				clubId: sql`case when ${gamePlayerAttributes.playerId} = ${leavingId}::int
+					then ${incoming.clubId}::int else ${cur.userClubId}::int end`,
+			})
+			.where(
+				and(
+					eq(gamePlayerAttributes.gameId, gameId),
+					inArray(gamePlayerAttributes.playerId, [leavingId, playerId]),
+				),
+			);
+		const [lineup] = await tx
+			.select()
+			.from(gameLineup)
+			.where(eq(gameLineup.gameId, gameId));
+		if (lineup) {
+			const next = replaceLineupId(lineup, leavingId, playerId);
+			await tx
+				.update(gameLineup)
+				.set({ starters: next.starters, bench: next.bench })
+				.where(eq(gameLineup.gameId, gameId));
+		}
+		await tx
+			.update(gameStartSwap)
+			.set({
+				leavingPlayerId: leavingId,
+				incomingPlayerId: playerId,
+				otherClubId: incoming.clubId,
+				decidedAt: sql`now()`,
+			})
+			.where(
+				and(eq(gameStartSwap.gameId, gameId), eq(gameStartSwap.swapNo, swapNo)),
+			);
+	});
+}
+
+/** Skips swap `swapNo` (must be the lowest pending one, window open). */
+export async function skipStartSwap(
+	db: Db,
+	gameId: number,
+	swapNo: number,
+): Promise<void> {
+	await db.transaction(async (tx) => {
+		const cur = await currentSwap(tx, gameId, true);
+		if (cur.swapNo === null) throw invalid("closed");
+		if (cur.swapNo !== swapNo) throw invalid("order");
+		await tx
+			.update(gameStartSwap)
+			.set({ skipped: true, decidedAt: sql`now()` })
+			.where(
+				and(eq(gameStartSwap.gameId, gameId), eq(gameStartSwap.swapNo, swapNo)),
+			);
+	});
+}
+
+/** Skips every pending swap. */
+export async function finishStartSwaps(
+	db: DbOrTx,
+	gameId: number,
+): Promise<void> {
+	await db
+		.update(gameStartSwap)
+		.set({ skipped: true, decidedAt: sql`now()` })
+		.where(
+			and(eq(gameStartSwap.gameId, gameId), isNull(gameStartSwap.decidedAt)),
+		);
+}

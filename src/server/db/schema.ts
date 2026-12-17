@@ -694,7 +694,8 @@ export const gamePlayerState = createTable(
 
 // The 18 attributes and hidden class of every player of a career's world, written when the career is
 // created (src/server/game/player-attributes.ts); the game reads squads from here. 1-99.9, one
-// decimal. club_id = the player's one club of the world, the same in every season of the game.
+// decimal. club_id = the player's one club of the world, the same in every season of the game; only
+// the start swaps (dugout_game_start_swap) may change it, before step 1 of season 1.
 export const gamePlayerAttributes = createTable(
 	"game_player_attributes",
 	{
