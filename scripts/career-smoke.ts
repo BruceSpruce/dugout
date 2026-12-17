@@ -3201,7 +3201,7 @@ async function main(): Promise<number> {
 				clubId,
 				coach: humanCoachProfile(
 					{ firstName: "Smoke", nationality: "England", age: 40 },
-					"Smoke",
+					rng,
 					seasonYearOf(1),
 				),
 				rng,

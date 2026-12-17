@@ -152,11 +152,7 @@ export const gameRouter = createTRPCRouter({
 		.mutation(async ({ ctx, input }) => {
 			const created = await createCareer(ctx.db, {
 				clubId: input.clubId,
-				coach: humanCoachProfile(
-					input,
-					defaultCoachName(ctx.headers),
-					seasonYearOf(1),
-				),
+				coach: humanCoachProfile(input, Math.random, seasonYearOf(1)),
 				rng: Math.random,
 			});
 			if (!created.ok) {
