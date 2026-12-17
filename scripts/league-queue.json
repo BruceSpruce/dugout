@@ -306,12 +306,6 @@
 	{ "league": 271, "season": 2024, "name": "NB I (Hungary)", "load": false },
 	{ "league": 283, "season": 2024, "name": "Liga I (Romania)", "load": false },
 	{
-		"league": 235,
-		"season": 2024,
-		"name": "Premier League (Russia)",
-		"load": false
-	},
-	{
 		"league": 332,
 		"season": 2024,
 		"name": "Super Liga (Slovakia)",
@@ -389,12 +383,6 @@
 		"league": 327,
 		"season": 2024,
 		"name": "Erovnuli Liga (Georgia)",
-		"load": false
-	},
-	{
-		"league": 116,
-		"season": 2024,
-		"name": "Premier League (Belarus)",
 		"load": false
 	},
 	{
@@ -553,12 +541,6 @@
 	{ "league": 272, "season": 2024, "name": "NB II (Hungary)", "load": false },
 	{ "league": 284, "season": 2024, "name": "Liga II (Romania)", "load": false },
 	{
-		"league": 236,
-		"season": 2024,
-		"name": "First League (Russia)",
-		"load": false
-	},
-	{
 		"league": 506,
 		"season": 2024,
 		"name": "2. liga (Slovakia)",
@@ -631,12 +613,6 @@
 		"league": 326,
 		"season": 2024,
 		"name": "Erovnuli Liga 2 (Georgia)",
-		"load": false
-	},
-	{
-		"league": 117,
-		"season": 2024,
-		"name": "1. Division (Belarus)",
 		"load": false
 	},
 	{
@@ -936,18 +912,6 @@
 		"load": false
 	},
 	{
-		"league": 1025,
-		"season": 2024,
-		"name": "Second League A - Gold (Russia)",
-		"load": false
-	},
-	{
-		"league": 1026,
-		"season": 2024,
-		"name": "Second League A - Silver (Russia)",
-		"load": false
-	},
-	{
 		"league": 644,
 		"season": 2024,
 		"name": "3. liga - West (Slovakia)",
@@ -991,12 +955,6 @@
 		"load": false
 	},
 	{ "league": 1104, "season": 2024, "name": "Liga 3 (Georgia)", "load": false },
-	{
-		"league": 118,
-		"season": 2024,
-		"name": "2. Division (Belarus)",
-		"load": false
-	},
 	{
 		"league": 512,
 		"season": 2024,
@@ -1307,30 +1265,6 @@
 		"league": 597,
 		"season": 2024,
 		"name": "Division 2 - Södra Götaland (Sweden)",
-		"load": false
-	},
-	{
-		"league": 651,
-		"season": 2024,
-		"name": "Second League B - Group 1 (Russia)",
-		"load": false
-	},
-	{
-		"league": 652,
-		"season": 2024,
-		"name": "Second League B - Group 2 (Russia)",
-		"load": false
-	},
-	{
-		"league": 650,
-		"season": 2024,
-		"name": "Second League B - Group 3 (Russia)",
-		"load": false
-	},
-	{
-		"league": 653,
-		"season": 2024,
-		"name": "Second League B - Group 4 (Russia)",
 		"load": false
 	},
 	{
