@@ -47,6 +47,19 @@ describe("drawStartSwap", () => {
 				expect(excludedIds.has(id)).toBe(false);
 		}
 	});
+	it("never draws a staying player as the leaving one", () => {
+		const stayingIds = new Set(squad.slice(0, 19).map((p) => p.playerId));
+		for (let seed = 0; seed < 20; seed++) {
+			const d = drawStartSwap({
+				seed,
+				squad,
+				pool,
+				excludedIds: new Set(),
+				stayingIds,
+			});
+			expect(d?.leavingId).toBe(20);
+		}
+	});
 	it("returns fewer than 3 candidates for a small pool", () => {
 		const small = [
 			{ playerId: 500, clubId: 1, position: "Defender" as Position },

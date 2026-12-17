@@ -130,7 +130,7 @@
 		"competitionNotInWorld": "Tych rozgrywek nie ma w świecie tej kariery.",
 		"worldSquadTooSmall": "Klub {club} ma po przydziale zawodników do klubów świata tylko {players} piłkarzy (potrzeba {min}) — popraw import tej ligi.",
 		"careerAttributesMissing": "Ta kariera nie ma zapisanych atrybutów zawodników (założona na starszej wersji gry) — załóż nową karierę.",
-		"startSwapInvalid": "Ta wymiana jest niedostępna ({reason}).",
+		"startSwapInvalid": "Ta wymiana jest już niedostępna.",
 		"noMatchToFinish": "Nie ma meczu do zakończenia (mecz nie trwa albo jeszcze się nie skończył).",
 		"matchInProgress": "Mecz już trwa.",
 		"matchNotLive": "Mecz nie trwa.",

@@ -132,10 +132,13 @@ async function currentSwap(
 	const pending = await (lock ? pendingQuery.for("update") : pendingQuery);
 	const first = pending[0];
 	if (!first) return CLOSED;
-	const [g] = await tx
+	// With `lock` the game row is locked too, as a match start and a step write lock it, so a
+	// decision cannot interleave with them.
+	const gameQuery = tx
 		.select({ seasonNo: game.seasonNo, currentRound: game.currentRound })
 		.from(game)
 		.where(eq(game.id, gameId));
+	const [g] = await (lock ? gameQuery.for("update") : gameQuery);
 	if (g?.seasonNo !== 1 || g.currentRound !== 1) return CLOSED;
 	const live = await tx
 		.select({ gameId: gameLiveMatch.gameId })
@@ -195,7 +198,10 @@ async function currentSwap(
 	const squad = squads.get(userClubId) ?? [];
 	const pool = poolClubs.flatMap((id) => squads.get(id) ?? []);
 	const left = await tx
-		.select({ id: gameStartSwap.leavingPlayerId })
+		.select({
+			id: gameStartSwap.leavingPlayerId,
+			incomingId: gameStartSwap.incomingPlayerId,
+		})
 		.from(gameStartSwap)
 		.where(
 			and(
@@ -206,11 +212,16 @@ async function currentSwap(
 	const excludedIds = new Set(
 		left.flatMap((r) => (r.id === null ? [] : [r.id])),
 	);
+	// A player who came in an earlier swap never leaves in a later one.
+	const stayingIds = new Set(
+		left.flatMap((r) => (r.incomingId === null ? [] : [r.incomingId])),
+	);
 	const draw = drawStartSwapOpen({
 		seed: startSwapSeed(gameId, first.swapNo),
 		squad,
 		pool,
 		excludedIds,
+		stayingIds,
 	});
 	if (!draw) return CLOSED;
 

@@ -38,8 +38,12 @@ export function drawStartSwapOpen(input: {
 	squad: { playerId: number; position: Position }[];
 	pool: { playerId: number; clubId: number; position: Position }[];
 	excludedIds: Set<number>;
+	/** Players who came in earlier swaps: they never leave. */
+	stayingIds?: Set<number>;
 }): StartSwapDraw | null {
-	const squad = [...input.squad].sort((a, b) => a.playerId - b.playerId);
+	const squad = input.squad
+		.filter((p) => !input.stayingIds?.has(p.playerId))
+		.sort((a, b) => a.playerId - b.playerId);
 	if (squad.length === 0) return null;
 	const rng = createRng(input.seed);
 	const leaving = squad[Math.floor(rng() * squad.length)];
