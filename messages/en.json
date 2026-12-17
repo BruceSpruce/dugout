@@ -984,7 +984,7 @@
 	},
 	"startSwap": {
 		"title": "Start swap",
-		"intro": "Before the first match you can swap one player with a club of the league above.",
+		"intro": "You start your career at a difficult time for the club. The board has decided to use its influence and promised to bring in a promising player from a club of the league above before the season. Pick one of the candidates: in return a player of your squad in the same position moves to his club. You can also pass.",
 		"attributes": "Attributes",
 		"swapOf": "Swap {swapNo} of {total}",
 		"leaving": "Leaving",

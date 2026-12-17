@@ -77,9 +77,11 @@ export function SwapScreen({
 
 	return (
 		<div className="flex w-full max-w-3xl flex-col gap-4">
-			<h2 className="text-xl font-bold">
-				{t("swapOf", { swapNo: state.swapNo, total: state.total })}
-			</h2>
+			{state.total > 1 ? (
+				<h2 className="text-xl font-bold">
+					{t("swapOf", { swapNo: state.swapNo, total: state.total })}
+				</h2>
+			) : null}
 			<Panel bodyClassName="flex flex-col gap-2" title={t("leaving")}>
 				<span className="text-lg font-bold">{state.leaving.name}</span>
 				<PlayerFacts player={state.leaving} />

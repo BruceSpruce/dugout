@@ -352,10 +352,12 @@ export function RoundDashboard({
 									className={buttonClass("secondary", "sm")}
 									href={`/game/${gameId}/wymiany`}
 								>
-									{tsw("button", {
-										left: screen.startSwapsLeft,
-										total: START_SWAPS,
-									})}
+									{START_SWAPS > 1
+										? tsw("button", {
+												left: screen.startSwapsLeft,
+												total: START_SWAPS,
+											})
+										: tsw("title")}
 								</Link>
 							) : null}
 							<Link
