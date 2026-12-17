@@ -58,6 +58,10 @@ export const APP_ERROR_CODES = [
 	"offersPending",
 	"offerRequired",
 	"offerNotFound",
+	// unemployed career
+	"unemployed",
+	"employed",
+	"seasonOver",
 	// data import
 	"dataKeyMissing",
 	"dataKeySaveFailed",

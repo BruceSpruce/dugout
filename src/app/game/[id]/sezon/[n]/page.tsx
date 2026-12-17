@@ -39,7 +39,9 @@ export default async function SeasonSummaryPage({
 		if (e instanceof TRPCError && e.code === "NOT_FOUND") notFound();
 		throw e;
 	}
-	const { user, stats, userClubId } = data;
+	const { user, stats } = data;
+	// No club that season: nothing to highlight.
+	const userClubId = data.userClubId ?? -1;
 	const development = await api.game.development({ gameId, seasonNo });
 	const t = await getTranslations("season");
 	const tc = await getTranslations("common");

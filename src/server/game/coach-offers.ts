@@ -155,6 +155,18 @@ export async function assertNoPendingOffers(
 	if (rows.length > 0) throw new AppError("offersPending");
 }
 
+/** Number of the game's offers waiting for the human's decision (decided_at null). */
+export async function countPendingOffers(
+	db: DbOrTx,
+	gameId: number,
+): Promise<number> {
+	const [r] = await db.execute<{ n: number }>(
+		sql`select count(*)::int as n from dugout_game_coach_offer
+			where game_id = ${gameId} and decided_at is null`,
+	);
+	return Number(r?.n ?? 0);
+}
+
 /** Pending offers of a game, best tier first. */
 async function loadPending(
 	db: DbOrTx,

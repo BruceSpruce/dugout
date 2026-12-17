@@ -19,7 +19,7 @@ import {
 } from "~/engine/tactics";
 import { CALENDAR, roundAtStep } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
-import { type AppErrorData, appError } from "~/server/app-error";
+import { AppError, type AppErrorData, appError } from "~/server/app-error";
 import { loadCareer, loadTotalRounds } from "./load-career";
 import { loadGameSquads } from "./player-attributes";
 import { coachEffectOf } from "./ranking";
@@ -271,7 +271,8 @@ export async function loadPlayerStates(
  * The human's club squad from the career's stored attributes (loadGameSquads: the players the
  * world gave the club in season 1, so it stays complete after a promotion or relegation). Null
  * when the game does not exist or the club has no stored players; AppError
- * `careerAttributesMissing` when the game has no stored attributes.
+ * `careerAttributesMissing` when the game has no stored attributes, `unemployed` while the human
+ * has no club.
  */
 export async function loadClubSquad(
 	db: Db,
@@ -288,6 +289,7 @@ export async function loadClubSquad(
 	const career = await loadCareer(db, gameId);
 	if (!career) return null;
 	const { clubId } = career.human;
+	if (clubId === null) throw new AppError("unemployed");
 	const squad = (await loadGameSquads(db, gameId, clubId)).get(clubId);
 	if (!squad || squad.length === 0) return null;
 	const totalRounds =

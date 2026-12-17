@@ -32,7 +32,9 @@ export default async function HistoryPage({
 		if (e instanceof TRPCError && e.code === "NOT_FOUND") notFound();
 		throw e;
 	}
-	const { seasons, allTime, userClubId } = data;
+	const { seasons, allTime } = data;
+	// No club (unemployed, a career without season rows): nothing to highlight.
+	const userClubId = data.userClubId ?? -1;
 	const t = await getTranslations("history");
 	const tc = await getTranslations("common");
 

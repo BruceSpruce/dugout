@@ -402,7 +402,7 @@ describe("assembleClubDashboard", () => {
 			strength: 50.5,
 			strengthRank: { rank: 2, clubs: 2 },
 		});
-		expect(d.header.coach.coachId).toBe(7);
+		expect(d.header.coach?.coachId).toBe(7);
 		expect(d.squad.map((p) => p.name)).toEqual(["A", "B"]);
 		expect(d.leaders.scorers.map((p) => p.name)).toEqual(["B"]);
 		expect(d.seasons[0]).toMatchObject({ points: 3, move: "stayed" });

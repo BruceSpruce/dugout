@@ -2,7 +2,7 @@
 // game's current season (dugout_game_coach, dugout_game_competition). Thin SQL; the world is
 // built by the pure functions in world.ts.
 
-import { inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import type { PlayerAttributes } from "~/engine/attributes";
 import { START_SWAPS } from "~/engine/start-swap";
@@ -17,6 +17,7 @@ import {
 	gameStartSwap,
 } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
+import { lastSpellClubId, viewedLeague } from "./career-club";
 import { assignSeasonGoals, squadMinutes } from "./coach-goals";
 import { seedCoachPoints } from "./coach-ranking";
 import { loadLeagueAggregates } from "./leagues";
@@ -45,9 +46,16 @@ export type Career = {
 	/** dugout_game.current_round: the position in the season (CALENDAR, world-calendar.ts). */
 	step: number;
 	human: {
-		clubId: number;
+		/** The human's current club; null while he is unemployed (sacked, waiting for offers). */
+		clubId: number | null;
+		/** Whether he has a club (`clubId` not null). */
+		employed: boolean;
 		coachId: number;
 		name: string;
+		/**
+		 * The league the career shows (viewedLeague): his club's league; for an unemployed human the
+		 * league of the club of his last spell in the current season, else the top league.
+		 */
 		competitionSeasonId: number;
 		leagueApiId: number;
 		tier: number;
@@ -68,9 +76,10 @@ export type Career = {
 };
 
 /**
- * The career of a game: position, the human seat and its league in the current season (the world
- * league whose fixtures include the human's club). Null when the game, its human seat or
- * the human's league in the current season is missing.
+ * The career of a game: position, the human seat and the league it shows in the current season
+ * (viewedLeague: the world league whose fixtures include the human's club, or for an unemployed
+ * human the club of his last spell, else the top league). Null when the game or its human seat is
+ * missing, or an employed human's club is in no league of the current season.
  */
 export async function loadCareer(
 	db: DbOrTx,
@@ -99,7 +108,7 @@ export async function loadCareer(
 						and (f.home_club_id = h.club_id or f.away_club_id = h.club_id)
 				) as is_human_league
 			from dugout_game g
-			-- The human's current club (null only if he were unemployed: no career view then).
+			-- The human's current club (null while he is unemployed).
 			left join dugout_game_coach h on h.game_id = g.id and h.is_human
 			join dugout_game_competition gc on gc.game_id = g.id and gc.season_no = g.season_no
 			join dugout_competition_season cs on cs.id = gc.competition_season_id
@@ -107,7 +116,26 @@ export async function loadCareer(
 			order by gc.tier, gc.competition_season_id`,
 	);
 	const first = rows[0];
-	const own = rows.find((r) => r.stage === "league" && r.is_human_league);
+	if (!first || first.coach_id === null || first.coach_name === null) {
+		return null;
+	}
+	const employed = first.club_id !== null;
+	// Unemployed: the leagues that hold the club of his last spell.
+	const lastClubLeagues = employed
+		? null
+		: await loadLastClubLeagues(db, gameId, first.coach_id, first.season_no);
+	const own = viewedLeague(
+		rows.map((r) => ({
+			...r,
+			competitionSeasonId: r.competition_season_id,
+			hasClub:
+				lastClubLeagues === null
+					? r.is_human_league
+					: lastClubLeagues.has(r.competition_season_id),
+		})),
+		employed,
+	);
+	if (!own) return null;
 	const ofStage = (stage: "league" | "playoff" | "cup"): CareerCompetition[] =>
 		rows
 			.filter((r) => r.stage === stage)
@@ -116,21 +144,13 @@ export async function loadCareer(
 				competitionSeasonId: r.competition_season_id,
 				leagueApiId: r.league_api_id,
 			}));
-	if (
-		!first ||
-		!own ||
-		first.club_id === null ||
-		first.coach_id === null ||
-		first.coach_name === null
-	) {
-		return null;
-	}
 	return {
 		gameId,
 		seasonNo: first.season_no,
 		step: first.current_round,
 		human: {
 			clubId: first.club_id,
+			employed,
 			coachId: first.coach_id,
 			name: first.coach_name,
 			competitionSeasonId: own.competition_season_id,
@@ -143,6 +163,46 @@ export async function loadCareer(
 		playoffs: ofStage("playoff"),
 		cup: ofStage("cup"),
 	};
+}
+
+/**
+ * The league competitions of season `seasonNo` whose fixtures include the club of the coach's
+ * last spell (lastSpellClubId); empty without spells.
+ */
+async function loadLastClubLeagues(
+	db: DbOrTx,
+	gameId: number,
+	coachId: number,
+	seasonNo: number,
+): Promise<Set<number>> {
+	const spells = await db
+		.select({
+			clubId: gameCoachSpell.clubId,
+			fromSeason: gameCoachSpell.fromSeason,
+			fromPosition: gameCoachSpell.fromPosition,
+			toSeason: gameCoachSpell.toSeason,
+			toPosition: gameCoachSpell.toPosition,
+		})
+		.from(gameCoachSpell)
+		.where(
+			and(
+				eq(gameCoachSpell.gameId, gameId),
+				eq(gameCoachSpell.coachId, coachId),
+			),
+		);
+	const clubId = lastSpellClubId(spells);
+	if (clubId === null) return new Set();
+	const rows = await db.execute<{ competition_season_id: number }>(
+		sql`select gc.competition_season_id
+			from dugout_game_competition gc
+			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'league'
+				and exists (
+					select 1 from dugout_fixture f
+					where f.competition_season_id = gc.competition_season_id
+						and (f.home_club_id = ${clubId} or f.away_club_id = ${clubId})
+				)`,
+	);
+	return new Set(rows.map((r) => r.competition_season_id));
 }
 
 /** Last round of a competition season's fixtures; null when it has none. */
@@ -172,7 +232,9 @@ export async function loadWorldSquads(
 export type CareerListItem = {
 	gameId: number;
 	coachName: string;
-	clubName: string;
+	/** Null while the human is unemployed (then `leagueName` is empty and `leagueApiId` null). */
+	clubId: number | null;
+	clubName: string | null;
 	/** Name from the database; the UI translates `leagueApiId` (career.league.<id>) first. */
 	leagueName: string;
 	leagueApiId: number | null;
@@ -187,7 +249,8 @@ export async function loadCareerList(db: DbOrTx): Promise<CareerListItem[]> {
 	const rows = await db.execute<{
 		game_id: number;
 		coach_name: string;
-		club_name: string;
+		club_id: number | null;
+		club_name: string | null;
 		league_name: string | null;
 		league_api_id: number | null;
 		total_rounds: number | null;
@@ -195,12 +258,12 @@ export async function loadCareerList(db: DbOrTx): Promise<CareerListItem[]> {
 		current_round: number;
 		created_at: Date | string;
 	}>(
-		sql`select g.id as game_id, h.name as coach_name, c.name as club_name, l.name as league_name,
+		sql`select g.id as game_id, h.name as coach_name, h.club_id, c.name as club_name, l.name as league_name,
 				l.league_api_id, l.total_rounds, g.season_no, g.current_round, g.created_at
 			from dugout_game g
-			-- The human's current club (he never changes clubs yet).
+			-- The human's current club; none while he is unemployed (the career stays listed).
 			join dugout_game_coach h on h.game_id = g.id and h.is_human
-			join dugout_club c on c.id = h.club_id
+			left join dugout_club c on c.id = h.club_id
 			left join lateral (
 				select cs.name, cs.league_api_id,
 					(select max(f.round) from dugout_fixture f
@@ -220,6 +283,7 @@ export async function loadCareerList(db: DbOrTx): Promise<CareerListItem[]> {
 	return rows.map((r) => ({
 		gameId: r.game_id,
 		coachName: r.coach_name,
+		clubId: r.club_id,
 		clubName: r.club_name,
 		leagueName: r.league_name ?? "",
 		leagueApiId: r.league_api_id,

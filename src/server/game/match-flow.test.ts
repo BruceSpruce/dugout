@@ -26,8 +26,10 @@ import {
 	type FlowFixture,
 	finishRound,
 	formationStrengthOf,
+	idleStep,
 	isAbandoned,
 	type LiveMatchRow,
+	leagueFixturesByStep,
 	matchView,
 	nextPosition,
 	numberGoals,
@@ -2429,5 +2431,129 @@ describe("possessionShares", () => {
 			const p = possessionShares(h, 900 - h);
 			expect(p.home + p.away).toBe(100);
 		}
+	});
+});
+
+describe("bezrobotny trener: idleStep (coach-market-player p4)", () => {
+	/** The user's league (38 rounds: round 1 at step 2) and a 46-round league with rounds 1-2. */
+	const OTHER = 2;
+	const CUP = 99;
+	const idleWorld = (over: Partial<StartInput> = {}) => {
+		const w = world(1, 2);
+		for (let c = 21; c <= 30; c++) w.squads.set(c, squadOf(c, 55 + c - 20));
+		for (let i = 0; i < 5; i++) {
+			w.fixtures.push({
+				fixtureId: 300 + i,
+				round: 1,
+				homeClubId: 21 + 2 * i,
+				awayClubId: 22 + 2 * i,
+				competitionSeasonId: OTHER,
+			});
+			w.fixtures.push({
+				fixtureId: 400 + i,
+				round: 2,
+				homeClubId: 22 + 2 * i,
+				awayClubId: 21 + 2 * i,
+				competitionSeasonId: OTHER,
+			});
+		}
+		// Cup round 1: one tie of two clubs of the user's league.
+		w.fixtures.push({
+			fixtureId: 900,
+			round: 1,
+			homeClubId: 3,
+			awayClubId: 4,
+			competitionSeasonId: CUP,
+		});
+		return baseInput(w, {
+			clubId: null,
+			competitions: [
+				{ competitionSeasonId: CS, totalRounds: 38, matchModel: MATCH_MODEL },
+				{
+					competitionSeasonId: OTHER,
+					totalRounds: 46,
+					matchModel: MATCH_MODEL,
+				},
+			],
+			cup: [
+				{
+					competitionSeasonId: CUP,
+					totalRounds: CUP_ROUNDS,
+					matchModel: MATCH_MODEL,
+				},
+			],
+			...over,
+		});
+	};
+
+	it("leagueFixturesByStep: mecze lig pogrupowane po pozycji, po id; bez pucharu", () => {
+		const byStep = leagueFixturesByStep(idleWorld(), 1, 2);
+		const ids = (step: number) =>
+			(byStep.get(step) ?? []).map((f) => f.fixtureId);
+		expect(ids(1)).toEqual([300, 301, 302, 303, 304]);
+		expect(ids(2)).toEqual([
+			100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 400, 401, 402, 403, 404,
+		]);
+		expect(byStep.get(2)?.find((f) => f.fixtureId === 100)?.totalRounds).toBe(
+			38,
+		);
+		expect(leagueFixturesByStep(idleWorld(), 2, 2).has(1)).toBe(false);
+	});
+
+	it("pozycja ligowa: wszystkie mecze pozycji w tle, bez meczu gracza", () => {
+		const input = idleWorld({ step: 2 });
+		const r = idleStep(input);
+		if (!r.ok) throw new Error(r.error.code);
+		expect(r.results.map((x) => x.fixtureId).sort((a, b) => a - b)).toEqual([
+			100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 400, 401, 402, 403, 404,
+		]);
+		expect(r.played).toEqual([]);
+		expect(r.ownModel).toBeUndefined();
+		expect(r.from).toEqual({ seasonNo: 1, round: 2 });
+		expect(r.next).toEqual({ seasonNo: 1, round: 3 });
+		expect(r.matches.every((m) => m.competitionSeasonId !== null)).toBe(true);
+		expect(Object.keys(r.models ?? {}).map(Number)).toEqual([CS, OTHER]);
+		expectBackgroundMinutes(
+			r.appearances.filter((a) => a.fixtureId === 100 && a.clubId === 1),
+		);
+		// Deterministic for the seed.
+		expect(idleStep(input)).toEqual(r);
+	});
+
+	it("pozycja z pauza ligi gracza: tylko mecze drugiej ligi", () => {
+		const r = idleStep(idleWorld({ step: 1 }));
+		if (!r.ok) throw new Error(r.error.code);
+		expect(r.results.map((x) => x.fixtureId)).toEqual([
+			300, 301, 302, 303, 304,
+		]);
+	});
+
+	it("pozycja pucharowa: to samo co playStage", () => {
+		const input = idleWorld({ step: CALENDAR.positionOfCupRound(1) });
+		const r = idleStep(input);
+		if (!r.ok) throw new Error(r.error.code);
+		expect(r.results.map((x) => x.fixtureId)).toEqual([900]);
+		expect(r).toEqual(playStage(input));
+	});
+
+	it("bledy: klub, koniec sezonu, inna pozycja, mecz na zywo", () => {
+		expect(errorOf(idleStep(idleWorld({ clubId: OWN })))).toEqual({
+			code: "employed",
+		});
+		expect(errorOf(idleStep(idleWorld({ step: END })))).toEqual({
+			code: "seasonOver",
+		});
+		expect(
+			errorOf(idleStep(idleWorld({ step: 2 }), { seasonNo: 1, round: 1 })),
+		).toEqual({ code: "roundMoved" });
+		expect(errorOf(idleStep(idleWorld({ existing: "live" })))).toEqual({
+			code: "matchInProgress",
+		});
+	});
+
+	it("startRound bez klubu: unemployed", () => {
+		expect(errorOf(startRound(idleWorld({ step: 2 })))).toEqual({
+			code: "unemployed",
+		});
 	});
 });

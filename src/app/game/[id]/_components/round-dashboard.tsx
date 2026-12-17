@@ -97,6 +97,8 @@ export function RoundDashboard({
 		}
 	}, [initialData]);
 	const screen = serverIsNewer ? initialData : query.data;
+	// No club while the user is unemployed: nothing of his to highlight.
+	const userClubId = screen.clubId ?? -1;
 
 	// An abandoned match that settle let the AI finish leaves its old view in the client cache
 	// (MatchScreen reads it with staleTime Infinity). Reset removes the entry, so /mecz refetches.
@@ -299,7 +301,7 @@ export function RoundDashboard({
 												.filter((x) => x !== null)
 												.join(", "),
 										}))}
-										userClubId={screen.clubId}
+										userClubId={userClubId}
 									/>
 								</div>
 							);
@@ -309,7 +311,7 @@ export function RoundDashboard({
 					<RoundResults
 						gameId={gameId}
 						matches={previousRound.matches}
-						userClubId={screen.clubId}
+						userClubId={userClubId}
 					/>
 				) : (
 					<p>{t("noPreviousRound")}</p>
@@ -411,7 +413,7 @@ export function RoundDashboard({
 							<CupFinalSummary
 								cup={finished.cup}
 								gameId={gameId}
-								userClubId={screen.clubId}
+								userClubId={userClubId}
 							/>
 						) : null}
 						{finished ? (
@@ -420,7 +422,7 @@ export function RoundDashboard({
 								overview={finished.overview}
 								playoffs={finished.playoffs}
 								seasonNo={finished.seasonNo}
-								userClubId={screen.clubId}
+								userClubId={userClubId}
 							/>
 						) : null}
 						{finished ? (
@@ -492,7 +494,7 @@ export function RoundDashboard({
 						gameId={gameId}
 						matches={cup.fixtures}
 						title={t("cup.fixtures", { round: tcup(cupRoundKey(cupRound)) })}
-						userClubId={screen.clubId}
+						userClubId={userClubId}
 					/>
 				) : null}
 				{cup && cupRound !== null && cup.fixtures.length > 0 ? (
@@ -510,7 +512,7 @@ export function RoundDashboard({
 					<PlayoffLadders
 						gameId={gameId}
 						ladders={playoffs.ladders}
-						userClubId={screen.clubId}
+						userClubId={userClubId}
 					/>
 				) : null}
 
@@ -521,7 +523,7 @@ export function RoundDashboard({
 						title={t("cup.previous", {
 							round: tcup(cupRoundKey(cup.previous.round)),
 						})}
-						userClubId={screen.clubId}
+						userClubId={userClubId}
 					/>
 				) : null}
 			</div>
@@ -539,7 +541,7 @@ export function RoundDashboard({
 					matches={drawMatches}
 					onClose={() => setDrawRound(null)}
 					round={drawRound}
-					userClubId={screen.clubId}
+					userClubId={userClubId}
 				/>
 			) : null}
 		</PageShell>

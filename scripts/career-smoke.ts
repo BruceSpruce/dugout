@@ -2368,8 +2368,8 @@ async function checkCoachMarketDashboards(
 				d.coaches.map((c) => c.coachId).join() ===
 					spells.map((s) => s.coach_id).join() &&
 				d.coaches.filter((c) => c.toSeason === null).length === 1 &&
-				d.coaches[d.coaches.length - 1]?.coachId === d.header.coach.coachId,
-			`${label}: club ${m.club_id} with ${m.n} coaches: ${d?.coaches.length ?? "?"} listed, the open one last = header coach ${d?.header.coach.coachId ?? "?"}`,
+				d.coaches[d.coaches.length - 1]?.coachId === d.header.coach?.coachId,
+			`${label}: club ${m.club_id} with ${m.n} coaches: ${d?.coaches.length ?? "?"} listed, the open one last = header coach ${d?.header.coach?.coachId ?? "?"}`,
 		);
 	}
 	if (multi.length === 0) {
@@ -2924,9 +2924,9 @@ async function checkClubDashboards(
 		check(
 			seats.length === 1 &&
 				seat !== undefined &&
-				d.header.coach.coachId === seat.id &&
-				d.header.coach.name === seat.name,
-			`${who}: header coach ${d.header.coach.coachId} is the club's only current coach ${seat?.id ?? "?"} (${seats.length} coaches)`,
+				d.header.coach?.coachId === seat.id &&
+				d.header.coach?.name === seat.name,
+			`${who}: header coach ${d.header.coach?.coachId ?? "none"} is the club's only current coach ${seat?.id ?? "?"} (${seats.length} coaches)`,
 		);
 		const squad = (await loadGameSquads(db, gameId, [row.clubId])).get(
 			row.clubId,

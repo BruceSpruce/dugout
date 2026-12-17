@@ -149,21 +149,28 @@ export default async function ClubDashboardPage({
 				) : null}
 				<p className="text-foreground flex flex-wrap items-center gap-2">
 					<span className="text-muted-foreground">{t("coach")}</span>
-					<Link
-						className="font-semibold hover:underline"
-						href={`/game/${id}/trener/${header.coach.coachId}`}
-					>
-						{header.coach.name || tr("unnamedCoach")}
-					</Link>
-					<span
-						className={`rounded px-2 py-0.5 text-xs font-bold ${
-							header.coach.isHuman
-								? "bg-highlight text-foreground"
-								: "bg-surface-muted"
-						}`}
-					>
-						{header.coach.isHuman ? tco("human") : tco("ai")}
-					</span>
+					{header.coach ? (
+						<>
+							<Link
+								className="font-semibold hover:underline"
+								href={`/game/${id}/trener/${header.coach.coachId}`}
+							>
+								{header.coach.name || tr("unnamedCoach")}
+							</Link>
+							<span
+								className={`rounded px-2 py-0.5 text-xs font-bold ${
+									header.coach.isHuman
+										? "bg-highlight text-foreground"
+										: "bg-surface-muted"
+								}`}
+							>
+								{header.coach.isHuman ? tco("human") : tco("ai")}
+							</span>
+						</>
+					) : (
+						// A vacancy (held by the user's job offer): no coach.
+						<span>—</span>
+					)}
 				</p>
 				{table ? (
 					<p className="text-foreground flex flex-wrap items-center gap-x-3 gap-y-1">

@@ -42,7 +42,8 @@ export type LeagueViewInput = {
 };
 
 export type RoundScreenInput = {
-	clubId: number;
+	/** The human's club; null while he is unemployed (no own matches, the shown league is his last club's). */
+	clubId: number | null;
 	/** Competition season of the user's league. */
 	competitionSeasonId: number;
 	/** World competitions of the current season, by tier (the league tabs). */
@@ -106,14 +107,16 @@ export type RoundScreenInput = {
 };
 
 export type RoundScreen = {
-	clubId: number;
+	/** Null while the user is unemployed. */
+	clubId: number | null;
 	/** League tabs (the season's world competitions, by tier); `own` = the user's league. */
 	tabs: (RoundScreenTab & { own: boolean })[];
 	/** The league of the table and the last results; `own` = the user's league. */
 	league: { competitionSeasonId: number; leagueApiId: number; own: boolean };
 	/** Club highlighted in the table: the user's in his league, none in another one. */
 	highlightClubId: number | null;
-	clubName: string;
+	/** Null while the user is unemployed. */
+	clubName: string | null;
 	seasonNo: number;
 	/** Position of the game (CALENDAR): league steps, play-offs, season finished. */
 	step: number;
@@ -287,7 +290,7 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 					own: true,
 				},
 		highlightClubId: view ? null : clubId,
-		clubName: nameOf(clubId),
+		clubName: clubId === null ? null : nameOf(clubId),
 		seasonNo: input.seasonNo,
 		step: input.currentStep,
 		round: currentRound,
@@ -350,13 +353,16 @@ function cupOf(input: RoundScreenInput): RoundScreen["cup"] {
 	const fixtures =
 		round === null ? [] : sorted.filter((m) => m.round === round);
 	const own = fixtures.find(
-		(m) => !m.result && (m.homeClubId === clubId || m.awayClubId === clubId),
+		(m) =>
+			!m.result &&
+			clubId !== null &&
+			(m.homeClubId === clubId || m.awayClubId === clubId),
 	);
 	const played = sorted.filter((m) => m.result);
 	const lastRound = played.reduce((r, m) => Math.max(r, m.round), 0);
 	const home = own?.homeClubId === clubId;
 	const involves = (m: CupMatchRow) =>
-		m.homeClubId === clubId || m.awayClubId === clubId;
+		clubId !== null && (m.homeClubId === clubId || m.awayClubId === clubId);
 	const rounds = new Map<number, CupMatchView[]>();
 	for (const m of sorted) {
 		if (CALENDAR.positionOfCupRound(m.round) > input.currentStep) continue;
@@ -448,7 +454,10 @@ function nextLeagueMatch(
 	nameOf: (clubId: number) => string,
 ): RoundScreen["nextMatch"] {
 	const { clubId, currentRound, totalRounds } = input;
-	if (input.currentStep > CALENDAR.positionOfLeagueStep(WORLD_STEPS)) {
+	if (
+		clubId === null ||
+		input.currentStep > CALENDAR.positionOfLeagueStep(WORLD_STEPS)
+	) {
 		return null;
 	}
 	const next = input.fixtures
@@ -480,6 +489,7 @@ function nextPlayoffMatch(
 	round: number,
 ): RoundScreen["nextMatch"] {
 	const { clubId } = input;
+	if (clubId === null) return null;
 	const next = input.playoffs.find(
 		(m) =>
 			m.round === round &&

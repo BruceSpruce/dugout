@@ -14,8 +14,8 @@ import {
 
 export type CupScreenInput = {
 	seasonNo: number;
-	/** The user's club. */
-	clubId: number;
+	/** The user's club; null while he is unemployed (no own matches). */
+	clubId: number | null;
 	/** The world position the game is at; rounds of later positions stay hidden. */
 	currentStep: number;
 	matches: CupMatchRow[];
@@ -42,7 +42,7 @@ export type CupWinner = {
 
 export type CupScreen = {
 	seasonNo: number;
-	/** The user's club (null if the game had none). */
+	/** The user's club (null while he is unemployed). */
 	userClubId: number | null;
 	/** Revealed rounds of the season, ascending, matches in draw order. */
 	rounds: { round: number; matches: CupMatchView[] }[];
@@ -65,7 +65,10 @@ export function buildCupScreen(input: CupScreenInput): CupScreen {
 		byRound.set(m.round, list);
 	}
 	const ownMatches = sorted
-		.filter((m) => m.homeClubId === clubId || m.awayClubId === clubId)
+		.filter(
+			(m) =>
+				clubId !== null && (m.homeClubId === clubId || m.awayClubId === clubId),
+		)
 		.map((m) => ({ ...cupViewOf(m), round: m.round }));
 
 	const fixtureById = new Map<number, StandingsFixture>(

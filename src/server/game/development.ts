@@ -32,6 +32,7 @@ import {
 } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
 import { loadSeats } from "./coach-ranking";
+import { loadHumanSeasonClubs } from "./load-season";
 import { loadGameSquads } from "./player-attributes";
 import { focusShares, loadTrainingSteps } from "./training";
 
@@ -449,12 +450,20 @@ export function shapeDevelopment(
 	);
 }
 
-/** Development of the user's club in `seasonNo` from the history; empty when there are no rows. */
+/**
+ * Development of the user's club of `seasonNo` (loadHumanSeasonClubs) from the history; empty when
+ * there are no rows or he had no club that season.
+ */
 export async function loadDevelopment(
 	db: DbOrTx,
 	gameId: number,
 	seasonNo: number,
 ): Promise<DevelopmentRow[]> {
+	// The human's club of that season (not his current one: he may have moved or be unemployed).
+	const clubId = (await loadHumanSeasonClubs(db, gameId, seasonNo)).get(
+		seasonNo,
+	);
+	if (clubId === undefined) return [];
 	const rows = await db.execute<{
 		player_id: number;
 		name: string;
@@ -469,13 +478,10 @@ export async function loadDevelopment(
 		sql`select d.player_id, p.name, a.position, d.age, d.avg_rating, d.rated_apps,
 				d.overall_before, d.overall_after, d.deltas
 			from dugout_game_player_development d
-			-- The human's current club: the development of his squad.
-			join dugout_game_coach c
-				on c.game_id = d.game_id and c.is_human and c.club_id = d.club_id
 			join dugout_player p on p.id = d.player_id
 			join dugout_game_player_attributes a
 				on a.game_id = d.game_id and a.player_id = d.player_id
-			where d.game_id = ${gameId} and d.season_no = ${seasonNo}`,
+			where d.game_id = ${gameId} and d.season_no = ${seasonNo} and d.club_id = ${clubId}`,
 	);
 	return shapeDevelopment(
 		rows.map((r) => ({

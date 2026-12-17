@@ -14,14 +14,18 @@ import {
 	createTRPCRouter,
 	publicProcedure,
 } from "~/server/api/trpc";
-import { AppError, appError } from "~/server/app-error";
+import { AppError, appError, isAppError } from "~/server/app-error";
 import { game, gameCoach, gameLineup } from "~/server/db/schema";
 import { isFormation } from "~/server/engine-input/coaches";
 import { loadClubDashboard } from "~/server/game/club-dashboard";
 import { loadCoachDashboard } from "~/server/game/coach-dashboard";
 import { loadPlayerGoal, loadPlayerGoals } from "~/server/game/coach-goals";
 import { loadCoachWindows } from "~/server/game/coach-history";
-import { decideOffers, loadPendingOffers } from "~/server/game/coach-offers";
+import {
+	countPendingOffers,
+	decideOffers,
+	loadPendingOffers,
+} from "~/server/game/coach-offers";
 import {
 	COACH_AGE_MAX,
 	COACH_AGE_MIN,
@@ -128,6 +132,27 @@ async function requireGame(db: Db, gameId: number): Promise<void> {
 		.from(game)
 		.where(eq(game.id, gameId));
 	if (rows.length === 0) throw gameNotFound();
+}
+
+/**
+ * The human's club squad (loadClubSquad); NOT_FOUND `gameNotFound` for an unknown game or an empty
+ * squad, BAD_REQUEST `unemployed` while the human has no club.
+ */
+async function clubSquadOf(
+	db: Db,
+	gameId: number,
+): Promise<NonNullable<Awaited<ReturnType<typeof loadClubSquad>>>> {
+	let data: Awaited<ReturnType<typeof loadClubSquad>>;
+	try {
+		data = await loadClubSquad(db, gameId);
+	} catch (e) {
+		if (isAppError(e, "unemployed")) {
+			throw appTRPCError("BAD_REQUEST", e.toData());
+		}
+		throw e;
+	}
+	if (!data) throw gameNotFound();
+	return data;
 }
 
 /** Runs a swap decision; an AppError `startSwapInvalid` becomes BAD_REQUEST. */
@@ -321,6 +346,11 @@ export const gameRouter = createTRPCRouter({
 				ranking: ranking ? rankingSummary(ranking) : null,
 				goal: await loadPlayerGoal(ctx.db, input.gameId, loaded.input.seasonNo),
 				startSwapsLeft: await startSwapsLeft(ctx.db, input.gameId),
+				/** Whether the user has a club, and his offers waiting for a decision. */
+				employment: {
+					employed: loaded.input.clubId !== null,
+					pendingOffers: await countPendingOffers(ctx.db, input.gameId),
+				},
 			};
 		}),
 
@@ -599,6 +629,8 @@ export const gameRouter = createTRPCRouter({
 					return {
 						...s,
 						clubs: league ? clubsOf.get(league.competitionSeasonId) : undefined,
+						// The user's club of that season (he may have moved since).
+						userClubId: league?.clubId,
 					};
 				}),
 				userClubId: g.clubId,
@@ -608,6 +640,7 @@ export const gameRouter = createTRPCRouter({
 				seasons: history.seasons.map((s) => {
 					const leagueApiId =
 						leagueOf.get(s.seasonNo)?.leagueApiId ?? g.leagueApiId;
+					const clubId = leagueOf.get(s.seasonNo)?.clubId ?? g.clubId;
 					return {
 						...s,
 						leagueApiId,
@@ -615,13 +648,16 @@ export const gameRouter = createTRPCRouter({
 						goal: goalOf.get(s.seasonNo)?.goal ?? null,
 						outcome: goalOf.get(s.seasonNo)?.outcome ?? null,
 						/** The club's move after the season; null = a season without play-offs. */
-						move: historyMove({
-							seasonNo: s.seasonNo,
-							leagueApiId,
-							position: s.position,
-							clubId: g.clubId,
-							finals,
-						}),
+						move:
+							clubId === null
+								? null
+								: historyMove({
+										seasonNo: s.seasonNo,
+										leagueApiId,
+										position: s.position,
+										clubId,
+										finals,
+									}),
 					};
 				}),
 				userClubId: g.clubId,
@@ -631,10 +667,7 @@ export const gameRouter = createTRPCRouter({
 	lineup: publicProcedure
 		.input(z.object({ gameId }))
 		.query(async ({ ctx, input }) => {
-			const data = await loadClubSquad(ctx.db, input.gameId);
-			if (!data) {
-				throw gameNotFound();
-			}
+			const data = await clubSquadOf(ctx.db, input.gameId);
 			const [saved] = await ctx.db
 				.select({
 					formation: gameLineup.formation,
@@ -697,10 +730,7 @@ export const gameRouter = createTRPCRouter({
 	aiLineup: publicProcedure
 		.input(z.object({ gameId, formation: formationInput }))
 		.query(async ({ ctx, input }) => {
-			const data = await loadClubSquad(ctx.db, input.gameId);
-			if (!data) {
-				throw gameNotFound();
-			}
+			const data = await clubSquadOf(ctx.db, input.gameId);
 			return aiProposal(
 				squadForRound(data.squad, data.states).available,
 				input.formation,
@@ -717,10 +747,7 @@ export const gameRouter = createTRPCRouter({
 			}),
 		)
 		.query(async ({ ctx, input }) => {
-			const data = await loadClubSquad(ctx.db, input.gameId);
-			if (!data) {
-				throw gameNotFound();
-			}
+			const data = await clubSquadOf(ctx.db, input.gameId);
 			const effective = squadForRound(data.squad, data.states).effective;
 			const byId = new Map(effective.map((p) => [p.playerId, p]));
 			const slots = bestElevenFor([], input.formation).map((slot, i) => ({
@@ -746,10 +773,7 @@ export const gameRouter = createTRPCRouter({
 			}),
 		)
 		.mutation(async ({ ctx, input }) => {
-			const data = await loadClubSquad(ctx.db, input.gameId);
-			if (!data) {
-				throw gameNotFound();
-			}
+			const data = await clubSquadOf(ctx.db, input.gameId);
 			const checked = validateLineup(
 				input,
 				new Set(data.squad.map((p) => p.playerId)),

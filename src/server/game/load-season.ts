@@ -4,13 +4,19 @@ import { sql } from "drizzle-orm";
 
 import type { FixtureResult } from "~/engine/club-strength";
 import type { Db } from "~/import/api-football/load";
+import type { DbOrTx } from "~/server/db/types";
+import { humanClubBySeason } from "./career-club";
 import type { RatingInput } from "./league-ratings";
 import { loadCareer } from "./load-career";
 import { loadSeasonClubs } from "./load-round-screen";
 import type { StandingsGoal } from "./standings";
 
 export type SeasonGame = {
-	clubId: number;
+	/**
+	 * The human's club in the requested season (humanClubBySeason); without `seasonNo` his current
+	 * club, null while he is unemployed.
+	 */
+	clubId: number | null;
 	/** The game's current season. */
 	seasonNo: number;
 	/** The game's position in it (dugout_game.current_round). */
@@ -27,39 +33,92 @@ export type SeasonGame = {
 	}[];
 };
 
-/** The human's league in one season of the game (or in every season): its world competition. */
+/** The human's league per season of the game: its world competition and his club in it. */
 export type HumanLeague = {
 	seasonNo: number;
 	competitionSeasonId: number;
 	leagueApiId: number;
+	/** The human's club of that season (humanClubBySeason). */
+	clubId: number;
 };
 
 /**
+ * The human's club of every season of the game (humanClubBySeason over his season rows; a season
+ * without rows gets his current club), one season only when `seasonNo` is given.
+ */
+export async function loadHumanSeasonClubs(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo?: number,
+): Promise<Map<number, number>> {
+	const [g] = await db.execute<{
+		season_no: number;
+		club_id: number | null;
+		coach_id: number | null;
+	}>(
+		sql`select g.season_no, h.club_id, h.id as coach_id
+			from dugout_game g
+			left join dugout_game_coach h on h.game_id = g.id and h.is_human
+			where g.id = ${gameId}`,
+	);
+	if (!g || g.coach_id === null) return new Map();
+	const rows = await db.execute<{
+		season_no: number;
+		club_id: number;
+		left_position: number | null;
+	}>(
+		sql`select s.season_no, s.club_id, s.left_position
+			from dugout_game_coach_season s
+			where s.game_id = ${gameId} and s.coach_id = ${g.coach_id}
+				and (${seasonNo ?? null}::int is null or s.season_no = ${seasonNo ?? null}::int)`,
+	);
+	const seasons =
+		seasonNo === undefined
+			? Array.from({ length: g.season_no }, (_, i) => i + 1)
+			: [seasonNo];
+	return humanClubBySeason(
+		rows.map((r) => ({
+			seasonNo: r.season_no,
+			clubId: r.club_id,
+			leftPosition: r.left_position,
+		})),
+		seasons,
+		g.club_id,
+	);
+}
+
+/**
  * The human's league per season of the game (a league row of game_competition of that season
- * whose fixtures include the human's club; play-offs are not leagues), by season; one season only
- * when `seasonNo` is given.
+ * whose fixtures include his club of that season, loadHumanSeasonClubs; play-offs are not
+ * leagues), by season; one season only when `seasonNo` is given. A season without his club is
+ * left out.
  */
 export async function loadHumanLeagues(
 	db: Db,
 	gameId: number,
 	seasonNo?: number,
 ): Promise<HumanLeague[]> {
+	const clubs = await loadHumanSeasonClubs(db, gameId, seasonNo);
+	if (clubs.size === 0) return [];
 	const rows = await db.execute<{
 		season_no: number;
 		competition_season_id: number;
 		league_api_id: number;
+		club_id: number;
 	}>(
-		sql`select distinct on (gc.season_no) gc.season_no, gc.competition_season_id, cs.league_api_id
+		sql`select distinct on (gc.season_no) gc.season_no, gc.competition_season_id, cs.league_api_id,
+				hc.club_id
 			from dugout_game_competition gc
 			join dugout_competition_season cs on cs.id = gc.competition_season_id
-			-- The human's current club: he never changes clubs (no offers or sacking for him yet).
-			join dugout_game_coach h on h.game_id = gc.game_id and h.is_human
+			join (values ${sql.join(
+				[...clubs].map(([s, c]) => sql`(${s}::int, ${c}::int)`),
+				sql`, `,
+			)}) as hc(season_no, club_id) on hc.season_no = gc.season_no
 			where gc.game_id = ${gameId} and gc.stage = 'league'
-				and (${seasonNo ?? null}::int is null or gc.season_no = ${seasonNo ?? null}::int)
 				and exists (
 					select 1 from dugout_fixture f
 					where f.competition_season_id = gc.competition_season_id
-						and (f.home_club_id = h.club_id or f.away_club_id = h.club_id)
+						and (f.home_club_id = hc.club_id or f.away_club_id = hc.club_id)
 				)
 			order by gc.season_no, gc.tier, gc.competition_season_id`,
 	);
@@ -67,12 +126,14 @@ export async function loadHumanLeagues(
 		seasonNo: r.season_no,
 		competitionSeasonId: r.competition_season_id,
 		leagueApiId: r.league_api_id,
+		clubId: r.club_id,
 	}));
 }
 
 /**
- * The human's club, the game's current season and the human's league (with its clubs) in season
- * `seasonNo` (default: the current one); null when the game or that league is missing.
+ * The human's club and league (with its clubs) in season `seasonNo` (his club of that season,
+ * loadHumanLeagues), or without `seasonNo` the league the career shows (Career.human) with his
+ * current club, plus the game's current season; null when the game or that league is missing.
  */
 export async function loadSeasonGame(
 	db: Db,
@@ -82,13 +143,14 @@ export async function loadSeasonGame(
 	const career = await loadCareer(db, gameId);
 	if (!career) return null;
 	const league =
-		seasonNo === undefined || seasonNo === career.seasonNo
-			? career.human
-			: (await loadHumanLeagues(db, gameId, seasonNo))[0];
+		seasonNo === undefined
+			? { ...career.human }
+			: ((await loadHumanLeagues(db, gameId, seasonNo))[0] ??
+				(seasonNo === career.seasonNo ? { ...career.human } : undefined));
 	if (!league) return null;
 	const clubs = await loadSeasonClubs(db, league.competitionSeasonId);
 	return {
-		clubId: career.human.clubId,
+		clubId: league.clubId,
 		seasonNo: career.seasonNo,
 		step: career.step,
 		leagueApiId: league.leagueApiId,

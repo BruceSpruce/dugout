@@ -105,7 +105,8 @@ export function seasonSummary(input: {
 	seasonNo: number;
 	clubs: Club[];
 	results: FixtureResult[];
-	userClubId: number;
+	/** Null = no user's club (his line is all zero). */
+	userClubId: number | null;
 	cupFinal?: CupFinal | null;
 }): SeasonSummary {
 	const { seasonNo, clubs, results, userClubId } = input;
@@ -164,12 +165,18 @@ export function seasonSummary(input: {
 /**
  * Completed seasons (the caller passes only season_no < the game's season_no) and the
  * all-time table, ordered by points, goal difference, goals for, name. A season's own `clubs`
- * (the user's league of that season) replace `clubs` for that season.
+ * (the user's league of that season) replace `clubs` for that season, and its own `userClubId`
+ * (the user's club of that season) replaces `userClubId`.
  */
 export function gameHistory(input: {
 	clubs: Club[];
-	seasons: { seasonNo: number; results: FixtureResult[]; clubs?: Club[] }[];
-	userClubId: number;
+	seasons: {
+		seasonNo: number;
+		results: FixtureResult[];
+		clubs?: Club[];
+		userClubId?: number;
+	}[];
+	userClubId: number | null;
 }): GameHistory {
 	const { clubs, userClubId } = input;
 	const sorted = [...input.seasons].sort((a, b) => a.seasonNo - b.seasonNo);
@@ -180,7 +187,7 @@ export function gameHistory(input: {
 			seasonNo: season.seasonNo,
 			clubs: season.clubs ?? clubs,
 			results: season.results,
-			userClubId,
+			userClubId: season.userClubId ?? userClubId,
 		});
 		seasons.push({
 			seasonNo: s.seasonNo,
@@ -363,7 +370,7 @@ export type SeasonOverview = {
 /** What the end-of-season screen shows of a season's transition, for the user's club. */
 export function seasonOverview(
 	transition: SeasonTransition,
-	userClubId: number,
+	userClubId: number | null,
 	userLeagueApiId: number,
 ): SeasonOverview {
 	const { moves } = transition;

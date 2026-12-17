@@ -1,5 +1,6 @@
 // The round's DB transactions shared by the match router and `career:smoke`: start (world input,
-// startRound, live row), finish, exit and a play-off stage without the user's match. Errors are
+// startRound, live row), finish, exit, a play-off stage without the user's match, and the idle
+// steps of an unemployed human (one position, or up to the next window). Errors are
 // thrown as AppError; the router maps them to tRPC errors.
 
 import { sql } from "drizzle-orm";
@@ -12,7 +13,7 @@ import type { Db } from "~/import/api-football/load";
 import { AppError, isAppError } from "~/server/app-error";
 import type { DbOrTx } from "~/server/db/types";
 import { runCoachWindow, type WindowResult } from "./coach-market";
-import { assertNoPendingOffers } from "./coach-offers";
+import { assertNoPendingOffers, countPendingOffers } from "./coach-offers";
 import { applyCoachPoints } from "./coach-ranking";
 import { developWorld } from "./development";
 import { insertMessage, loadHumanClubId } from "./inbox";
@@ -29,6 +30,7 @@ import {
 	exitMatch,
 	finishRound,
 	type GamePosition,
+	idleStep,
 	type LiveMatchRow,
 	type LiveRowLite,
 	playStage,
@@ -211,6 +213,59 @@ export async function playStageInDb(
 	const played = playStage({ ...data, seed }, expected);
 	if (!played.ok) throw AppError.from(played.error);
 	return db.transaction((tx) => writeStep(tx, gameId, data.step, played));
+}
+
+/**
+ * One position played in the background while the human has no club (idleStep), written through
+ * writeStep in one transaction (coach points, the winter window, development and the season end
+ * as after any step). `gameNotFound`, `offersPending` while his offers wait (checked before the
+ * simulation, and again under the game row lock), an idleStep code (`employed`, `seasonOver`,
+ * `roundMoved` when `expected` is no longer the game's position), or `roundMoved` from writeStep.
+ */
+export async function idleStepInDb(
+	db: Db,
+	gameId: number,
+	seed: number,
+	expected?: GamePosition,
+): Promise<FinishSummary> {
+	await assertNoPendingOffers(db, gameId);
+	const data = await loadStartInput(db, gameId);
+	if (!data) throw new AppError("gameNotFound");
+	const played = idleStep({ ...data, seed }, expected);
+	if (!played.ok) throw AppError.from(played.error);
+	return db.transaction((tx) => writeStep(tx, gameId, data.step, played));
+}
+
+/**
+ * Idle steps (idleStepInDb, each in its own transaction) until the human has offers waiting (a
+ * coach window gave them) or the game reaches CALENDAR.SEASON_END_POSITION (the summer window runs
+ * when the next season starts). Returns the number of positions played (0 at the season end).
+ * `employed` when the human has a club, `offersPending` when offers already wait, `gameNotFound`.
+ */
+export async function skipToWindowInDb(
+	db: Db,
+	gameId: number,
+	seed: () => number,
+): Promise<number> {
+	await assertNoPendingOffers(db, gameId);
+	let steps = 0;
+	for (;;) {
+		const data = await loadStartInput(db, gameId);
+		if (!data) throw new AppError("gameNotFound");
+		if (data.clubId !== null) throw new AppError("employed");
+		if (data.step >= CALENDAR.SEASON_END_POSITION) return steps;
+		const played = idleStep(
+			{ ...data, seed: seed() },
+			{
+				seasonNo: data.seasonNo,
+				round: data.step,
+			},
+		);
+		if (!played.ok) throw AppError.from(played.error);
+		await db.transaction((tx) => writeStep(tx, gameId, data.step, played));
+		steps += 1;
+		if ((await countPendingOffers(db, gameId)) > 0) return steps;
+	}
 }
 
 /** Exit inside a transaction on a locked live row: AI takeover, clock to the end of the match, end of the round. */

@@ -293,12 +293,13 @@ export type ClubRow = {
 	/** Position of the game in the season (dugout_game.current_round, see CALENDAR). */
 	currentStep: number;
 	league: ClubLeague | null;
+	/** The club's current coach; null while the club has none (a vacancy held by an offer). */
 	coach: {
 		coachId: number;
 		/** Empty for a seat without a coach name (the UI shows a placeholder). */
 		name: string;
 		isHuman: boolean;
-	};
+	} | null;
 };
 
 export type ClubDashboardRows = {
@@ -366,9 +367,10 @@ export function assembleClubDashboard(rows: ClubDashboardRows): ClubDashboard {
 }
 
 /**
- * The club, its current coach and the game's season; null when the club has no coach in that game
- * (a "current club" read: the inner join on h.club_id finds the club's coach now, never a former
- * or unemployed one).
+ * The club, its current coach and the game's season. The coach is left joined (a "current club"
+ * read: h.club_id finds the club's coach now, never a former or unemployed one), so a club of the
+ * game without a coach (a vacancy held by the human's offer) has coach null; null when the club
+ * is not in the game (it never had a coach seat there: no coach now and no spell).
  */
 async function loadClubRow(
 	db: Db,
@@ -382,16 +384,20 @@ async function loadClubRow(
 		logo_url: string | null;
 		season_no: number;
 		current_round: number;
-		coach_id: number;
-		coach_name: string;
-		is_human: boolean;
+		coach_id: number | null;
+		coach_name: string | null;
+		is_human: boolean | null;
 	}>(
 		sql`select c.id as club_id, c.name, c.code, c.logo_url, g.season_no, g.current_round, h.id as coach_id,
 				h.name as coach_name, h.is_human
 			from dugout_game g
-			join dugout_game_coach h on h.game_id = g.id
-			join dugout_club c on c.id = h.club_id
-			where g.id = ${gameId} and h.club_id = ${clubId}`,
+			join dugout_club c on c.id = ${clubId}
+			left join dugout_game_coach h on h.game_id = g.id and h.club_id = c.id
+			where g.id = ${gameId}
+				and (h.id is not null or exists (
+					select 1 from dugout_game_coach_spell sp
+					where sp.game_id = g.id and sp.club_id = c.id
+				))`,
 	);
 	if (!r) return null;
 	return {
@@ -402,7 +408,14 @@ async function loadClubRow(
 		seasonNo: r.season_no,
 		currentStep: r.current_round,
 		league: await loadClubLeague(db, gameId, r.club_id, r.season_no),
-		coach: { coachId: r.coach_id, name: r.coach_name, isHuman: r.is_human },
+		coach:
+			r.coach_id === null
+				? null
+				: {
+						coachId: r.coach_id,
+						name: r.coach_name ?? "",
+						isHuman: r.is_human === true,
+					},
 	};
 }
 
@@ -561,7 +574,10 @@ async function loadStrengths(
 	}));
 }
 
-/** The dashboard of a club of the game; null when the club has no coach seat in that game. */
+/**
+ * The dashboard of a club of the game (coach null while it has none); null when the club is not
+ * in that game (no coach seat now and no spell ever).
+ */
 export async function loadClubDashboard(
 	db: Db,
 	gameId: number,

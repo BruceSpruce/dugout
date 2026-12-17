@@ -825,7 +825,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 					<p className="text-danger">{errorText(t, day.error)}</p>
 				) : (
 					<MatchesOfTheDay
-						clubId={day.data?.clubId}
+						clubId={day.data?.clubId ?? undefined}
 						loading={day.isLoading}
 						rows={dayRows}
 					/>

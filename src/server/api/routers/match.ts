@@ -32,7 +32,9 @@ import {
 	dropStaleRowOnRoundMoved,
 	exitInTx,
 	finishInTx,
+	idleStepInDb,
 	playStageInDb,
+	skipToWindowInDb,
 	startInDb,
 } from "~/server/game/round-tx";
 
@@ -128,6 +130,37 @@ export const matchRouter = createTRPCRouter({
 					round: input.step,
 				}),
 			);
+		}),
+
+	/**
+	 * Plays position `seasonNo`/`step` fully in the background while the user has no club (league,
+	 * cup or play-off position) and writes it in one transaction. BAD_REQUEST `employed` when he has
+	 * a club, `offersPending` while his offers wait, `seasonOver` at the season end, `roundMoved`
+	 * when the game is no longer at that position (another tab).
+	 */
+	idleStep: publicProcedure
+		.input(z.object({ gameId, seasonNo: id, step: id }))
+		.mutation(async ({ ctx, input }) => {
+			return mapped(() =>
+				idleStepInDb(ctx.db, input.gameId, randomSeed(), {
+					seasonNo: input.seasonNo,
+					round: input.step,
+				}),
+			);
+		}),
+
+	/**
+	 * Plays idle positions (each in its own transaction) until the user has offers waiting or the
+	 * season ends; `steps` = positions played (0 at the season end). BAD_REQUEST `employed` when he
+	 * has a club, `offersPending` while offers already wait.
+	 */
+	skipToWindow: publicProcedure
+		.input(z.object({ gameId }))
+		.mutation(async ({ ctx, input }) => {
+			const steps = await mapped(() =>
+				skipToWindowInDb(ctx.db, input.gameId, randomSeed),
+			);
+			return { steps };
 		}),
 
 	/** The live match at the stored minute; null when no match is live. Pure read. */

@@ -314,12 +314,13 @@ const fail = (
 
 export type StartInput = {
 	gameId: number;
-	clubId: number;
+	/** The user's club; null while he is unemployed (only idleStep and playStage then). */
+	clubId: number | null;
 	/** Current season of the game. */
 	seasonNo: number;
 	/** Position of the game (dugout_game.current_round, see CALENDAR). */
 	step: number;
-	/** Competition season of the user's league. */
+	/** Competition season of the user's league (the league shown while he is unemployed). */
 	ownCompetitionSeasonId: number;
 	/** Every league of the world: the league calendar (fixtures of other competitions are ignored). */
 	competitions: FlowCompetition[];
@@ -363,7 +364,7 @@ type EngineFixture = FlowFixture & RoundFixture;
 function ownLineupOf(
 	input: StartInput,
 ): FlowResult<{ lineup: OwnLineup | null }> {
-	if (!input.lineup) return { ok: true, lineup: null };
+	if (!input.lineup || input.clubId === null) return { ok: true, lineup: null };
 	const squad = input.squads.get(input.clubId) ?? [];
 	const checked = validateLineup(
 		input.lineup,
@@ -579,8 +580,39 @@ function stageStepOf(input: StartInput): StageStep | null {
 	return null;
 }
 
-const involves = (f: FlowFixture, clubId: number) =>
-	f.homeClubId === clubId || f.awayClubId === clubId;
+const involves = (f: FlowFixture, clubId: number | null) =>
+	clubId !== null && (f.homeClubId === clubId || f.awayClubId === clubId);
+
+/**
+ * The league fixtures of the world played at positions `from`..`to` (CALENDAR league positions),
+ * grouped by position, each with its league's match model and rounds, by fixture id. Fixtures of
+ * other competitions (play-offs, cup) and rounds outside a league's calendar are left out.
+ */
+export function leagueFixturesByStep(
+	input: Pick<StartInput, "competitions" | "fixtures">,
+	from: number,
+	to: number,
+): Map<number, EngineFixture[]> {
+	const competitions = new Map(
+		input.competitions.map((c) => [c.competitionSeasonId, c]),
+	);
+	const byStep = new Map<number, EngineFixture[]>();
+	for (const f of input.fixtures) {
+		const c = competitions.get(f.competitionSeasonId);
+		if (!c || f.round < 1 || f.round > c.totalRounds) continue;
+		const step = CALENDAR.positionOfLeagueStep(
+			stepOfRound(f.round, c.totalRounds),
+		);
+		if (step < from || step > to) continue;
+		const list = byStep.get(step) ?? [];
+		list.push({ ...f, model: c.matchModel, totalRounds: c.totalRounds });
+		byStep.set(step, list);
+	}
+	for (const list of byStep.values()) {
+		list.sort((a, b) => a.fixtureId - b.fixtureId);
+	}
+	return byStep;
+}
 
 /** The new live row: the user's prepared match and every other match of the row's steps. */
 function liveRow(
@@ -619,12 +651,13 @@ export function startRound(
 	input: StartInput,
 ): FlowResult<{ row: LiveMatchRow }> {
 	if (input.existing === "live") return fail("matchInProgress");
+	const { clubId } = input;
+	if (clubId === null) return fail("unemployed");
 	const stage = stageStepOf(input);
-	if (stage !== null) return startStageRound(input, stage);
-	const competitions = new Map(
-		input.competitions.map((c) => [c.competitionSeasonId, c]),
+	if (stage !== null) return startStageRound(input, clubId, stage);
+	const ownCompetition = input.competitions.find(
+		(c) => c.competitionSeasonId === input.ownCompetitionSeasonId,
 	);
-	const ownCompetition = competitions.get(input.ownCompetitionSeasonId);
 	if (!ownCompetition || !CALENDAR.isLeaguePosition(input.step)) {
 		return fail("noOwnFixture");
 	}
@@ -632,26 +665,12 @@ export function startRound(
 		input.step,
 		ownCompetition.totalRounds,
 	);
-	const byStep = new Map<number, EngineFixture[]>();
-	for (const f of input.fixtures) {
-		const c = competitions.get(f.competitionSeasonId);
-		if (!c || f.round < 1 || f.round > c.totalRounds) continue;
-		const step = CALENDAR.positionOfLeagueStep(
-			stepOfRound(f.round, c.totalRounds),
-		);
-		if (step < input.step || step > lastStep) continue;
-		const list = byStep.get(step) ?? [];
-		list.push({ ...f, model: c.matchModel, totalRounds: c.totalRounds });
-		byStep.set(step, list);
-	}
-	for (const list of byStep.values()) {
-		list.sort((a, b) => a.fixtureId - b.fixtureId);
-	}
+	const byStep = leagueFixturesByStep(input, input.step, lastStep);
 	const ownStep = byStep.get(lastStep) ?? [];
 	const own = ownStep.find(
 		(f) =>
 			f.competitionSeasonId === input.ownCompetitionSeasonId &&
-			involves(f, input.clubId),
+			involves(f, clubId),
 	);
 	if (!own) return fail("noOwnFixture");
 
@@ -692,7 +711,7 @@ export function startRound(
 		input.squads,
 		states,
 		ownStep,
-		input.clubId,
+		clubId,
 		lineup.lineup,
 		rng,
 		model,
@@ -718,9 +737,10 @@ export function startRound(
 /** startRound of a play-off or cup step: no league calendar, one step, the user's tie live. */
 function startStageRound(
 	input: StartInput,
+	clubId: number,
 	stage: StageStep,
 ): FlowResult<{ row: LiveMatchRow }> {
-	const own = stage.fixtures.find((f) => involves(f, input.clubId));
+	const own = stage.fixtures.find((f) => involves(f, clubId));
 	// A final's model has no home advantage, for the match and its coach points alike.
 	const ownModel = own ? stage.models[own.competitionSeasonId] : undefined;
 	if (!own || !ownModel) return fail("noOwnFixture");
@@ -732,7 +752,7 @@ function startStageRound(
 		input.squads,
 		input.states,
 		stage.fixtures,
-		input.clubId,
+		clubId,
 		lineup.lineup,
 		createRng(input.seed),
 		{ ...LIVE_MODEL, match: ownModel },
@@ -1791,6 +1811,56 @@ export function playStage(
 		models: stage.models,
 		goals: backgroundGoals(matches),
 		states: statesOfClubs(input.squads, played.states, stage.fixtures),
+		appearances: backgroundAppearances(stored),
+		played: [],
+		from,
+		next: nextPosition(from),
+	};
+}
+
+/**
+ * One position played fully in the background while the user has no club (the unemployed
+ * career): at a play-off or cup position the stage as playStage plays it, at a league position
+ * every league fixture of that position (leagueFixturesByStep), written as one step (no live
+ * row, no user's match: `played` empty, no `ownModel`). `employed` when the user has a club,
+ * `seasonOver` at CALENDAR.SEASON_END_POSITION (startSeason opens the next one), `roundMoved`
+ * when `expected` is no longer the game's position, `matchInProgress` with a live row.
+ */
+export function idleStep(
+	input: StartInput,
+	expected?: GamePosition,
+): FlowResult<RoundFinish> {
+	if (input.clubId !== null) return fail("employed");
+	if (
+		expected &&
+		(expected.seasonNo !== input.seasonNo || expected.round !== input.step)
+	) {
+		return fail("roundMoved");
+	}
+	if (input.existing === "live") return fail("matchInProgress");
+	if (input.step >= CALENDAR.SEASON_END_POSITION) return fail("seasonOver");
+	if (stageStepOf(input) !== null) return playStage(input, expected);
+	const fixtures = leagueFixturesByStep(input, input.step, input.step).get(
+		input.step,
+	);
+	const played = simulateBackgroundStep(
+		input.squads,
+		input.states,
+		fixtures ?? [],
+		createRng(input.seed),
+		LIVE_MODEL,
+		{ tactics: input.tactics, ratingOffsets: input.ratingOffsets },
+	);
+	const stored = storedStep(input.step, played.matches);
+	const { matches } = stored;
+	const from = { seasonNo: input.seasonNo, round: input.step };
+	return {
+		ok: true,
+		results: matches.map(backgroundResult),
+		matches: matches.map(backgroundFinished),
+		models: modelsOf(input.competitions),
+		goals: backgroundGoals(matches),
+		states: statesOfClubs(input.squads, played.states, fixtures ?? []),
 		appearances: backgroundAppearances(stored),
 		played: [],
 		from,

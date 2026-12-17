@@ -13,7 +13,8 @@ import { api } from "~/trpc/react";
 type SavedGame = {
 	gameId: number;
 	coachName: string;
-	clubName: string;
+	/** Null while the coach is unemployed. */
+	clubName: string | null;
 	leagueName: string;
 	leagueApiId: number | null;
 	seasonNo: number;
@@ -59,7 +60,7 @@ export function SavedGames({ games }: { games: SavedGame[] }) {
 						>
 							{t("home.gameItem", {
 								coach: g.coachName,
-								club: g.clubName,
+								club: g.clubName ?? "",
 								league: leagueName(g),
 								season: g.seasonNo,
 								stage: stageName(g),
