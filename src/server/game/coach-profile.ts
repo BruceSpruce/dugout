@@ -5,7 +5,6 @@ import { drawCoachName, hasOwnNamePool } from "~/import/synthetic/coach-names";
 
 export const COACH_AGE_MIN = 25;
 export const COACH_AGE_MAX = 75;
-export const COACH_AGE_DEFAULT = 40;
 
 /** Uniform draw over the nationalities with a name pool of their own; England when none is eligible. */
 export function drawCoachNationality(

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Panel } from "~/components/ui/panel";
 import { appErrorOf, type ErrorTranslator, errorText } from "~/i18n/error-text";
@@ -13,9 +13,10 @@ import {
 	nationalityLabel,
 } from "~/i18n/nationality";
 import {
-	COACH_AGE_DEFAULT,
 	COACH_AGE_MAX,
 	COACH_AGE_MIN,
+	drawCoachAge,
+	drawCoachNationality,
 } from "~/server/game/coach-profile";
 import { api } from "~/trpc/react";
 
@@ -45,10 +46,16 @@ export function NewGame() {
 	const tn = useTranslations("player.nation");
 	const [firstName, setFirstName] = useState("");
 	const [lastName, setLastName] = useState("");
-	const [nationality, setNationality] = useState(
-		locale === "pl" ? "Poland" : "England",
-	);
-	const [ageText, setAgeText] = useState(String(COACH_AGE_DEFAULT));
+	// Drawn after mount (a random value in the initial state would differ between server and client).
+	const [nationality, setNationality] = useState("");
+	const [ageText, setAgeText] = useState("");
+	const [drawnAge, setDrawnAge] = useState(COACH_AGE_MIN);
+	useEffect(() => {
+		setNationality(drawCoachNationality(Math.random));
+		const a = drawCoachAge(Math.random);
+		setDrawnAge(a);
+		setAgeText(String(a));
+	}, []);
 	const [picking, setPicking] = useState(false);
 	const [tier, setTier] = useState(1);
 	const world = api.game.worldClubs.useQuery(undefined, { retry: false });
@@ -57,6 +64,7 @@ export function NewGame() {
 			router.push(startSwaps ? `/game/${gameId}/wymiany` : `/game/${gameId}`),
 	});
 	const busy = create.isPending || create.isSuccess;
+	const ready = nationality !== "";
 	const nationOptions = useMemo(() => {
 		const subregionNames = {
 			"GB-ENG": tn("GB-ENG"),
@@ -69,10 +77,10 @@ export function NewGame() {
 			label: nationalityLabel(nationalityCode(n), locale, subregionNames) ?? n,
 		})).sort((a, b) => a.label.localeCompare(b.label, locale));
 	}, [locale, tn]);
-	// An integer inside the allowed range, whatever was typed.
+	// An integer inside the allowed range, whatever was typed; empty or non-numeric text means the drawn age.
 	const age = Math.min(
 		COACH_AGE_MAX,
-		Math.max(COACH_AGE_MIN, Math.round(Number(ageText)) || COACH_AGE_DEFAULT),
+		Math.max(COACH_AGE_MIN, Math.round(Number(ageText)) || drawnAge),
 	);
 	const start = (clubId?: number) =>
 		create.mutate({
@@ -162,12 +170,16 @@ export function NewGame() {
 						</label>
 					</div>
 					<div className="flex flex-wrap items-center gap-3">
-						<Button disabled={busy} onClick={() => start()} type="button">
+						<Button
+							disabled={busy || !ready}
+							onClick={() => start()}
+							type="button"
+						>
 							{t("career.randomClub")}
 						</Button>
 						<Button
 							aria-expanded={picking}
-							disabled={busy}
+							disabled={busy || !ready}
 							onClick={() => setPicking((p) => !p)}
 							type="button"
 							variant="secondary"
@@ -194,7 +206,7 @@ export function NewGame() {
 									<li key={c.clubId}>
 										<button
 											className="border-border bg-surface hover:bg-surface-muted flex w-full flex-col items-center gap-2 rounded-lg border p-3 text-center disabled:opacity-50"
-											disabled={busy}
+											disabled={busy || !ready}
 											onClick={() => start(c.clubId)}
 											type="button"
 										>
