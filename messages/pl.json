@@ -288,10 +288,9 @@
 		"data": "Dane: pobierz prawdziwe kadry"
 	},
 	"career": {
-		"defaultCoachName": "Ty",
 		"firstName": "Imię trenera",
 		"lastName": "Nazwisko trenera",
-		"namePlaceholder": "opcjonalnie",
+		"namePlaceholder": "losowe, jeśli puste",
 		"nationality": "Narodowość",
 		"age": "Wiek",
 		"randomClub": "Losowy klub League Two",

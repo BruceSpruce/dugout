@@ -288,10 +288,9 @@
 		"data": "Data: download real squads"
 	},
 	"career": {
-		"defaultCoachName": "You",
 		"firstName": "Coach first name",
 		"lastName": "Coach last name",
-		"namePlaceholder": "optional",
+		"namePlaceholder": "random if empty",
 		"nationality": "Nationality",
 		"age": "Age",
 		"randomClub": "Random League Two club",

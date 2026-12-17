@@ -7,7 +7,6 @@ import {
 	type PlayerAttributeValues,
 } from "~/engine/attributes";
 import { bestElevenFor, teamRatings } from "~/engine/tactics";
-import { LOCALE_COOKIE, resolveLocale } from "~/i18n/locale";
 import { isKnownNationality } from "~/i18n/nationality";
 import {
 	appTRPCError,
@@ -93,8 +92,6 @@ import {
 } from "~/server/game/training";
 import { transitionSeed } from "~/server/game/transition";
 import { POOL_TIER } from "~/server/game/world";
-import en from "../../../../messages/en.json";
-import pl from "../../../../messages/pl.json";
 
 const gameNotFound = () => appTRPCError("NOT_FOUND", appError("gameNotFound"));
 const MAX_INT = 2147483647;
@@ -105,17 +102,6 @@ const styleInput = z.enum(STYLE_IDS);
 const bench = z.array(id).max(9);
 
 const MAX_COACH_NAME = 30;
-
-/** The default coach name in the request's language (locale cookie, else Accept-Language). */
-function defaultCoachName(headers: Headers): string {
-	const cookie = headers
-		.get("cookie")
-		?.split(";")
-		.map((c) => c.trim().split("="))
-		.find(([k]) => k === LOCALE_COOKIE)?.[1];
-	const locale = resolveLocale(cookie, headers.get("accept-language"));
-	return (locale === "pl" ? pl : en).career.defaultCoachName;
-}
 
 /** The 18 attributes without the hidden class. */
 function visibleValues(
@@ -135,8 +121,8 @@ export const gameRouter = createTRPCRouter({
 	}),
 
 	/**
-	 * Creates a career: without `clubId` at a random League Two club; both names empty = the
-	 * translated default ("Ty" / "You") of the request's language; `age` is the coach's age in
+	 * Creates a career: without `clubId` at a random League Two club; an empty first and/or last
+	 * name is drawn from a name pool of the coach's nationality; `age` is the coach's age in
 	 * season 1.
 	 */
 	create: publicProcedure
