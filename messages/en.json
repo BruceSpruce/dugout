@@ -762,6 +762,9 @@
 			"promoted": "Promotion",
 			"relegated": "Relegation",
 			"forGoal": "Objective bonus",
+			"forCup": "League Cup bonus",
+			"forScorers": "Top-scorer bonus",
+			"scorer": "· {place}. place · {competition} · {goals, plural, one {# goal} other {# goals}} · {points} pts",
 			"forMove": {
 				"promoted": "Promotion bonus",
 				"playoff": "Play-off promotion bonus",

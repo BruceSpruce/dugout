@@ -762,6 +762,9 @@
 			"promoted": "Awans",
 			"relegated": "Spadek",
 			"forGoal": "Bonus za cel",
+			"forCup": "Bonus za Puchar Ligi",
+			"forScorers": "Bonus za strzelców",
+			"scorer": "· {place}. miejsce · {competition} · {goals, plural, one {# gol} few {# gole} many {# goli} other {# gola}} · {points} pkt",
 			"forMove": {
 				"promoted": "Bonus za awans",
 				"playoff": "Bonus za awans z baraży",

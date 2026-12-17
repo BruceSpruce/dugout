@@ -5,6 +5,7 @@
 import { useFormatter, useTranslations } from "next-intl";
 import { Panel } from "~/components/ui/panel";
 import type { GoalOutcome } from "~/engine/board-goal";
+import { leagueKeyOf } from "~/i18n/labels";
 import type { GoalTarget, GoalView } from "~/server/game/coach-goals";
 import { deltaClass, deltaFormat } from "./points-format";
 
@@ -36,8 +37,9 @@ function Line({
 
 export function BoardGoal({ goal }: { goal: GoalView }) {
 	const t = useTranslations("goal");
+	const tLeague = useTranslations("career.league");
 	const format = useFormatter();
-	const { bonus, result } = goal;
+	const { bonus, result, extra } = goal;
 	const signed = (delta: number) => format.number(delta, deltaFormat(delta));
 	const target = ({ id, place, orPlayoff }: GoalTarget) => (
 		<>
@@ -95,7 +97,31 @@ export function BoardGoal({ goal }: { goal: GoalView }) {
 						) : null}
 					</>
 				) : null}
+				{extra.cupDelta !== 0 ? (
+					<Line label={t("bonus.forCup")}>{stored(extra.cupDelta)}</Line>
+				) : null}
+				{extra.scorerDelta !== 0 ? (
+					<Line label={t("bonus.forScorers")}>{stored(extra.scorerDelta)}</Line>
+				) : null}
 			</dl>
+			{extra.scorerDelta !== 0 && extra.scorers.length > 0 ? (
+				<ul className="text-muted-foreground flex flex-col gap-0.5 pb-1 text-xs">
+					{extra.scorers.map((s) => {
+						const key = leagueKeyOf(s.leagueApiId);
+						return (
+							<li key={`${s.leagueApiId}:${s.playerId}`}>
+								<span className="text-foreground font-semibold">{s.name}</span>{" "}
+								{t("bonus.scorer", {
+									place: s.rank,
+									competition: key ? tLeague(key) : "",
+									goals: s.goals,
+									points: signed(s.points),
+								})}
+							</li>
+						);
+					})}
+				</ul>
+			) : null}
 			<p className="text-muted-foreground mt-2">
 				{result
 					? `${t("card.finalPlace", { place: result.finalPlace })} · `
