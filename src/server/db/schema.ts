@@ -528,6 +528,28 @@ export const gameCoachMove = createTable(
 	],
 );
 
+// Pre-season swaps of a career started at a random club (src/engine/start-swap.ts): 3 rows created
+// pending (`decided_at` null) at career creation; a pick sets the leaving and incoming player and
+// the club on the other side, a skip sets `skipped`. The draw itself is deterministic from the game id.
+export const gameStartSwap = createTable(
+	"game_start_swap",
+	{
+		gameId: integer("game_id")
+			.notNull()
+			.references(() => game.id, { onDelete: "cascade" }),
+		swapNo: integer("swap_no").notNull(),
+		leavingPlayerId: integer("leaving_player_id").references(() => player.id),
+		incomingPlayerId: integer("incoming_player_id").references(() => player.id),
+		otherClubId: integer("other_club_id").references(() => club.id),
+		decidedAt: timestamp("decided_at", { withTimezone: true }),
+		skipped: boolean().notNull().default(false),
+	},
+	(t) => [
+		primaryKey({ columns: [t.gameId, t.swapNo] }),
+		check("game_start_swap_no_ck", sql`${t.swapNo} between 1 and 3`),
+	],
+);
+
 // Inbox of a game (src/server/game/inbox-model.ts): one row per message, written by the step that
 // causes it (cup draw, coach window, season end, world moves). `position` is the CALENDAR position
 // at which it arrived; `key` is unique per game and season, so a replayed write adds nothing.

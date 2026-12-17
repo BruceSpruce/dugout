@@ -1,0 +1,57 @@
+// Pre-season swaps of a career started at a random club: which player of the user's squad
+// leaves and which players of the same position from the league above can come.
+// Pure module: no imports outside src/engine/ (runs from the CLI).
+
+import type { Position } from "./attributes";
+import { deriveSeed } from "./live-match";
+import { createRng, hashString } from "./rng";
+
+/** Swaps a random career start offers. */
+export const START_SWAPS = 3;
+
+/** Candidates offered per swap. */
+export const SWAP_CANDIDATES = 3;
+
+/** Key of the swap draw stream, apart from the other seeds derived from the game id. */
+const SWAP_KEY = hashString("start-swap");
+
+/** Seed of swap `swapNo` (1-based) of a game: the same on every retry. */
+export const startSwapSeed = (gameId: number, swapNo: number): number =>
+	deriveSeed(gameId, SWAP_KEY, swapNo);
+
+/** Clubs of the lower half of a league table (place > floor(n / 2)). */
+export function bottomHalf(
+	places: { clubId: number; position: number }[],
+): number[] {
+	const half = Math.floor(places.length / 2);
+	return places.filter((p) => p.position > half).map((p) => p.clubId);
+}
+
+export type StartSwapDraw = { leavingId: number; candidateIds: number[] };
+
+/** Draws the leaving player and up to 3 same-position candidates; independent of input order. */
+export function drawStartSwap(input: {
+	seed: number;
+	squad: { playerId: number; position: Position }[];
+	pool: { playerId: number; clubId: number; position: Position }[];
+	excludedIds: Set<number>;
+}): StartSwapDraw | null {
+	const squad = [...input.squad].sort((a, b) => a.playerId - b.playerId);
+	if (squad.length === 0) return null;
+	const rng = createRng(input.seed);
+	const leaving = squad[Math.floor(rng() * squad.length)];
+	if (!leaving) return null;
+	const pool = input.pool
+		.filter(
+			(p) =>
+				p.position === leaving.position && !input.excludedIds.has(p.playerId),
+		)
+		.sort((a, b) => a.playerId - b.playerId);
+	if (pool.length === 0) return null;
+	const candidateIds: number[] = [];
+	while (candidateIds.length < SWAP_CANDIDATES && pool.length > 0) {
+		const [picked] = pool.splice(Math.floor(rng() * pool.length), 1);
+		if (picked) candidateIds.push(picked.playerId);
+	}
+	return { leavingId: leaving.playerId, candidateIds };
+}
