@@ -498,7 +498,9 @@ export const gameCoachMove = createTable(
 			.references(() => club.id),
 		kind: text().$type<"sacked" | "hired">().notNull(),
 		// Sacked: why.
-		reason: text().$type<"losses" | "relegation" | "cupUpset" | "random">(),
+		reason: text().$type<
+			"losses" | "relegation" | "cupUpset" | "random" | "replaced"
+		>(),
 		// Hired: where from (poached: fromClubId is the club he left).
 		source: text().$type<"unemployed" | "poached" | "new">(),
 		fromClubId: integer("from_club_id").references(() => club.id),
@@ -521,9 +523,56 @@ export const gameCoachMove = createTable(
 		check("game_coach_move_kind_ck", sql`${t.kind} in ('sacked', 'hired')`),
 		check(
 			"game_coach_move_detail_ck",
-			sql`(${t.kind} = 'sacked' and ${t.reason} in ('losses', 'relegation', 'cupUpset', 'random') and ${t.source} is null and ${t.fromClubId} is null)
+			sql`(${t.kind} = 'sacked' and ${t.reason} in ('losses', 'relegation', 'cupUpset', 'random', 'replaced') and ${t.source} is null and ${t.fromClubId} is null)
 				or (${t.kind} = 'hired' and ${t.reason} is null and ${t.source} in ('unemployed', 'poached', 'new')
 					and (${t.source} = 'poached') = (${t.fromClubId} is not null))`,
+		),
+	],
+);
+
+// Offers of a coach window to the human coach (src/engine/coach-market.ts `humanOffers`): up to 3
+// rows per window, created pending (`decided_at` null) by the window, stamped by the decision
+// (`accepted` true on the taken offer only). `replace` = the club's AI coach is displaced
+// (`replaced_coach_id`). The goal columns hold the season goal of a club held by an offer in the
+// summer window (the club has no coach until the decision), copied to the coach who takes it.
+export const gameCoachOffer = createTable(
+	"game_coach_offer",
+	{
+		gameId: integer("game_id")
+			.notNull()
+			.references(() => game.id, { onDelete: "cascade" }),
+		seasonNo: integer("season_no").notNull(),
+		window: text().$type<"summer" | "winter">().notNull(),
+		clubId: integer("club_id")
+			.notNull()
+			.references(() => club.id),
+		tier: integer().notNull(),
+		kind: text().$type<"vacancy" | "replace">().notNull(),
+		replacedCoachId: integer("replaced_coach_id").references(
+			() => gameCoach.id,
+			{ onDelete: "cascade" },
+		),
+		// CALENDAR position at which the window created the offer.
+		createdPosition: integer("created_position").notNull(),
+		expectedPlace: integer("expected_place"),
+		goal: text().$type<GoalId>(),
+		extraGoal: text("extra_goal").$type<GoalId>(),
+		decidedAt: timestamp("decided_at", { withTimezone: true }),
+		accepted: boolean(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.gameId, t.seasonNo, t.window, t.clubId] }),
+		index("game_coach_offer_pending_idx")
+			.on(t.gameId)
+			.where(sql`${t.decidedAt} is null`),
+		check(
+			"game_coach_offer_window_ck",
+			sql`${t.window} in ('summer', 'winter')`,
+		),
+		check("game_coach_offer_kind_ck", sql`${t.kind} in ('vacancy', 'replace')`),
+		check(
+			"game_coach_offer_replaced_ck",
+			sql`(${t.kind} = 'replace') = (${t.replacedCoachId} is not null)`,
 		),
 	],
 );
@@ -581,7 +630,7 @@ export const gameMessage = createTable(
 			.where(sql`${t.readAt} is null`),
 		check(
 			"game_message_kind_ck",
-			sql`${t.kind} in ('cupDraw', 'coachWindow', 'seasonEnd', 'worldMoves')`,
+			sql`${t.kind} in ('cupDraw', 'coachWindow', 'seasonEnd', 'worldMoves', 'coachOffers')`,
 		),
 	],
 );

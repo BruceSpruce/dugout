@@ -5,7 +5,12 @@ import { z } from "zod";
 import type { GoalOutcome } from "~/engine/board-goal";
 import type { ClubMove } from "~/engine/season-transition";
 
-export type InboxKind = "cupDraw" | "coachWindow" | "seasonEnd" | "worldMoves";
+export type InboxKind =
+	| "cupDraw"
+	| "coachWindow"
+	| "seasonEnd"
+	| "worldMoves"
+	| "coachOffers";
 
 export type CoachWindow = "summer" | "winter";
 
@@ -28,7 +33,8 @@ export type InboxMessage =
 				move: ClubMove["kind"] | null;
 			};
 	  }
-	| { kind: "worldMoves"; params: { promoted: number; relegated: number } };
+	| { kind: "worldMoves"; params: { promoted: number; relegated: number } }
+	| { kind: "coachOffers"; params: { window: CoachWindow; count: number } };
 
 export type InboxMessageParams = InboxMessage["params"];
 
@@ -60,6 +66,9 @@ const PARAMS_SCHEMAS = {
 		})
 		.strict(),
 	worldMoves: z.object({ promoted: count, relegated: count }).strict(),
+	coachOffers: z
+		.object({ window: z.enum(["summer", "winter"]), count: int.min(1).max(3) })
+		.strict(),
 } as const;
 
 /** Unique per game and season in the database. */
@@ -73,6 +82,8 @@ export function messageKey(message: InboxMessage): string {
 			return "seasonEnd";
 		case "worldMoves":
 			return "worldMoves";
+		case "coachOffers":
+			return `coachOffers:${message.params.window}`;
 	}
 }
 
@@ -88,6 +99,8 @@ export function messageHref(
 		case "seasonEnd":
 		case "worldMoves":
 			return `/game/${gameId}/sezon/${message.seasonNo}`;
+		case "coachOffers":
+			return `/game/${gameId}`;
 	}
 }
 

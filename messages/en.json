@@ -1038,6 +1038,10 @@
 			"title": "Coach window ({window})",
 			"body": "{sacked, plural, one {# sacking} other {# sackings}}, {hired, plural, one {# hiring} other {# hirings}}"
 		},
+		"coachOffers": {
+			"title": "Job offers ({window})",
+			"body": "{count, plural, one {# offer awaits} other {# offers await}} your decision"
+		},
 		"seasonEnd": {
 			"title": "Season {season} over",
 			"body": "{club} ({tier}), place {place, number}",

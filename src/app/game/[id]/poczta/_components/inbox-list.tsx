@@ -120,7 +120,13 @@ export function InboxList({
 					: t("cupDraw.noOpponent");
 			return { title: t("cupDraw.title", { round }), lines: [line] };
 		}
-		if (m.kind === "coachWindow" && "window" in p) {
+		if (m.kind === "coachOffers" && "count" in p) {
+			return {
+				title: t("coachOffers.title", { window: t(`window.${p.window}`) }),
+				lines: [t("coachOffers.body", { count: p.count })],
+			};
+		}
+		if (m.kind === "coachWindow" && "sacked" in p) {
 			return {
 				title: t("coachWindow.title", { window: t(`window.${p.window}`) }),
 				lines: [t("coachWindow.body", { sacked: p.sacked, hired: p.hired })],
