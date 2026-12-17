@@ -142,6 +142,10 @@ Clubs and fixtures of 10 leagues for 2024/25 come from [openfootball](https://gi
 
 This is a fan project, not affiliated with any league, club or data provider.
 
+## Roadmap
+
+What comes next is in [ROADMAP.md](ROADMAP.md) and in the [current milestone](https://github.com/BruceSpruce/dugout/milestone/1).
+
 ## Contributing
 
 Bug reports and ideas are welcome as issues. To work on code, read [CONTRIBUTING.md](CONTRIBUTING.md) first: pick an issue labelled `help wanted` and wait until the maintainer confirms it for you.

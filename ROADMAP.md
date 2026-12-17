@@ -1,0 +1,40 @@
+# Roadmap
+
+What Dugout is working towards. Plans change; the [issues](https://github.com/BruceSpruce/dugout/issues) and the [milestone](https://github.com/BruceSpruce/dugout/milestone/1) show the current state. Updated with every release.
+
+## Now: M-3 Living career world
+
+The world around your coach stops standing still: cups between league matchdays, coaches who are sacked and hired, and squads that change through transfers.
+
+### Done (v0.2.0)
+
+- League Cup: 92 clubs, seven rounds between league matchdays, live draw, own screen, trophy bonus.
+- Coach market for AI coaches: summer and winter windows with sackings and hires.
+- Coach profile (name, nationality, birth date) and a start swap after a random start.
+- Inbox, dark theme, match sounds, club name pronunciation.
+- Lineup and substitution hints, compact round and match screens, sortable and paged tables.
+
+### Next
+
+- **FA Cup** with league clubs and the non-league pool, in the same calendar; Community Shield ([#64](https://github.com/BruceSpruce/dugout/issues/64)).
+- **Coach market for you**: job offers, getting sacked, waiting for offers while unemployed ([#67](https://github.com/BruceSpruce/dugout/issues/67)).
+- **Player transfers** between clubs, for AI clubs and yours ([#68](https://github.com/BruceSpruce/dugout/issues/68)); waiting for a decision on the mechanics without finances, possibly with coach points as the currency ([#62](https://github.com/BruceSpruce/dugout/issues/62)).
+- Smaller items: random coach nationality and age on the new-career form ([#65](https://github.com/BruceSpruce/dugout/issues/65)).
+
+## Earlier milestones
+
+- **M-1 Realistic league season** (closed 2026-11-21): a calibrated match engine and the playable loop: new game, lineup, live match, table, season summary and the next season.
+- **M-2 Coach career in England** (closed 2026-12-03, v0.1.0): four English leagues plus the pool, manager ranking, board objectives, play-offs, promotions and relegations, player development, dashboards.
+
+## Later or not planned
+
+- Server mode with friends in one shared world (later milestone).
+- Player attribute corrections from players (later).
+- Real names for the non-league pool clubs (if a source is found).
+- Club crests ([#27](https://github.com/BruceSpruce/dugout/issues/27)) and flags on Windows ([#28](https://github.com/BruceSpruce/dugout/issues/28)).
+- Continuous integration.
+- Not planned for now: European cups and national teams, finances and stadiums, countries other than England, a 2D match view.
+
+## Want to help?
+
+See [CONTRIBUTING.md](CONTRIBUTING.md): pick an issue labelled `help wanted` or `good first issue` and wait for the maintainer to confirm it.
