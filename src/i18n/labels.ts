@@ -33,6 +33,9 @@ export const LEAGUE_KEYS = [
 ] as const;
 export type LeagueKey = (typeof LEAGUE_KEYS)[number];
 
+/** The League Cup's message key (`career.league.48`, CUP_LEAGUE_API_ID); not a league of the career world. */
+export const CUP_LEAGUE_KEY = "48";
+
 /** The message key of a league id; null for a league outside the career world. */
 export function leagueKeyOf(leagueApiId: number | string): LeagueKey | null {
 	const id = String(leagueApiId).trim();
