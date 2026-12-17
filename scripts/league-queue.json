@@ -211,5 +211,1144 @@
 		"season": 2024,
 		"name": "Campeonato de Portugal Prio - Group D",
 		"load": false
+	},
+	{
+		"league": 144,
+		"season": 2024,
+		"name": "Jupiler Pro League (Belgium)",
+		"load": false
+	},
+	{
+		"league": 203,
+		"season": 2024,
+		"name": "Süper Lig (Turkey)",
+		"load": false
+	},
+	{
+		"league": 345,
+		"season": 2024,
+		"name": "Czech Liga (Czech Republic)",
+		"load": false
+	},
+	{
+		"league": 197,
+		"season": 2024,
+		"name": "Super League 1 (Greece)",
+		"load": false
+	},
+	{
+		"league": 218,
+		"season": 2024,
+		"name": "Bundesliga (Austria)",
+		"load": false
+	},
+	{
+		"league": 179,
+		"season": 2024,
+		"name": "Premiership (Scotland)",
+		"load": false
+	},
+	{
+		"league": 207,
+		"season": 2024,
+		"name": "Super League (Switzerland)",
+		"load": false
+	},
+	{
+		"league": 103,
+		"season": 2024,
+		"name": "Eliteserien (Norway)",
+		"load": false
+	},
+	{
+		"league": 119,
+		"season": 2024,
+		"name": "Superliga (Denmark)",
+		"load": false
+	},
+	{
+		"league": 106,
+		"season": 2024,
+		"name": "Ekstraklasa (Poland)",
+		"load": false
+	},
+	{
+		"league": 383,
+		"season": 2024,
+		"name": "Ligat Ha'al (Israel)",
+		"load": false
+	},
+	{
+		"league": 333,
+		"season": 2024,
+		"name": "Premier League (Ukraine)",
+		"load": false
+	},
+	{
+		"league": 286,
+		"season": 2024,
+		"name": "Super Liga (Serbia)",
+		"load": false
+	},
+	{ "league": 210, "season": 2024, "name": "HNL (Croatia)", "load": false },
+	{
+		"league": 318,
+		"season": 2024,
+		"name": "1. Division (Cyprus)",
+		"load": false
+	},
+	{
+		"league": 113,
+		"season": 2024,
+		"name": "Allsvenskan (Sweden)",
+		"load": false
+	},
+	{ "league": 271, "season": 2024, "name": "NB I (Hungary)", "load": false },
+	{ "league": 283, "season": 2024, "name": "Liga I (Romania)", "load": false },
+	{
+		"league": 235,
+		"season": 2024,
+		"name": "Premier League (Russia)",
+		"load": false
+	},
+	{
+		"league": 332,
+		"season": 2024,
+		"name": "Super Liga (Slovakia)",
+		"load": false
+	},
+	{ "league": 373, "season": 2024, "name": "1. SNL (Slovenia)", "load": false },
+	{
+		"league": 172,
+		"season": 2024,
+		"name": "First League (Bulgaria)",
+		"load": false
+	},
+	{
+		"league": 419,
+		"season": 2024,
+		"name": "Premyer Liqa (Azerbaijan)",
+		"load": false
+	},
+	{
+		"league": 389,
+		"season": 2024,
+		"name": "Premier League (Kazakhstan)",
+		"load": false
+	},
+	{
+		"league": 357,
+		"season": 2024,
+		"name": "Premier Division (Ireland)",
+		"load": false
+	},
+	{
+		"league": 244,
+		"season": 2024,
+		"name": "Veikkausliiga (Finland)",
+		"load": false
+	},
+	{
+		"league": 315,
+		"season": 2024,
+		"name": "Premijer Liga (Bosnia)",
+		"load": false
+	},
+	{
+		"league": 394,
+		"season": 2024,
+		"name": "Super Liga (Moldova)",
+		"load": false
+	},
+	{
+		"league": 342,
+		"season": 2024,
+		"name": "Premier League (Armenia)",
+		"load": false
+	},
+	{
+		"league": 164,
+		"season": 2024,
+		"name": "Úrvalsdeild (Iceland)",
+		"load": false
+	},
+	{ "league": 365, "season": 2024, "name": "Virsliga (Latvia)", "load": false },
+	{
+		"league": 664,
+		"season": 2024,
+		"name": "Superliga (Kosovo)",
+		"load": false
+	},
+	{
+		"league": 362,
+		"season": 2024,
+		"name": "A Lyga (Lithuania)",
+		"load": false
+	},
+	{
+		"league": 327,
+		"season": 2024,
+		"name": "Erovnuli Liga (Georgia)",
+		"load": false
+	},
+	{
+		"league": 116,
+		"season": 2024,
+		"name": "Premier League (Belarus)",
+		"load": false
+	},
+	{
+		"league": 310,
+		"season": 2024,
+		"name": "Superliga (Albania)",
+		"load": false
+	},
+	{
+		"league": 371,
+		"season": 2024,
+		"name": "First League (North Macedonia)",
+		"load": false
+	},
+	{
+		"league": 261,
+		"season": 2024,
+		"name": "National Division (Luxembourg)",
+		"load": false
+	},
+	{
+		"league": 393,
+		"season": 2024,
+		"name": "Premier League (Malta)",
+		"load": false
+	},
+	{
+		"league": 367,
+		"season": 2024,
+		"name": "Meistaradeildin (Faroe Islands)",
+		"load": false
+	},
+	{
+		"league": 408,
+		"season": 2024,
+		"name": "Premiership (Northern Ireland)",
+		"load": false
+	},
+	{
+		"league": 110,
+		"season": 2024,
+		"name": "Cymru Premier (Wales)",
+		"load": false
+	},
+	{
+		"league": 329,
+		"season": 2024,
+		"name": "Meistriliiga (Estonia)",
+		"load": false
+	},
+	{
+		"league": 355,
+		"season": 2024,
+		"name": "First League (Montenegro)",
+		"load": false
+	},
+	{
+		"league": 758,
+		"season": 2024,
+		"name": "Premier Division (Gibraltar)",
+		"load": false
+	},
+	{
+		"league": 312,
+		"season": 2024,
+		"name": "1a Divisió (Andorra)",
+		"load": false
+	},
+	{
+		"league": 404,
+		"season": 2024,
+		"name": "Campionato (San Marino)",
+		"load": false
+	},
+	{
+		"league": 145,
+		"season": 2024,
+		"name": "Challenger Pro League (Belgium)",
+		"load": false
+	},
+	{ "league": 204, "season": 2024, "name": "1. Lig (Turkey)", "load": false },
+	{
+		"league": 346,
+		"season": 2024,
+		"name": "FNL (Czech Republic)",
+		"load": false
+	},
+	{
+		"league": 494,
+		"season": 2024,
+		"name": "Super League 2 (Greece)",
+		"load": false
+	},
+	{ "league": 219, "season": 2024, "name": "2. Liga (Austria)", "load": false },
+	{
+		"league": 180,
+		"season": 2024,
+		"name": "Championship (Scotland)",
+		"load": false
+	},
+	{
+		"league": 208,
+		"season": 2024,
+		"name": "Challenge League (Switzerland)",
+		"load": false
+	},
+	{
+		"league": 104,
+		"season": 2024,
+		"name": "1. Division (Norway)",
+		"load": false
+	},
+	{
+		"league": 120,
+		"season": 2024,
+		"name": "1. Division (Denmark)",
+		"load": false
+	},
+	{ "league": 107, "season": 2024, "name": "I Liga (Poland)", "load": false },
+	{
+		"league": 382,
+		"season": 2024,
+		"name": "Liga Leumit (Israel)",
+		"load": false
+	},
+	{
+		"league": 334,
+		"season": 2024,
+		"name": "Persha Liga (Ukraine)",
+		"load": false
+	},
+	{
+		"league": 287,
+		"season": 2024,
+		"name": "Prva Liga (Serbia)",
+		"load": false
+	},
+	{
+		"league": 211,
+		"season": 2024,
+		"name": "First NL (Croatia)",
+		"load": false
+	},
+	{
+		"league": 319,
+		"season": 2024,
+		"name": "2. Division (Cyprus)",
+		"load": false
+	},
+	{
+		"league": 114,
+		"season": 2024,
+		"name": "Superettan (Sweden)",
+		"load": false
+	},
+	{ "league": 272, "season": 2024, "name": "NB II (Hungary)", "load": false },
+	{ "league": 284, "season": 2024, "name": "Liga II (Romania)", "load": false },
+	{
+		"league": 236,
+		"season": 2024,
+		"name": "First League (Russia)",
+		"load": false
+	},
+	{
+		"league": 506,
+		"season": 2024,
+		"name": "2. liga (Slovakia)",
+		"load": false
+	},
+	{ "league": 374, "season": 2024, "name": "2. SNL (Slovenia)", "load": false },
+	{
+		"league": 173,
+		"season": 2024,
+		"name": "Second League (Bulgaria)",
+		"load": false
+	},
+	{
+		"league": 418,
+		"season": 2024,
+		"name": "Birinci Dasta (Azerbaijan)",
+		"load": false
+	},
+	{
+		"league": 388,
+		"season": 2024,
+		"name": "1. Division (Kazakhstan)",
+		"load": false
+	},
+	{
+		"league": 358,
+		"season": 2024,
+		"name": "First Division (Ireland)",
+		"load": false
+	},
+	{
+		"league": 1087,
+		"season": 2024,
+		"name": "Ykkösliiga (Finland)",
+		"load": false
+	},
+	{
+		"league": 316,
+		"season": 2024,
+		"name": "1st League - FBiH (Bosnia)",
+		"load": false
+	},
+	{
+		"league": 317,
+		"season": 2024,
+		"name": "1st League - RS (Bosnia)",
+		"load": false
+	},
+	{ "league": 395, "season": 2024, "name": "Liga 1 (Moldova)", "load": false },
+	{
+		"league": 343,
+		"season": 2024,
+		"name": "First League (Armenia)",
+		"load": false
+	},
+	{
+		"league": 165,
+		"season": 2024,
+		"name": "1. Deild (Iceland)",
+		"load": false
+	},
+	{ "league": 364, "season": 2024, "name": "1. Liga (Latvia)", "load": false },
+	{
+		"league": 361,
+		"season": 2024,
+		"name": "1 Lyga (Lithuania)",
+		"load": false
+	},
+	{
+		"league": 326,
+		"season": 2024,
+		"name": "Erovnuli Liga 2 (Georgia)",
+		"load": false
+	},
+	{
+		"league": 117,
+		"season": 2024,
+		"name": "1. Division (Belarus)",
+		"load": false
+	},
+	{
+		"league": 311,
+		"season": 2024,
+		"name": "1st Division (Albania)",
+		"load": false
+	},
+	{
+		"league": 372,
+		"season": 2024,
+		"name": "Second League (North Macedonia)",
+		"load": false
+	},
+	{
+		"league": 392,
+		"season": 2024,
+		"name": "Challenge League (Malta)",
+		"load": false
+	},
+	{
+		"league": 366,
+		"season": 2024,
+		"name": "1. Deild (Faroe Islands)",
+		"load": false
+	},
+	{
+		"league": 407,
+		"season": 2024,
+		"name": "Championship (Northern Ireland)",
+		"load": false
+	},
+	{
+		"league": 111,
+		"season": 2024,
+		"name": "FAW Championship (Wales)",
+		"load": false
+	},
+	{
+		"league": 328,
+		"season": 2024,
+		"name": "Esiliiga A (Estonia)",
+		"load": false
+	},
+	{
+		"league": 356,
+		"season": 2024,
+		"name": "Second League (Montenegro)",
+		"load": false
+	},
+	{
+		"league": 313,
+		"season": 2024,
+		"name": "2a Divisió (Andorra)",
+		"load": false
+	},
+	{
+		"league": 487,
+		"season": 2024,
+		"name": "First Amateur Division (Belgium)",
+		"load": false
+	},
+	{ "league": 205, "season": 2024, "name": "2. Lig (Turkey)", "load": false },
+	{
+		"league": 348,
+		"season": 2024,
+		"name": "3. liga - CFL A (Czech Republic)",
+		"load": false
+	},
+	{
+		"league": 685,
+		"season": 2024,
+		"name": "3. liga - CFL B (Czech Republic)",
+		"load": false
+	},
+	{
+		"league": 349,
+		"season": 2024,
+		"name": "3. liga - MSFL (Czech Republic)",
+		"load": false
+	},
+	{
+		"league": 576,
+		"season": 2024,
+		"name": "Gamma Ethniki - Group 1 (Greece)",
+		"load": false
+	},
+	{
+		"league": 577,
+		"season": 2024,
+		"name": "Gamma Ethniki - Group 2 (Greece)",
+		"load": false
+	},
+	{
+		"league": 578,
+		"season": 2024,
+		"name": "Gamma Ethniki - Group 3 (Greece)",
+		"load": false
+	},
+	{
+		"league": 579,
+		"season": 2024,
+		"name": "Gamma Ethniki - Group 4 (Greece)",
+		"load": false
+	},
+	{
+		"league": 221,
+		"season": 2024,
+		"name": "Regionalliga - Ost (Austria)",
+		"load": false
+	},
+	{
+		"league": 222,
+		"season": 2024,
+		"name": "Regionalliga - Mitte (Austria)",
+		"load": false
+	},
+	{
+		"league": 223,
+		"season": 2024,
+		"name": "Regionalliga - West (Austria)",
+		"load": false
+	},
+	{
+		"league": 183,
+		"season": 2024,
+		"name": "League One (Scotland)",
+		"load": false
+	},
+	{
+		"league": 510,
+		"season": 2024,
+		"name": "1. Liga Promotion (Switzerland)",
+		"load": false
+	},
+	{
+		"league": 473,
+		"season": 2024,
+		"name": "2. Division - Group 1 (Norway)",
+		"load": false
+	},
+	{
+		"league": 474,
+		"season": 2024,
+		"name": "2. Division - Group 2 (Norway)",
+		"load": false
+	},
+	{
+		"league": 122,
+		"season": 2024,
+		"name": "2. Division (Denmark)",
+		"load": false
+	},
+	{ "league": 109, "season": 2024, "name": "II Liga (Poland)", "load": false },
+	{
+		"league": 496,
+		"season": 2024,
+		"name": "Liga Alef (Israel)",
+		"load": false
+	},
+	{
+		"league": 336,
+		"season": 2024,
+		"name": "Druha Liga (Ukraine)",
+		"load": false
+	},
+	{
+		"league": 572,
+		"season": 2024,
+		"name": "Srpska Liga - Belgrade (Serbia)",
+		"load": false
+	},
+	{
+		"league": 573,
+		"season": 2024,
+		"name": "Srpska Liga - Vojvodina (Serbia)",
+		"load": false
+	},
+	{
+		"league": 574,
+		"season": 2024,
+		"name": "Srpska Liga - East (Serbia)",
+		"load": false
+	},
+	{
+		"league": 575,
+		"season": 2024,
+		"name": "Srpska Liga - West (Serbia)",
+		"load": false
+	},
+	{
+		"league": 946,
+		"season": 2024,
+		"name": "Second NL (Croatia)",
+		"load": false
+	},
+	{
+		"league": 320,
+		"season": 2024,
+		"name": "3. Division (Cyprus)",
+		"load": false
+	},
+	{
+		"league": 563,
+		"season": 2024,
+		"name": "Ettan - Norra (Sweden)",
+		"load": false
+	},
+	{
+		"league": 564,
+		"season": 2024,
+		"name": "Ettan - Södra (Sweden)",
+		"load": false
+	},
+	{
+		"league": 633,
+		"season": 2024,
+		"name": "NB III - Northeast (Hungary)",
+		"load": false
+	},
+	{
+		"league": 634,
+		"season": 2024,
+		"name": "NB III - Southwest (Hungary)",
+		"load": false
+	},
+	{
+		"league": 635,
+		"season": 2024,
+		"name": "NB III - Northwest (Hungary)",
+		"load": false
+	},
+	{
+		"league": 1023,
+		"season": 2024,
+		"name": "NB III - Southeast (Hungary)",
+		"load": false
+	},
+	{
+		"league": 784,
+		"season": 2024,
+		"name": "Liga III - Serie 1 (Romania)",
+		"load": false
+	},
+	{
+		"league": 785,
+		"season": 2024,
+		"name": "Liga III - Serie 2 (Romania)",
+		"load": false
+	},
+	{
+		"league": 786,
+		"season": 2024,
+		"name": "Liga III - Serie 3 (Romania)",
+		"load": false
+	},
+	{
+		"league": 787,
+		"season": 2024,
+		"name": "Liga III - Serie 4 (Romania)",
+		"load": false
+	},
+	{
+		"league": 788,
+		"season": 2024,
+		"name": "Liga III - Serie 5 (Romania)",
+		"load": false
+	},
+	{
+		"league": 789,
+		"season": 2024,
+		"name": "Liga III - Serie 6 (Romania)",
+		"load": false
+	},
+	{
+		"league": 790,
+		"season": 2024,
+		"name": "Liga III - Serie 7 (Romania)",
+		"load": false
+	},
+	{
+		"league": 791,
+		"season": 2024,
+		"name": "Liga III - Serie 8 (Romania)",
+		"load": false
+	},
+	{
+		"league": 792,
+		"season": 2024,
+		"name": "Liga III - Serie 9 (Romania)",
+		"load": false
+	},
+	{
+		"league": 793,
+		"season": 2024,
+		"name": "Liga III - Serie 10 (Romania)",
+		"load": false
+	},
+	{
+		"league": 1025,
+		"season": 2024,
+		"name": "Second League A - Gold (Russia)",
+		"load": false
+	},
+	{
+		"league": 1026,
+		"season": 2024,
+		"name": "Second League A - Silver (Russia)",
+		"load": false
+	},
+	{
+		"league": 644,
+		"season": 2024,
+		"name": "3. liga - West (Slovakia)",
+		"load": false
+	},
+	{
+		"league": 645,
+		"season": 2024,
+		"name": "3. liga - East (Slovakia)",
+		"load": false
+	},
+	{
+		"league": 175,
+		"season": 2024,
+		"name": "Third League - Northeast (Bulgaria)",
+		"load": false
+	},
+	{
+		"league": 176,
+		"season": 2024,
+		"name": "Third League - Northwest (Bulgaria)",
+		"load": false
+	},
+	{
+		"league": 177,
+		"season": 2024,
+		"name": "Third League - Southeast (Bulgaria)",
+		"load": false
+	},
+	{
+		"league": 178,
+		"season": 2024,
+		"name": "Third League - Southwest (Bulgaria)",
+		"load": false
+	},
+	{ "league": 245, "season": 2024, "name": "Ykkönen (Finland)", "load": false },
+	{
+		"league": 166,
+		"season": 2024,
+		"name": "2. Deild (Iceland)",
+		"load": false
+	},
+	{ "league": 1104, "season": 2024, "name": "Liga 3 (Georgia)", "load": false },
+	{
+		"league": 118,
+		"season": 2024,
+		"name": "2. Division (Belarus)",
+		"load": false
+	},
+	{
+		"league": 512,
+		"season": 2024,
+		"name": "2nd Division - Group A (Albania)",
+		"load": false
+	},
+	{
+		"league": 513,
+		"season": 2024,
+		"name": "2nd Division - Group B (Albania)",
+		"load": false
+	},
+	{
+		"league": 561,
+		"season": 2024,
+		"name": "Premier Intermediate League (Northern Ireland)",
+		"load": false
+	},
+	{
+		"league": 1126,
+		"season": 2024,
+		"name": "Esiliiga B (Estonia)",
+		"load": false
+	},
+	{
+		"league": 148,
+		"season": 2024,
+		"name": "Second Amateur Division - ACFF (Belgium)",
+		"load": false
+	},
+	{
+		"league": 149,
+		"season": 2024,
+		"name": "Second Amateur Division - VFV A (Belgium)",
+		"load": false
+	},
+	{
+		"league": 150,
+		"season": 2024,
+		"name": "Second Amateur Division - VFV B (Belgium)",
+		"load": false
+	},
+	{
+		"league": 552,
+		"season": 2024,
+		"name": "3. Lig - Group 1 (Turkey)",
+		"load": false
+	},
+	{
+		"league": 553,
+		"season": 2024,
+		"name": "3. Lig - Group 2 (Turkey)",
+		"load": false
+	},
+	{
+		"league": 554,
+		"season": 2024,
+		"name": "3. Lig - Group 3 (Turkey)",
+		"load": false
+	},
+	{
+		"league": 1027,
+		"season": 2024,
+		"name": "3. Lig - Group 4 (Turkey)",
+		"load": false
+	},
+	{
+		"league": 350,
+		"season": 2024,
+		"name": "4. liga - Divizie A (Czech Republic)",
+		"load": false
+	},
+	{
+		"league": 351,
+		"season": 2024,
+		"name": "4. liga - Divizie B (Czech Republic)",
+		"load": false
+	},
+	{
+		"league": 352,
+		"season": 2024,
+		"name": "4. liga - Divizie C (Czech Republic)",
+		"load": false
+	},
+	{
+		"league": 353,
+		"season": 2024,
+		"name": "4. liga - Divizie D (Czech Republic)",
+		"load": false
+	},
+	{
+		"league": 354,
+		"season": 2024,
+		"name": "4. liga - Divizie E (Czech Republic)",
+		"load": false
+	},
+	{
+		"league": 686,
+		"season": 2024,
+		"name": "4. liga - Divizie F (Czech Republic)",
+		"load": false
+	},
+	{
+		"league": 224,
+		"season": 2024,
+		"name": "Landesliga - Burgenland (Austria)",
+		"load": false
+	},
+	{
+		"league": 225,
+		"season": 2024,
+		"name": "Landesliga - Karnten (Austria)",
+		"load": false
+	},
+	{
+		"league": 226,
+		"season": 2024,
+		"name": "Landesliga - Niederosterreich (Austria)",
+		"load": false
+	},
+	{
+		"league": 227,
+		"season": 2024,
+		"name": "Landesliga - Oberosterreich (Austria)",
+		"load": false
+	},
+	{
+		"league": 228,
+		"season": 2024,
+		"name": "Landesliga - Salzburg (Austria)",
+		"load": false
+	},
+	{
+		"league": 229,
+		"season": 2024,
+		"name": "Landesliga - Steiermark (Austria)",
+		"load": false
+	},
+	{
+		"league": 230,
+		"season": 2024,
+		"name": "Landesliga - Tirol (Austria)",
+		"load": false
+	},
+	{
+		"league": 231,
+		"season": 2024,
+		"name": "Landesliga - Vorarlbergliga (Austria)",
+		"load": false
+	},
+	{
+		"league": 232,
+		"season": 2024,
+		"name": "Landesliga - Wien (Austria)",
+		"load": false
+	},
+	{
+		"league": 184,
+		"season": 2024,
+		"name": "League Two (Scotland)",
+		"load": false
+	},
+	{
+		"league": 599,
+		"season": 2024,
+		"name": "1. Liga Classic - Group 1 (Switzerland)",
+		"load": false
+	},
+	{
+		"league": 600,
+		"season": 2024,
+		"name": "1. Liga Classic - Group 2 (Switzerland)",
+		"load": false
+	},
+	{
+		"league": 601,
+		"season": 2024,
+		"name": "1. Liga Classic - Group 3 (Switzerland)",
+		"load": false
+	},
+	{
+		"league": 774,
+		"season": 2024,
+		"name": "3. Division - Group 1 (Norway)",
+		"load": false
+	},
+	{
+		"league": 775,
+		"season": 2024,
+		"name": "3. Division - Group 2 (Norway)",
+		"load": false
+	},
+	{
+		"league": 776,
+		"season": 2024,
+		"name": "3. Division - Group 3 (Norway)",
+		"load": false
+	},
+	{
+		"league": 777,
+		"season": 2024,
+		"name": "3. Division - Group 4 (Norway)",
+		"load": false
+	},
+	{
+		"league": 778,
+		"season": 2024,
+		"name": "3. Division - Group 5 (Norway)",
+		"load": false
+	},
+	{
+		"league": 779,
+		"season": 2024,
+		"name": "3. Division - Group 6 (Norway)",
+		"load": false
+	},
+	{
+		"league": 862,
+		"season": 2024,
+		"name": "3. Division (Denmark)",
+		"load": false
+	},
+	{
+		"league": 780,
+		"season": 2024,
+		"name": "III Liga - Group 1 (Poland)",
+		"load": false
+	},
+	{
+		"league": 781,
+		"season": 2024,
+		"name": "III Liga - Group 2 (Poland)",
+		"load": false
+	},
+	{
+		"league": 782,
+		"season": 2024,
+		"name": "III Liga - Group 3 (Poland)",
+		"load": false
+	},
+	{
+		"league": 783,
+		"season": 2024,
+		"name": "III Liga - Group 4 (Poland)",
+		"load": false
+	},
+	{
+		"league": 213,
+		"season": 2024,
+		"name": "Third NL - Istok (Croatia)",
+		"load": false
+	},
+	{
+		"league": 214,
+		"season": 2024,
+		"name": "Third NL - Jug (Croatia)",
+		"load": false
+	},
+	{
+		"league": 215,
+		"season": 2024,
+		"name": "Third NL - Sjever (Croatia)",
+		"load": false
+	},
+	{
+		"league": 216,
+		"season": 2024,
+		"name": "Third NL - Sredite (Croatia)",
+		"load": false
+	},
+	{
+		"league": 217,
+		"season": 2024,
+		"name": "Third NL - Zapad (Croatia)",
+		"load": false
+	},
+	{
+		"league": 592,
+		"season": 2024,
+		"name": "Division 2 - Norra Götaland (Sweden)",
+		"load": false
+	},
+	{
+		"league": 593,
+		"season": 2024,
+		"name": "Division 2 - Norra Svealand (Sweden)",
+		"load": false
+	},
+	{
+		"league": 594,
+		"season": 2024,
+		"name": "Division 2 - Norrland (Sweden)",
+		"load": false
+	},
+	{
+		"league": 595,
+		"season": 2024,
+		"name": "Division 2 - Södra Svealand (Sweden)",
+		"load": false
+	},
+	{
+		"league": 596,
+		"season": 2024,
+		"name": "Division 2 - Västra Götaland (Sweden)",
+		"load": false
+	},
+	{
+		"league": 597,
+		"season": 2024,
+		"name": "Division 2 - Södra Götaland (Sweden)",
+		"load": false
+	},
+	{
+		"league": 651,
+		"season": 2024,
+		"name": "Second League B - Group 1 (Russia)",
+		"load": false
+	},
+	{
+		"league": 652,
+		"season": 2024,
+		"name": "Second League B - Group 2 (Russia)",
+		"load": false
+	},
+	{
+		"league": 650,
+		"season": 2024,
+		"name": "Second League B - Group 3 (Russia)",
+		"load": false
+	},
+	{
+		"league": 653,
+		"season": 2024,
+		"name": "Second League B - Group 4 (Russia)",
+		"load": false
+	},
+	{
+		"league": 247,
+		"season": 2024,
+		"name": "Kakkonen - Group A (Finland)",
+		"load": false
+	},
+	{
+		"league": 248,
+		"season": 2024,
+		"name": "Kakkonen - Group B (Finland)",
+		"load": false
+	},
+	{
+		"league": 249,
+		"season": 2024,
+		"name": "Kakkonen - Group C (Finland)",
+		"load": false
 	}
 ]
