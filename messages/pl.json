@@ -998,7 +998,7 @@
 		"age": "{age} lat",
 		"ageUnknown": "Wiek nieznany",
 		"overall": "OVR {overall}",
-		"button": "Wymiany ({left}/{total})"
+		"button": "Wymiana ({left}/{total})"
 	},
 	"cup": {
 		"title": "Puchar Ligi",

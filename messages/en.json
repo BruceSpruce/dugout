@@ -998,7 +998,7 @@
 		"age": "Age {age}",
 		"ageUnknown": "Age unknown",
 		"overall": "OVR {overall}",
-		"button": "Swaps ({left}/{total})"
+		"button": "Swap ({left}/{total})"
 	},
 	"cup": {
 		"title": "League Cup",
