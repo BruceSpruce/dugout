@@ -17,6 +17,8 @@ import {
 /** The goals of one scorers list and the tier its points are weighted with. */
 export type ScorerList = {
 	tier: number;
+	/** `dugout_competition_season.league_api_id` of the competition (48 = the League Cup). */
+	leagueApiId: number;
 	fixtures: StandingsFixture[];
 	goals: StandingsGoal[];
 };
@@ -72,10 +74,44 @@ export async function awardScorerBonus(
 				and (to_season is null or to_season > ${seasonNo})`,
 	);
 	if (seatRows.length === 0) return 0;
-	const goalRows = await tx.execute<{
+	const lists = await loadScorerLists(tx, gameId, seasonNo);
+	const deltas = scorerDeltasOf(
+		lists,
+		seatRows.map((s) => ({ coachId: s.coach_id, clubId: s.club_id })),
+	);
+	const values = sql.join(
+		deltas.map(
+			(d) => sql`(${d.coachId}::int, ${d.clubId}::int, ${d.delta}::float8)`,
+		),
+		sql`, `,
+	);
+	const updated = await tx.execute(
+		sql`update dugout_game_coach_season s
+			set scorer_delta = v.delta
+			from (values ${values}) as v(coach_id, club_id, delta)
+			where s.game_id = ${gameId} and s.season_no = ${seasonNo} and s.coach_id = v.coach_id
+				and s.club_id = v.club_id and s.left_position is null
+				and s.scorer_delta is distinct from v.delta
+			returning s.coach_id`,
+	);
+	return updated.length;
+}
+
+/**
+ * The scorers lists of season `seasonNo` of a game: one per league competition and one for the
+ * League Cup, with the goals of every fixture. The write (awardScorerBonus) and the views read
+ * the same lists.
+ */
+export async function loadScorerLists(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+): Promise<ScorerList[]> {
+	const goalRows = await db.execute<{
 		competition_season_id: number;
 		stage: "league" | "cup";
 		tier: number;
+		league_api_id: number;
 		fixture_id: number;
 		round: number;
 		home_club_id: number;
@@ -85,9 +121,10 @@ export async function awardScorerBonus(
 		player_id: number | null;
 		player_name: string | null;
 	}>(
-		sql`select gc.competition_season_id, gc.stage, gc.tier, f.id as fixture_id, f.round,
+		sql`select gc.competition_season_id, gc.stage, gc.tier, cs.league_api_id, f.id as fixture_id, f.round,
 				f.home_club_id, f.away_club_id, g.minute, g.side, g.player_id, p.name as player_name
 			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
 			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 			join dugout_game_goal g on g.fixture_id = f.id
 				and g.game_id = gc.game_id and g.season_no = gc.season_no
@@ -102,6 +139,7 @@ export async function awardScorerBonus(
 		if (!list) {
 			list = {
 				tier: r.stage === "cup" ? 1 : Number(r.tier),
+				leagueApiId: Number(r.league_api_id),
 				fixtures: [],
 				goals: [],
 				seen: new Set(),
@@ -125,24 +163,48 @@ export async function awardScorerBonus(
 			playerName: r.player_name,
 		});
 	}
-	const deltas = scorerDeltasOf(
-		[...lists.values()],
-		seatRows.map((s) => ({ coachId: s.coach_id, clubId: s.club_id })),
-	);
-	const values = sql.join(
-		deltas.map(
-			(d) => sql`(${d.coachId}::int, ${d.clubId}::int, ${d.delta}::float8)`,
-		),
-		sql`, `,
-	);
-	const updated = await tx.execute(
-		sql`update dugout_game_coach_season s
-			set scorer_delta = v.delta
-			from (values ${values}) as v(coach_id, club_id, delta)
-			where s.game_id = ${gameId} and s.season_no = ${seasonNo} and s.coach_id = v.coach_id
-				and s.club_id = v.club_id and s.left_position is null
-				and s.scorer_delta is distinct from v.delta
-			returning s.coach_id`,
-	);
-	return updated.length;
+	return [...lists.values()].map(({ seen: _seen, ...list }) => list);
+}
+
+/** A player of the club in the top 5 of a scorers list, with the points he earned. */
+export type ScorerBonusPlayer = {
+	playerId: number;
+	name: string;
+	/** The league of the list (48 = the League Cup). */
+	leagueApiId: number;
+	rank: number;
+	goals: number;
+	points: number;
+};
+
+/**
+ * The awarded players of club `clubId` over all lists: per list its topScorers and scorerAwards,
+ * ordered by list order, rank, name. Their points sum to the club's delta in scorerDeltasOf.
+ */
+export function scorerBonusPlayers(
+	lists: readonly ScorerList[],
+	clubId: number,
+): ScorerBonusPlayer[] {
+	return lists.flatMap((list) => {
+		const fixtureById = new Map(list.fixtures.map((f) => [f.fixtureId, f]));
+		const rows = topScorers(list.goals, fixtureById);
+		const rowOf = new Map(rows.map((r) => [r.playerId, r]));
+		return scorerAwards(rows, list.tier)
+			.filter((a) => a.clubId === clubId)
+			.flatMap((a) => {
+				const row = rowOf.get(a.playerId);
+				if (!row) return [];
+				return [
+					{
+						playerId: a.playerId,
+						name: row.name,
+						leagueApiId: list.leagueApiId,
+						rank: row.rank,
+						goals: row.goals,
+						points: a.points,
+					},
+				];
+			})
+			.sort((x, y) => x.rank - y.rank || x.name.localeCompare(y.name));
+	});
 }

@@ -69,6 +69,7 @@ import * as schema from "../src/server/db/schema";
 import type { DbOrTx } from "../src/server/db/types";
 import { loadClubDashboard } from "../src/server/game/club-dashboard";
 import { loadCoachDashboard } from "../src/server/game/coach-dashboard";
+import { loadPlayerGoal } from "../src/server/game/coach-goals";
 import { loadCoachWindows } from "../src/server/game/coach-history";
 import { humanCoachProfile } from "../src/server/game/coach-profile";
 import { loadRanking } from "../src/server/game/coach-ranking";
@@ -916,6 +917,50 @@ async function checkScorerBonus(
 	check(
 		wrong === 0 && rows.length > 0 && awardedClubs > 0,
 		`scorer bonus: ${awarded} coaches awarded, ${sum.toFixed(2)} pts, top ${top?.name ?? "?"} ${top ? top.pts.toFixed(2) : "?"}${wrong > 0 ? ` (${wrong} rows differ from the recomputation)` : ""}`,
+	);
+}
+
+/**
+ * The goal view of the board panel carries the stored bonuses: for every season row held at the
+ * end of the season with a scorer_delta (and the human seat), loadPlayerGoal gives extra.scorerDelta
+ * as stored, the awarded players' points summing to it, and extra.cupDelta as stored.
+ */
+async function checkBonusView(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	seasonNo: number,
+) {
+	const rows = await db.execute<{
+		coach_id: number;
+		cup_delta: number;
+		scorer_delta: number;
+	}>(
+		sql`select s.coach_id, s.cup_delta::float8 as cup_delta,
+				s.scorer_delta::float8 as scorer_delta
+			from dugout_game_coach_season s
+			join dugout_game_coach c on c.id = s.coach_id
+			where s.game_id = ${gameId} and s.season_no = ${seasonNo} and s.left_position is null
+				and (s.scorer_delta <> 0 or c.is_human)`,
+	);
+	let wrong = 0;
+	let withPlayers = 0;
+	for (const r of rows) {
+		const view = await loadPlayerGoal(db, gameId, seasonNo, r.coach_id);
+		const sum = view?.extra.scorers.reduce((n, p) => n + p.points, 0) ?? 0;
+		if (
+			!view ||
+			Math.abs(view.extra.scorerDelta - Number(r.scorer_delta)) >= 1e-9 ||
+			Math.abs(sum - Number(r.scorer_delta)) >= 1e-9 ||
+			Math.abs(view.extra.cupDelta - Number(r.cup_delta)) >= 1e-9
+		) {
+			wrong++;
+		}
+		if (view && view.extra.scorers.length > 0) withPlayers++;
+	}
+	check(
+		wrong === 0 && rows.length > 0,
+		`bonus view: ${rows.length} rows checked, ${withPlayers} with scorers${wrong > 0 ? ` (${wrong} rows differ from the stored bonuses)` : ""}`,
 	);
 }
 
@@ -3649,6 +3694,7 @@ async function main(): Promise<number> {
 			await checkCup(db, check, id, 1);
 			await checkCupBonus(db, check, id, 1);
 			await checkScorerBonus(db, check, id, 1);
+			await checkBonusView(db, check, id, 1);
 			await checkInbox(db, check, id, "season 1 end", 1, false);
 			// Before startSeason: the points and ranks as the last step of the season left them.
 			await checkEvaluation(db, check, id, 1, tables, winners);

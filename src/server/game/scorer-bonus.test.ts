@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
 
 import { matchWeight } from "~/engine/coach-points";
-import { type ScorerList, scorerDeltasOf } from "./scorer-bonus";
+import {
+	type ScorerList,
+	scorerBonusPlayers,
+	scorerDeltasOf,
+} from "./scorer-bonus";
 import type { StandingsGoal } from "./standings";
 
 /** One fixture per club pair (club 1 at home), goals of `scorers`: playerId → [clubId, goals]. */
 function listOf(
 	tier: number,
 	scorers: Record<number, [club: number, goals: number]>,
+	leagueApiId = 40,
 ): ScorerList {
 	const fixtures = [
 		{ fixtureId: 1, round: 1, homeClubId: 1, awayClubId: 2 },
@@ -30,7 +35,7 @@ function listOf(
 			});
 		}
 	}
-	return { tier, fixtures, goals };
+	return { tier, leagueApiId, fixtures, goals };
 }
 
 const deltaOf = (
@@ -83,5 +88,70 @@ describe("scorerDeltasOf", () => {
 		const deltas = scorerDeltasOf([league, cup], [{ coachId: 20, clubId: 2 }]);
 		expect(deltas).toHaveLength(1);
 		expect(deltaOf(deltas, 20, 2)).toBeCloseTo(40 * w2 + 50 * matchWeight(1));
+	});
+});
+
+describe("scorerBonusPlayers", () => {
+	const league = listOf(2, {
+		101: [1, 9],
+		102: [2, 8],
+		103: [3, 7],
+		104: [1, 6],
+		105: [5, 5],
+		106: [6, 1],
+	});
+	const w2 = matchWeight(2);
+
+	it("returns only the club's awarded players with rank, goals and points", () => {
+		expect(scorerBonusPlayers([league], 1)).toEqual([
+			{
+				playerId: 101,
+				name: "P101",
+				leagueApiId: 40,
+				rank: 1,
+				goals: 9,
+				points: 50 * w2,
+			},
+			{
+				playerId: 104,
+				name: "P104",
+				leagueApiId: 40,
+				rank: 4,
+				goals: 6,
+				points: 20 * w2,
+			},
+		]);
+	});
+
+	it("splits the points of tied ranks like scorerAwards", () => {
+		const tied = listOf(2, { 101: [1, 5], 102: [2, 5], 103: [3, 2] });
+		const players = scorerBonusPlayers([tied], 2);
+		expect(players).toHaveLength(1);
+		expect(players[0]).toMatchObject({ rank: 1, goals: 5 });
+		expect(players[0]?.points).toBeCloseTo(((50 + 40) / 2) * w2);
+	});
+
+	it("lists the awards of a league and of the cup", () => {
+		const cup = listOf(1, { 102: [2, 3] }, 48);
+		const players = scorerBonusPlayers([league, cup], 2);
+		expect(players.map((p) => p.leagueApiId)).toEqual([40, 48]);
+		expect(players[1]?.points).toBeCloseTo(50 * matchWeight(1));
+	});
+
+	it("sums to the delta of scorerDeltasOf for the club", () => {
+		const cup = listOf(1, { 102: [2, 3], 104: [1, 1] }, 48);
+		for (const clubId of [1, 2, 3, 5]) {
+			const sum = scorerBonusPlayers([league, cup], clubId).reduce(
+				(n, p) => n + p.points,
+				0,
+			);
+			const [d] = scorerDeltasOf([league, cup], [{ coachId: 9, clubId }]);
+			expect(sum).toBeCloseTo(d?.delta ?? Number.NaN, 9);
+		}
+	});
+
+	it("gives a club without awards an empty list", () => {
+		expect(scorerBonusPlayers([league], 6)).toEqual([]);
+		expect(scorerBonusPlayers([league], 99)).toEqual([]);
 	});
 });

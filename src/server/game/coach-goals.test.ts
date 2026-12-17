@@ -146,6 +146,7 @@ describe("goalView", () => {
 	/** A Championship row (tier 2, stake 60) not evaluated yet. */
 	const record = (over: Partial<GoalRecord> = {}): GoalRecord => ({
 		seasonNo: 1,
+		clubId: 2,
 		leagueApiId: LEAGUE,
 		tier: 2,
 		expectedPlace: 2,
@@ -156,9 +157,44 @@ describe("goalView", () => {
 		move: null,
 		goalDelta: 0,
 		moveDelta: 0,
+		cupDelta: 0,
+		scorerDelta: 0,
 		...over,
 	});
 	const { bonus } = BOARD_GOAL;
+
+	it("passes the cup and scorer bonuses and the scorers into extra, before and after", () => {
+		const scorers = [
+			{
+				playerId: 7,
+				name: "P7",
+				leagueApiId: LEAGUE,
+				rank: 1,
+				goals: 20,
+				points: 100,
+			},
+		];
+		const extra = { cupDelta: 12.5, scorerDelta: 100, scorers };
+		expect(
+			goalView(record({ cupDelta: 12.5, scorerDelta: 100 }), scorers).extra,
+		).toEqual(extra);
+		const done = goalView(
+			record({
+				finalPlace: 2,
+				outcome: "met",
+				cupDelta: 12.5,
+				scorerDelta: 100,
+			}),
+			scorers,
+		);
+		expect(done.result).not.toBeNull();
+		expect(done.extra).toEqual(extra);
+		expect(goalView(record()).extra).toEqual({
+			cupDelta: 0,
+			scorerDelta: 0,
+			scorers: [],
+		});
+	});
 
 	it("shows the thresholds and the nominal bonuses before the evaluation", () => {
 		const view = goalView(record());

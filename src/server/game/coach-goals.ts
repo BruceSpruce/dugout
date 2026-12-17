@@ -30,6 +30,11 @@ import { gameCoachSeason } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
 import { loadSeasonOutcome, type SeasonOutcome } from "./load-transition";
 import {
+	loadScorerLists,
+	type ScorerBonusPlayer,
+	scorerBonusPlayers,
+} from "./scorer-bonus";
+import {
 	finalTables,
 	finalWinner,
 	moveOfClub,
@@ -337,6 +342,8 @@ export async function evaluateSeasonGoals(
 /** The season row of a coach with the tier of its league, as the views read it. */
 export type GoalRecord = {
 	seasonNo: number;
+	/** The club the row belongs to. */
+	clubId: number;
 	leagueApiId: number;
 	tier: number;
 	expectedPlace: number;
@@ -349,6 +356,10 @@ export type GoalRecord = {
 	/** Bonus points as stored (a penalty may be cut). */
 	goalDelta: number;
 	moveDelta: number;
+	/** League Cup bonus as stored (0 before the season end). */
+	cupDelta: number;
+	/** Top-scorer bonus as stored (0 before the season end). */
+	scorerDelta: number;
 };
 
 /** A goal with its threshold in the league. */
@@ -387,13 +398,26 @@ export type GoalView = {
 		/** A stored penalty is smaller than the nominal one. */
 		cut: boolean;
 	} | null;
+	/** The cup and top-scorer bonuses as stored, present before and after the evaluation. */
+	extra: {
+		cupDelta: number;
+		scorerDelta: number;
+		/** The awarded players of the club (loaded only when scorerDelta is not 0). */
+		scorers: ScorerBonusPlayer[];
+	};
 };
 
 /** Float noise allowed between a stored penalty and the nominal one. */
 const CUT_TOLERANCE = 1e-9;
 
-/** What the views show of a season row; throws for a goal that is not on the league's ladder. */
-export function goalView(record: GoalRecord): GoalView {
+/**
+ * What the views show of a season row; `scorers` are the awarded players of its club (see
+ * scorerBonusPlayers). Throws for a goal that is not on the league's ladder.
+ */
+export function goalView(
+	record: GoalRecord,
+	scorers: ScorerBonusPlayer[] = [],
+): GoalView {
 	const { leagueApiId, finalPlace, outcome, move, goalDelta, moveDelta } =
 		record;
 	const ladder = goalLadder(leagueApiId);
@@ -448,6 +472,11 @@ export function goalView(record: GoalRecord): GoalView {
 							isCut(goalDelta, points[outcome]) ||
 							(move === "relegated" && isCut(moveDelta, points.relegated)),
 					},
+		extra: {
+			cupDelta: record.cupDelta,
+			scorerDelta: record.scorerDelta,
+			scorers,
+		},
 	};
 }
 
@@ -464,6 +493,7 @@ export async function loadPlayerGoals(
 ): Promise<GoalRecord[]> {
 	const rows = await db.execute<{
 		season_no: number;
+		club_id: number;
 		league_api_id: number;
 		tier: number;
 		expected_place: number;
@@ -474,9 +504,12 @@ export async function loadPlayerGoals(
 		move: ClubMove["kind"] | null;
 		goal_delta: number;
 		move_delta: number;
+		cup_delta: number;
+		scorer_delta: number;
 	}>(
-		sql`select s.season_no, s.league_api_id, gc.tier, s.expected_place, s.goal, s.extra_goal,
-				s.final_place, s.outcome, s.move, s.goal_delta, s.move_delta
+		sql`select s.season_no, s.club_id, s.league_api_id, gc.tier, s.expected_place, s.goal, s.extra_goal,
+				s.final_place, s.outcome, s.move, s.goal_delta, s.move_delta,
+				s.cup_delta, s.scorer_delta
 			from dugout_game_coach h
 			join dugout_game_coach_season s on s.game_id = h.game_id and s.coach_id = h.id
 			join dugout_game_competition gc
@@ -490,6 +523,7 @@ export async function loadPlayerGoals(
 	);
 	return rows.map((r) => ({
 		seasonNo: r.season_no,
+		clubId: r.club_id,
 		leagueApiId: r.league_api_id,
 		tier: r.tier,
 		expectedPlace: r.expected_place,
@@ -500,6 +534,8 @@ export async function loadPlayerGoals(
 		move: r.move,
 		goalDelta: Number(r.goal_delta),
 		moveDelta: Number(r.move_delta),
+		cupDelta: Number(r.cup_delta),
+		scorerDelta: Number(r.scorer_delta),
 	}));
 }
 
@@ -511,5 +547,8 @@ export async function loadPlayerGoal(
 	coachId?: number,
 ): Promise<GoalView | null> {
 	const [record] = await loadPlayerGoals(db, gameId, seasonNo, coachId);
-	return record ? goalView(record) : null;
+	if (!record) return null;
+	if (record.scorerDelta === 0) return goalView(record);
+	const lists = await loadScorerLists(db, gameId, seasonNo);
+	return goalView(record, scorerBonusPlayers(lists, record.clubId));
 }
