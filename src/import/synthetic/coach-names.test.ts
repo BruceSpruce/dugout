@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NATIONALITIES } from "~/i18n/nationality";
 import { NAME_POOLS } from "~/import/synthetic/names";
-import { coachNamePool, drawCoachName } from "./coach-names";
+import { coachNamePool, drawCoachName, hasOwnNamePool } from "./coach-names";
 
 describe("coachNamePool", () => {
 	it("gives every known nationality a pool of the minimum size", () => {
@@ -45,5 +45,13 @@ describe("drawCoachName", () => {
 			firstName: p.first[0],
 			lastName: p.last[p.last.length - 1],
 		});
+	});
+});
+
+describe("hasOwnNamePool", () => {
+	it("is true for Poland and England, false for a nationality that falls back to England", () => {
+		expect(hasOwnNamePool("Poland")).toBe(true);
+		expect(hasOwnNamePool("England")).toBe(true);
+		expect(hasOwnNamePool("Finland")).toBe(false);
 	});
 });

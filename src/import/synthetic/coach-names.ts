@@ -177,6 +177,14 @@ export function coachNamePool(nationality: string): Pool {
 	return league ?? NAME_POOLS.England;
 }
 
+/** True when the nationality has a name pool of its own (England included), i.e. no fallback to England. */
+export function hasOwnNamePool(nationality: string): boolean {
+	return (
+		nationality === "England" ||
+		coachNamePool(nationality) !== NAME_POOLS.England
+	);
+}
+
 const pick = (rng: () => number, list: string[]): string =>
 	list[Math.min(list.length - 1, Math.floor(rng() * list.length))] ?? "";
 
