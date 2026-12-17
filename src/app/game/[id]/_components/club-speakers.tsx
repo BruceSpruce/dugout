@@ -6,7 +6,13 @@
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 
-import { clubSpeakers } from "~/i18n/club-speech";
+import {
+	clubSpeakers,
+	parseSpeakersSetting,
+	SPEAKERS_CHANGE_EVENT,
+	SPEAKERS_STORAGE_KEY,
+	speakersSettingValue,
+} from "~/i18n/club-speech";
 
 /**
  * System voices; null before mounting or without the Web Speech API (nothing is rendered then,
@@ -23,6 +29,36 @@ export function useSpeechVoices(): SpeechSynthesisVoice[] | null {
 		return () => synth.removeEventListener("voiceschanged", read);
 	}, []);
 	return voices;
+}
+
+/**
+ * Whether the speaker buttons are shown (localStorage, default on) and a setter that stores the
+ * choice and tells the other open tables; true before mounting.
+ */
+export function useSpeakersSetting(): [boolean, (on: boolean) => void] {
+	const [on, setOn] = useState(true);
+	useEffect(() => {
+		const read = () => {
+			try {
+				setOn(parseSpeakersSetting(localStorage.getItem(SPEAKERS_STORAGE_KEY)));
+			} catch {
+				// blocked storage: keep the default
+			}
+		};
+		read();
+		window.addEventListener(SPEAKERS_CHANGE_EVENT, read);
+		return () => window.removeEventListener(SPEAKERS_CHANGE_EVENT, read);
+	}, []);
+	const set = (next: boolean) => {
+		setOn(next);
+		try {
+			localStorage.setItem(SPEAKERS_STORAGE_KEY, speakersSettingValue(next));
+		} catch {
+			// ignore write errors
+		}
+		window.dispatchEvent(new Event(SPEAKERS_CHANGE_EVENT));
+	};
+	return [on, set];
 }
 
 function languageName(lang: string, locale: string): string {

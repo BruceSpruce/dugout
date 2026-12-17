@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { clubSpeakers, pickVoice, speechLanguage } from "./club-speech";
+import {
+	clubSpeakers,
+	parseSpeakersSetting,
+	pickVoice,
+	speakersSettingValue,
+	speechLanguage,
+} from "./club-speech";
 
 describe("speechLanguage", () => {
 	it("maps the countries of the data", () => {
@@ -68,5 +74,19 @@ describe("clubSpeakers", () => {
 	});
 	it("English without a voice keeps the lang", () => {
 		expect(clubSpeakers(null, [])).toEqual([{ lang: "en-GB", voice: null }]);
+	});
+});
+
+describe("speakers setting", () => {
+	it("is on by default and off only for the stored 'off'", () => {
+		expect(parseSpeakersSetting(null)).toBe(true);
+		expect(parseSpeakersSetting("on")).toBe(true);
+		expect(parseSpeakersSetting("garbage")).toBe(true);
+		expect(parseSpeakersSetting("off")).toBe(false);
+	});
+
+	it("round-trips through the stored value", () => {
+		expect(parseSpeakersSetting(speakersSettingValue(false))).toBe(false);
+		expect(parseSpeakersSetting(speakersSettingValue(true))).toBe(true);
 	});
 });

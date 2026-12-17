@@ -27,7 +27,11 @@ import {
 	type StandingsFilter,
 } from "~/server/game/standings";
 import { ClubBadge } from "./club-badge";
-import { ClubSpeakers, useSpeechVoices } from "./club-speakers";
+import {
+	ClubSpeakers,
+	useSpeakersSetting,
+	useSpeechVoices,
+} from "./club-speakers";
 import { FormStrip } from "./form-strip";
 import { pillClass } from "./pill";
 import { ratingClass } from "./rating";
@@ -125,6 +129,7 @@ export function LeagueTable(props: LeagueTableProps) {
 	const t = useTranslations("common.table");
 	const format = useFormatter();
 	const voices = useSpeechVoices();
+	const [speakersOn, setSpeakersOn] = useSpeakersSetting();
 	const [tab, setTab] = useState<Tab>("table");
 	const [filter, setFilter] = useState<StandingsFilter>("all");
 	const [threshold, setThreshold] = useState(2.5);
@@ -271,6 +276,17 @@ export function LeagueTable(props: LeagueTableProps) {
 							{t(`filter.${f}`)}
 						</button>
 					))}
+					{current === "table" || current === "form" ? (
+						<button
+							aria-pressed={speakersOn}
+							className={pill(speakersOn)}
+							onClick={() => setSpeakersOn(!speakersOn)}
+							title={t("speech.toggle")}
+							type="button"
+						>
+							{speakersOn ? "🔈" : "🔇"} {t("speech.toggle")}
+						</button>
+					) : null}
 				</div>
 			)}
 			{current === "overUnder" ? (
@@ -342,7 +358,11 @@ export function LeagueTable(props: LeagueTableProps) {
 										/>
 									</td>
 									<td className={`px-1.5 py-1 ${frame(r.clubId)}`}>
-										<Club gameId={props.gameId} row={r} voices={voices} />
+										<Club
+											gameId={props.gameId}
+											row={r}
+											voices={speakersOn ? voices : undefined}
+										/>
 									</td>
 									<td className={`${cell} ${frame(r.clubId)}`}>{r.played}</td>
 									<td className={`${cell} ${frame(r.clubId)}`}>{r.won}</td>

@@ -58,3 +58,17 @@ export function clubSpeakers<V extends { lang: string }>(
 	}
 	return speakers;
 }
+
+/** localStorage key of the speaker-buttons setting next to club names (tables). */
+export const SPEAKERS_STORAGE_KEY = "dugout-club-speakers";
+/** Window event fired after the setting changes, so every open table follows in the same tab. */
+export const SPEAKERS_CHANGE_EVENT = "dugout-club-speakers-change";
+
+/** Stored value -> shown; anything but "off" shows the speakers (default on). */
+export function parseSpeakersSetting(stored: string | null): boolean {
+	return stored !== "off";
+}
+
+export function speakersSettingValue(on: boolean): "on" | "off" {
+	return on ? "on" : "off";
+}

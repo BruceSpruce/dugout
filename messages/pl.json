@@ -26,7 +26,8 @@
 		"table": {
 			"speech": {
 				"say": "Wymowa: {language}",
-				"noVoice": "Brak głosu systemu: {language}"
+				"noVoice": "Brak głosu systemu: {language}",
+				"toggle": "Wymowa nazw"
 			},
 			"sortBy": "Kliknij, aby sortować",
 			"position": "#",

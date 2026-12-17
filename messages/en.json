@@ -26,7 +26,8 @@
 		"table": {
 			"speech": {
 				"say": "Pronunciation: {language}",
-				"noVoice": "No system voice: {language}"
+				"noVoice": "No system voice: {language}",
+				"toggle": "Name pronunciation"
 			},
 			"sortBy": "Click to sort",
 			"position": "#",
