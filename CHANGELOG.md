@@ -6,13 +6,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-17
+
 ### Added
 
-- League Cup: 92 clubs of tiers 1-4, seven single-match rounds between league matchdays (penalties straight after a draw, the final on neutral ground with extra time), played live or with "Play the round"; cup matches count in the manager ranking with the weight of the higher tier, and the winner's coach gets a trophy bonus.
+- League Cup: 92 clubs of tiers 1-4, seven single-match rounds between league matchdays (penalties straight after a draw, the final on neutral ground with extra time), played live or with "Play the round"; cup matches count in the manager ranking with the weight of the higher tier, and the winner's coach gets a trophy bonus. The cup has its own screen and a live draw (seeded pots in rounds 1-2).
+- Coach market: AI coaches of tiers 1-4 are sacked and hired in a summer and a winter window; coach history per club on the dashboards.
+- Coach profile on the new-career form (name, nationality, birth date); an empty name is drawn to fit the nationality (#61).
+- Start swap: a career started at a random club below the top tier can swap one player with a club of the league above before the first match, comparing every attribute (#63, #66).
+- Inbox with messages about cup draws, coach windows, the season end and other events (#51).
+- Coach points for the top 5 scorers of a season (#40); cup and top-scorer bonuses in the season summary and the board panel (#58).
+- Dark theme with a light/dark/system switcher.
+- Match sounds (whistles, goals, cards, crowd) with an on/off switch.
+- Club name pronunciation buttons in the league table, with a switch to hide them.
+- League tables: column sorting (#37), pagination fitted to the screen (#36, #56) and an average player rating tab (#45).
+- Match screen: team strength for each formation (#47), the last used formation as the default (#46), player names linked to the dashboard while paused or finished (#43), colour per substitution pair (#39), no hint to take off a substitute (#38), injured players first in the substitution list.
+- Squad and lineup hints with fitness, cards and suggestions; formation shown on a pitch; career minutes in the squad screen.
 
 ### Changed
 
 - The season position now has 57 steps (cup rounds inserted, play-offs at 54-56). Careers saved with 0.1.0 beyond matchday 2 are not compatible: start a new career.
+- Pastel interface with theme tokens; the round and match screens fit on one screen.
+- Previous round tab as a score grid with current table positions (#53).
+- Home goals get the loud crowd roar, and the half-time whistle no longer runs into the kick-off whistle (#54, #55).
+
+### Fixed
+
+- Cardiff City, Swansea City and other Welsh clubs have country Wales (#59).
+- Leaving a match no longer hangs or briefly shows another screen (#10, #34, #42), and a match settled in the background no longer shows the old view (#52).
+- Step writes lock the game row (#11); player development guards against NaN (#26).
+- Build output is separate from the dev server (#50).
 
 ## [0.1.0] - 2026-12-03
 
@@ -34,5 +57,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A penalty shootout without takers no longer throws an error (#19).
 - Player development: the coach offset is ranked within the league (#24).
 
-[Unreleased]: https://github.com/BruceSpruce/dugout/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/BruceSpruce/dugout/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/BruceSpruce/dugout/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/BruceSpruce/dugout/releases/tag/v0.1.0
