@@ -2,18 +2,38 @@
 
 A single-player, offline football manager game that runs on your own machine. You start a coaching career in the English football pyramid, pick the lineup and tactics, play every matchday minute by minute with live commentary and substitutions, and carry your club from one season into the next.
 
-The game is available in English and Polish (switch in the top-right corner).
+The game is available in English and Polish, in a light or dark theme (switches in the top-right corner, next to the sound switch).
 
 ## Features
 
+### Career
+
 - Career start: a random League Two club or any club of tiers 1-4. The world is four English leagues (Premier League, Championship, League One, League Two) plus two generated pool groups below them.
-- Manager ranking: coach points weighted by the level of the league.
+- Your coach: name, nationality and birth date on the new-career form; leave the name empty and one is drawn to fit the nationality.
+- Start swap: after a random start below the top tier the board brings in one player from a club of the league above; you compare every attribute of the candidates with the player who would leave, or pass.
+- Manager ranking: coach points weighted by the level of the league, with bonuses for the League Cup and for top-5 scorers of your squad.
 - Board objective for every season, with a review at the end.
 - Promotions and relegations between all tiers, including the pool, with play-offs in the Championship, League One and League Two; the next seasons follow.
+- League Cup: 92 clubs of tiers 1-4, seven single-match rounds between league matchdays, a live draw and its own screen.
+- Coach market: AI coaches of tiers 1-4 are sacked and hired in a summer and a winter window.
+- Inbox with messages about cup draws, coach windows, the season end and other events.
 - Player development once per season (age, ratings, the club coach) and a training focus you choose.
-- Match engine that plays every match minute by minute (passes, duels, shots), with player ratings from 6.0 to 10, live commentary, substitutions, tactics and penalty shootouts.
-- Dashboards for the coach, the club and the player.
 - Season summary and history of all seasons.
+
+### Matches
+
+- Match engine that plays every match minute by minute (passes, duels, shots), with player ratings from 6.0 to 10, live commentary, substitutions, tactics and penalty shootouts.
+- Lineup on a pitch, the last used formation as the default, team strength for each formation, hints for fitness, cards and substitutions.
+- Match sounds (whistles, goals, cards, crowd), on or off with the 🔊/🔇 switch.
+
+### Tables and dashboards
+
+- League tables with form, home/away, over/under, half-time/full-time, scorers and average ratings; click a column to sort, long lists are paged to fit the screen.
+- Club name pronunciation: 🔈 buttons next to the club names (English and, where the system has a voice, the club's own language, e.g. CY for Welsh); hide them with "Name pronunciation" above the table.
+- Dashboards for every coach, club and player.
+
+### Data
+
 - English and Polish.
 - Optional real squads: the Data screen downloads them with your own API-Football key.
 
@@ -38,6 +58,17 @@ npm run dev                       # http://localhost:3000
 ```
 
 If you already have a database, back it up (`pg_dump`) before `db:migrate`.
+
+### Upgrading
+
+```bash
+git pull
+npm install
+npm run db:migrate
+npm run open:load                 # idempotent; refreshes club data (e.g. Welsh clubs, 0.2.0)
+```
+
+From 0.1.0 to 0.2.0: careers saved with 0.1.0 beyond matchday 2 are not compatible (the season now has League Cup rounds); start a new career. See the [CHANGELOG](CHANGELOG.md).
 
 A league is playable only when its clubs have squads. Real squads are optional and come separately.
 
@@ -74,9 +105,11 @@ You can also run it by hand: `npm run daily:fetch`. It uses the key from `.env` 
 | `npm run import:season -- --league <id> --season <year>`  | Download, load and check one league season                         |
 | `npm run import:fetch` / `import:load` / `import:report`  | The same import, stage by stage                                    |
 | `npm run data:import -- --league <id>`                    | Run again a download started on the Data screen (39, 40, 41 or 42) |
+| `npm run daily:fetch` / `daily:install`                   | Daily league download by hand / as a systemd user timer            |
 | `npm run calibration:report -- --league 39 --season 2024` | Simulated seasons compared with real league statistics             |
 | `npm run attributes:report -- --league 39 --season 2024`  | Player attributes and club strength                                |
 | `npm run development:report`                              | Multi-season world run with and without player development         |
+| `npm run market:report`                                   | Multi-season world run with the coach windows (sackings)           |
 | `npm run live:calibration -- --league 39 --season 2024`   | Live matches with AI on both sides compared with real statistics   |
 | `npm run career:smoke`                                    | Create a career, play it through and check consistency             |
 | `npm run db:generate` then `npm run db:migrate`           | Schema changes (SQL migrations in `drizzle/`)                      |
