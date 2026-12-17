@@ -54,6 +54,10 @@ export const APP_ERROR_CODES = [
 	"badTrainingFocus",
 	// start swaps
 	"startSwapInvalid",
+	// coach offers
+	"offersPending",
+	"offerRequired",
+	"offerNotFound",
 	// data import
 	"dataKeyMissing",
 	"dataKeySaveFailed",

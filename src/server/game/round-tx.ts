@@ -12,6 +12,7 @@ import type { Db } from "~/import/api-football/load";
 import { AppError, isAppError } from "~/server/app-error";
 import type { DbOrTx } from "~/server/db/types";
 import { runCoachWindow, type WindowResult } from "./coach-market";
+import { assertNoPendingOffers } from "./coach-offers";
 import { applyCoachPoints } from "./coach-ranking";
 import { developWorld } from "./development";
 import { insertMessage, loadHumanClubId } from "./inbox";
@@ -38,14 +39,16 @@ import { stampTrainingSteps } from "./training";
 
 /**
  * Starts the round: loads the world input, plays the background steps up to the user's match
- * and writes the live row (minute 0). `gameNotFound`, a startRound code, or `matchInProgress`
- * when a live match already exists.
+ * and writes the live row (minute 0). `gameNotFound`, `offersPending` while the human's offers
+ * wait for his decision, a startRound code, or `matchInProgress` when a live match already exists.
  */
 export async function startInDb(
 	db: Db,
 	gameId: number,
 	seed: number,
 ): Promise<LiveMatchRow> {
+	// No lock needed: offers appear only at the end of a step write or a season start.
+	await assertNoPendingOffers(db, gameId);
 	const data = await loadStartInput(db, gameId);
 	if (!data) throw new AppError("gameNotFound");
 	const started = startRound({ ...data, seed });
@@ -116,7 +119,8 @@ async function writeSeasonEndMessage(
  * The writes of a played step inside its transaction. The first statement locks the game row and
  * checks its position (`roundMoved` when another write of the step won, or on a repeat); finish,
  * exit and settle reach it holding the live row, playStage holds nothing, so every path takes the
- * locks in one order (live -> game). Then the step (writeRoundFinish keeps its own position guard
+ * locks in one order (live -> game). With the lock held, `offersPending` while the human's offers
+ * of a window wait for his decision (checked before this write's own window can add offers). Then the step (writeRoundFinish keeps its own position guard
  * as a second line), the training focus of its league steps, the coach points, the winter
  * coach window when the write leaves its position, and with the move to
  * CALENDAR.SEASON_END_POSITION the development of the world.
@@ -128,6 +132,7 @@ async function writeStep(
 	finish: RoundFinish,
 ): Promise<FinishSummary> {
 	await lockGamePosition(tx, gameId, finish.from);
+	await assertNoPendingOffers(tx, gameId);
 	await writeRoundFinish(tx, gameId, finish);
 	await stampTrainingSteps(tx, gameId, finish.from, finish.next);
 	await applyCoachPoints(tx, gameId, finish);

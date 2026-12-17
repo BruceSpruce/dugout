@@ -87,20 +87,27 @@ export function squadMinutes(
 	);
 }
 
+/** The goal of a club held by an offer of a summer window (no coach when the goals are set). */
+export type HeldClubGoal = Omit<SeasonGoalRow, "coachId">;
+
 /**
  * One row per seat whose club is in a league of the season: the expected place of the club in that
  * league (expectedPlaces over all its clubs) and the goals from it and from the coach's season
- * before (`previousGoals` by coach id). Throws for a club without a place of the year before.
+ * before (`previousGoals` by coach id); plus, in `held`, the goal of every club of `heldClubIds`
+ * without a seat (no season before). Throws for a club without a place of the year before.
  */
-export function seasonGoalRows(
+export function seasonGoalPlan(
 	input: SeasonGoalsInput & {
 		seed: number;
 		seats: { coachId: number; clubId: number }[];
 		previousGoals: Map<number, PreviousGoal>;
+		heldClubIds?: ReadonlySet<number>;
 	},
-): SeasonGoalRow[] {
+): { rows: SeasonGoalRow[]; held: HeldClubGoal[] } {
 	const coachOf = new Map(input.seats.map((s) => [s.clubId, s.coachId]));
-	return Object.entries(input.leagues).flatMap(([key, clubIds]) => {
+	const rows: SeasonGoalRow[] = [];
+	const held: HeldClubGoal[] = [];
+	for (const [key, clubIds] of Object.entries(input.leagues)) {
 		const leagueApiId = Number(key);
 		const places = expectedPlaces({
 			clubs: clubIds.map((clubId) => {
@@ -116,24 +123,44 @@ export function seasonGoalRows(
 			}),
 			seed: input.seed,
 		});
-		return [...places].flatMap(([clubId, expectedPlace]) => {
+		for (const [clubId, expectedPlace] of places) {
 			const coachId = coachOf.get(clubId);
-			if (coachId === undefined) return [];
-			return [
-				{
-					coachId,
-					clubId,
-					leagueApiId,
-					expectedPlace,
-					...goalFor({
+			if (coachId === undefined) {
+				if (input.heldClubIds?.has(clubId)) {
+					held.push({
+						clubId,
 						leagueApiId,
 						expectedPlace,
-						previous: input.previousGoals.get(coachId),
-					}),
-				},
-			];
-		});
-	});
+						...goalFor({ leagueApiId, expectedPlace }),
+					});
+				}
+				continue;
+			}
+			rows.push({
+				coachId,
+				clubId,
+				leagueApiId,
+				expectedPlace,
+				...goalFor({
+					leagueApiId,
+					expectedPlace,
+					previous: input.previousGoals.get(coachId),
+				}),
+			});
+		}
+	}
+	return { rows, held };
+}
+
+/** The coach rows of seasonGoalPlan. */
+export function seasonGoalRows(
+	input: SeasonGoalsInput & {
+		seed: number;
+		seats: { coachId: number; clubId: number }[];
+		previousGoals: Map<number, PreviousGoal>;
+	},
+): SeasonGoalRow[] {
+	return seasonGoalPlan(input).rows;
 }
 
 /** Minutes per player over the appearances of one season of a game (league and play-offs). */
@@ -154,14 +181,16 @@ export async function loadSeasonMinutes(
  * Writes the goals of season `seasonNo`, one row per employed coach of a club in a league of the
  * season (with that club), from the input and the evaluated goals of the season before (the row
  * the coach finished it with: rows he left during the season are never evaluated). Rows that exist
- * already are left alone. An unemployed coach gets no row.
+ * already are left alone. An unemployed coach gets no row. Returns the goals of the clubs of
+ * `heldClubIds` that have no coach (clubs held by the human's offers of a summer window), not
+ * written: the caller stores them on the offer rows.
  */
 export async function assignSeasonGoals(
 	tx: DbOrTx,
 	gameId: number,
 	seasonNo: number,
-	input: SeasonGoalsInput,
-): Promise<void> {
+	input: SeasonGoalsInput & { heldClubIds?: ReadonlySet<number> },
+): Promise<HeldClubGoal[]> {
 	// Current club: an unemployed coach has no season row.
 	const seats = await tx.execute<{ coach_id: number; club_id: number }>(
 		sql`select id as coach_id, club_id from dugout_game_coach
@@ -178,7 +207,7 @@ export async function assignSeasonGoals(
 			where game_id = ${gameId} and season_no = ${seasonNo - 1} and outcome is not null
 				and left_position is null`,
 	);
-	const rows = seasonGoalRows({
+	const { rows, held } = seasonGoalPlan({
 		...input,
 		seed: goalSeed(gameId, seasonNo),
 		seats: seats.map((s) => ({ coachId: s.coach_id, clubId: s.club_id })),
@@ -189,7 +218,7 @@ export async function assignSeasonGoals(
 			]),
 		),
 	});
-	if (rows.length === 0) return;
+	if (rows.length === 0) return held;
 	await tx
 		.insert(gameCoachSeason)
 		.values(rows.map((r) => ({ gameId, seasonNo, ...r })))
@@ -201,6 +230,7 @@ export async function assignSeasonGoals(
 				gameCoachSeason.clubId,
 			],
 		});
+	return held;
 }
 
 /** A season row of a coach as the evaluation reads it, with the club of the row. */

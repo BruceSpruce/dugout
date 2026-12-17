@@ -21,6 +21,7 @@ import { loadClubDashboard } from "~/server/game/club-dashboard";
 import { loadCoachDashboard } from "~/server/game/coach-dashboard";
 import { loadPlayerGoal, loadPlayerGoals } from "~/server/game/coach-goals";
 import { loadCoachWindows } from "~/server/game/coach-history";
+import { decideOffers, loadPendingOffers } from "~/server/game/coach-offers";
 import {
 	COACH_AGE_MAX,
 	COACH_AGE_MIN,
@@ -228,6 +229,56 @@ export const gameRouter = createTRPCRouter({
 			await requireGame(ctx.db, input.gameId);
 			await finishStartSwaps(ctx.db, input.gameId);
 			return { gameId: input.gameId };
+		}),
+
+	/**
+	 * The human's pending job offers of a coach window (best tier first) and whether he holds a
+	 * club (declining all needs one). Does not need the career to have a club. NOT_FOUND `gameNotFound`.
+	 */
+	offers: publicProcedure
+		.input(z.object({ gameId }))
+		.query(async ({ ctx, input }) => {
+			await requireGame(ctx.db, input.gameId);
+			return loadPendingOffers(ctx.db, input.gameId);
+		}),
+
+	/**
+	 * Accepts one offer (`accept`: its club) or declines all (`declineAll`, only with a club); the
+	 * window is completed in one transaction. BAD_REQUEST `offerNotFound` / `offerRequired`;
+	 * NOT_FOUND `gameNotFound`.
+	 */
+	decideOffers: publicProcedure
+		.input(
+			z
+				.object({
+					gameId,
+					accept: id.optional(),
+					declineAll: z.literal(true).optional(),
+				})
+				.refine(
+					(x) => (x.accept === undefined) !== (x.declineAll === undefined),
+				),
+		)
+		.mutation(async ({ ctx, input }) => {
+			try {
+				const decision = await ctx.db.transaction((tx) =>
+					decideOffers(
+						tx,
+						input.gameId,
+						input.accept !== undefined
+							? { accept: input.accept }
+							: { declineAll: true },
+					),
+				);
+				return { gameId: input.gameId, ...decision };
+			} catch (e) {
+				if (e instanceof AppError) {
+					throw e.code === "gameNotFound"
+						? gameNotFound()
+						: appTRPCError("BAD_REQUEST", e.toData());
+				}
+				throw e;
+			}
 		}),
 
 	/** Deletes a saved game; its results, goals, lineup, player states and live match cascade. */

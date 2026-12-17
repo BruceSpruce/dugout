@@ -137,7 +137,7 @@ describe("planCoachWindow", () => {
 		);
 	});
 
-	it("fills every vacancy, never touches the human, moves each coach at most once", () => {
+	it("fills every vacancy but the offered ones, never poaches the human, moves each coach at most once", () => {
 		const seats = world().map((s) =>
 			s.clubId === 200 ? { ...s, isHuman: true } : s,
 		);
@@ -152,11 +152,14 @@ describe("planCoachWindow", () => {
 				unemployed: [{ coachId: 1, points: 50 }],
 			});
 			sackedTotal += p.sacked.length;
-			const sackedClubs = p.sacked.map((x) => x.clubId);
+			const offered = new Set(p.offers.map((o) => o.clubId));
+			const sackedClubs = p.sacked
+				.map((x) => x.clubId)
+				.filter((c) => !offered.has(c));
 			const poachedFrom = p.hires.flatMap((h) =>
 				h.fromClubId === null ? [] : [h.fromClubId],
 			);
-			// Every club left (sacked or poached) is filled exactly once.
+			// Every club left (sacked or poached) and not offered is filled exactly once.
 			expect(p.hires.map((h) => h.clubId).sort()).toEqual(
 				[...sackedClubs, ...poachedFrom].sort(),
 			);
@@ -166,10 +169,9 @@ describe("planCoachWindow", () => {
 			expect(new Set(movers).size).toBe(movers.length);
 			for (const x of p.sacked) {
 				expect(movers).not.toContain(x.coachId);
-				expect(x.clubId).not.toBe(200);
 				expect(["losses", "random"]).toContain(x.reason);
 			}
-			// The human (coach 300 of club 200) is never poached.
+			// The human (coach 300 of club 200) is never poached or hired by the chain.
 			expect(movers).not.toContain(300);
 			expect(poachedFrom).not.toContain(200);
 			for (const h of p.hires) {
@@ -181,6 +183,103 @@ describe("planCoachWindow", () => {
 			expect(p.sacked.every((x) => x.clubId < 500)).toBe(true);
 		}
 		expect(sackedTotal).toBeGreaterThan(0);
+	});
+
+	it("sacks the human by the same criteria on his own stream, AI draws unchanged", () => {
+		const human = world().map((s) =>
+			s.clubId === 200 ? { ...s, isHuman: true } : s,
+		);
+		const withoutHuman = world().filter((s) => s.clubId !== 200);
+		let humanSacked = 0;
+		for (let seasonNo = 1; seasonNo <= 60; seasonNo++) {
+			const ledger = human.flatMap((s) => losses(s.coachId, s.clubId, 10));
+			const p = plan({ seasonNo, seats: human, ledger });
+			const q = plan({ seasonNo, seats: withoutHuman, ledger });
+			const ai = (x: { coachId: number }[]) =>
+				x.filter((s) => s.coachId !== 300);
+			expect(ai(p.sacked)).toEqual(q.sacked);
+			const own = p.sacked.find((x) => x.coachId === 300);
+			if (own) {
+				humanSacked++;
+				expect(own.clubId).toBe(200);
+				expect(["losses", "random"]).toContain(own.reason);
+				// Sacked in this window: no offers; his club is filled by the chain.
+				expect(p.offers).toEqual([]);
+				expect(p.hires.some((h) => h.clubId === 200)).toBe(true);
+			}
+		}
+		expect(humanSacked).toBeGreaterThan(0);
+		// Without losses (and almost no random luck) he stays.
+		expect(plan({ seats: human }).sacked.some((x) => x.coachId === 300)).toBe(
+			false,
+		);
+	});
+
+	it("offers an employed human the vacancies of his tier and above, held out of the chain", () => {
+		// The human leads tier-2 club 200 with points well above every median.
+		const seats = world().map((s) =>
+			s.clubId === 200 ? { ...s, isHuman: true, points: 10_000 } : s,
+		);
+		// Only tiers 1-3 lose (the human does not).
+		const ledger = seats
+			.filter((s) => s.tier <= 3 && !s.isHuman)
+			.flatMap((s) => losses(s.coachId, s.clubId, 10));
+		let checked = 0;
+		for (let seasonNo = 1; seasonNo <= 40; seasonNo++) {
+			const p = plan({ seasonNo, seats, ledger });
+			// Bad luck can sack him too: then no offers (covered above).
+			if (p.sacked.some((x) => x.coachId === 300)) continue;
+			const eligible = p.sacked
+				.filter((x) => x.clubId < 300)
+				.map((x) => x.clubId)
+				.sort((a, b) => a - b);
+			expect(p.offers.map((o) => o.clubId)).toEqual(eligible.slice(0, 3));
+			for (const o of p.offers) {
+				expect(o.kind).toBe("vacancy");
+				expect(o.tier).toBeLessThanOrEqual(2);
+				expect(p.hires.some((h) => h.clubId === o.clubId)).toBe(false);
+			}
+			// A tier-3 vacancy is never offered, but filled.
+			for (const x of p.sacked.filter((x) => x.clubId >= 300)) {
+				expect(p.hires.some((h) => h.clubId === x.clubId)).toBe(true);
+			}
+			if (p.offers.length > 0) checked++;
+		}
+		expect(checked).toBeGreaterThan(0);
+	});
+
+	it("gives an unemployed human a replace offer when nobody is sacked", () => {
+		const p = plan({
+			seats: world(),
+			unemployed: [{ coachId: 1, points: 300, isHuman: true }],
+		});
+		expect(p.sacked).toEqual([]);
+		// 300 points >= half the tier-1 median: target tier 1, its weakest coach (club 100, 500 points).
+		expect(p.offers).toEqual([
+			{ clubId: 100, tier: 1, kind: "replace", replacedCoachId: 200 },
+		]);
+		expect(p.hires).toEqual([]);
+	});
+
+	it("offers an unemployed human vacancies and never hires him through the chain", () => {
+		const ledger = world().flatMap((s) => losses(s.coachId, s.clubId, 10));
+		let checked = 0;
+		for (let seasonNo = 1; seasonNo <= 20; seasonNo++) {
+			const p = plan({
+				seasonNo,
+				ledger,
+				unemployed: [{ coachId: 1, points: 300, isHuman: true }],
+			});
+			expect(
+				p.hires.some((h) => "coachId" in h.coach && h.coach.coachId === 1),
+			).toBe(false);
+			if (p.sacked.length === 0) continue;
+			checked++;
+			expect(p.offers.length).toBeGreaterThan(0);
+			expect(p.offers.every((o) => o.kind === "vacancy")).toBe(true);
+			expect(p.offers.length).toBeLessThanOrEqual(3);
+		}
+		expect(checked).toBeGreaterThan(0);
 	});
 
 	it("hires the unemployed first when they have the best points, poaches otherwise", () => {

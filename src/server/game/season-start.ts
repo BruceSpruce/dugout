@@ -15,6 +15,7 @@ import { AppError } from "~/server/app-error";
 import type { DbOrTx } from "~/server/db/types";
 import { assignSeasonGoals, loadSeasonMinutes } from "./coach-goals";
 import { runCoachWindow, type WindowResult } from "./coach-market";
+import { assertNoPendingOffers } from "./coach-offers";
 import { insertMessage } from "./inbox";
 import { loadWorldSquads } from "./load-career";
 import {
@@ -69,7 +70,8 @@ export type SeasonStart = {
 };
 
 /**
- * startSeason inside a transaction. `gameNotFound`; `roundMoved` when the game is not at the end
+ * startSeason inside a transaction. `gameNotFound`; `offersPending` while the human's offers wait
+ * for his decision; `roundMoved` when the game is not at the end
  * of a season (also on a repeated call after a successful one), or the finished season is not
  * `expectedSeasonNo` (the one the caller saw).
  */
@@ -89,6 +91,7 @@ export async function startSeasonInTx(
 	) {
 		throw new AppError("roundMoved");
 	}
+	await assertNoPendingOffers(tx, gameId);
 	const finished = at.season_no;
 	const next = finished + 1;
 
@@ -145,8 +148,10 @@ export async function startSeasonInTx(
 		sql`update dugout_game_player_state set fitness = 100, yellow_count = 0
 			where game_id = ${gameId}`,
 	);
-	// From the tables and appearances of the finished season, before the position moves on.
-	await assignSeasonGoals(tx, gameId, next, {
+	// From the tables and appearances of the finished season, before the position moves on. Clubs
+	// held by the human's offers have no coach yet: their goals go on the offer rows, for the coach
+	// who takes the club at the decision.
+	const heldGoals = await assignSeasonGoals(tx, gameId, next, {
 		leagues,
 		previousPlaces: previousPlacesAfterMoves({
 			leagues,
@@ -155,7 +160,20 @@ export async function startSeasonInTx(
 		}),
 		minutes: await loadSeasonMinutes(tx, gameId, finished),
 		squads: await loadWorldSquads(tx, gameId),
+		heldClubIds: new Set(
+			coachWindow.offers
+				.filter((o) => o.kind === "vacancy")
+				.map((o) => o.clubId),
+		),
 	});
+	for (const h of heldGoals) {
+		await tx.execute(
+			sql`update dugout_game_coach_offer
+				set expected_place = ${h.expectedPlace}, goal = ${h.goal}, extra_goal = ${h.extraGoal}
+				where game_id = ${gameId} and season_no = ${next} and "window" = 'summer'
+					and club_id = ${h.clubId}`,
+		);
+	}
 	const advanced = await tx.execute(
 		sql`update dugout_game set season_no = ${next}, current_round = 1
 			where id = ${gameId} and season_no = ${finished}
