@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - History, season pages and the development report show the club you coached in each season; the club dashboard also shows a club without a coach.
 - The name pronunciation switch of the league table is a small icon apart from the overall/home/away filters (#70).
+- The CY pronunciation button of the Welsh clubs (Cardiff, Swansea, Wrexham, Newport) plays bundled recordings of their Welsh names and works without a Welsh system voice (#71).
 
 ### Fixed
 

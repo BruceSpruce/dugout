@@ -1,16 +1,20 @@
 "use client";
 
-// Speaker buttons next to a club name: the browser speaks the name in English and, when the club's
-// country has another language, in that one too (Web Speech API, voices of the system).
+// Speaker buttons next to a club name: the browser speaks the name in English (Web Speech API, voices
+// of the system) and, when the club's country has another language, in that one too. Clubs with a
+// bundled recording of their national name (the Welsh ones) play it, so no system voice is needed;
+// the system voice is the fallback when the file cannot be played.
 
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 
 import {
+	type ClubSpeaker,
 	clubSpeakers,
 	parseSpeakersSetting,
 	SPEAKERS_CHANGE_EVENT,
 	SPEAKERS_STORAGE_KEY,
+	speakerEnabled,
 	speakersSettingValue,
 } from "~/i18n/club-speech";
 
@@ -61,6 +65,17 @@ export function useSpeakersSetting(): [boolean, (on: boolean) => void] {
 	return [on, set];
 }
 
+// The recording that plays now, shared by every row's instance so one click stops the previous one.
+let current: HTMLAudioElement | null = null;
+
+function stopAll() {
+	const old = current;
+	// Cleared first: the rejected play() of the paused audio must not start the fallback voice.
+	current = null;
+	old?.pause();
+	window.speechSynthesis.cancel();
+}
+
 function languageName(lang: string, locale: string): string {
 	try {
 		return (
@@ -85,31 +100,52 @@ export function ClubSpeakers({
 	const locale = useLocale();
 	if (voices === null) return null;
 
-	function speak(lang: string, voice: SpeechSynthesisVoice | null) {
-		const synth = window.speechSynthesis;
-		synth.cancel();
-		const utterance = new SpeechSynthesisUtterance(name);
+	function speakText(
+		text: string,
+		lang: string,
+		voice: SpeechSynthesisVoice | null,
+	) {
+		const utterance = new SpeechSynthesisUtterance(text);
 		utterance.lang = lang;
 		if (voice) utterance.voice = voice;
-		synth.speak(utterance);
+		window.speechSynthesis.speak(utterance);
+	}
+
+	function play(s: ClubSpeaker<SpeechSynthesisVoice>) {
+		stopAll();
+		if (s.recording === null) {
+			speakText(s.text, s.lang, s.voice);
+			return;
+		}
+		const audio = new Audio(s.recording);
+		current = audio;
+		audio.addEventListener("ended", () => {
+			if (current === audio) current = null;
+		});
+		audio.play().catch(() => {
+			if (current !== audio) return;
+			current = null;
+			if (s.voice) speakText(s.text, s.lang, s.voice);
+		});
 	}
 
 	return (
 		<span className="inline-flex shrink-0 items-center gap-1">
-			{clubSpeakers(country, voices).map((s, i) => {
+			{clubSpeakers(name, country, voices).map((s) => {
 				const language = languageName(s.lang, locale);
-				// English is always enabled (speaks by `lang` alone); the national one needs a voice.
-				const disabled = i > 0 && s.voice === null;
+				const disabled = !speakerEnabled(s);
 				const label = disabled
 					? t("noVoice", { language })
-					: t("say", { language });
+					: s.text === name
+						? t("say", { language })
+						: t("sayName", { language, name: s.text });
 				return (
 					<button
 						aria-label={label}
 						className="border-border bg-surface text-foreground hover:bg-surface-muted text-2xs rounded border px-1 disabled:opacity-50"
 						disabled={disabled}
 						key={s.lang}
-						onClick={() => speak(s.lang, s.voice)}
+						onClick={() => play(s)}
 						title={label}
 						type="button"
 					>

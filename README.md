@@ -42,7 +42,7 @@ The game is available in English and Polish, in a light or dark theme (switches 
 ### Tables and dashboards
 
 - League tables with form, home/away, over/under, half-time/full-time, scorers and average ratings; click a column to sort, long lists are paged to fit the screen.
-- Club name pronunciation: 🔈 buttons next to the club names (English and, where the system has a voice, the club's own language, e.g. CY for Welsh); hide them with "Name pronunciation" above the table.
+- Club name pronunciation: 🔈 buttons next to the club names (English and, where the system has a voice, the club's own language, e.g. ES for Spanish); the Welsh clubs' Welsh names are bundled recordings (CY) that work without a system voice; hide the buttons with "Name pronunciation" above the table.
 - Dashboards for every coach, club and player.
 
 ### Data
@@ -166,3 +166,5 @@ Bug reports and ideas are welcome as issues. To work on code, read [CONTRIBUTING
 ## License
 
 [MIT](LICENSE)
+
+The sounds in `public/sounds/` have their own licences, see `public/sounds/SOURCES.md`.
