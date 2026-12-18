@@ -146,7 +146,7 @@ describe("runSession", () => {
 		expect(run()).toEqual(run());
 	});
 
-	it("team chance is about 5% per trainee, gain 0.5 in an attribute of the area", () => {
+	it("team chance is about 5% per trainee, gain 1.2 in an attribute of the area", () => {
 		const choice: TrainingChoice = { kind: "team", area: "attack" };
 		const s = squad();
 		let gained = 0;
@@ -159,7 +159,7 @@ describe("runSession", () => {
 			trained += 22;
 			gained += r.gains.length;
 			for (const g of r.gains) {
-				expect(g.tenths).toBe(5);
+				expect(g.tenths).toBe(12);
 				expect(TRAINING_GROUPS.attack).toContain(g.attribute);
 				expect(ids(trainees(s, noStates(), choice))).toContain(g.playerId);
 			}
@@ -169,7 +169,7 @@ describe("runSession", () => {
 		expect(rate).toBeLessThan(0.06);
 	});
 
-	it("individual chance is about 30%, gain 1.0, one player only", () => {
+	it("individual chance is about 30%, gain 2.4, one player only", () => {
 		const choice: TrainingChoice = {
 			kind: "individual",
 			area: "defense",
@@ -187,7 +187,7 @@ describe("runSession", () => {
 				hits++;
 				expect(r.gains).toHaveLength(1);
 				expect(r.gains[0]?.playerId).toBe(5);
-				expect(r.gains[0]?.tenths).toBe(10);
+				expect(r.gains[0]?.tenths).toBe(24);
 				seen.add(r.gains[0]?.attribute ?? "");
 			}
 		}
@@ -269,13 +269,14 @@ describe("runSession", () => {
 			}
 			return all;
 		};
-		// Room 0.2: gain 1.0 -> 2 tenths; at 99.9 nothing; at 99.0 the full 10.
+		// Room 0.2: gain 2.4 -> 2 tenths; at 99.9 nothing; room 1.0 -> 10; room 2.9 -> the full 24.
 		const near = gainsAt(99.7, choice(20));
 		expect(near.length).toBeGreaterThan(0);
 		expect(new Set(near)).toEqual(new Set([2]));
 		expect(gainsAt(99.9, choice(20))).toEqual([]);
 		expect(new Set(gainsAt(98.9, choice(20)))).toEqual(new Set([10]));
-		// Team gain 0.5: room 0.4 -> 4 tenths, room exactly 0.5 -> 5.
+		expect(new Set(gainsAt(97, choice(20)))).toEqual(new Set([24]));
+		// Team gain 1.2: room 0.4 -> 4 tenths, room exactly 1.2 -> 12.
 		const team: TrainingChoice = { kind: "team", area: "attack" };
 		const many = Array.from({ length: 400 }, (_, i) =>
 			player(100 + i, "Attacker", { value: 99.5 }),
@@ -287,13 +288,13 @@ describe("runSession", () => {
 		expect(r.gains.length).toBeGreaterThan(0);
 		expect(new Set(r.gains.map((g) => g.tenths))).toEqual(new Set([4]));
 		const exact = Array.from({ length: 400 }, (_, i) =>
-			player(100 + i, "Attacker", { value: 99.4 }),
+			player(100 + i, "Attacker", { value: 98.7 }),
 		);
 		const r2 = runSession(
 			{ choice: team, squad: exact, states: noStates() },
 			createRng(3),
 		);
-		expect(new Set(r2.gains.map((g) => g.tenths))).toEqual(new Set([5]));
+		expect(new Set(r2.gains.map((g) => g.tenths))).toEqual(new Set([12]));
 	});
 
 	it("takes exactly 5 rng draws per trainee, whatever the outcome", () => {
@@ -402,8 +403,8 @@ describe("aiChoice", () => {
 		for (let seed = 1; seed <= 5000; seed++) {
 			if (aiChoice(input, createRng(seed))) hits++;
 		}
-		expect(hits / 5000).toBeGreaterThan(0.08);
-		expect(hits / 5000).toBeLessThan(0.12);
+		expect(hits / 5000).toBeGreaterThan(0.05);
+		expect(hits / 5000).toBeLessThan(0.09);
 	});
 
 	it("no roll is taken when the reserve is not kept", () => {
@@ -437,7 +438,9 @@ describe("aiChoice", () => {
 				areas.add(c.area);
 			} else individual++;
 		}
-		expect(team + individual).toBeGreaterThan(1500);
+		expect(team + individual).toBeGreaterThan(
+			20000 * PAID_TRAINING.aiSessionChance * 0.8,
+		);
 		expect(team / (team + individual)).toBeGreaterThan(0.45);
 		expect(team / (team + individual)).toBeLessThan(0.55);
 		expect([...areas].sort()).toEqual(

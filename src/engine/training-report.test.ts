@@ -1,0 +1,244 @@
+import { describe, expect, it } from "vitest";
+
+import { flatValues } from "./__fixtures__/attribute-values";
+import {
+	aggregateAttributes,
+	type PlayerAttributes,
+	type Position,
+} from "./attributes";
+import type {
+	DevelopmentLeague,
+	DevelopmentReportInput,
+} from "./development-report";
+import { PAID_TRAINING } from "./paid-training";
+import { CAREER_LEAGUE_SIZES, type CareerLeagueId } from "./season-transition";
+import {
+	AI_SESSIONS_RANGE,
+	buildTrainingReport,
+	runSeedOf,
+	simulateTrainingRun,
+	summarizeTrainingReport,
+	type TrainingRun,
+	trackedClubs,
+} from "./training-report";
+
+const LEAGUES: [CareerLeagueId, number][] = [
+	[39, 1],
+	[40, 2],
+	[41, 3],
+	[42, 4],
+	[900001, 5],
+	[900002, 5],
+];
+
+const SPEC: [Position, number][] = [
+	["Goalkeeper", 2],
+	["Defender", 5],
+	["Midfielder", 5],
+	["Attacker", 3],
+];
+
+/**
+ * The smallest world transitionWorld accepts: the six career leagues at their real sizes (140
+ * clubs), 15 players per club, strength falling with the tier and the table place.
+ */
+function world(): DevelopmentReportInput {
+	let clubId = 0;
+	let playerId = 0;
+	const leagues: DevelopmentLeague[] = [];
+	const squads = new Map<number, PlayerAttributes[]>();
+	const birthDates = new Map<number, string | null>();
+	for (const [leagueApiId, tier] of LEAGUES) {
+		const clubs: DevelopmentLeague["clubs"] = [];
+		for (let k = 0; k < CAREER_LEAGUE_SIZES[leagueApiId]; k++) {
+			clubId++;
+			clubs.push({ clubId, name: `C${clubId}` });
+			const level = 80 - tier * 8 - k * 0.5;
+			const squad: PlayerAttributes[] = [];
+			for (const [position, n] of SPEC) {
+				for (let i = 0; i < n; i++) {
+					playerId++;
+					const values = flatValues(level - i);
+					squad.push({
+						playerId,
+						name: `P${playerId}`,
+						clubId,
+						position,
+						minutes: 2000,
+						...aggregateAttributes(values, position),
+						values,
+						heightCm: null,
+					});
+					// Young, prime, old and unknown ages.
+					const born = [2003, 1998, 1990, null][playerId % 4] ?? null;
+					birthDates.set(playerId, born === null ? null : `${born}-03-15`);
+				}
+			}
+			squads.set(clubId, squad);
+		}
+		leagues.push({ leagueApiId, tier, clubs });
+	}
+	return { leagues, squads, birthDates };
+}
+
+const input = world();
+const opts = { seasons: 2, engine: "analytic" as const, firstYear: 2024 };
+const run = (variant: "A" | "B", runSeed = 5) =>
+	simulateTrainingRun(input, { ...opts, runSeed, variant });
+const a = run("A");
+const b = run("B");
+
+describe("trackedClubs", () => {
+	it("picks the middle club of the first league of every tier 1-4", () => {
+		const tracked = trackedClubs(input);
+		expect([...tracked.values()]).toEqual([1, 2, 3, 4]);
+		for (const [clubId, tier] of tracked) {
+			const league = input.leagues.find((l) => l.tier === tier);
+			const ids = league?.clubs.map((c) => c.clubId) ?? [];
+			expect(ids).toContain(clubId);
+			// Strength falls with the club id inside a league: the middle one by strength.
+			expect(ids.indexOf(clubId)).toBe(Math.floor(ids.length / 2));
+		}
+	});
+});
+
+describe("simulateTrainingRun", () => {
+	it("is plain data and deterministic", () => {
+		expect(JSON.parse(JSON.stringify(b))).toEqual(b);
+		expect(run("B")).toEqual(b);
+		expect(run("B", 6)).not.toEqual(b);
+	});
+
+	it("A never trains, B does: sessions, spending, injuries and gains", () => {
+		const sessions = (r: TrainingRun) =>
+			r.training.flat().reduce((n, t) => n + t.sessions, 0);
+		expect(sessions(a)).toBe(0);
+		expect(a.minBalanceAfterPay).toBe(Number.POSITIVE_INFINITY);
+		expect(sessions(b)).toBeGreaterThan(0);
+		expect(b.minBalanceAfterPay).toBeGreaterThanOrEqual(0);
+		const t = b.training[0]?.find((x) => x.tier === 1);
+		expect(t?.coaches).toBe(CAREER_LEAGUE_SIZES[39] - 1);
+		expect(t?.points).toHaveLength(t?.coaches ?? 0);
+		expect(t?.spent).toBeGreaterThan(0);
+		// Season 1 is the same world in both variants (training acts after the matches).
+		expect(b.seasons[0]?.map((x) => x.pointsStd)).toEqual(
+			a.seasons[0]?.map((x) => x.pointsStd),
+		);
+	});
+
+	it("follows the always-training clubs in both variants", () => {
+		for (const r of [a, b]) {
+			expect(r.tracked.map((t) => t.startTier)).toEqual([1, 2, 3, 4]);
+			for (const t of r.tracked) expect(t.seasons).toHaveLength(2);
+		}
+		for (const t of b.tracked) {
+			// Trains at every step it can afford: far more than an AI coach.
+			expect(t.seasons[0]?.sessions).toBeGreaterThan(10);
+			expect(t.seasons[0]?.spent).toBeGreaterThan(0);
+		}
+		for (const t of a.tracked) expect(t.seasons[0]?.sessions).toBe(0);
+		// The same club in A has more points left at the end of season 1.
+		for (const [i, t] of b.tracked.entries()) {
+			expect(t.seasons[0]?.points).toBeLessThan(
+				a.tracked[i]?.seasons[0]?.points ?? 0,
+			);
+		}
+	});
+});
+
+describe("summarizeTrainingReport", () => {
+	const meta = { seasons: 2, runs: 1, seed: 5, ms: 0 };
+	const report = summarizeTrainingReport([a], [b], meta);
+
+	it("prints a PASS/FAIL line, a row per tier and the tracked clubs", () => {
+		expect(report.lines.at(-1)).toMatch(/^→ (PASS|FAIL)/);
+		expect(report.exitCode).toBe(report.failed.length === 0 ? 0 : 1);
+		expect(report.tiers.map((t) => t.tier)).toEqual([1, 2, 3, 4, 5]);
+		expect(report.tracked.map((t) => t.startTier)).toEqual([1, 2, 3, 4]);
+		expect(report.aiSessions).toBeGreaterThan(0);
+		expect(report.lines.join("\n")).toContain(
+			`cena ${PAID_TRAINING.priceShare}`,
+		);
+	});
+
+	const fails = (mutate: (r: TrainingRun) => void, what: string) => {
+		const copy = structuredClone(b);
+		mutate(copy);
+		const r = summarizeTrainingReport([a], [copy], meta);
+		expect(r.exitCode).toBe(1);
+		expect(r.failed.join()).toContain(what);
+	};
+
+	it("fails a balance below zero", () => {
+		fails((r) => {
+			r.minBalanceAfterPay = -0.5;
+		}, "saldo");
+	});
+
+	it("fails too many or too few AI sessions", () => {
+		fails((r) => {
+			for (const s of r.training.flat()) s.sessions = 0;
+		}, "sesje AI");
+		fails((r) => {
+			for (const s of r.training.flat()) s.sessions = s.coaches * 20;
+		}, "sesje AI");
+		expect(AI_SESSIONS_RANGE.min).toBeLessThan(AI_SESSIONS_RANGE.max);
+	});
+
+	it("fails coach points below half of A", () => {
+		fails((r) => {
+			for (const s of r.training.at(-1) ?? []) {
+				s.points = s.points.map((p) => p * 0.1);
+			}
+		}, "mediana punktów");
+	});
+
+	it("fails a squad that runs away and a training that does not pay", () => {
+		fails((r) => {
+			for (const t of r.tracked) {
+				for (const s of t.seasons) s.overall += 20;
+			}
+		}, "ucieczka siły");
+		fails((r) => {
+			for (const t of r.tracked) {
+				for (const s of t.seasons) {
+					s.attack -= 5;
+					s.defense -= 5;
+				}
+			}
+		}, "nie opłaca");
+	});
+
+	it("fails a mean overall of the tier above A + 1.5", () => {
+		fails((r) => {
+			for (const s of r.seasons.at(-1) ?? []) s.meanOverall += 2;
+		}, "overall poziom");
+	});
+
+	it("fails a points spread above both limits", () => {
+		fails((r) => {
+			for (const s of r.seasons.flat()) s.pointsStd = 40;
+		}, "std pkt");
+	});
+});
+
+describe("buildTrainingReport", () => {
+	it("is the sequential run of the same tasks", () => {
+		const seed = 9;
+		const built = buildTrainingReport(input, {
+			seasons: 2,
+			runs: 1,
+			seed,
+			engine: "analytic",
+			firstYear: 2024,
+			now: () => 0,
+		});
+		const runSeed = runSeedOf(seed, 1);
+		const manual = summarizeTrainingReport(
+			[run("A", runSeed)],
+			[run("B", runSeed)],
+			{ seasons: 2, runs: 1, seed, ms: 0 },
+		);
+		expect(built.lines).toEqual(manual.lines);
+	});
+});

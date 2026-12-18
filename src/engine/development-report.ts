@@ -6,7 +6,12 @@
 // tier; gate on the points spread and the immediate relegations of B against A.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
-import { aggregateAttributes, type PlayerAttributes } from "./attributes";
+import {
+	ATTRIBUTE_IDS,
+	type AttributeId,
+	aggregateAttributes,
+	type PlayerAttributes,
+} from "./attributes";
 import { type FixtureResult, leagueTable } from "./club-strength";
 import { deriveSeed } from "./live-match";
 import {
@@ -137,6 +142,21 @@ export type WorldSeason = {
 	nextLeagues: Record<number, number[]>;
 };
 
+/** One league's season as the `afterMatches` hook gets it: the kickoff ratings per match. */
+export type PlayedLeague = WorldLeagueSeason & {
+	/** Kickoff ratings of both sides, parallel to `results`. */
+	matchRatings: { home: Ratings; away: Ratings }[];
+};
+
+/** A season's leagues after the matches and before the development (the per-season training hook). */
+export type WorldPlayed = {
+	/** Season number, 1-based. */
+	season: number;
+	leagues: PlayedLeague[];
+	/** The squads the season was played with (do not mutate). */
+	squads: Map<number, PlayerAttributes[]>;
+};
+
 const withValues = (
 	p: PlayerAttributes,
 	values: PlayerAttributes["values"],
@@ -148,6 +168,48 @@ const withValues = (
 
 const mean = (xs: number[]) =>
 	xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0;
+
+/**
+ * Adds to `target` the attribute changes `after` made to `before` (players whose object differs),
+ * clamped to 99.9 on the 0.1 grid; players of `target` that did not change stay the same object.
+ */
+function carryChanges(
+	target: Map<number, PlayerAttributes[]>,
+	before: Map<number, PlayerAttributes[]>,
+	after: Map<number, PlayerAttributes[]>,
+): Map<number, PlayerAttributes[]> {
+	const was = new Map<number, PlayerAttributes>();
+	for (const squad of before.values()) {
+		for (const p of squad) was.set(p.playerId, p);
+	}
+	const changes = new Map<number, [AttributeId, number][]>();
+	for (const squad of after.values()) {
+		for (const p of squad) {
+			const old = was.get(p.playerId);
+			if (!old || old === p) continue;
+			const diffs: [AttributeId, number][] = [];
+			for (const id of ATTRIBUTE_IDS) {
+				const d = p.values[id] - old.values[id];
+				if (d !== 0) diffs.push([id, d]);
+			}
+			if (diffs.length > 0) changes.set(p.playerId, diffs);
+		}
+	}
+	return new Map(
+		[...target].map(([clubId, squad]) => [
+			clubId,
+			squad.map((p) => {
+				const diffs = changes.get(p.playerId);
+				if (!diffs) return p;
+				const values = { ...p.values };
+				for (const [id, d] of diffs) {
+					values[id] = Math.min(99.9, Math.round((values[id] + d) * 10) / 10);
+				}
+				return withValues(p, values);
+			}),
+		]),
+	);
+}
 
 /**
  * One run of the world: `seasons` seasons of every league (double round-robin of its current
@@ -171,6 +233,13 @@ export function simulateWorld(
 		coachMax?: number;
 		/** Called after every season (after transitionWorld); uses no rng. */
 		onSeason?: (season: WorldSeason) => void;
+		/**
+		 * Called after the matches of every season and before its development, with the leagues'
+		 * results and per-match kickoff ratings (collected only when set; no rng); returns the
+		 * squads after the hook's changes (a new map; players it leaves alone keep their object).
+		 * The attribute changes go to the shadow world of variant B too.
+		 */
+		afterMatches?: (played: WorldPlayed) => Map<number, PlayerAttributes[]>;
 	},
 ): WorldRun {
 	const coachMax = opts.coachMax ?? DEVELOPMENT_MODEL.coachMax;
@@ -207,6 +276,8 @@ export function simulateWorld(
 		const playoffWinners: Record<number, number> = {};
 		const stdOf = new Map<number, number>();
 		const leagueSeasons: WorldLeagueSeason[] = [];
+		const playedLeagues: PlayedLeague[] = [];
+		const collect = Boolean(opts.onSeason || opts.afterMatches);
 		const ratingSums = new Map<
 			number,
 			{ attack: number; defense: number; n: number }
@@ -233,6 +304,7 @@ export function simulateWorld(
 			const model = league.model ?? MATCH_MODEL;
 			// Fixtures in the order played and the clubs' kickoff ratings (the per-season hook).
 			const played: SeasonFixture[] = [];
+			const matchRatings: PlayedLeague["matchRatings"] = [];
 			const addRatings = (clubId: number, r: Ratings) => {
 				const sum = ratingSums.get(clubId);
 				if (sum) {
@@ -247,11 +319,12 @@ export function simulateWorld(
 					});
 			};
 			const onKickoff = (f: SeasonFixture, home: Ratings, away: Ratings) => {
-				if (opts.onSeason) {
+				if (collect) {
 					played.push(f);
 					addRatings(f.homeClubId, home);
 					addRatings(f.awayClubId, away);
 				}
+				if (opts.afterMatches) matchRatings.push({ home, away });
 				if (opts.develop) {
 					const p = outcomeProbabilities(home, away, model);
 					squadHome.push(p.home + 0.5 * p.draw);
@@ -266,7 +339,7 @@ export function simulateWorld(
 					...(input.tactics ? { tactics: input.tactics } : {}),
 					...(opts.engine ? { engine: opts.engine } : {}),
 					...(onAppearance ? { onAppearance } : {}),
-					...(opts.develop || opts.onSeason ? { onKickoff } : {}),
+					...(opts.develop || collect ? { onKickoff } : {}),
 				},
 			);
 			if (opts.develop) {
@@ -303,8 +376,8 @@ export function simulateWorld(
 				if (winner !== undefined) playoffWinners[id] = winner;
 			}
 			stdOf.set(id, leagueStats(results, clubs).pointsStd);
-			if (opts.onSeason) {
-				leagueSeasons.push({
+			if (collect) {
+				const leagueSeason: WorldLeagueSeason = {
 					leagueApiId: id,
 					tier: league.tier,
 					clubIds: [...clubIds],
@@ -316,8 +389,22 @@ export function simulateWorld(
 						return { ...r, round: f.round };
 					}),
 					table,
-				});
+				};
+				leagueSeasons.push(leagueSeason);
+				if (opts.afterMatches) {
+					playedLeagues.push({ ...leagueSeason, matchRatings });
+				}
 			}
+		}
+
+		if (opts.afterMatches) {
+			const after = opts.afterMatches({
+				season: s,
+				leagues: playedLeagues,
+				squads,
+			});
+			if (shadow) shadow = carryChanges(shadow, squads, after);
+			squads = after;
 		}
 
 		if (opts.develop && shadow) {

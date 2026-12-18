@@ -130,6 +130,71 @@ describe("simulateWorld", () => {
 	});
 });
 
+describe("simulateWorld afterMatches", () => {
+	const input = world();
+	const opts = {
+		seasons: 2,
+		runSeed: 7,
+		develop: true,
+		engine: "analytic" as const,
+	};
+	const plain = simulateWorld(input, opts);
+
+	it("hands over the played leagues with a kickoff rating per match", () => {
+		const seen: number[] = [];
+		simulateWorld(input, {
+			...opts,
+			afterMatches: (played) => {
+				seen.push(played.season);
+				expect(played.leagues).toHaveLength(6);
+				for (const l of played.leagues) {
+					expect(l.matchRatings).toHaveLength(l.results.length);
+					expect(l.results).toHaveLength(
+						l.clubIds.length * (l.clubIds.length - 1),
+					);
+				}
+				return played.squads;
+			},
+		});
+		expect(seen).toEqual([1, 2]);
+	});
+
+	it("leaves the output identical when it changes nothing", () => {
+		const same = simulateWorld(input, {
+			...opts,
+			afterMatches: (played) => played.squads,
+		});
+		expect(same.seasons).toEqual(plain.seasons);
+		expect(valuesOf(same.squads)).toEqual(valuesOf(plain.squads));
+		expect(same.coachInfo).toEqual(plain.coachInfo);
+	});
+
+	it("applies the returned squads before the development, shadow world included", () => {
+		const boosted = simulateWorld(input, {
+			...opts,
+			afterMatches: (played) =>
+				new Map(
+					[...played.squads].map(([clubId, squad]) => [
+						clubId,
+						squad.map((p) => ({
+							...p,
+							values: { ...p.values, finishing: 99.9 },
+						})),
+					]),
+				),
+		});
+		const finishing = (w: typeof plain) =>
+			[...w.squads.values()].flat().map((p) => p.values.finishing);
+		expect(Math.min(...finishing(boosted))).toBeGreaterThan(
+			Math.max(...finishing(plain)),
+		);
+		// The shadow world got the same change: rank and zero stay comparable.
+		expect(
+			Math.abs((boosted.coachInfo?.rank ?? 0) - (boosted.coachInfo?.zero ?? 0)),
+		).toBeLessThan(0.5);
+	});
+});
+
 describe("buildDevelopmentReport", () => {
 	it("prints a PASS/FAIL line and the gate summary", () => {
 		const report = buildDevelopmentReport(world(), {

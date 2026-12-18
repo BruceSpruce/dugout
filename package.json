@@ -10,6 +10,7 @@
 		"calibration:report": "tsx --env-file=.env scripts/calibration-report.ts",
 		"development:report": "tsx --env-file=.env scripts/development-report.ts",
 		"market:report": "tsx --env-file=.env scripts/market-report.ts",
+		"training:report": "tsx --env-file=.env scripts/training-report.ts",
 		"career:smoke": "tsx --env-file=.env scripts/career-smoke.ts",
 		"live:calibration": "tsx --env-file=.env scripts/live-calibration.ts",
 		"build": "next build",

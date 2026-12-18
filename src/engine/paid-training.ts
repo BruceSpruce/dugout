@@ -22,7 +22,24 @@ import type { Rng } from "./rng";
 export const STREAM_TRAINING = 21;
 
 /**
- * Parameters of a paid session (start values, tuned by the balance report).
+ * Parameters of a paid session, tuned with `npm run training:report` (10 seasons, 5 runs; rerun it
+ * after any change here). priceShare 0.125 and teamChance 0.05 are the owner's numbers.
+ * Measured 2026-12-18 (generated squads, seeds 1 / 2 / 3, all gates PASS):
+ * - AI coaches: 2.9-3.0 sessions per coach and season (gate 2-8); median coach points of B after
+ *   season 10 are 57-82% of A per tier 1-4 (gate >= 50%; at the start values gain 0.5 / 1.0 and
+ *   chance 0.1 it was 52-73% and fell by several points every season); points std and immediate
+ *   relegations equal A within noise (immediate 32-36% in A and B); mean overall of B at most +0.3
+ *   above A; lowest balance after paying 0.00-0.06 (never below zero).
+ * - A club that trains at every step it can afford (45 sessions a season): after season 1 best
+ *   eleven rating + coach offset -0.3 against A (the points it paid are felt at once), after
+ *   season 10 +1.13 / +0.84 / +1.00 (mean of tiers 1-4, gate > 0; seed 1 per tier +0.1 / +0.3 /
+ *   +1.8 / +2.3: it pays clearly only in tiers 3-4, where the zero protection shields losses),
+ *   squad overall +0.9 / +0.7 / +0.9 (gate <= +5). At gains 0.5 / 1.0 the same sum was +0.3 ..
+ *   +0.9 and negative in tiers 1-2.
+ * Team gain is half the individual gain, so the starters' expected gain per session is about equal
+ * (11 x 0.05 x 1.2 = 0.66 against 0.3 x 2.4 = 0.72).
+ *
+ * Meaning of the fields:
  * - priceShare: price of a session as a share of the stakes B x w of a match of the tier.
  * - teamChance / individualChance: chance that a trained player improves.
  * - teamGain / individualGain: gain of one attribute in attribute points.
@@ -34,11 +51,11 @@ export const PAID_TRAINING = {
 	priceShare: 0.125,
 	teamChance: 0.05,
 	individualChance: 0.3,
-	teamGain: 0.5,
-	individualGain: 1.0,
+	teamGain: 1.2,
+	individualGain: 2.4,
 	injuryChance: 0.01,
 	aiReserveStakes: 3,
-	aiSessionChance: 0.1,
+	aiSessionChance: 0.07,
 };
 
 const MAX_TENTHS = 999;
