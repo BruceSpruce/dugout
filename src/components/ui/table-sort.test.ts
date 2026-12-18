@@ -7,6 +7,7 @@ import {
 	pageCount,
 	pageOf,
 	type SortState,
+	settlePageSize,
 	sortRows,
 } from "./table-sort";
 
@@ -92,5 +93,73 @@ describe("fitPageSize", () => {
 	});
 	it("falls back to the default for a zero row height", () => {
 		expect(fitPageSize({ ...base, rowHeight: 0 })).toBe(10);
+	});
+});
+
+describe("settlePageSize", () => {
+	const inf = Number.POSITIVE_INFINITY;
+	/** Runs the feedback loop until the size stops changing; fails if it never does. */
+	const run = (start: number, measure: (size: number) => number) => {
+		let size = start;
+		let ceiling = inf;
+		for (let i = 0; i < 50; i++) {
+			const r = settlePageSize({
+				current: size,
+				measured: measure(size),
+				ceiling,
+			});
+			if (r.size === size) return { size, ceiling: r.ceiling, steps: i };
+			size = r.size;
+			ceiling = r.ceiling;
+		}
+		throw new Error("page size did not settle");
+	};
+
+	it("an unchanged size resets the ceiling", () => {
+		expect(settlePageSize({ current: 9, measured: 9, ceiling: 9 })).toEqual({
+			size: 9,
+			ceiling: inf,
+		});
+	});
+	it("grows to the measured size without a ceiling", () => {
+		expect(settlePageSize({ current: 9, measured: 12, ceiling: inf })).toEqual({
+			size: 12,
+			ceiling: inf,
+		});
+	});
+	it("a shrink is taken and sets the ceiling", () => {
+		expect(settlePageSize({ current: 12, measured: 9, ceiling: inf })).toEqual({
+			size: 9,
+			ceiling: 9,
+		});
+	});
+	it("growth after a shrink is capped by the ceiling", () => {
+		expect(settlePageSize({ current: 8, measured: 12, ceiling: 10 })).toEqual({
+			size: 10,
+			ceiling: 10,
+		});
+	});
+	it("settles a 12 <-> 9 oscillation on 9 from either start", () => {
+		const measure = (size: number) => (size === 12 ? 9 : 12);
+		expect(run(12, measure).size).toBe(9);
+		expect(run(9, measure).size).toBe(9);
+	});
+	it("settles a three-value cycle", () => {
+		const next: Record<number, number> = { 12: 9, 9: 7, 7: 12 };
+		for (const start of [12, 9, 7]) {
+			const r = run(start, (size) => next[size] ?? size);
+			expect([7, 9, 12]).toContain(r.size);
+		}
+	});
+	it("a fresh chain can grow again", () => {
+		const first = run(12, (size) => (size === 12 ? 9 : 12));
+		expect(first.ceiling).toBe(inf);
+		expect(
+			settlePageSize({
+				current: first.size,
+				measured: 14,
+				ceiling: first.ceiling,
+			}).size,
+		).toBe(14);
 	});
 });

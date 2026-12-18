@@ -25,6 +25,26 @@ export function fitPageSize({
 	return Math.max(MIN_PAGE_SIZE, rows);
 }
 
+/**
+ * One step of the page-size feedback loop. A smaller measurement is taken at once and becomes a
+ * ceiling; a larger one may grow the size only up to that ceiling. When the size no longer
+ * changes, the chain is over and the ceiling is lifted (infinite) for the next measurement.
+ */
+export function settlePageSize({
+	current,
+	measured,
+	ceiling,
+}: {
+	current: number;
+	measured: number;
+	ceiling: number;
+}): { size: number; ceiling: number } {
+	if (measured < current) return { size: measured, ceiling: measured };
+	const size = Math.max(current, Math.min(measured, ceiling));
+	if (size === current) return { size, ceiling: Number.POSITIVE_INFINITY };
+	return { size, ceiling };
+}
+
 export type SortDir = "desc" | "asc";
 export type SortState<K> = { key: K; dir: SortDir } | null;
 
