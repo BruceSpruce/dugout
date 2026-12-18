@@ -6,7 +6,7 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Panel } from "~/components/ui/panel";
@@ -22,12 +22,15 @@ export function CoachOffers({ gameId }: { gameId: number }) {
 	const query = api.game.offers.useQuery({ gameId });
 	const decide = api.game.decideOffers.useMutation();
 	const [busy, setBusy] = useState(false);
+	// Guards a fast double click: state updates are not synchronous, a ref is (as season-actions).
+	const sending = useRef(false);
 	const [error, setError] = useState<{ cause: unknown } | null>(null);
 
 	const send = async (
 		input: { accept: number } | { declineAll: true },
 	): Promise<void> => {
-		if (busy) return;
+		if (sending.current) return;
+		sending.current = true;
 		setBusy(true);
 		setError(null);
 		try {
@@ -40,6 +43,7 @@ export function CoachOffers({ gameId }: { gameId: number }) {
 			utils.game.offers.invalidate(),
 		]).catch(() => undefined);
 		void utils.game.inboxUnread.invalidate();
+		sending.current = false;
 		setBusy(false);
 	};
 

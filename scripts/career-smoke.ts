@@ -2817,6 +2817,7 @@ async function checkDashboards(
 			ledger: number;
 			club: number | null;
 			spells: number;
+			fromStart: number;
 		}>(
 			sql`select
 					(select count(*) from dugout_game_coach_match m
@@ -2829,11 +2830,16 @@ async function checkDashboards(
 							and (f.home_club_id = ${row.clubId ?? -1}
 								or f.away_club_id = ${row.clubId ?? -1}))::int as club,
 					(select count(*) from dugout_game_coach_spell
-						where game_id = ${gameId} and coach_id = ${row.coachId})::int as spells`,
+						where game_id = ${gameId} and coach_id = ${row.coachId})::int as spells,
+					(select count(*) from dugout_game_coach_spell
+						where game_id = ${gameId} and coach_id = ${row.coachId}
+							and from_season = 1 and from_position = 1)::int as "fromStart"`,
 		);
-		// A coach who never changed clubs and still holds it: his matches are also all the club's
-		// results (a sacked human with one closed spell has none of the club's later results).
-		const oneSpell = results?.spells === 1 && row.clubId !== null;
+		// A coach who has held his club since the career start and never moved: his matches are also
+		// all the club's results (a coach hired in a window has one spell but not the club's earlier
+		// results; a sacked human with one closed spell has none of the club's later results).
+		const oneSpell =
+			results?.spells === 1 && results.fromStart === 1 && row.clubId !== null;
 		check(
 			d.matchCount === results?.ledger &&
 				(!oneSpell || d.matchCount === results.club),
