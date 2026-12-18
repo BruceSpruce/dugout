@@ -26,7 +26,7 @@
 		"table": {
 			"speech": {
 				"say": "Wymowa: {language}",
-				"sayName": "Wymowa: {language} ({name})",
+				"sayName": "Wymowa: {language} – {name}",
 				"noVoice": "Brak głosu systemu: {language}",
 				"toggle": "Wymowa nazw"
 			},

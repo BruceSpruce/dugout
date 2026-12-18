@@ -33,7 +33,7 @@ Synthetic speech, not recordings of a person reading these names. Made once with
 
 Credits and licences of the voice:
 
-- Voice data: "Bangor University Text to Speech Welsh - English" (bu-tts-cy-en), Language Technologies Unit, Bangor University, https://huggingface.co/datasets/techiaith/bu-tts-cy-en. The voice's model card states CC BY, the dataset page CC0 1.0.
+- Voice data: "Bangor University Text to Speech Welsh - English" (bu-tts-cy-en), Language Technologies Unit, Bangor University, https://huggingface.co/datasets/techiaith/bu-tts-cy-en. The voice's model card states CC BY, the dataset page CC0 1.0; this project follows the stricter one, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
 - Base model data: "Hi-Fi Multi-Speaker English TTS Dataset" by Bakhturina, Lavrukhin, Ginsburg and Zhang, https://www.openslr.org/109/, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
 - Voice files: the piper-voices repository, MIT.
 
