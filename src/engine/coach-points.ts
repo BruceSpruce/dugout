@@ -117,12 +117,14 @@ export function squadExpected(input: {
  * start of the season per coach (missing = 0), `tiers` = tier of the coach's league. The points
  * before a step are the start points plus the deltas of the earlier steps (floored at 0), as in
  * pointsOfWrite. A row without its opponent row is skipped; a coach without league rows gets 0
- * when he has a start-points entry.
+ * when he has a start-points entry. Optional `spends` (paid training) are subtracted from the
+ * coach's points before the matches of the first step >= the spend's `step`.
  */
 export function seasonSquadResults(input: {
 	rows: SquadResultRow[];
 	startPoints: Map<number, number>;
 	tiers: Map<number, number>;
+	spends?: PointsSpend[];
 }): Map<number, number> {
 	return squadResults(
 		input.rows,
@@ -130,6 +132,7 @@ export function seasonSquadResults(input: {
 		[...input.startPoints.keys()],
 		(r) => r.coachId,
 		(r) => input.tiers.get(r.coachId),
+		input.spends,
 	);
 }
 
@@ -143,6 +146,7 @@ export function seasonSquadResultsByClub(input: {
 	rows: (SquadResultRow & { clubId: number })[];
 	startPoints: Map<number, number>;
 	tiers: Map<number, number>;
+	spends?: PointsSpend[];
 }): Map<number, number> {
 	return squadResults(
 		input.rows,
@@ -150,8 +154,12 @@ export function seasonSquadResultsByClub(input: {
 		[...input.tiers.keys()],
 		(r) => r.clubId,
 		(r) => input.tiers.get(r.clubId),
+		input.spends,
 	);
 }
+
+/** Points a coach paid (paid training) before the matches of position `step`. */
+export type PointsSpend = { coachId: number; step: number; amount: number };
 
 type SquadResultRow = {
 	fixtureId: number;
@@ -170,6 +178,7 @@ function squadResults<R extends SquadResultRow>(
 	keys: number[],
 	keyOf: (r: R) => number,
 	tierOf: (r: R) => number | undefined,
+	spends: PointsSpend[] = [],
 ): Map<number, number> {
 	const results = new Map<number, number>();
 	for (const key of keys) results.set(key, 0);
@@ -181,7 +190,17 @@ function squadResults<R extends SquadResultRow>(
 		list.push(r);
 		byStep.set(r.step, list);
 	}
+	const pendingSpends = [...spends].sort((a, b) => a.step - b.step);
+	let nextSpend = 0;
 	for (const step of [...byStep.keys()].sort((a, b) => a - b)) {
+		// Spends paid before this step's matches (step <= current) are already off the balance.
+		for (
+			let sp = pendingSpends[nextSpend];
+			sp && sp.step <= step;
+			sp = pendingSpends[++nextSpend]
+		) {
+			points.set(sp.coachId, (points.get(sp.coachId) ?? 0) - sp.amount);
+		}
 		const rows = byStep.get(step) ?? [];
 		const byFixture = new Map<number, R[]>();
 		for (const r of rows) {

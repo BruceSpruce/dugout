@@ -24,7 +24,10 @@ export const TRAINING_FOCUS_IDS = [
 
 export type TrainingFocus = (typeof TRAINING_FOCUS_IDS)[number];
 
-type TrainingGroup = Exclude<TrainingFocus, "balanced">;
+/** A training area: a focus other than `balanced` (shared by the free focus and paid training). */
+export type TrainingArea = Exclude<TrainingFocus, "balanced">;
+
+type TrainingGroup = TrainingArea;
 
 /** Attribute groups of the training focus (injuryProneness never develops). */
 export const TRAINING_GROUPS: Record<TrainingGroup, readonly AttributeId[]> = {
@@ -113,8 +116,8 @@ export function coachDevelopmentOffsets(
 	return out;
 }
 
-/** Attribute group that earns the rating bonus, by position. */
-const POSITION_GROUP: Record<Position, TrainingGroup> = {
+/** Attribute group (training area) that earns the rating bonus, by position. */
+export const POSITION_AREA: Record<Position, TrainingGroup> = {
 	Goalkeeper: "goalkeeping",
 	Defender: "defense",
 	Midfielder: "creativity",
@@ -177,7 +180,7 @@ export function developPlayer(
 	const m = DEVELOPMENT_MODEL;
 	const age = input.age ?? m.unknownAge;
 	const bonus = ratingBonus(input.ratedApps, input.avgRating);
-	const bonusGroup = TRAINING_GROUPS[POSITION_GROUP[input.position]];
+	const bonusGroup = TRAINING_GROUPS[POSITION_AREA[input.position]];
 
 	// 1-3: age, ratings, coach (before training and the limit).
 	const raw = {} as Record<AttributeId, number>;

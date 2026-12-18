@@ -12,6 +12,7 @@ import {
 	rankCoaches,
 	SHOOTOUT_RESULT,
 	seasonSquadResults,
+	seasonSquadResultsByClub,
 	seedPoints,
 	settleDelta,
 	squadExpected,
@@ -842,4 +843,162 @@ describe("siatka punktow trenerow vs silnik zdarzen (match-simulation p3)", () =
 			expect(Math.abs((N - win - draw) / N - p.away)).toBeLessThan(0.025);
 		}
 	}, 120_000);
+});
+
+describe("seasonSquadResults with spends (paid training)", () => {
+	// Coaches 10 (club 1) and 20 (club 2), tier 2, league rows at steps 1 and 3 (one match each).
+	const tiers = new Map([
+		[10, 2],
+		[20, 2],
+	]);
+	const clubTiers = new Map([
+		[1, 2],
+		[2, 2],
+	]);
+	const startPoints = new Map([
+		[10, 500],
+		[20, 300],
+	]);
+	const row = (
+		fixtureId: number,
+		coachId: number,
+		step: number,
+		expected: number,
+		score: number,
+		delta: number,
+	) => ({
+		fixtureId,
+		coachId,
+		clubId: coachId / 10,
+		step,
+		expected,
+		score,
+		delta,
+		league: true,
+	});
+	const rows = [
+		row(1, 10, 1, 0.6, 1, 25),
+		row(1, 20, 1, 0.4, 0, -25),
+		row(2, 10, 3, 0.55, 0.5, -3),
+		row(2, 20, 3, 0.45, 0.5, 3),
+	];
+	const squadPart = (
+		r: ReturnType<typeof row>,
+		points: number,
+		opponentPoints: number,
+	) =>
+		r.score -
+		squadExpected({ expected: r.expected, points, opponentPoints, tier: 2 });
+	const [a1, b1, a3, b3] = rows as [
+		ReturnType<typeof row>,
+		ReturnType<typeof row>,
+		ReturnType<typeof row>,
+		ReturnType<typeof row>,
+	];
+
+	it("without spends (missing or empty) the results are unchanged", () => {
+		const plain = seasonSquadResults({ rows, startPoints, tiers });
+		expect(
+			seasonSquadResults({ rows, startPoints, tiers, spends: [] }),
+		).toEqual(plain);
+		const manual = new Map([
+			[10, squadPart(a1, 500, 300) + squadPart(a3, 525, 275)],
+			[20, squadPart(b1, 300, 500) + squadPart(b3, 275, 525)],
+		]);
+		for (const [c, v] of manual) {
+			expect(plain.get(c)).toBeCloseTo(v, 12);
+		}
+	});
+
+	it("a spend changes the Elo part only from its step on", () => {
+		const base = seasonSquadResults({ rows, startPoints, tiers });
+		// Paid at step 2 (before the matches of position 2): step 1 is untouched, step 3 sees -100.
+		const got = seasonSquadResults({
+			rows,
+			startPoints,
+			tiers,
+			spends: [{ coachId: 10, step: 2, amount: 100 }],
+		});
+		const want10 = squadPart(a1, 500, 300) + squadPart(a3, 425, 275);
+		expect(got.get(10)).toBeCloseTo(want10, 12);
+		expect(got.get(10)).not.toBeCloseTo(base.get(10) ?? 0, 6);
+		// The opponent sees it through the Elo of the gap too, his step 1 is the same.
+		expect(got.get(20)).toBeCloseTo(
+			squadPart(b1, 300, 500) + squadPart(b3, 275, 425),
+			12,
+		);
+	});
+
+	it("a spend at the step of a match is applied before it; one after the last step is not", () => {
+		const atStep = seasonSquadResults({
+			rows,
+			startPoints,
+			tiers,
+			spends: [{ coachId: 10, step: 3, amount: 100 }],
+		});
+		const between = seasonSquadResults({
+			rows,
+			startPoints,
+			tiers,
+			spends: [{ coachId: 10, step: 2, amount: 100 }],
+		});
+		expect(atStep).toEqual(between);
+		const first = seasonSquadResults({
+			rows,
+			startPoints,
+			tiers,
+			spends: [{ coachId: 10, step: 1, amount: 100 }],
+		});
+		expect(first.get(10)).toBeCloseTo(
+			squadPart(a1, 400, 300) + squadPart(a3, 425, 275),
+			12,
+		);
+		const after = seasonSquadResults({
+			rows,
+			startPoints,
+			tiers,
+			spends: [{ coachId: 10, step: 4, amount: 100 }],
+		});
+		expect(after).toEqual(seasonSquadResults({ rows, startPoints, tiers }));
+	});
+
+	it("several spends add up, in any input order; the points are floored only when read", () => {
+		const spends = [
+			{ coachId: 10, step: 3, amount: 40 },
+			{ coachId: 10, step: 1, amount: 60 },
+			{ coachId: 20, step: 2, amount: 1000 },
+		];
+		const got = seasonSquadResults({ rows, startPoints, tiers, spends });
+		const sorted = seasonSquadResults({
+			rows,
+			startPoints,
+			tiers,
+			spends: [...spends].reverse(),
+		});
+		expect(got).toEqual(sorted);
+		// Coach 20 is far below zero at step 3: read as 0.
+		expect(got.get(10)).toBeCloseTo(
+			squadPart(a1, 440, 300) + squadPart(a3, 465 - 40, 0),
+			12,
+		);
+	});
+
+	it("seasonSquadResultsByClub takes the same spends", () => {
+		const spends = [{ coachId: 10, step: 2, amount: 100 }];
+		const byCoach = seasonSquadResults({ rows, startPoints, tiers, spends });
+		const byClub = seasonSquadResultsByClub({
+			rows,
+			startPoints,
+			tiers: clubTiers,
+			spends,
+		});
+		expect(byClub.get(1)).toBeCloseTo(byCoach.get(10) ?? Number.NaN, 12);
+		expect(byClub.get(2)).toBeCloseTo(byCoach.get(20) ?? Number.NaN, 12);
+		const none = seasonSquadResultsByClub({
+			rows,
+			startPoints,
+			tiers: clubTiers,
+		});
+		expect(none.get(1)).not.toBeCloseTo(byClub.get(1) ?? 0, 6);
+	});
 });
