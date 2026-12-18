@@ -14,12 +14,15 @@ The world around your coach stops standing still: cups between league matchdays,
 - Inbox, dark theme, match sounds, club name pronunciation.
 - Lineup and substitution hints, compact round and match screens, sortable and paged tables.
 
+### Done since v0.2.0
+
+- **Coach market for you**: job offers, getting sacked, waiting for offers while unemployed ([#67](https://github.com/BruceSpruce/dugout/issues/67)).
+- Random coach nationality and age on the new-career form ([#65](https://github.com/BruceSpruce/dugout/issues/65)).
+
 ### Next
 
 - **FA Cup** with league clubs and the non-league pool, in the same calendar; Community Shield ([#64](https://github.com/BruceSpruce/dugout/issues/64)).
-- **Coach market for you**: job offers, getting sacked, waiting for offers while unemployed ([#67](https://github.com/BruceSpruce/dugout/issues/67)).
 - **Player transfers** between clubs, for AI clubs and yours ([#68](https://github.com/BruceSpruce/dugout/issues/68)); waiting for a decision on the mechanics without finances, possibly with coach points as the currency ([#62](https://github.com/BruceSpruce/dugout/issues/62)).
-- Smaller items: random coach nationality and age on the new-career form ([#65](https://github.com/BruceSpruce/dugout/issues/65)).
 
 ## Earlier milestones
 

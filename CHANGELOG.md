@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Coach market for your coach: up to 3 job offers in a coach window from clubs with a vacancy (accept one or decline them all; play waits for the decision), sacking by the same criteria as AI coaches, and unemployment until the next window with "Next round" and "Skip to the window", then 1-3 offers fitting your ranking (#67).
+- The new-career form draws the coach nationality and age (#65).
+
+### Changed
+
+- History, season pages and the development report show the club you coached in each season; the club dashboard also shows a club without a coach.
+
+### Upgrading
+
+- Run `npm run db:migrate` (migration 0030 adds the job offers table; existing careers keep working).
+
 ## [0.2.0] - 2026-12-17
 
 ### Added

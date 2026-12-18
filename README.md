@@ -9,13 +9,13 @@ The game is available in English and Polish, in a light or dark theme (switches 
 ### Career
 
 - Career start: a random League Two club or any club of tiers 1-4. The world is four English leagues (Premier League, Championship, League One, League Two) plus two generated pool groups below them.
-- Your coach: name, nationality and birth date on the new-career form; leave the name empty and one is drawn to fit the nationality.
+- Your coach: name, nationality and birth date on the new-career form; leave the name empty and one is drawn to fit the nationality, and the nationality and age are drawn when you open the form.
 - Start swap: after a random start below the top tier the board brings in one player from a club of the league above; you compare every attribute of the candidates with the player who would leave, or pass.
 - Manager ranking: coach points weighted by the level of the league, with bonuses for the League Cup and for top-5 scorers of your squad.
 - Board objective for every season, with a review at the end.
 - Promotions and relegations between all tiers, including the pool, with play-offs in the Championship, League One and League Two; the next seasons follow.
 - League Cup: 92 clubs of tiers 1-4, seven single-match rounds between league matchdays, a live draw and its own screen.
-- Coach market: AI coaches of tiers 1-4 are sacked and hired in a summer and a winter window.
+- Coach market: in a summer and a winter window coaches of tiers 1-4 are sacked and hired, you included. You can get up to 3 job offers from clubs with a vacancy; play waits until you accept one or decline them all. If you are sacked, the world plays on while you are unemployed (next round, or skip to the window) and the next window brings 1-3 offers that fit your ranking.
 - Inbox with messages about cup draws, coach windows, the season end and other events.
 - Player development once per season (age, ratings, the club coach) and a training focus you choose.
 - Season summary and history of all seasons.
@@ -111,7 +111,7 @@ You can also run it by hand: `npm run daily:fetch`. It uses the key from `.env` 
 | `npm run development:report`                              | Multi-season world run with and without player development         |
 | `npm run market:report`                                   | Multi-season world run with the coach windows (sackings)           |
 | `npm run live:calibration -- --league 39 --season 2024`   | Live matches with AI on both sides compared with real statistics   |
-| `npm run career:smoke`                                    | Create a career, play it through and check consistency             |
+| `npm run career:smoke [-- --sack-human]`                  | Create a career, play it through and check consistency             |
 | `npm run db:generate` then `npm run db:migrate`           | Schema changes (SQL migrations in `drizzle/`)                      |
 
 ## Tests and checks
