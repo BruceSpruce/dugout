@@ -236,6 +236,8 @@ export function planCoachWindow(input: {
 	unemployed: readonly { coachId: number; points: number; isHuman?: boolean }[];
 	/** Coaches of the game before the window (numbers the new ones). */
 	coachCount: number;
+	/** Test hook (career:smoke --sack-human only): see WindowHooks. */
+	forceSackHuman?: boolean;
 }): WindowPlan {
 	const inputs = windowInputs(input.seats, input.ledger, input.ledgerTiers);
 	const sacked = sackings({
@@ -258,6 +260,12 @@ export function planCoachWindow(input: {
 			humanWindowSeed(input.gameId, input.seasonNo, input.window),
 		),
 	});
+	const forced = input.forceSackHuman
+		? input.seats.find((s) => s.isHuman)
+		: undefined;
+	if (forced && !sacked.some((x) => x.coachId === forced.coachId)) {
+		sacked.push({ coachId: forced.coachId, reason: "random" });
+	}
 	const seatOf = new Map(input.seats.map((s) => [s.coachId, s]));
 	const sackedIds = new Set(sacked.map((x) => x.coachId));
 	const stay = input.seats.filter((s) => !sackedIds.has(s.coachId));
@@ -342,6 +350,13 @@ export function planCoachWindow(input: {
 		inputs,
 	};
 }
+
+/**
+ * Test hooks of a step write, for career:smoke only (the routers never pass them).
+ * `forceSackHuman`: a coach window run by the write sacks the human (reason `random`) whatever
+ * his draws, so the smoke can walk the unemployed path deterministically.
+ */
+export type WindowHooks = { forceSackHuman?: boolean };
 
 /** Club -> tier of the league clubs of one season of a game. */
 export async function loadLeagueTiers(
@@ -523,7 +538,10 @@ export async function runCoachWindow(
 	gameId: number,
 	seasonNo: number,
 	window: CoachWindow,
-	opts: { position: number; relegated?: ReadonlySet<number> },
+	opts: {
+		position: number;
+		relegated?: ReadonlySet<number>;
+	} & WindowHooks,
 ): Promise<WindowResult> {
 	const { position } = opts;
 	const ledgerSeason = window === "winter" ? seasonNo : seasonNo - 1;
@@ -612,6 +630,7 @@ export async function runCoachWindow(
 		ledgerTiers,
 		unemployed,
 		coachCount: coaches.length,
+		forceSackHuman: opts.forceSackHuman ?? false,
 	});
 	const atRisk = { losses: 0, cupUpset: 0, relegated: 0 };
 	for (const s of seats) {

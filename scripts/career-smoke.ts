@@ -11,16 +11,25 @@
 // of their statistics, ratings and the goals' assists, of the coach points and of the coach dashboards (human and AI), and the ranking's top 5 with the human's place. Prints ms and queries of
 // the career creation and of the season start. The coach windows (winter in the write leaving
 // league step WINTER_WINDOW_AFTER_LEAGUE_STEP, summer in startSeason) print their ms and moves and
-// are checked by checkCoachMarket (one coach per club, the human unmoved, spells, moves, ledger
-// clubs, season rows) and a repeated winter write. Deletes the career at the end unless --keep.
+// are checked by checkCoachMarket (one coach per club, the human's spells, moves and club, no
+// pending offer, spells, moves, ledger clubs, season rows) and a repeated winter write. Offers of
+// the human (S-18): whenever a window leaves offers pending, an employed human declines all and an
+// unemployed one accepts the first (the first decision is repeated and must fail offerNotFound);
+// while unemployed the smoke plays idle steps (idleStepInDb, the first IDLE_STEPS positions) and
+// then skips to the window (skipToWindowInDb). Deletes the career at the end unless --keep.
 //
-// Run:   npm run career:smoke -- [--steps 56] [--season2-steps 3] [--club <club id>] [--seed 1] [--keep]
+// Run:   npm run career:smoke -- [--steps 56] [--season2-steps 3] [--club <club id>] [--seed 1] [--sack-human] [--keep]
 // Needs: DATABASE_URL in .env and a loaded career world (4 leagues + pool).
 // --steps: positions of season 1 to play, up to 56 (CALENDAR: cup rounds at 3, 7, 12, 19, 27, 36,
 //          43; 54..56 = play-offs; a start of the human's league after a pause covers several).
 //          56 reaches the end of the season, then season 2 starts.
 // --season2-steps: world steps of season 2 to play after its start.
 // --club:  the human's club (a club of tiers 1-4); default a random League Two club.
+// --sack-human: the season 1 winter window sacks the human (test hook forceSackHuman of the step
+//          writes, never passed by the routers); with --steps 56 the smoke then plays idle steps,
+//          skips to the season end, starts season 2 (summer window: at least one offer, a step
+//          while it is pending must fail offersPending), accepts the first offer and plays
+//          --season2-steps with the new club.
 // Exit:  0 consistency OK, 3 a consistency check failed, 1 error.
 
 import { eq, sql } from "drizzle-orm";
@@ -72,6 +81,11 @@ import { loadClubDashboard } from "../src/server/game/club-dashboard";
 import { loadCoachDashboard } from "../src/server/game/coach-dashboard";
 import { loadPlayerGoal } from "../src/server/game/coach-goals";
 import { loadCoachWindows } from "../src/server/game/coach-history";
+import {
+	countPendingOffers,
+	decideOffers,
+	loadPendingOffers,
+} from "../src/server/game/coach-offers";
 import { humanCoachProfile } from "../src/server/game/coach-profile";
 import { loadRanking } from "../src/server/game/coach-ranking";
 import {
@@ -111,7 +125,9 @@ import {
 	exitInTx,
 	type FinishSummary,
 	finishInTx,
+	idleStepInDb,
 	playStageInDb,
+	skipToWindowInDb,
 	startInDb,
 } from "../src/server/game/round-tx";
 import { startSeason } from "../src/server/game/season-start";
@@ -126,7 +142,10 @@ import {
 import { finalTables, transitionSeed } from "../src/server/game/transition";
 
 const USAGE =
-	"Usage: npm run career:smoke -- [--steps 1..56] [--season2-steps 3] [--club <club id>] [--seed 1] [--keep]";
+	"Usage: npm run career:smoke -- [--steps 1..56] [--season2-steps 3] [--club <club id>] [--seed 1] [--sack-human] [--keep]";
+
+/** Positions an unemployed human plays one by one (idleStepInDb) before skipping to the window. */
+const IDLE_STEPS = 3;
 
 /** Minute the first cup match and the first play-off match of the user are left at. */
 const EXIT_MINUTE = 37;
@@ -635,9 +654,6 @@ async function checkInbox(
 		rows.every((r) => r.read_at === null),
 		`${label} inbox: nothing read yet`,
 	);
-	const [human] = await db.execute<{ club_id: number | null }>(
-		sql`select club_id from dugout_game_coach where game_id = ${gameId} and is_human`,
-	);
 	// cupDraw: the rounds of every finished season's cup, plus the one of a started season.
 	const cupRounds = await db.execute<{ season_no: number; round: number }>(
 		sql`select distinct gc.season_no, f.round
@@ -678,16 +694,26 @@ async function checkInbox(
 			opponentClubId: number | null;
 		} | null;
 		if (!p) continue;
+		// The human's club when the round was drawn (his spell at its position; -1 = unemployed).
+		const [spell] = await db.execute<{ club_id: number }>(
+			sql`select s.club_id from dugout_game_coach_spell s
+				join dugout_game_coach h on h.id = s.coach_id and h.is_human
+				where s.game_id = ${gameId}
+					and (s.from_season, s.from_position) <= (${d.season_no}, ${d.position})
+					and (s.to_season is null
+						or (s.to_season, s.to_position) > (${d.season_no}, ${d.position}))`,
+		);
+		const human = { club_id: spell?.club_id ?? -1 };
 		const [mine] = await db.execute<{ home: number; away: number }>(
 			sql`select f.home_club_id as home, f.away_club_id as away
 				from dugout_game_competition gc
 				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 				where gc.game_id = ${gameId} and gc.season_no = ${d.season_no}
 					and gc.stage = 'cup' and f.round = ${p.round}
-					and (f.home_club_id = ${human?.club_id ?? -1} or f.away_club_id = ${human?.club_id ?? -1})`,
+					and (f.home_club_id = ${human.club_id} or f.away_club_id = ${human.club_id})`,
 		);
 		const opponent = mine
-			? mine.home === human?.club_id
+			? mine.home === human.club_id
 				? mine.away
 				: mine.home
 			: null;
@@ -699,7 +725,9 @@ async function checkInbox(
 		opponentMismatch === 0,
 		`${label} inbox: cupDraw opponent matches the user's cup fixture of the round (${opponentMismatch} differ)`,
 	);
-	// coachWindow: exactly the (season, window) pairs with moves, counts as in the moves.
+	// coachWindow: exactly the (season, window) pairs with sackings at the window's run, its
+	// sackings as in the moves (a coach displaced at the human's decision, reason `replaced`, comes
+	// later), its hires at most the moves' (the decision's chain hires later).
 	const windows = await db.execute<{
 		season_no: number;
 		window: string;
@@ -707,10 +735,12 @@ async function checkInbox(
 		hired: number;
 	}>(
 		sql`select season_no, "window" as window,
-				count(*) filter (where kind = 'sacked')::int as sacked,
+				count(*) filter (where kind = 'sacked' and reason is distinct from 'replaced')::int
+					as sacked,
 				count(*) filter (where kind = 'hired')::int as hired
 			from dugout_game_coach_move where game_id = ${gameId}
-			group by season_no, "window"`,
+			group by season_no, "window"
+			having count(*) filter (where kind = 'sacked' and reason is distinct from 'replaced') > 0`,
 	);
 	const windowMessages = parsed.filter((r) => r.kind === "coachWindow");
 	const windowsMatch =
@@ -726,13 +756,38 @@ async function checkInbox(
 					m.season_no === w.season_no &&
 					p?.window === w.window &&
 					p.sacked === w.sacked &&
-					p.hired === w.hired
+					p.hired <= w.hired
 				);
 			}),
 		);
 	check(
 		windowsMatch,
-		`${label} inbox: coachWindow messages ${windowMessages.length} = windows with moves ${windows.length} (${windows.map((w) => `s${w.season_no} ${w.window} -${w.sacked}/+${w.hired}`).join(", ") || "-"})`,
+		`${label} inbox: coachWindow messages ${windowMessages.length} = windows with sackings ${windows.length} (${windows.map((w) => `s${w.season_no} ${w.window} -${w.sacked}/+${w.hired}`).join(", ") || "-"})`,
+	);
+	// coachOffers: one per (season, window) with offers of the human, its count = the offers.
+	const offered = await db.execute<{
+		season_no: number;
+		window: string;
+		n: number;
+	}>(
+		sql`select season_no, "window" as window, count(*)::int as n
+			from dugout_game_coach_offer where game_id = ${gameId}
+			group by season_no, "window"`,
+	);
+	const offerMessages = parsed.filter((r) => r.kind === "coachOffers");
+	check(
+		offerMessages.length === offered.length &&
+			offered.every((o) =>
+				offerMessages.some((m) => {
+					const p = m.p as { window: string; count: number } | null;
+					return (
+						m.season_no === o.season_no &&
+						p?.window === o.window &&
+						p.count === o.n
+					);
+				}),
+			),
+		`${label} inbox: coachOffers messages ${offerMessages.length} = windows with offers ${offered.length} (${offered.map((o) => `s${o.season_no} ${o.window} ${o.n}`).join(", ") || "-"})`,
 	);
 	// seasonEnd: one per finished season with an evaluated row of the user.
 	const [evaluated] = await db.execute<{ n: number }>(
@@ -2008,7 +2063,10 @@ function marketSummary(moves: MoveRow[]): string[] {
 
 /**
  * The coach market invariants after the windows so far: every league club of the current season
- * (tiers 1-5) has exactly one coach; the human never moved; every unemployed coach was last sacked
+ * (tiers 1-5) has exactly one coach; the human has at most one open spell, his club is the one of
+ * that spell (none when unemployed), his first spell starts the career, every later spell has his
+ * hire and every closed one his sacking or poaching, and no offer of his is pending; every
+ * unemployed coach was last sacked
  * and every employed coach who moved was last hired by his club; spells do not overlap per coach or
  * per club; every spell start after the career start, every closed spell and every move match each
  * other; every ledger row lies in a spell of its coach at its club; the season rows of `seasonNo`
@@ -2019,7 +2077,6 @@ async function checkCoachMarket(
 	db: DbOrTx,
 	check: Check,
 	gameId: number,
-	humanClubId: number,
 	label: string,
 ) {
 	const [g] = await db.execute<{ season_no: number }>(
@@ -2059,26 +2116,47 @@ async function checkCoachMarket(
 	const [human] = await db.execute<{
 		club_id: number | null;
 		spells: number;
-		open_from_start: number;
-		moves: number;
+		open: number;
+		open_club: number | null;
+		from_start: number;
+		closed: number;
+		hires: number;
+		ends: number;
+		pending: number;
 	}>(
 		sql`select h.club_id,
 				(select count(*) from dugout_game_coach_spell s
 					where s.game_id = h.game_id and s.coach_id = h.id)::int as spells,
 				(select count(*) from dugout_game_coach_spell s
+					where s.game_id = h.game_id and s.coach_id = h.id and s.to_season is null)::int
+					as open,
+				(select s.club_id from dugout_game_coach_spell s
 					where s.game_id = h.game_id and s.coach_id = h.id and s.to_season is null
-						and s.from_season = 1 and s.from_position = 1 and s.club_id = ${humanClubId})::int
-					as open_from_start,
+					order by s.from_season desc, s.from_position desc limit 1) as open_club,
+				(select count(*) from dugout_game_coach_spell s
+					where s.game_id = h.game_id and s.coach_id = h.id
+						and s.from_season = 1 and s.from_position = 1)::int as from_start,
+				(select count(*) from dugout_game_coach_spell s
+					where s.game_id = h.game_id and s.coach_id = h.id and s.to_season is not null)::int
+					as closed,
 				(select count(*) from dugout_game_coach_move m
-					where m.game_id = h.game_id and m.coach_id = h.id)::int as moves
+					where m.game_id = h.game_id and m.coach_id = h.id and m.kind = 'hired')::int as hires,
+				(select count(*) from dugout_game_coach_move m
+					where m.game_id = h.game_id and m.coach_id = h.id
+						and (m.kind = 'sacked' or m.source = 'poached'))::int as ends,
+				(select count(*) from dugout_game_coach_offer o
+					where o.game_id = h.game_id and o.decided_at is null)::int as pending
 			from dugout_game_coach h where h.game_id = ${gameId} and h.is_human`,
 	);
 	check(
-		human?.club_id === humanClubId &&
-			human.spells === 1 &&
-			human.open_from_start === 1 &&
-			human.moves === 0,
-		`${label}: the human did not move: club ${human?.club_id ?? "?"} (career club ${humanClubId}), ${human?.spells ?? "?"} spells, ${human?.moves ?? "?"} moves`,
+		human !== undefined &&
+			human.open <= 1 &&
+			human.club_id === (human.open === 1 ? human.open_club : null) &&
+			human.from_start === 1 &&
+			human.hires === human.spells - 1 &&
+			human.ends === human.closed &&
+			human.pending === 0,
+		`${label}: the human's club ${human?.club_id ?? "none (unemployed)"} = his open spell's (${human?.open ?? "?"} open, club ${human?.open_club ?? "-"}); ${human?.spells ?? "?"} spells (${human?.from_start ?? "?"} from the career start, ${human?.closed ?? "?"} closed), ${human?.hires ?? "?"} hires, ${human?.ends ?? "?"} sackings/poachings; ${human?.pending ?? "?"} offers pending`,
 	);
 	const coaches = await db.execute<{ id: number; club_id: number | null }>(
 		sql`select id, club_id from dugout_game_coach where game_id = ${gameId}`,
@@ -2729,7 +2807,10 @@ async function checkDashboards(
 				d.status.points === row.points &&
 				d.status.rank === row.rank &&
 				d.status.rankChange === row.rankChange &&
-				d.status.league?.tier === row.tier,
+				// An unemployed coach (the sacked human) has no league.
+				(row.clubId === null
+					? d.status.league === null
+					: d.status.league?.tier === row.tier),
 			`${who}: points ${d.ranking.points.toFixed(1)} and rank equal the ranking (${row.points.toFixed(1)}, ${row.rank})`,
 		);
 		const [results] = await db.execute<{
@@ -2750,8 +2831,9 @@ async function checkDashboards(
 					(select count(*) from dugout_game_coach_spell
 						where game_id = ${gameId} and coach_id = ${row.coachId})::int as spells`,
 		);
-		// A coach who never changed clubs: his matches are also all the club's results.
-		const oneSpell = results?.spells === 1;
+		// A coach who never changed clubs and still holds it: his matches are also all the club's
+		// results (a sacked human with one closed spell has none of the club's later results).
+		const oneSpell = results?.spells === 1 && row.clubId !== null;
 		check(
 			d.matchCount === results?.ledger &&
 				(!oneSpell || d.matchCount === results.club),
@@ -3317,6 +3399,7 @@ async function main(): Promise<number> {
 	const clubId = clubArg === undefined ? undefined : Number(clubArg);
 	const seed = Number(arg("seed", "1"));
 	const keep = process.argv.includes("--keep");
+	const sackHuman = process.argv.includes("--sack-human");
 	if (
 		!Number.isInteger(steps) ||
 		steps < 1 ||
@@ -3392,8 +3475,98 @@ async function main(): Promise<number> {
 			if (!c) throw new Error("career not loaded");
 			return { seasonNo: c.seasonNo, step: c.step };
 		};
+		/** The human's current club (null = unemployed). */
+		const humanClub = async (): Promise<number | null> => {
+			const [h] = await db.execute<{ club_id: number | null }>(
+				sql`select club_id from dugout_game_coach where game_id = ${id} and is_human`,
+			);
+			return h?.club_id ?? null;
+		};
+		const [humanRow] = await db.execute<{ id: number }>(
+			sql`select id from dugout_game_coach where game_id = ${id} and is_human`,
+		);
+		if (!humanRow) throw new Error("no human coach");
+		const humanCoachId = humanRow.id;
+		/** What happened to the human on the coach market (printed at the end). */
+		const market = {
+			sackedAt: null as string | null,
+			idleSteps: 0,
+			skipped: 0,
+			offers: [] as string[],
+			accepted: null as number | null,
+			declined: 0,
+		};
+		let pendingProbed = false;
+		let repeatProbed = false;
+		/**
+		 * When offers are pending: once in the run, a step must fail offersPending (startInDb for an
+		 * employed human, idleStepInDb for an unemployed one); then the decision (employed: decline
+		 * all, unemployed: accept the first); once, the same decision again must fail offerNotFound.
+		 */
+		const handleOffers = async (label: string) => {
+			if ((await countPendingOffers(db, id)) === 0) return;
+			const pending = await loadPendingOffers(db, id);
+			const kinds = pending.offers
+				.map((o) => `${o.kind} ${o.clubId} (tier ${o.tier})`)
+				.join(", ");
+			market.offers.push(`${label}: ${kinds}`);
+			console.log(
+				`${label}: ${pending.offers.length} offers pending (${pending.employed ? "employed" : "unemployed"}, ${pending.window} window): ${kinds}`,
+			);
+			if (!pendingProbed) {
+				pendingProbed = true;
+				let outcome = "no error";
+				try {
+					if (pending.employed) await startInDb(db, id, stepSeed());
+					else await idleStepInDb(db, id, stepSeed());
+				} catch (e) {
+					if (!(e instanceof AppError)) throw e;
+					outcome = e.code;
+				}
+				check(
+					outcome === "offersPending",
+					`${label}: a step while offers are pending (${pending.employed ? "startInDb" : "idleStepInDb"}): ${outcome}`,
+				);
+			}
+			const firstOffer = pending.offers[0];
+			if (!firstOffer) throw new Error("offers pending but none loaded");
+			const before = await humanClub();
+			const choice = pending.employed
+				? ({ declineAll: true } as const)
+				: { accept: firstOffer.clubId };
+			const decided = await timed(() =>
+				db.transaction((tx) => decideOffers(tx, id, choice)),
+			);
+			if (decided.value.acceptedClubId === null) market.declined++;
+			else market.accepted = decided.value.acceptedClubId;
+			const left = await countPendingOffers(db, id);
+			const club = await humanClub();
+			check(
+				left === 0 &&
+					club !== null &&
+					club === (pending.employed ? before : firstOffer.clubId) &&
+					decided.value.acceptedClubId ===
+						(pending.employed ? null : firstOffer.clubId),
+				`${label}: decision ${pending.employed ? "decline all" : `accept ${firstOffer.clubId}`}: ${decided.ms.toFixed(0)} ms, ${decided.q} queries; ${decided.value.hires.length} chain hires (${decided.value.hires.map((h) => h.source).join(", ") || "-"}); ${left} pending after, the human's club ${club ?? "none"}`,
+			);
+			if (!repeatProbed) {
+				repeatProbed = true;
+				let again = "no error";
+				try {
+					await db.transaction((tx) => decideOffers(tx, id, choice));
+				} catch (e) {
+					if (!(e instanceof AppError)) throw e;
+					again = e.code;
+				}
+				check(
+					again === "offerNotFound",
+					`${label}: repeated decision: ${again}`,
+				);
+			}
+		};
 		/** Whether the user's club has a match in round `round` of the season's play-offs or cup. */
 		const hasStageMatch = async (
+			clubOfUser: number,
 			seasonNo: number,
 			stage: "playoff" | "cup",
 			round: number,
@@ -3403,7 +3576,7 @@ async function main(): Promise<number> {
 					join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 					where gc.game_id = ${id} and gc.season_no = ${seasonNo} and gc.stage = ${stage}
 						and f.round = ${round}
-						and (f.home_club_id = ${created.clubId} or f.away_club_id = ${created.clubId})`,
+						and (f.home_club_id = ${clubOfUser} or f.away_club_id = ${clubOfUser})`,
 			);
 			return rows.length > 0;
 		};
@@ -3475,14 +3648,45 @@ async function main(): Promise<number> {
 			const cupMs: number[] = [];
 			let played = 0;
 			let step = 1;
+			const idleMs: number[] = [];
+			/** Test hook of the step writes: --sack-human sacks him in the season 1 winter window. */
+			const hooks = sackHuman && seasonNo === 1 ? { forceSackHuman: true } : {};
 			while (played < count && step < CALENDAR.SEASON_END_POSITION) {
 				const playoffRound = CALENDAR.playoffRoundOf(step);
 				const cupRound = CALENDAR.cupRoundOf(step);
-				const live =
-					playoffRound !== null
-						? await hasStageMatch(seasonNo, "playoff", playoffRound)
+				const userClub = await humanClub();
+				const idle = userClub === null;
+				if (
+					idle &&
+					market.idleSteps >= IDLE_STEPS &&
+					played + (CALENDAR.SEASON_END_POSITION - step) <= count
+				) {
+					// Unemployed: the rest of the season up to the next window (or the season end).
+					const skipped = await timed(() => skipToWindowInDb(db, id, stepSeed));
+					const at = await position();
+					console.log(
+						`${`${step}-${at.step - 1}`.padStart(5)}  ${"-".padStart(8)}  ${"-".padStart(7)}  ${skipped.ms.toFixed(0).padStart(9)}  ${String(skipped.q).padStart(8)}  skip to the window: ${skipped.value} positions`,
+					);
+					check(
+						skipped.value === at.step - step &&
+							at.seasonNo === seasonNo &&
+							(at.step === CALENDAR.SEASON_END_POSITION ||
+								(await countPendingOffers(db, id)) > 0),
+						`skip to the window from position ${step}: ${skipped.value} positions, now season ${at.seasonNo} step ${at.step} (season end ${CALENDAR.SEASON_END_POSITION} or offers pending)`,
+					);
+					market.skipped += skipped.value;
+					idleMs.push(skipped.ms);
+					await handleOffers(`season ${seasonNo} position ${at.step}`);
+					played += skipped.value;
+					step = at.step;
+					continue;
+				}
+				const live = idle
+					? false
+					: playoffRound !== null
+						? await hasStageMatch(userClub, seasonNo, "playoff", playoffRound)
 						: cupRound !== null
-							? await hasStageMatch(seasonNo, "cup", cupRound)
+							? await hasStageMatch(userClub, seasonNo, "cup", cupRound)
 							: true;
 				const yellowsBefore = cupRound === null ? null : await yellowCounts();
 				let from = step;
@@ -3490,7 +3694,15 @@ async function main(): Promise<number> {
 				let start: { ms: number; q: number } | null = null;
 				let finish: Timed<FinishSummary>;
 				let note = "";
-				if (!live && !parallelStage) {
+				if (idle) {
+					// Unemployed: one position in the background.
+					finish = await timed(() =>
+						idleStepInDb(db, id, stepSeed(), { seasonNo, round: step }),
+					);
+					market.idleSteps++;
+					idleMs.push(finish.ms);
+					note = "idle";
+				} else if (!live && !parallelStage) {
 					// #11: two concurrent writes of the same stage; the game row lock makes the second
 					// wait and get roundMoved instead of a deadlock on the result rows.
 					parallelStage = true;
@@ -3499,7 +3711,7 @@ async function main(): Promise<number> {
 					const seeds = [stepSeed(), stepSeed()];
 					finish = await timed(async () => {
 						const both = await Promise.allSettled(
-							seeds.map((s) => playStageInDb(db, id, s, expected)),
+							seeds.map((s) => playStageInDb(db, id, s, expected, hooks)),
 						);
 						const won = both.filter((r) => r.status === "fulfilled");
 						const lost = both.filter((r) => r.status === "rejected");
@@ -3521,7 +3733,9 @@ async function main(): Promise<number> {
 					});
 					note = "stage, concurrent";
 				} else if (!live) {
-					finish = await timed(() => playStageInDb(db, id, stepSeed()));
+					finish = await timed(() =>
+						playStageInDb(db, id, stepSeed(), undefined, hooks),
+					);
 					note = "stage";
 				} else {
 					const started = await timed(() => startInDb(db, id, stepSeed()));
@@ -3548,10 +3762,10 @@ async function main(): Promise<number> {
 					finish = await timed(() =>
 						dropStaleRowOnRoundMoved(db, id, () =>
 							db.transaction(async (tx) => {
-								if (!leave) return finishInTx(tx, id);
+								if (!leave) return finishInTx(tx, id, hooks);
 								const locked = await lockLiveRow(tx, id);
 								if (!locked) throw new Error("no live row to exit");
-								return exitInTx(tx, id, locked);
+								return exitInTx(tx, id, locked, hooks);
 							}),
 						),
 					);
@@ -3588,14 +3802,24 @@ async function main(): Promise<number> {
 					console.log(
 						`winter coach window in the write ${from}-${to} -> ${summary.nextRound}: ${((start?.ms ?? 0) + finish.ms).toFixed(0)} ms (finish ${finish.ms.toFixed(0)} ms, ${finish.q} queries); at risk: loss run ${w.atRisk.losses}, cup upset ${w.atRisk.cupUpset}; sacked ${w.sacked.length} (${w.sacked.map((x) => x.reason).join(", ") || "-"}), hired ${w.hires.length} (${w.hires.map((h) => h.source).join(", ") || "-"})`,
 					);
+					if (w.sacked.some((x) => x.coachId === humanCoachId)) {
+						market.sackedAt = `season ${seasonNo} winter, position ${summary.nextRound}`;
+					}
 					if (live) await checkRepeatedWindowWrite(db, check, id);
-					await checkCoachMarket(
-						db,
-						check,
-						id,
-						created.clubId,
-						`season ${seasonNo} winter`,
-					);
+					await handleOffers(`season ${seasonNo} winter`);
+					if (sackHuman && seasonNo === 1) {
+						const [sacking] = await db.execute<{ n: number }>(
+							sql`select count(*)::int as n from dugout_game_coach_move
+								where game_id = ${id} and coach_id = ${humanCoachId}
+									and season_no = 1 and "window" = 'winter' and kind = 'sacked'`,
+						);
+						const club = await humanClub();
+						check(
+							club === null && sacking?.n === 1,
+							`--sack-human: after the season 1 winter window the human is unemployed: club ${club ?? "none"}, ${sacking?.n ?? "?"} sacked moves`,
+						);
+					}
+					await checkCoachMarket(db, check, id, `season ${seasonNo} winter`);
 					await checkCoachMarketDashboards(
 						db,
 						check,
@@ -3685,6 +3909,7 @@ async function main(): Promise<number> {
 			console.log(`league step   ${stats(leagueMs)}`);
 			console.log(`play-off step ${stats(playoffMs)}`);
 			console.log(`cup position  ${stats(cupMs)}`);
+			console.log(`idle / skip   ${stats(idleMs)}`);
 			const yellows = cupYellows.get(seasonNo);
 			if (yellows) {
 				check(
@@ -3748,8 +3973,18 @@ async function main(): Promise<number> {
 			console.log(
 				`startSeason (with the summer coach window): ${started.ms.toFixed(0)} ms, ${started.q} queries, ${started.value.fixtures} fixtures of season ${started.value.seasonNo}; at risk: loss run ${summer.atRisk.losses}, cup upset ${summer.atRisk.cupUpset}, relegated ${summer.atRisk.relegated}; sacked ${summer.sacked.length} (${summer.sacked.map((x) => x.reason).join(", ") || "-"}), hired ${summer.hires.length} (${summer.hires.map((h) => h.source).join(", ") || "-"})`,
 			);
+			await handleOffers("season 2 summer");
+			if (sackHuman) {
+				const club = await humanClub();
+				check(
+					summer.offers.length >= 1 &&
+						market.accepted !== null &&
+						club === market.accepted,
+					`--sack-human: summer window offers ${summer.offers.length} (>= 1), accepted club ${market.accepted ?? "-"}, the human's club now ${club ?? "none"}`,
+				);
+			}
 			await checkInbox(db, check, id, "season 2 start", 1, true);
-			await checkCoachMarket(db, check, id, created.clubId, "season 2 summer");
+			await checkCoachMarket(db, check, id, "season 2 summer");
 			await checkCoachMarketDashboards(db, check, id, "season 2 summer");
 			await checkPoints(db, check, id);
 			const once = await worldCounts(db, id);
@@ -3780,16 +4015,19 @@ async function main(): Promise<number> {
 				`fitness 100 and no yellow cards at the start of season 2: ${tired?.n ?? "?"} players differ`,
 			);
 			await checkTransition(db, check, id, tables, winners);
-			// The human's league in season 2 against his move.
-			const clubLeague = (await loadMembership(db, id, 2)).find(
-				(m) => m.clubId === created.clubId,
-			)?.leagueApiId;
+			// The human's league in season 2 against his move (or his new club's league).
 			const now = await loadCareer(db, id);
+			const clubNow = now?.human.clubId ?? null;
+			const clubLeague = (await loadMembership(db, id, 2)).find(
+				(m) => m.clubId === clubNow,
+			)?.leagueApiId;
 			const place =
 				(tables.get(first.human.leagueApiId) ?? []).indexOf(created.clubId) + 1;
 			check(
-				now !== null && now.human.leagueApiId === clubLeague,
-				`human's club: place ${place} in ${first.human.leagueApiId} -> season 2 in ${now?.human.leagueApiId ?? "?"} (fixtures: ${clubLeague ?? "?"})`,
+				now !== null &&
+					clubNow !== null &&
+					now.human.leagueApiId === clubLeague,
+				`human's club ${clubNow ?? "none"}${clubNow === created.clubId ? `: place ${place} in ${first.human.leagueApiId} ->` : ` (career club ${created.clubId} left):`} season 2 in ${now?.human.leagueApiId ?? "?"} (fixtures: ${clubLeague ?? "?"})`,
 			);
 			at = await playSteps(2, season2Steps);
 			await checkInbox(db, check, id, "season 2 steps", 1, true);
@@ -3946,7 +4184,6 @@ async function main(): Promise<number> {
 			db,
 			check,
 			id,
-			created.clubId,
 			`season ${at.seasonNo} step ${at.step}`,
 		);
 		await checkCoachMarketDashboards(
@@ -4028,6 +4265,18 @@ async function main(): Promise<number> {
 			check(
 				left?.n === 0,
 				`game ${id} deleted (use --keep to keep it): ${left?.n ?? "?"} rows of it left`,
+			);
+		}
+		console.log(
+			`human on the coach market: sacked ${market.sackedAt ?? "never"}; unemployed positions ${market.idleSteps} idle + ${market.skipped} skipped; offers ${market.offers.length === 0 ? "none" : market.offers.join("; ")}; accepted ${market.accepted ?? "-"}, declined ${market.declined}`,
+		);
+		if (sackHuman) {
+			check(
+				market.sackedAt !== null &&
+					market.idleSteps + market.skipped > 0 &&
+					(steps < CALENDAR.PLAYOFF_POSITIONS.final ||
+						market.accepted !== null),
+				`--sack-human: sacked ${market.sackedAt ?? "never"}, ${market.idleSteps + market.skipped} unemployed positions, accepted ${market.accepted ?? "-"}`,
 			);
 		}
 		if (!parallelStage) {

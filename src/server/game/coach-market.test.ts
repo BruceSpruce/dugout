@@ -126,6 +126,21 @@ describe("windowInputs", () => {
 });
 
 describe("planCoachWindow", () => {
+	it("forceSackHuman (smoke hook) sacks the human whatever his draws and leaves the AI sackings alone", () => {
+		const seats = world().map((s) =>
+			s.clubId === 200 ? { ...s, isHuman: true } : s,
+		);
+		const base = plan({ seats });
+		const forced = plan({ seats, forceSackHuman: true });
+		expect(base.sacked.some((x) => x.coachId === 300)).toBe(false);
+		expect(forced.sacked).toEqual([
+			...base.sacked,
+			{ coachId: 300, clubId: 200, reason: "random" },
+		]);
+		// Sacked in this window: no offers for him.
+		expect(forced.offers).toEqual([]);
+	});
+
 	it("is deterministic and seeded by game, season and window", () => {
 		const ledger = world().flatMap((s) => losses(s.coachId, s.clubId, 8));
 		expect(plan({ ledger })).toEqual(plan({ ledger }));

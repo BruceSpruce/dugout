@@ -12,7 +12,11 @@ import { CALENDAR, isWinterWindowWrite } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { AppError, isAppError } from "~/server/app-error";
 import type { DbOrTx } from "~/server/db/types";
-import { runCoachWindow, type WindowResult } from "./coach-market";
+import {
+	runCoachWindow,
+	type WindowHooks,
+	type WindowResult,
+} from "./coach-market";
 import { assertNoPendingOffers, countPendingOffers } from "./coach-offers";
 import { applyCoachPoints } from "./coach-ranking";
 import { developWorld } from "./development";
@@ -132,6 +136,7 @@ async function writeStep(
 	gameId: number,
 	round: number,
 	finish: RoundFinish,
+	hooks: WindowHooks = {},
 ): Promise<FinishSummary> {
 	await lockGamePosition(tx, gameId, finish.from);
 	await assertNoPendingOffers(tx, gameId);
@@ -142,6 +147,7 @@ async function writeStep(
 	const coachWindow = isWinterWindowWrite(finish.from.round, finish.next.round)
 		? await runCoachWindow(tx, gameId, finish.from.seasonNo, "winter", {
 				position: finish.next.round,
+				...hooks,
 			})
 		: null;
 	if (coachWindow !== null && coachWindow.sacked.length > 0) {
@@ -180,12 +186,13 @@ async function writeStep(
 export async function finishInTx(
 	tx: DbOrTx,
 	gameId: number,
+	hooks: WindowHooks = {},
 ): Promise<FinishSummary> {
 	const row = await claimFinish(tx, gameId);
 	if (!row) throw new AppError("noMatchToFinish");
 	const finish = finishRound(row);
 	if (!finish.ok) throw AppError.from(finish.error);
-	const summary = await writeStep(tx, gameId, row.round, finish);
+	const summary = await writeStep(tx, gameId, row.round, finish, hooks);
 	// The user's last formation change of the match becomes the default of his next match.
 	const formation = lastUserFormation(row.changes);
 	const userSide = row.setup.userSide;
@@ -207,12 +214,15 @@ export async function playStageInDb(
 	gameId: number,
 	seed: number,
 	expected?: GamePosition,
+	hooks: WindowHooks = {},
 ): Promise<FinishSummary> {
 	const data = await loadStartInput(db, gameId);
 	if (!data) throw new AppError("gameNotFound");
 	const played = playStage({ ...data, seed }, expected);
 	if (!played.ok) throw AppError.from(played.error);
-	return db.transaction((tx) => writeStep(tx, gameId, data.step, played));
+	return db.transaction((tx) =>
+		writeStep(tx, gameId, data.step, played, hooks),
+	);
 }
 
 /**
@@ -273,6 +283,7 @@ export async function exitInTx(
 	tx: DbOrTx,
 	gameId: number,
 	locked: LiveRowLite,
+	hooks: WindowHooks = {},
 ): Promise<FinishSummary> {
 	const next = exitMatch(locked);
 	if (!next.ok) throw AppError.from(next.error);
@@ -280,7 +291,7 @@ export async function exitInTx(
 		minute: next.minute,
 		changes: next.changes,
 	});
-	return finishInTx(tx, gameId);
+	return finishInTx(tx, gameId, hooks);
 }
 
 /**
