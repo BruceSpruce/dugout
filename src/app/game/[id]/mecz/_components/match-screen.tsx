@@ -387,6 +387,7 @@ function Pitch({
 										name={p.name}
 										playerId={p.playerId}
 									/>
+									{cardMarks(p) ? ` ${cardMarks(p)}` : ""}
 									<PlayerLine stats={p.stats} />
 								</span>
 								<RatingBox best={best} rating={p.rating} />
