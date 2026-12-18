@@ -8,14 +8,14 @@ The game is available in English and Polish, in a light or dark theme (switches 
 
 ![A live League One match at the 79th minute: events, player ratings and statistics, substitutions and the other matches of the round](docs/screenshots/match.png)
 
-| | |
-|---|---|
-| ![Round screen: board objective, next match and the League One table](docs/screenshots/round.png) | ![Squad screen: training focus, formation and the lineup on the pitch](docs/screenshots/squad.png) |
-| Round: board objective, next match, tables of every league | Squad: training focus, formation, style and lineup |
+|                                                                                                          |                                                                                                              |
+| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| ![Round screen: board objective, next match and the League One table](docs/screenshots/round.png)        | ![Squad screen: training focus, formation and the lineup on the pitch](docs/screenshots/squad.png)           |
+| Round: board objective, next match, tables of every league                                               | Squad: training focus, formation, style and lineup                                                           |
 | ![Manager ranking across all leagues, with the player's coach highlighted](docs/screenshots/ranking.png) | ![Coach dashboard: ranking points, best place, coach effect and board objective](docs/screenshots/coach.png) |
-| Manager ranking of all four leagues and the pool | Coach dashboard: points, ranking, objective and records |
-| ![Player dashboard: age, position, overall, fitness, form and attributes](docs/screenshots/player.png) | ![Club dashboard: coach, strength, table position and results and fixtures](docs/screenshots/club.png) |
-| Player dashboard: status and attributes | Club dashboard: strength, position, results and fixtures |
+| Manager ranking of all four leagues and the pool                                                         | Coach dashboard: points, ranking, objective and records                                                      |
+| ![Player dashboard: age, position, overall, fitness, form and attributes](docs/screenshots/player.png)   | ![Club dashboard: coach, strength, table position and results and fixtures](docs/screenshots/club.png)       |
+| Player dashboard: status and attributes                                                                  | Club dashboard: strength, position, results and fixtures                                                     |
 
 ## Features
 
