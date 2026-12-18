@@ -14,6 +14,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - History, season pages and the development report show the club you coached in each season; the club dashboard also shows a club without a coach.
+- The name pronunciation switch of the league table is a small icon apart from the overall/home/away filters (#70).
+
+### Fixed
+
+- Paging through a long table (manager ranking, scorers, ratings, all-time table, inbox) no longer crashes with "Maximum update depth exceeded" (#69).
+- Match screen: the "Went off" list shows the cards of a player, so a sent-off player has his red card (#72).
 
 ### Upgrading
 

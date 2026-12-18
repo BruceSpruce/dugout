@@ -278,13 +278,14 @@ export function LeagueTable(props: LeagueTableProps) {
 					))}
 					{current === "table" || current === "form" ? (
 						<button
+							aria-label={t("speech.toggle")}
 							aria-pressed={speakersOn}
-							className={pill(speakersOn)}
+							className="text-muted-foreground hover:text-foreground focus-visible:ring-ring ml-auto rounded px-2 py-1 text-sm focus-visible:ring-2 focus-visible:outline-none"
 							onClick={() => setSpeakersOn(!speakersOn)}
 							title={t("speech.toggle")}
 							type="button"
 						>
-							{speakersOn ? "🔈" : "🔇"} {t("speech.toggle")}
+							{speakersOn ? "🔈" : "🔇"}
 						</button>
 					) : null}
 				</div>
