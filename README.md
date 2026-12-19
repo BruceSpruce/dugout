@@ -31,6 +31,7 @@ The game is available in English and Polish, in a light or dark theme (switches 
 - Coach market: in a summer and a winter window coaches of tiers 1-4 are sacked and hired, you included. You can get up to 3 job offers from clubs with a vacancy; play waits until you accept one or decline them all. If you are sacked, the world plays on while you are unemployed (next round, or skip to the window) and the next window brings 1-3 offers that fit your ranking.
 - Inbox with messages about cup draws, coach windows, the season end and other events.
 - Player development once per season (age, ratings, the club coach) and a training focus you choose.
+- Paid training: spend coach points on a team session of an area or on one player, at most once per league matchday, and see at once who improved and who got injured; AI coaches pay the same prices.
 - Season summary and history of all seasons.
 
 ### Matches
@@ -123,6 +124,7 @@ You can also run it by hand: `npm run daily:fetch`. It uses the key from `.env` 
 | `npm run attributes:report -- --league 39 --season 2024`  | Player attributes and club strength                                |
 | `npm run development:report`                              | Multi-season world run with and without player development         |
 | `npm run market:report`                                   | Multi-season world run with the coach windows (sackings)           |
+| `npm run training:report`                                 | Multi-season world run with and without paid training (balance)    |
 | `npm run live:calibration -- --league 39 --season 2024`   | Live matches with AI on both sides compared with real statistics   |
 | `npm run career:smoke [-- --sack-human]`                  | Create a career, play it through and check consistency             |
 | `npm run db:generate` then `npm run db:migrate`           | Schema changes (SQL migrations in `drizzle/`)                      |

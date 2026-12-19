@@ -16,7 +16,9 @@
 // the human (S-18): whenever a window leaves offers pending, an employed human declines all and an
 // unemployed one accepts the first (the first decision is repeated and must fail offerNotFound);
 // while unemployed the smoke plays idle steps (idleStepInDb, the first IDLE_STEPS positions) and
-// then skips to the window (skipToWindowInDb). Deletes the career at the end unless --keep.
+// then skips to the window (skipToWindowInDb). Paid training: before every position the human tries
+// to buy a session (payTrainingInTx; team and individual in turn) and gets it or the refusal the
+// smoke expects; checkTraining verifies the ledger. Deletes the career at the end unless --keep.
 //
 // Run:   npm run career:smoke -- [--steps 56] [--season2-steps 3] [--club <club id>] [--seed 1] [--sack-human] [--keep]
 // Needs: DATABASE_URL in .env and a loaded career world (4 leagues + pool).
@@ -55,6 +57,12 @@ import {
 } from "../src/engine/league-cup";
 import { EXTRA_TIME_END, kickoffRatings } from "../src/engine/live-match";
 import { outcomeProbabilities } from "../src/engine/match";
+import {
+	sessionPrice,
+	TRAINING_AREAS,
+	type TrainingChoice,
+	trainees,
+} from "../src/engine/paid-training";
 import { DEVELOPMENT_MODEL } from "../src/engine/player-development";
 import { scorerAwards } from "../src/engine/scorer-bonus";
 import {
@@ -74,7 +82,11 @@ import {
 import { nationalityCode } from "../src/i18n/nationality";
 import type { Db } from "../src/import/api-football/load";
 import { careerTierOf } from "../src/import/world/england";
-import { AppError, isAppError } from "../src/server/app-error";
+import {
+	AppError,
+	type AppErrorCode,
+	isAppError,
+} from "../src/server/app-error";
 import * as schema from "../src/server/db/schema";
 import type { DbOrTx } from "../src/server/db/types";
 import { loadClubDashboard } from "../src/server/game/club-dashboard";
@@ -100,6 +112,7 @@ import {
 } from "../src/server/game/development";
 import { messageKey, parseParams } from "../src/server/game/inbox-model";
 import { MIN_SQUAD_SIZE } from "../src/server/game/leagues";
+import { loadPlayerStates } from "../src/server/game/lineup";
 import { createCareer, loadCareer } from "../src/server/game/load-career";
 import {
 	loadStartInput,
@@ -111,8 +124,10 @@ import { loadSeasonOutcome } from "../src/server/game/load-transition";
 import {
 	advanceMatch,
 	finishRound,
+	type GamePosition,
 	type LiveStatus,
 } from "../src/server/game/match-flow";
+import { payTrainingInTx } from "../src/server/game/paid-training";
 import {
 	compareWorldAttributes,
 	computeWorldAttributes,
@@ -1041,15 +1056,20 @@ async function checkRepeatedCupWrite(
 	const finish = finishRound({ ...row, status: row.status as LiveStatus });
 	if (!finish.ok) throw new Error(finish.error.code);
 	const count = async (tx: DbOrTx) => {
-		const [r] = await tx.execute<{ fixtures: number; results: number }>(
-			sql`select count(f.id)::int as fixtures, count(r.fixture_id)::int as results
+		const [r] = await tx.execute<{
+			fixtures: number;
+			results: number;
+			training: string;
+		}>(
+			sql`select count(f.id)::int as fixtures, count(r.fixture_id)::int as results,
+					${trainingDigest(gameId)} as training
 				from dugout_game_competition gc
 				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 				left join dugout_game_result r
 					on r.game_id = gc.game_id and r.season_no = gc.season_no and r.fixture_id = f.id
 				where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'cup'`,
 		);
-		return `${r?.fixtures ?? "?"} fixtures, ${r?.results ?? "?"} results`;
+		return `${r?.fixtures ?? "?"} fixtures, ${r?.results ?? "?"} results, ${r?.training ?? "-"}`;
 	};
 	const before = await count(db);
 	let again = "no error";
@@ -1515,21 +1535,26 @@ async function countAppearances(db: DbOrTx, gameId: number): Promise<number> {
 	return r?.n ?? 0;
 }
 
-/** Digest of the game's attributes and development history (a repeat must not change it). */
+/**
+ * Digest of the game's attributes, development history and paid training ledger (a repeat must not
+ * change it).
+ */
 async function developmentDigest(db: DbOrTx, gameId: number): Promise<string> {
 	const [r] = await db.execute<{
 		attrs: string | null;
 		history: string | null;
 		n: number;
+		training: string;
 	}>(
 		sql`select
 				(select md5(string_agg(a::text, '|' order by a.player_id))
 					from dugout_game_player_attributes a where a.game_id = ${gameId}) as attrs,
 				(select md5(string_agg(d::text, '|' order by d.season_no, d.player_id))
 					from dugout_game_player_development d where d.game_id = ${gameId}) as history,
-				(select count(*) from dugout_game_player_development d where d.game_id = ${gameId})::int as n`,
+				(select count(*) from dugout_game_player_development d where d.game_id = ${gameId})::int as n,
+				${trainingDigest(gameId)} as training`,
 	);
-	return `${r?.n ?? 0} history rows, attributes ${r?.attrs?.slice(0, 8) ?? "-"}, history ${r?.history?.slice(0, 8) ?? "-"}`;
+	return `${r?.n ?? 0} history rows, attributes ${r?.attrs?.slice(0, 8) ?? "-"}, history ${r?.history?.slice(0, 8) ?? "-"}, ${r?.training ?? "-"}`;
 }
 
 /**
@@ -1709,7 +1734,8 @@ const OFFSET_CORRELATION_MAX = 0.25;
 
 /**
  * The development coach offset of season `seasonNo`: one stored value per club, equal to an
- * independent SQL recomputation (points before every step by window sums over the ledger, Elo and
+ * independent SQL recomputation (points before every step by window sums over the ledger minus the
+ * paid training sessions paid up to that step, a session of step p being paid before its matches; Elo and
  * squad part of the expected score, mid-rank of the season result in the league), mean 0 per
  * league, and no systematic link with the coach's points at the start of the season nor with the
  * squad's mean overall (weighted Spearman per league, |sum n rho / sum n| <= 0.25).
@@ -1748,7 +1774,10 @@ async function checkCoachOffsets(
 						+ coalesce((select sum(b.goal_delta + b.move_delta + b.cup_delta + b.scorer_delta)
 							from dugout_game_coach_season b
 							where b.game_id = h.game_id and b.coach_id = h.id
-								and b.season_no < ${seasonNo}), 0))::float8 as p0
+								and b.season_no < ${seasonNo}), 0)
+						- coalesce((select sum(t.cost) from dugout_game_training_session t
+							where t.game_id = h.game_id and t.coach_id = h.id
+								and t.season_no < ${seasonNo}), 0))::float8 as p0
 				from dugout_game_coach h where h.game_id = ${gameId}
 			), league as (
 				select distinct f.home_club_id as club_id, gc.competition_season_id as league, gc.tier
@@ -1760,7 +1789,10 @@ async function checkCoachOffsets(
 					m.score::float8 as score,
 					greatest(0, st.p0 + coalesce(sum(m.delta) over (
 						partition by m.coach_id order by m.step
-						rows between unbounded preceding and 1 preceding), 0))::float8 as before
+						rows between unbounded preceding and 1 preceding), 0)
+						- coalesce((select sum(t.cost) from dugout_game_training_session t
+							where t.game_id = m.game_id and t.season_no = m.season_no
+								and t.coach_id = m.coach_id and t.step <= m.step), 0))::float8 as before
 				from dugout_game_coach_match m
 				join start st on st.coach_id = m.coach_id
 				where m.game_id = ${gameId} and m.season_no = ${seasonNo}
@@ -1891,9 +1923,9 @@ async function checkCoachOffsets(
 
 /**
  * After steps of season 2: the start points of season 2 (loadSeasonStartPoints) = points minus the
- * season-2 deltas of every coach (the earlier-seasons branch: season-1 deltas and bonuses), and
- * the squad part of the user's last match recovered from the ledger (squadExpected with the
- * points before its step) = P(win) + 0.5 P(draw) of outcomeProbabilities on the kickoff ratings of
+ * season-2 deltas plus the season-2 paid training costs of every coach (the earlier-seasons branch:
+ * season-1 deltas, bonuses and costs), and the squad part of the user's last match recovered from
+ * the ledger (squadExpected with the points before its step, sessions paid up to that step taken off) = P(win) + 0.5 P(draw) of outcomeProbabilities on the kickoff ratings of
  * its setup (the path of pointsInputOf).
  */
 async function checkSeasonTwoPoints(db: DbOrTx, check: Check, gameId: number) {
@@ -1903,7 +1935,10 @@ async function checkSeasonTwoPoints(db: DbOrTx, check: Check, gameId: number) {
 		sql`select h.id as coach_id, h.points::float8 as points,
 				coalesce((select sum(m.delta) from dugout_game_coach_match m
 					where m.game_id = h.game_id and m.coach_id = h.id
-						and m.season_no = ${seasonNo}), 0)::float8 as d
+						and m.season_no = ${seasonNo}), 0)::float8
+				- coalesce((select sum(t.cost) from dugout_game_training_session t
+					where t.game_id = h.game_id and t.coach_id = h.id
+						and t.season_no = ${seasonNo}), 0)::float8 as d
 			from dugout_game_coach h where h.game_id = ${gameId}`,
 	);
 	let worst = 0;
@@ -1918,7 +1953,7 @@ async function checkSeasonTwoPoints(db: DbOrTx, check: Check, gameId: number) {
 	}
 	check(
 		now.length > 0 && missing === 0 && worst <= 1e-9,
-		`start points of season 2 = points - season-2 deltas: ${now.length} coaches, ${missing} missing, max |diff| ${worst.toExponential(2)}`,
+		`start points of season 2 = points - season-2 deltas + season-2 training costs: ${now.length} coaches, ${missing} missing, max |diff| ${worst.toExponential(2)}`,
 	);
 
 	const [live] = await db
@@ -1967,9 +2002,12 @@ async function checkSeasonTwoPoints(db: DbOrTx, check: Check, gameId: number) {
 	}
 	const before = async (coachId: number) => {
 		const [r] = await db.execute<{ d: number }>(
-			sql`select coalesce(sum(delta), 0)::float8 as d from dugout_game_coach_match
-				where game_id = ${gameId} and season_no = ${seasonNo} and coach_id = ${coachId}
-					and step < ${Number(own.step)}`,
+			sql`select coalesce((select sum(delta) from dugout_game_coach_match
+					where game_id = ${gameId} and season_no = ${seasonNo} and coach_id = ${coachId}
+						and step < ${Number(own.step)}), 0)::float8
+				- coalesce((select sum(cost) from dugout_game_training_session
+					where game_id = ${gameId} and season_no = ${seasonNo} and coach_id = ${coachId}
+						and step <= ${Number(own.step)}), 0)::float8 as d`,
 		);
 		return Math.max(0, (start.get(coachId) ?? 0) + Number(r?.d ?? 0));
 	};
@@ -2044,6 +2082,253 @@ async function checkRepeatedSeasonEnd(
 	check(
 		outcomes.every((o) => o.endsWith(": roundMoved")) && before === after,
 		`repeated write of step ${CALENDAR.PLAYOFF_POSITIONS.final}: ${outcomes.join(", ")}; ${after}${before === after ? "" : ` (before: ${before})`}`,
+	);
+}
+
+/** What the human's paid training did in the run (trainHuman), checked by checkTraining. */
+type TrainingLog = {
+	/** Sessions bought. */
+	sessions: number;
+	/** Season and league step of the last one. */
+	last: string | null;
+	/** Refusals by code, all of them expected. */
+	refused: Map<AppErrorCode, number>;
+	/** Attempts with another outcome than expected, and purchases with wrong effects. */
+	wrong: string[];
+	probed: boolean;
+	ms: number[];
+};
+
+/** One purchase in its own transaction; the error code, or null when it was sold. */
+async function payTraining(
+	db: Db,
+	gameId: number,
+	at: GamePosition,
+	choice: TrainingChoice,
+) {
+	try {
+		const session = await db.transaction((tx) =>
+			payTrainingInTx(tx, gameId, at, choice),
+		);
+		return { session, code: null };
+	} catch (e) {
+		if (!(e instanceof AppError)) throw e;
+		return { session: null, code: e.code };
+	}
+}
+
+/** A purchase that must be refused with `code` (the ledger count is compared in checkTraining). */
+async function expectRefusal(
+	db: Db,
+	gameId: number,
+	log: TrainingLog,
+	code: AppErrorCode,
+	at: GamePosition,
+	choice: TrainingChoice = { kind: "team", area: "physical" },
+) {
+	const got = (await payTraining(db, gameId, at, choice)).code;
+	if (got === code) log.refused.set(code, (log.refused.get(code) ?? 0) + 1);
+	else {
+		log.wrong.push(
+			`season ${at.seasonNo} position ${at.round}: ${got ?? "sold"} instead of ${code}`,
+		);
+	}
+}
+
+/**
+ * The human's paid training before the matches of position `at`: what must happen is worked out
+ * here from his club, the calendar, his last session and his points (unemployed, trainingClosed,
+ * trainingUsed, trainingTooExpensive, else a sale), then tried. A sale takes the price off his
+ * points, leaves the injured out for at least the matches drawn, and a second one in the same
+ * league step gives trainingUsed. Kinds alternate and areas rotate. The first sale is preceded by
+ * purchases with a bad player (badTraining) and a moved position (roundMoved).
+ */
+async function trainHuman(
+	db: Db,
+	gameId: number,
+	log: TrainingLog,
+	at: GamePosition,
+) {
+	const load = async () => {
+		const [h] = await db.execute<{
+			club_id: number | null;
+			points: number;
+			tier: number | null;
+		}>(
+			sql`select h.club_id, h.points, (
+					select gc.tier from dugout_game_competition gc
+					join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+					where gc.game_id = h.game_id and gc.season_no = ${at.seasonNo}
+						and gc.stage = 'league' and f.home_club_id = h.club_id
+					limit 1) as tier
+				from dugout_game_coach h where h.game_id = ${gameId} and h.is_human`,
+		);
+		if (!h) throw new Error("no human coach");
+		return { ...h, points: Number(h.points) };
+	};
+	const { club_id: clubId, points, tier } = await load();
+	if (clubId === null || tier === null) {
+		return expectRefusal(db, gameId, log, "unemployed", at);
+	}
+	const leagueStep = CALENDAR.upcomingLeagueStep(at.round);
+	if (leagueStep > WORLD_STEPS) {
+		return expectRefusal(db, gameId, log, "trainingClosed", at);
+	}
+	const key = `${at.seasonNo}/${leagueStep}`;
+	if (log.last === key) {
+		return expectRefusal(db, gameId, log, "trainingUsed", at);
+	}
+	const price = sessionPrice(tier);
+	if (points < price) {
+		return expectRefusal(db, gameId, log, "trainingTooExpensive", at);
+	}
+
+	const squads = await loadGameSquads(db, gameId);
+	const squad = squads.get(clubId) ?? [];
+	const states = await loadPlayerStates(
+		db,
+		gameId,
+		squad.map((p) => p.playerId),
+	);
+	if (!log.probed) {
+		log.probed = true;
+		const outfield = squad.find((p) => p.position !== "Goalkeeper");
+		const foreign = [...squads].find(([club]) => club !== clubId)?.[1][0];
+		if (!outfield || !foreign) throw new Error("no players to probe with");
+		for (const [area, player] of [
+			["goalkeeping", outfield],
+			["physical", foreign],
+		] as const) {
+			await expectRefusal(db, gameId, log, "badTraining", at, {
+				kind: "individual",
+				area,
+				playerId: player.playerId,
+			});
+		}
+		await expectRefusal(db, gameId, log, "roundMoved", {
+			...at,
+			round: at.round + 1,
+		});
+	}
+	const wanted = TRAINING_AREAS[log.sessions % TRAINING_AREAS.length];
+	if (!wanted) throw new Error("no training area");
+	// The only goalkeeper may be injured: then everybody trains.
+	const area =
+		trainees(squad, states, { kind: "team", area: wanted }).length > 0
+			? wanted
+			: "physical";
+	const best = trainees(squad, states, { kind: "team", area }).sort(
+		(a, b) => b.overall - a.overall || a.playerId - b.playerId,
+	)[0];
+	if (!best) throw new Error("nobody to train");
+	const choice: TrainingChoice =
+		log.sessions % 2 === 0
+			? { kind: "team", area }
+			: { kind: "individual", area, playerId: best.playerId };
+	const t0 = performance.now();
+	const { session, code } = await payTraining(db, gameId, at, choice);
+	log.ms.push(performance.now() - t0);
+	const label = `season ${at.seasonNo} position ${at.round}`;
+	if (session === null) {
+		log.wrong.push(`${label}: ${code} instead of a sale`);
+		return;
+	}
+	log.sessions++;
+	log.last = key;
+	const paid = points - (await load()).points;
+	if (Math.abs(paid - price) > 1e-6) {
+		log.wrong.push(`${label}: points fell by ${paid}, price ${price}`);
+	}
+	const after = await loadPlayerStates(
+		db,
+		gameId,
+		session.injuries.map((i) => i.playerId),
+	);
+	for (const i of session.injuries) {
+		if ((after.get(i.playerId)?.injuredFor ?? 0) < i.matches) {
+			log.wrong.push(`${label}: injury of player ${i.playerId} not stored`);
+		}
+	}
+	await expectRefusal(db, gameId, log, "trainingUsed", at, choice);
+}
+
+/**
+ * The paid training ledger of the whole run: at most one session per coach and league step, every
+ * cost = sessionPrice of the league tier of the session's club, the league step = the one its
+ * position belongs to, no injury in an individual session; sessions of AI coaches exist, and those
+ * of the human are the ones trainHuman bought (`needHuman`: at least one), every attempt ending as
+ * expected. `mustRefuse` = the refusals the run has to have seen.
+ */
+async function checkTraining(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	log: TrainingLog,
+	needHuman: boolean,
+	mustRefuse: AppErrorCode[],
+) {
+	const rows = await db.execute<{
+		season_no: number;
+		league_step: number;
+		step: number;
+		coach_id: number;
+		is_human: boolean;
+		kind: string;
+		cost: number;
+		injuries: number;
+		gains: number;
+		tier: number | null;
+	}>(
+		sql`select t.season_no, t.league_step, t.step, t.coach_id, h.is_human, t.kind, t.cost,
+				jsonb_array_length(t.injuries) as injuries, jsonb_array_length(t.gains) as gains,
+				(select gc.tier from dugout_game_competition gc
+					join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+					where gc.game_id = t.game_id and gc.season_no = t.season_no
+						and gc.stage = 'league' and f.home_club_id = t.club_id
+					limit 1) as tier
+			from dugout_game_training_session t
+			join dugout_game_coach h on h.id = t.coach_id
+			where t.game_id = ${gameId}`,
+	);
+	const keys = new Set(
+		rows.map((r) => `${r.season_no}/${r.league_step}/${r.coach_id}`),
+	);
+	const badCost = rows.filter(
+		(r) =>
+			r.tier === null ||
+			Math.abs(Number(r.cost) - sessionPrice(r.tier)) > 1e-12,
+	).length;
+	const badStep = rows.filter(
+		(r) => CALENDAR.upcomingLeagueStep(r.step) !== r.league_step,
+	).length;
+	const badInjury = rows.filter(
+		(r) => r.kind === "individual" && r.injuries > 0,
+	).length;
+	check(
+		rows.length > 0 &&
+			keys.size === rows.length &&
+			badCost === 0 &&
+			badStep === 0 &&
+			badInjury === 0,
+		`paid training ledger: ${rows.length} sessions, ${rows.length - keys.size} beyond one per coach and league step, ${badCost} with a cost other than the price of the club's tier, ${badStep} at a position of another league step, ${badInjury} individual ones with an injury`,
+	);
+	const human = rows.filter((r) => r.is_human);
+	const ai = rows.filter((r) => !r.is_human);
+	const total = (xs: typeof human, key: "cost" | "gains" | "injuries") =>
+		xs.reduce((a, r) => a + Number(r[key]), 0);
+	const perTier = [1, 2, 3, 4, 5]
+		.map((t) => `${t}: ${ai.filter((r) => r.tier === t).length}`)
+		.join(", ");
+	check(
+		ai.length > 0 &&
+			human.length === log.sessions &&
+			(human.length > 0 || !needHuman),
+		`paid sessions: human ${human.length} (bought ${log.sessions}; ${human.filter((r) => r.kind === "team").length} team, cost ${total(human, "cost").toFixed(2)}, ${total(human, "gains")} gains, ${total(human, "injuries")} injuries, max ${Math.max(0, ...log.ms).toFixed(0)} ms), AI ${ai.length} (per tier ${perTier}; ${total(ai, "gains")} gains, ${total(ai, "injuries")} injuries)`,
+	);
+	const missing = mustRefuse.filter((c) => !log.refused.has(c));
+	check(
+		log.wrong.length === 0 && missing.length === 0,
+		`human purchases end as expected: ${log.wrong.length} wrong${log.wrong.length > 0 ? ` (${log.wrong.slice(0, 3).join("; ")})` : ""}; refused ${[...log.refused].map(([c, n]) => `${c} ${n}`).join(", ") || "-"}${missing.length > 0 ? `; never seen: ${missing.join(", ")}` : ""}`,
 	);
 }
 
@@ -2367,10 +2652,16 @@ async function checkCoachMarket(
 
 /**
  * The winter window's write once more (its live row set back to live): the position guard throws
- * `roundMoved`, the transaction rolls back and no move is added.
+ * `roundMoved`, the transaction rolls back and no move and no training session is added.
  */
 async function checkRepeatedWindowWrite(db: Db, check: Check, gameId: number) {
-	const before = (await loadMoves(db, gameId)).length;
+	const digest = async () => {
+		const [r] = await db.execute<{ training: string }>(
+			sql`select ${trainingDigest(gameId)} as training`,
+		);
+		return `${(await loadMoves(db, gameId)).length} moves, ${r?.training ?? "-"}`;
+	};
+	const before = await digest();
 	let outcome = "no error";
 	try {
 		await db.transaction(async (tx) => {
@@ -2384,10 +2675,10 @@ async function checkRepeatedWindowWrite(db: Db, check: Check, gameId: number) {
 		if (!(e instanceof AppError)) throw e;
 		outcome = e.code;
 	}
-	const after = (await loadMoves(db, gameId)).length;
+	const after = await digest();
 	check(
 		outcome === "roundMoved" && after === before,
-		`repeated winter window write: ${outcome}, moves ${before} -> ${after}`,
+		`repeated winter window write: ${outcome}, ${before} -> ${after}`,
 	);
 }
 
@@ -2741,6 +3032,12 @@ async function checkMatchStats(db: DbOrTx, check: Check, gameId: number) {
 	);
 }
 
+/** SQL text of the paid training ledger of a game: the number of sessions and a digest of the rows. */
+const trainingDigest = (gameId: number) =>
+	sql`(select count(*) || ' sessions ' || coalesce(left(md5(string_agg(t::text, '|'
+				order by t.season_no, t.league_step, t.coach_id)), 8), '-')
+			from dugout_game_training_session t where t.game_id = ${gameId})`;
+
 /** Counts that a repeated startSeason must not change. */
 async function worldCounts(db: DbOrTx, gameId: number): Promise<string> {
 	const [r] = await db.execute<{
@@ -2750,6 +3047,7 @@ async function worldCounts(db: DbOrTx, gameId: number): Promise<string> {
 		goals: number;
 		season_no: number;
 		current_round: number;
+		training: string;
 	}>(
 		sql`select
 				(select count(*) from dugout_competition_season where game_id = ${gameId})::int as competitions,
@@ -2758,10 +3056,11 @@ async function worldCounts(db: DbOrTx, gameId: number): Promise<string> {
 					where cs.game_id = ${gameId})::int as fixtures,
 				(select count(*) from dugout_game_competition where game_id = ${gameId})::int as rows,
 				(select count(*) from dugout_game_coach_season where game_id = ${gameId})::int as goals,
+				${trainingDigest(gameId)} as training,
 				g.season_no, g.current_round
 			from dugout_game g where g.id = ${gameId}`,
 	);
-	return `season ${r?.season_no}, step ${r?.current_round}, ${r?.competitions} competitions of the game, ${r?.fixtures} fixtures, ${r?.rows} world rows, ${r?.goals} goal rows`;
+	return `season ${r?.season_no}, step ${r?.current_round}, ${r?.competitions} competitions of the game, ${r?.fixtures} fixtures, ${r?.rows} world rows, ${r?.goals} goal rows, ${r?.training}`;
 }
 
 /**
@@ -3529,6 +3828,14 @@ async function main(): Promise<number> {
 			accepted: null as number | null,
 			declined: 0,
 		};
+		const training: TrainingLog = {
+			sessions: 0,
+			last: null,
+			refused: new Map(),
+			wrong: [],
+			probed: false,
+			ms: [],
+		};
 		let pendingProbed = false;
 		let repeatProbed = false;
 		/**
@@ -3560,6 +3867,11 @@ async function main(): Promise<number> {
 					outcome === "offersPending",
 					`${label}: a step while offers are pending (${pending.employed ? "startInDb" : "idleStepInDb"}): ${outcome}`,
 				);
+				const at = await position();
+				await expectRefusal(db, id, training, "offersPending", {
+					seasonNo: at.seasonNo,
+					round: at.step,
+				});
 			}
 			const firstOffer = pending.offers[0];
 			if (!firstOffer) throw new Error("offers pending but none loaded");
@@ -3689,6 +4001,7 @@ async function main(): Promise<number> {
 				const cupRound = CALENDAR.cupRoundOf(step);
 				const userClub = await humanClub();
 				const idle = userClub === null;
+				await trainHuman(db, id, training, { seasonNo, round: step });
 				if (
 					idle &&
 					market.idleSteps >= IDLE_STEPS &&
@@ -3774,6 +4087,12 @@ async function main(): Promise<number> {
 					const started = await timed(() => startInDb(db, id, stepSeed()));
 					start = started;
 					const row = started.value;
+					if (!training.refused.has("matchInProgress")) {
+						await expectRefusal(db, id, training, "matchInProgress", {
+							seasonNo,
+							round: step,
+						});
+					}
 					from = row.background.fromStep;
 					to = row.round;
 					const leave =
@@ -4137,6 +4456,19 @@ async function main(): Promise<number> {
 			`coach ledger: ${ledger?.rows ?? 0} rows, expected 2 x ${ledger?.results ?? 0} results`,
 		);
 		await checkPoints(db, check, id);
+		const seasonPlayed = at.seasonNo > 1;
+		const mustRefuse: AppErrorCode[] = [
+			"trainingTooExpensive",
+			"matchInProgress",
+		];
+		if (seasonPlayed) {
+			mustRefuse.push("badTraining", "roundMoved", "trainingUsed");
+			mustRefuse.push(
+				market.sackedAt === null ? "trainingClosed" : "unemployed",
+			);
+		}
+		if (pendingProbed) mustRefuse.push("offersPending");
+		await checkTraining(db, check, id, training, seasonPlayed, mustRefuse);
 		// Every delta = B x tier weight (x the play-off factor) x (score - expected), times the
 		// luck and, near zero, the protection: a loss between nothing and the luck, a gain up to double.
 		const weight = sql.join(

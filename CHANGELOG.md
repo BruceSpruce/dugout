@@ -10,9 +10,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Coach market for your coach: up to 3 job offers in a coach window from clubs with a vacancy (accept one or decline them all; play waits for the decision), sacking by the same criteria as AI coaches, and unemployment until the next window with "Next round" and "Skip to the window", then 1-3 offers fitting your ranking (#67).
 - The new-career form draws the coach nationality and age (#65).
+- Paid training on the squad screen: spend coach points on a team session of an area (each player has a 5% chance of +1.2 in one attribute and a small injury risk) or on one player (30% chance of +2.4, no injury), with the result at once. A session costs 25 / 7.5 / 2.5 / 0.25 points in tiers 1-4, at most one per league matchday; AI coaches train at the same prices (#62).
 
 ### Changed
 
+- Coach points are now also a currency: the season points in the manager ranking are net of paid training (#62).
 - History, season pages and the development report show the club you coached in each season; the club dashboard also shows a club without a coach.
 - The name pronunciation switch of the league table is a small icon apart from the overall/home/away filters (#70).
 - The CY pronunciation button of the Welsh clubs (Cardiff, Swansea, Wrexham, Newport) plays bundled recordings of their Welsh names and works without a Welsh system voice (#71).
@@ -24,7 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Upgrading
 
-- Run `npm run db:migrate` (migration 0030 adds the job offers table; existing careers keep working).
+- Run `npm run db:migrate` (migration 0030 adds the job offers table, 0031 the paid training sessions; existing careers keep working, and their AI coaches start to train with the next league matchday).
 
 ## [0.2.0] - 2026-12-17
 
