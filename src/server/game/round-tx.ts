@@ -41,12 +41,16 @@ import {
 	type RoundFinish,
 	startRound,
 } from "./match-flow";
+import { loadStartGuard, runAiTraining } from "./paid-training";
 import { stampTrainingSteps } from "./training";
 
 /**
  * Starts the round: loads the world input, plays the background steps up to the user's match
  * and writes the live row (minute 0). `gameNotFound`, `offersPending` while the human's offers
  * wait for his decision, a startRound code, or `matchInProgress` when a live match already exists.
+ * The input is read outside a transaction, so the live row is inserted under the game row lock at
+ * the position read: `roundMoved` when the game moved or the human bought a training session in the
+ * meantime (the finish would overwrite the session's injuries with the states read before it).
  */
 export async function startInDb(
 	db: Db,
@@ -55,13 +59,26 @@ export async function startInDb(
 ): Promise<LiveMatchRow> {
 	// No lock needed: offers appear only at the end of a step write or a season start.
 	await assertNoPendingOffers(db, gameId);
+	// Before the world input: a session committed in between fails the start, never the reverse.
+	const { humanSessions } = await loadStartGuard(db, gameId);
 	const data = await loadStartInput(db, gameId);
 	if (!data) throw new AppError("gameNotFound");
 	const started = startRound({ ...data, seed });
 	if (!started.ok) throw AppError.from(started.error);
-	if (!(await insertLiveRow(db, started.row))) {
-		throw new AppError("matchInProgress");
-	}
+	await db.transaction(async (tx) => {
+		await lockGamePosition(tx, gameId, {
+			seasonNo: data.seasonNo,
+			round: data.step,
+		});
+		const now = await loadStartGuard(tx, gameId);
+		// Before the insert, which would wait for the live row of a running finish (its lock order is
+		// live -> game, here game -> live: a deadlock).
+		if (now.live) throw new AppError("matchInProgress");
+		if (now.humanSessions !== humanSessions) throw new AppError("roundMoved");
+		if (!(await insertLiveRow(tx, started.row))) {
+			throw new AppError("matchInProgress");
+		}
+	});
 	return started.row;
 }
 
@@ -127,8 +144,8 @@ async function writeSeasonEndMessage(
  * exit and settle reach it holding the live row, playStage holds nothing, so every path takes the
  * locks in one order (live -> game). With the lock held, `offersPending` while the human's offers
  * of a window wait for his decision (checked before this write's own window can add offers). Then the step (writeRoundFinish keeps its own position guard
- * as a second line), the training focus of its league steps, the coach points, the winter
- * coach window when the write leaves its position, and with the move to
+ * as a second line), the training focus of its league steps, the coach points, the paid training of
+ * the AI coaches, the winter coach window when the write leaves its position, and with the move to
  * CALENDAR.SEASON_END_POSITION the development of the world.
  */
 async function writeStep(
@@ -143,6 +160,7 @@ async function writeStep(
 	await writeRoundFinish(tx, gameId, finish);
 	await stampTrainingSteps(tx, gameId, finish.from, finish.next);
 	await applyCoachPoints(tx, gameId, finish);
+	await runAiTraining(tx, gameId, finish);
 	// The winter coach window: the write whose range contains the last league step before it.
 	const coachWindow = isWinterWindowWrite(finish.from.round, finish.next.round)
 		? await runCoachWindow(tx, gameId, finish.from.seasonNo, "winter", {

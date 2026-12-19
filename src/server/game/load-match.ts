@@ -295,7 +295,7 @@ export async function loadStartInput(
  * exists (also under a concurrent start).
  */
 export async function insertLiveRow(
-	db: Db,
+	db: DbOrTx,
 	row: LiveMatchRow,
 ): Promise<boolean> {
 	const values = {

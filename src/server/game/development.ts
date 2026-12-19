@@ -13,7 +13,10 @@ import {
 	type PlayerAttributes,
 	type PlayerAttributeValues,
 } from "~/engine/attributes";
-import { seasonSquadResultsByClub } from "~/engine/coach-points";
+import {
+	type PointsSpend,
+	seasonSquadResultsByClub,
+} from "~/engine/coach-points";
 import { deriveSeed } from "~/engine/live-match";
 import {
 	ageAt,
@@ -152,7 +155,8 @@ export type CoachMatchRow = {
  * by whichever coach, with each coach's own start points), ranked among the clubs of the same
  * league (coachDevelopmentOffsets). `seats` = the employed coaches (loadSeats), which name the
  * clubs and their leagues. Undefined in a career without start points (`seeded` false), as the
- * match effect; a club that plays in none of the season's leagues gets no entry (0).
+ * match effect; a club that plays in none of the season's leagues gets no entry (0). `spends` = the
+ * paid training sessions of the season, taken off the points from their step on.
  */
 export function developmentCoachOffsets(input: {
 	seats: {
@@ -164,6 +168,7 @@ export function developmentCoachOffsets(input: {
 	}[];
 	rows: CoachMatchRow[];
 	startPoints: Map<number, number>;
+	spends?: PointsSpend[];
 }): Map<number, number> | undefined {
 	if (!input.seats[0]?.seeded) return undefined;
 	const leagueSeats = input.seats.flatMap((s) =>
@@ -186,6 +191,7 @@ export function developmentCoachOffsets(input: {
 			rows.map((r) => [r.coachId, input.startPoints.get(r.coachId) ?? 0]),
 		),
 		tiers: new Map(leagueSeats.map((s) => [s.clubId, s.tier])),
+		spends: input.spends,
 	});
 	return coachDevelopmentOffsets(
 		leagueSeats.map((s) => ({
@@ -198,8 +204,8 @@ export function developmentCoachOffsets(input: {
 
 /**
  * Points of every coach of the game at the start of `seasonNo`: greatest(0, seed_points + the
- * match deltas and the board, League Cup and top-scorer bonuses of the earlier seasons), as
- * loadPointSums at that moment.
+ * match deltas and the board, League Cup and top-scorer bonuses of the earlier seasons - the cost of
+ * their paid training sessions), as loadPointSums at that moment.
  */
 export async function loadSeasonStartPoints(
 	db: DbOrTx,
@@ -208,8 +214,8 @@ export async function loadSeasonStartPoints(
 ): Promise<Map<number, number>> {
 	const rows = await db.execute<{ coach_id: number; points: number }>(
 		sql`select h.id as coach_id,
-				greatest(0, h.seed_points + coalesce(m.delta, 0) + coalesce(b.delta, 0))::float8
-					as points
+				greatest(0, h.seed_points + coalesce(m.delta, 0) + coalesce(b.delta, 0)
+					- coalesce(t.cost, 0))::float8 as points
 			from dugout_game_coach h
 			left join (
 				select coach_id, sum(delta) as delta from dugout_game_coach_match
@@ -222,6 +228,11 @@ export async function loadSeasonStartPoints(
 				where game_id = ${gameId} and season_no < ${seasonNo}
 				group by coach_id
 			) b on b.coach_id = h.id
+			left join (
+				select coach_id, sum(cost) as cost from dugout_game_training_session
+				where game_id = ${gameId} and season_no < ${seasonNo}
+				group by coach_id
+			) t on t.coach_id = h.id
 			where h.game_id = ${gameId}`,
 	);
 	return new Map(rows.map((r) => [Number(r.coach_id), Number(r.points)]));
@@ -259,11 +270,78 @@ export async function loadSeasonCoachMatches(
 	}));
 }
 
+/** Points paid for training sessions in `seasonNo`, at the positions they were paid at. */
+export async function loadSeasonSpends(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+): Promise<PointsSpend[]> {
+	const rows = await db.execute<{
+		coach_id: number;
+		step: number;
+		cost: number;
+	}>(
+		sql`select coach_id, step, cost from dugout_game_training_session
+			where game_id = ${gameId} and season_no = ${seasonNo}`,
+	);
+	return rows.map((r) => ({
+		coachId: Number(r.coach_id),
+		step: Number(r.step),
+		amount: Number(r.cost),
+	}));
+}
+
 /** Postgres array literal of numbers (ids or values on the 0.1 grid). */
 const pgArray = (xs: number[]) => `{${xs.join(",")}}`;
 
 /** Rows per statement of the update and the history insert. */
 const WRITE_CHUNK = 1000;
+
+/**
+ * Stores the developing attributes of the given players of a game (developedWriteValues: on the
+ * 0.1 grid, all checked before the first update), in chunks. Shared by the season development and
+ * the paid training.
+ */
+export async function writeAttributeValues(
+	tx: DbOrTx,
+	gameId: number,
+	players: { playerId: number; values: PlayerAttributeValues }[],
+): Promise<void> {
+	// Checked as a whole before the first update: Postgres takes NaN in real[], so a bad value
+	// would otherwise be stored without an error.
+	const written = developedWriteValues(players);
+	const t = gamePlayerAttributes;
+	for (let i = 0; i < written.length; i += WRITE_CHUNK) {
+		const chunk = written.slice(i, i + WRITE_CHUNK);
+		const sets = sql.join(
+			DEVELOPING_ATTRIBUTES.map(
+				(id) => sql`${sql.identifier(t[id].name)} = v.${sql.identifier(id)}`,
+			),
+			sql`, `,
+		);
+		const arrays = sql.join(
+			[
+				sql`${pgArray(chunk.map((d) => d.playerId))}::int[]`,
+				...DEVELOPING_ATTRIBUTES.map(
+					(id) => sql`${pgArray(chunk.map((d) => d.values[id]))}::real[]`,
+				),
+			],
+			sql`, `,
+		);
+		const names = sql.join(
+			[
+				sql`player_id`,
+				...DEVELOPING_ATTRIBUTES.map((id) => sql.identifier(id)),
+			],
+			sql`, `,
+		);
+		await tx.execute(
+			sql`update dugout_game_player_attributes a set ${sets}
+				from unnest(${arrays}) as v(${names})
+				where a.game_id = ${gameId} and a.player_id = v.player_id`,
+		);
+	}
+}
 
 /**
  * Develops every player of the game at the end of `seasonNo` and records it; returns the number of
@@ -320,56 +398,28 @@ export async function developWorld(
 			seats: [...seats],
 			rows: await loadSeasonCoachMatches(tx, gameId, seasonNo),
 			startPoints: await loadSeasonStartPoints(tx, gameId, seasonNo),
+			spends: await loadSeasonSpends(tx, gameId, seasonNo),
 		}),
 		humanClubId: human && human.club_id !== null ? Number(human.club_id) : null,
 		humanShares: focusShares(steps),
 	});
 
-	// Checked as a whole before the first update: Postgres takes NaN in real[], so a bad value
-	// would otherwise be stored without an error.
-	const written = developedWriteValues(developed);
-	const t = gamePlayerAttributes;
-	for (let i = 0; i < written.length; i += WRITE_CHUNK) {
-		const chunk = written.slice(i, i + WRITE_CHUNK);
-		const sets = sql.join(
-			DEVELOPING_ATTRIBUTES.map(
-				(id) => sql`${sql.identifier(t[id].name)} = v.${sql.identifier(id)}`,
-			),
-			sql`, `,
-		);
-		const arrays = sql.join(
-			[
-				sql`${pgArray(chunk.map((d) => d.playerId))}::int[]`,
-				...DEVELOPING_ATTRIBUTES.map(
-					(id) => sql`${pgArray(chunk.map((d) => d.values[id]))}::real[]`,
-				),
-			],
-			sql`, `,
-		);
-		const names = sql.join(
-			[
-				sql`player_id`,
-				...DEVELOPING_ATTRIBUTES.map((id) => sql.identifier(id)),
-			],
-			sql`, `,
-		);
-		await tx.execute(
-			sql`update dugout_game_player_attributes a set ${sets}
-				from unnest(${arrays}) as v(${names})
-				where a.game_id = ${gameId} and a.player_id = v.player_id`,
-		);
-		await tx.insert(gamePlayerDevelopment).values(chunk.map((d) => d.history));
+	await writeAttributeValues(tx, gameId, developed);
+	for (let i = 0; i < developed.length; i += WRITE_CHUNK) {
+		await tx
+			.insert(gamePlayerDevelopment)
+			.values(developed.slice(i, i + WRITE_CHUNK).map((d) => d.history));
 	}
-	return written.length;
+	return developed.length;
 }
 
 /**
- * The developed players as written by developWorld: the developing attributes on the 0.1 grid.
+ * The players as written by writeAttributeValues: the developing attributes on the 0.1 grid.
  * Throws on the first non-finite player id or value, so a regression never reaches the database.
  */
-export function developedWriteValues(
-	developed: DevelopedPlayer[],
-): DevelopedPlayer[] {
+export function developedWriteValues<
+	T extends { playerId: number; values: PlayerAttributeValues },
+>(developed: T[]): T[] {
 	return developed.map((d) => {
 		if (!Number.isFinite(d.playerId)) {
 			throw new Error(`development: non-finite id for player ${d.playerId}`);

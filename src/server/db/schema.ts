@@ -25,7 +25,8 @@ import {
 import type { AttributeId, Position } from "~/engine/attributes";
 import type { GoalId, GoalOutcome } from "~/engine/board-goal";
 import type { LiveChange, LiveSetup } from "~/engine/live-match";
-import type { TrainingFocus } from "~/engine/player-development";
+import type { TrainingGain, TrainingInjury } from "~/engine/paid-training";
+import type { TrainingArea, TrainingFocus } from "~/engine/player-development";
 import type { RedCard } from "~/engine/player-state";
 import type { ClubMove } from "~/engine/season-transition";
 import type { InboxKind, InboxMessageParams } from "~/server/game/inbox-model";
@@ -323,7 +324,9 @@ export const gameCoach = createTable(
 		nationality: text(),
 		birthDate: date("birth_date", { mode: "string" }),
 		formation: text().notNull(),
-		// Coach points: always seed_points + the sum of the seat's game_coach_match deltas.
+		// Coach points: always seed_points + the sum of the coach's game_coach_match deltas + his
+		// season bonuses (game_coach_season) - the cost of his training sessions
+		// (game_training_session), never below zero.
 		points: doublePrecision().notNull().default(0),
 		// Start points by the club's position (0 for the human).
 		seedPoints: doublePrecision("seed_points").notNull().default(0),
@@ -388,6 +391,60 @@ export const gameCoachMatch = createTable(
 		),
 		index("game_coach_match_coach_idx").on(t.coachId),
 		index("game_coach_match_fixture_idx").on(t.fixtureId),
+	],
+);
+
+// Ledger of the paid training sessions (src/engine/paid-training.ts): append-only, at most one per
+// coach and league step. Its costs are subtracted in every sum of the coach points; its gains are
+// already in game_player_attributes.
+export const gameTrainingSession = createTable(
+	"game_training_session",
+	{
+		gameId: integer("game_id")
+			.notNull()
+			.references(() => game.id, { onDelete: "cascade" }),
+		seasonNo: integer("season_no").notNull(),
+		// The league step the session was bought for: CALENDAR.upcomingLeagueStep(step).
+		leagueStep: integer("league_step").notNull(),
+		coachId: integer("coach_id")
+			.notNull()
+			.references(() => gameCoach.id, { onDelete: "cascade" }),
+		// The club he trained.
+		clubId: integer("club_id")
+			.notNull()
+			.references(() => club.id),
+		// CALENDAR position of the game when he paid: the points were spent BEFORE its matches.
+		step: integer().notNull(),
+		kind: text().$type<"team" | "individual">().notNull(),
+		area: text().$type<TrainingArea>().notNull(),
+		// Individual session: the trained player.
+		playerId: integer("player_id").references(() => player.id),
+		// Price paid, in coach points.
+		cost: doublePrecision().notNull(),
+		// Improvements: player, attribute and gain in integer tenths.
+		gains: jsonb().$type<TrainingGain[]>().notNull(),
+		// Injuries of the session, in club matches to miss.
+		injuries: jsonb().$type<TrainingInjury[]>().notNull(),
+		createdAt: timestamp("created_at", { withTimezone: true })
+			.notNull()
+			.defaultNow(),
+	},
+	(t) => [
+		primaryKey({
+			columns: [t.gameId, t.seasonNo, t.leagueStep, t.coachId],
+		}),
+		index("game_training_session_coach_idx").on(t.coachId),
+		index("game_training_session_club_idx").on(t.clubId),
+		index("game_training_session_player_idx").on(t.playerId),
+		check(
+			"game_training_session_kind_ck",
+			sql`${t.kind} in ('team', 'individual')`,
+		),
+		check(
+			"game_training_session_player_ck",
+			sql`(${t.kind} = 'individual') = (${t.playerId} is not null)`,
+		),
+		check("game_training_session_cost_ck", sql`${t.cost} > 0`),
 	],
 );
 

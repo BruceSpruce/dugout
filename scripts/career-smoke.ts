@@ -1269,8 +1269,8 @@ async function checkGoals(
 }
 
 /**
- * Every seat's points = seed_points + the ledger + the bonuses (goal, move and League Cup trophy;
- * to a float's rounding), that sum
+ * Every seat's points = seed_points + the ledger + the bonuses (goal, move and League Cup trophy) -
+ * the cost of the paid training sessions (to a float's rounding), that sum
  * not below zero beyond the same rounding, and no stored points below zero.
  */
 async function checkPoints(db: DbOrTx, check: Check, gameId: number) {
@@ -1295,14 +1295,19 @@ async function checkPoints(db: DbOrTx, check: Check, gameId: number) {
 				from dugout_game_coach_season
 				where game_id = ${gameId} group by coach_id
 			) b on b.coach_id = h.id
+			left join (
+				select coach_id, sum(cost) as cost from dugout_game_training_session
+				where game_id = ${gameId} group by coach_id
+			) t on t.coach_id = h.id
 			cross join lateral (
-				select h.seed_points + coalesce(m.delta, 0) + coalesce(b.delta, 0) as raw
+				select h.seed_points + coalesce(m.delta, 0) + coalesce(b.delta, 0)
+					- coalesce(t.cost, 0) as raw
 			) x
 			where h.game_id = ${gameId}`,
 	);
 	check(
 		sums !== undefined && sums.seats > 0 && sums.wrong === 0,
-		`points = seed_points + sum of deltas + bonuses (goal, move, cup, scorer): ${sums?.wrong ?? "?"} wrong of ${sums?.seats ?? 0} seats`,
+		`points = seed_points + sum of deltas + bonuses (goal, move, cup, scorer) - paid training: ${sums?.wrong ?? "?"} wrong of ${sums?.seats ?? 0} seats`,
 	);
 	check(
 		sums?.below === 0,
@@ -1527,11 +1532,18 @@ async function developmentDigest(db: DbOrTx, gameId: number): Promise<string> {
 	return `${r?.n ?? 0} history rows, attributes ${r?.attrs?.slice(0, 8) ?? "-"}, history ${r?.history?.slice(0, 8) ?? "-"}`;
 }
 
-/** Sum of the development deltas (tenths) per player over every season of the game. */
-async function loadDevelopmentDeltas(
+/**
+ * Sum of the changes (tenths) per player over every season of the game: the development deltas and
+ * the gains of the paid training sessions; plus the number of sessions and of their gains.
+ */
+async function loadAttributeDeltas(
 	db: DbOrTx,
 	gameId: number,
-): Promise<Map<number, Record<string, number>>> {
+): Promise<{
+	deltas: Map<number, Record<string, number>>;
+	sessions: number;
+	gains: number;
+}> {
 	const rows = await db.execute<{
 		player_id: number;
 		deltas: Record<string, number>;
@@ -1544,9 +1556,24 @@ async function loadDevelopmentDeltas(
 		if (list) list.push(r.deltas);
 		else byPlayer.set(Number(r.player_id), [r.deltas]);
 	}
-	return new Map(
-		[...byPlayer].map(([playerId, list]) => [playerId, sumTenths(list)]),
-	);
+	const sessions = await db
+		.select({ gains: schema.gameTrainingSession.gains })
+		.from(schema.gameTrainingSession)
+		.where(eq(schema.gameTrainingSession.gameId, gameId));
+	const gains = sessions.flatMap((s) => s.gains);
+	for (const g of gains) {
+		const delta = { [g.attribute]: g.tenths };
+		const list = byPlayer.get(g.playerId);
+		if (list) list.push(delta);
+		else byPlayer.set(g.playerId, [delta]);
+	}
+	return {
+		deltas: new Map(
+			[...byPlayer].map(([playerId, list]) => [playerId, sumTenths(list)]),
+		),
+		sessions: sessions.length,
+		gains: gains.length,
+	};
 }
 
 /**
@@ -4084,14 +4111,14 @@ async function main(): Promise<number> {
 				inc.clubId = outClub;
 			}
 		}
-		const developmentDeltas = await loadDevelopmentDeltas(db, id);
-		const cmp = compareWorldAttributes(stored, recomputed, developmentDeltas);
+		const changes = await loadAttributeDeltas(db, id);
+		const cmp = compareWorldAttributes(stored, recomputed, changes.deltas);
 		check(
 			stored.length === recomputed.length &&
 				cmp.onlyStored === 0 &&
 				cmp.onlyComputed === 0 &&
 				cmp.differing === 0,
-			`stored attributes = recomputed + development deltas (${developmentDeltas.size} players developed): ${stored.length} stored, ${recomputed.length} recomputed, ${cmp.onlyStored} only stored, ${cmp.onlyComputed} only recomputed, ${cmp.differing} differ${cmp.example ? ` (${cmp.example})` : ""}`,
+			`stored attributes = recomputed + development deltas + training gains (${changes.deltas.size} players changed, ${changes.gains} gains in ${changes.sessions} paid sessions): ${stored.length} stored, ${recomputed.length} recomputed, ${cmp.onlyStored} only stored, ${cmp.onlyComputed} only recomputed, ${cmp.differing} differ${cmp.example ? ` (${cmp.example})` : ""}`,
 		);
 		const [states] = await db.execute<{ n: number }>(
 			sql`select count(*)::int as n from dugout_game_player_state where game_id = ${id}`,
@@ -4266,7 +4293,8 @@ async function main(): Promise<number> {
 				sql`select ((select count(*) from dugout_competition_season where game_id = ${id})
 						+ (select count(*) from dugout_fixture where source_key like ${`game:${id}:%`})
 						+ (select count(*) from dugout_game_result where game_id = ${id})
-						+ (select count(*) from dugout_game_player_attributes where game_id = ${id}))::int as n`,
+						+ (select count(*) from dugout_game_player_attributes where game_id = ${id})
+						+ (select count(*) from dugout_game_training_session where game_id = ${id}))::int as n`,
 			);
 			check(
 				left?.n === 0,

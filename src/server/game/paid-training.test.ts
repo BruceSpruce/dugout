@@ -1,0 +1,247 @@
+import { describe, expect, it } from "vitest";
+
+import {
+	ATTRIBUTE_IDS,
+	type PlayerAttributes,
+	type PlayerAttributeValues,
+	type Position,
+} from "~/engine/attributes";
+import { PAID_TRAINING, sessionPrice } from "~/engine/paid-training";
+import { freshState } from "~/engine/player-state";
+import { CALENDAR, WORLD_STEPS } from "~/engine/world-calendar";
+import {
+	aiTrainers,
+	aiTrainingStepOf,
+	sessionView,
+	type TrainingFacts,
+	type TrainingSession,
+	trainableByArea,
+	trainedValues,
+	trainingBlock,
+	trainingStepOf,
+} from "./paid-training";
+
+const LAST_LEAGUE = CALENDAR.positionOfLeagueStep(WORLD_STEPS);
+const at = (round: number) => ({ seasonNo: 1, round });
+
+const squadPlayer = (
+	playerId: number,
+	position: Position,
+	value = 50,
+): PlayerAttributes => ({
+	playerId,
+	name: `P${playerId}`,
+	clubId: 1,
+	position,
+	minutes: 0,
+	attack: value,
+	creativity: value,
+	defense: value,
+	goalkeeping: value,
+	discipline: value,
+	overall: value,
+	heightCm: null,
+	values: Object.fromEntries(
+		[...ATTRIBUTE_IDS, "class"].map((id) => [id, value]),
+	) as PlayerAttributeValues,
+});
+
+describe("trainingStepOf", () => {
+	it("a league position: its own step; a cup position: the league step after it", () => {
+		expect(trainingStepOf(1)).toBe(1);
+		expect(trainingStepOf(2)).toBe(2);
+		expect(CALENDAR.cupRoundOf(3)).toBe(1);
+		expect(trainingStepOf(3)).toBe(3);
+		expect(trainingStepOf(4)).toBe(3);
+	});
+
+	it("open at the last league position, closed in the play-offs and at the season end", () => {
+		expect(trainingStepOf(LAST_LEAGUE)).toBe(WORLD_STEPS);
+		for (let p = LAST_LEAGUE + 1; p <= CALENDAR.SEASON_END_POSITION; p++) {
+			expect(trainingStepOf(p)).toBeNull();
+		}
+	});
+});
+
+describe("aiTrainingStepOf", () => {
+	it("every season position by position: each league step from 2 on exactly once", () => {
+		const steps: number[] = [];
+		for (let p = 1; p < CALENDAR.SEASON_END_POSITION; p++) {
+			const step = aiTrainingStepOf(at(p), at(p + 1));
+			if (step !== null) steps.push(step);
+		}
+		expect(steps).toEqual(
+			Array.from({ length: WORLD_STEPS - 1 }, (_, i) => i + 2),
+		);
+	});
+
+	it("a cup write gives none, a write of two league steps one", () => {
+		expect(aiTrainingStepOf(at(3), at(4))).toBeNull();
+		expect(aiTrainingStepOf(at(1), at(3))).toBe(3);
+	});
+
+	it("none after the last league step and in the play-offs", () => {
+		expect(aiTrainingStepOf(at(LAST_LEAGUE), at(LAST_LEAGUE + 1))).toBeNull();
+		expect(
+			aiTrainingStepOf(at(LAST_LEAGUE + 1), at(LAST_LEAGUE + 2)),
+		).toBeNull();
+	});
+});
+
+describe("aiTrainers", () => {
+	const seats = (n: number, points: number, tier: number | null = 1) =>
+		Array.from({ length: n }, (_, i) => ({
+			coach_id: i + 1,
+			club_id: 1000 + i,
+			points,
+			tier,
+		}));
+	const input = { gameId: 7, seasonNo: 1, leagueStep: 2, humanCoachId: null };
+
+	it("rich coaches train at about aiSessionChance, the same ones for the same key", () => {
+		const all = aiTrainers({ ...input, seats: seats(4000, 5000) });
+		expect(all.length / 4000).toBeCloseTo(PAID_TRAINING.aiSessionChance, 1);
+		expect(all.length).toBeGreaterThan(0);
+		expect(aiTrainers({ ...input, seats: seats(4000, 5000) })).toEqual(all);
+		const next = { ...input, leagueStep: 3, seats: seats(4000, 5000) };
+		expect(aiTrainers(next)).not.toEqual(all);
+		const first = all[0];
+		expect(first?.clubId).toBe(999 + (first?.coachId ?? 0));
+	});
+
+	it("skips the human, clubs outside the leagues and coaches without a surplus", () => {
+		const [first] = aiTrainers({ ...input, seats: seats(4000, 5000) });
+		if (!first) throw new Error("nobody trains");
+		const without = aiTrainers({
+			...input,
+			humanCoachId: first.coachId,
+			seats: seats(4000, 5000),
+		});
+		expect(without.some((t) => t.coachId === first.coachId)).toBe(false);
+		expect(aiTrainers({ ...input, seats: seats(500, 5000, null) })).toEqual([]);
+		expect(
+			aiTrainers({ ...input, seats: seats(4000, sessionPrice(1)) }),
+		).toEqual([]);
+	});
+
+	it("pool coaches train too", () => {
+		expect(
+			aiTrainers({ ...input, seats: seats(500, 5, 5) }).length,
+		).toBeGreaterThan(0);
+	});
+});
+
+describe("trainingBlock", () => {
+	const open: TrainingFacts = {
+		offersPending: false,
+		live: false,
+		tier: 4,
+		seasonNo: 2,
+		round: 3,
+		points: sessionPrice(4),
+		last: null,
+	};
+
+	it("open with exactly the price, closed just below it", () => {
+		expect(trainingBlock(open)).toBeNull();
+		expect(trainingBlock({ ...open, points: sessionPrice(4) - 1e-9 })).toBe(
+			"trainingTooExpensive",
+		);
+	});
+
+	it("used: the same season and league step, also from the cup position before it", () => {
+		const last = { seasonNo: 2, leagueStep: 3 };
+		expect(trainingBlock({ ...open, last })).toBe("trainingUsed");
+		expect(trainingBlock({ ...open, round: 4, last })).toBe("trainingUsed");
+		expect(trainingBlock({ ...open, round: 5, last })).toBeNull();
+		expect(trainingBlock({ ...open, seasonNo: 3, last })).toBeNull();
+	});
+
+	it("the other reasons, in order", () => {
+		const closed = { ...open, round: LAST_LEAGUE + 1, points: 0 };
+		expect(trainingBlock(closed)).toBe("trainingClosed");
+		expect(trainingBlock({ ...closed, tier: null })).toBe("unemployed");
+		expect(trainingBlock({ ...closed, tier: null, live: true })).toBe(
+			"matchInProgress",
+		);
+		expect(trainingBlock({ ...closed, live: true, offersPending: true })).toBe(
+			"offersPending",
+		);
+	});
+});
+
+describe("trainableByArea", () => {
+	it("goalkeepers, outfield players and everyone; injured left out, suspended kept", () => {
+		const squad = [
+			squadPlayer(1, "Goalkeeper"),
+			squadPlayer(2, "Defender"),
+			squadPlayer(3, "Midfielder"),
+			squadPlayer(4, "Attacker"),
+		];
+		const areas = trainableByArea(
+			squad,
+			new Map([
+				[2, { ...freshState(), suspendedFor: 2 }],
+				[3, { ...freshState(), injuredFor: 1 }],
+			]),
+		);
+		expect(areas).toEqual({
+			goalkeeping: [1],
+			physical: [1, 2, 4],
+			attack: [2, 4],
+			creativity: [2, 4],
+			defense: [2, 4],
+		});
+	});
+});
+
+describe("trainedValues", () => {
+	it("adds tenths exactly, only for the players who improved, without changing the input", () => {
+		const squad = [
+			squadPlayer(1, "Defender", 60.7),
+			squadPlayer(2, "Defender"),
+		];
+		const out = trainedValues(squad, [
+			{ gains: [{ playerId: 1, attribute: "tackling", tenths: 12 }] },
+			{ gains: [] },
+		]);
+		expect(out).toHaveLength(1);
+		expect(out[0]?.playerId).toBe(1);
+		expect(out[0]?.values.tackling).toBe(61.9);
+		expect(out[0]?.values.pace).toBe(60.7);
+		expect(squad[0]?.values.tackling).toBe(60.7);
+	});
+});
+
+describe("sessionView", () => {
+	const session: TrainingSession = {
+		seasonNo: 1,
+		leagueStep: 3,
+		coachId: 5,
+		clubId: 1,
+		step: 3,
+		kind: "team",
+		area: "physical",
+		playerId: null,
+		cost: 0.25,
+		gains: [{ playerId: 1, attribute: "pace", tenths: 12 }],
+		injuries: [{ playerId: 2, matches: 4 }],
+	};
+
+	it("names the players, gains in attribute points", () => {
+		const view = sessionView(session, new Map([[1, "Adam"]]));
+		expect(view.player).toBeNull();
+		expect(view.gains).toEqual([
+			{ playerId: 1, name: "Adam", attribute: "pace", gain: 1.2 },
+		]);
+		expect(view.injuries).toEqual([{ playerId: 2, name: "#2", matches: 4 }]);
+	});
+
+	it("an individual session carries its player", () => {
+		const view = sessionView(
+			{ ...session, kind: "individual", playerId: 1, gains: [], injuries: [] },
+			new Map([[1, "Adam"]]),
+		);
+		expect(view.player).toEqual({ playerId: 1, name: "Adam" });
+	});
+});

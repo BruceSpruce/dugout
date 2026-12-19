@@ -52,6 +52,11 @@ export const APP_ERROR_CODES = [
 	"unavailableSuspension",
 	// training
 	"badTrainingFocus",
+	// paid training
+	"badTraining",
+	"trainingClosed",
+	"trainingUsed",
+	"trainingTooExpensive",
 	// start swaps
 	"startSwapInvalid",
 	// coach offers

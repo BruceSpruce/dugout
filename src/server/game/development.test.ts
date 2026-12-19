@@ -308,6 +308,31 @@ describe("developmentCoachOffsets", () => {
 		expect(offsets?.get(103)).toBeLessThan(0);
 	});
 
+	it("a spend counts from its step on: the coach who paid was expected to do worse", () => {
+		// Two identical draws; coach 1 paid before step 2, so the rest of his expected result there
+		// is a larger squad part and his season result drops below the others'.
+		const input = {
+			seats: [seat(1, 10), seat(2, 10), seat(3, 10)],
+			rows: [row(1, 1, 0.5, 0.5), row(1, 2, 0.5, 0.5)].map((r) => ({
+				...r,
+				step: 2,
+			})),
+			startPoints: new Map([
+				[1, 20],
+				[2, 20],
+			]),
+		};
+		expect(developmentCoachOffsets(input)?.get(101)).toBeCloseTo(0, 12);
+		const paid = (step: number) =>
+			developmentCoachOffsets({
+				...input,
+				spends: [{ coachId: 1, step, amount: 10 }],
+			});
+		expect(paid(2)?.get(101)).toBeCloseTo(-1, 12);
+		expect(paid(2)?.get(102)).toBeCloseTo(1, 12);
+		expect(paid(3)?.get(101)).toBeCloseTo(0, 12);
+	});
+
 	it("a career without start points: no map", () => {
 		expect(
 			developmentCoachOffsets({

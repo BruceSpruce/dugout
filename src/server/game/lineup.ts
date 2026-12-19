@@ -20,6 +20,7 @@ import {
 import { CALENDAR, roundAtStep } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { AppError, type AppErrorData, appError } from "~/server/app-error";
+import type { DbOrTx } from "~/server/db/types";
 import { loadCareer, loadTotalRounds } from "./load-career";
 import { loadGameSquads } from "./player-attributes";
 import { coachEffectOf } from "./ranking";
@@ -237,10 +238,15 @@ export function validateAvailability(
 	return { ok: true };
 }
 
-/** Stored player state of a game (players without a row are fresh). */
+/**
+ * Stored player state of a game, of every player or of `playerIds` (players without a row are
+ * fresh). By id, not by a subquery on the clubs: in a new game without statistics Postgres joined
+ * it with a nested loop (about 2 s).
+ */
 export async function loadPlayerStates(
-	db: Db,
+	db: DbOrTx,
 	gameId: number,
+	playerIds?: number[],
 ): Promise<Map<number, PlayerState>> {
 	const rows = await db.execute<{
 		player_id: number;
@@ -251,7 +257,11 @@ export async function loadPlayerStates(
 		injured_for: number;
 	}>(
 		sql`select player_id, fitness, form, yellow_count, suspended_for, injured_for
-			from dugout_game_player_state where game_id = ${gameId}`,
+			from dugout_game_player_state where game_id = ${gameId}${
+				playerIds === undefined
+					? sql``
+					: sql` and player_id = any(${`{${playerIds.join(",")}}`}::int[])`
+			}`,
 	);
 	return new Map(
 		rows.map((r) => [

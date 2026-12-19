@@ -176,9 +176,24 @@ export function runSession(
 }
 
 /**
- * Decision of an AI coach for one session key: null unless he keeps the reserve after paying
- * (`points - price >= aiReserveStakes x B x w`), the chance roll passes (the first draw, taken
- * only when the reserve is kept) and somebody can be trained. Then team (random area except
+ * Whether an AI coach wants a session: he keeps the reserve after paying (`points - price >=
+ * aiReserveStakes x B x w`) and the chance roll passes (one draw, taken only when the reserve is
+ * kept). The part of aiChoice that needs no squad: a caller can drop the other coaches before
+ * loading squads, then call aiChoice with a new rng of the same seed.
+ */
+export function aiWantsSession(
+	input: { points: number; tier: number },
+	rng: Rng,
+): boolean {
+	const reserve =
+		PAID_TRAINING.aiReserveStakes * COACH_POINTS.base * matchWeight(input.tier);
+	if (input.points - sessionPrice(input.tier) < reserve) return false;
+	return rng() < PAID_TRAINING.aiSessionChance;
+}
+
+/**
+ * Decision of an AI coach for one session key: null unless he wants a session (aiWantsSession, the
+ * first draw) and somebody can be trained. Then team (random area except
  * goalkeeping) or individual (random available player of the best eleven by overall, the area of
  * his position) with equal chance.
  */
@@ -191,10 +206,7 @@ export function aiChoice(
 	},
 	rng: Rng,
 ): TrainingChoice | null {
-	const reserve =
-		PAID_TRAINING.aiReserveStakes * COACH_POINTS.base * matchWeight(input.tier);
-	if (input.points - sessionPrice(input.tier) < reserve) return null;
-	if (!(rng() < PAID_TRAINING.aiSessionChance)) return null;
+	if (!aiWantsSession(input, rng)) return null;
 	const kindRoll = rng();
 	const pickRoll = rng();
 	if (kindRoll < 0.5) {

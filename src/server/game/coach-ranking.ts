@@ -204,7 +204,8 @@ export async function previewCoachPoints(
 
 /**
  * The ranking of a game in one query: every seat with its club, tier in the current season, points,
- * points of that season (the ledger and the season's bonuses) and last match (from the ledger).
+ * points of that season (the ledger and the season's bonuses minus its paid training sessions) and
+ * last match (from the ledger).
  * Null when the game has no seats (no such game).
  */
 export async function loadRanking(
@@ -218,7 +219,8 @@ export async function loadRanking(
 			select h.id as coach_id, h.name, h.is_human, h.nationality, h.birth_date::text as birth_date,
 				h.club_id, c.name as club_name, c.code,
 				c.logo_url, h.points, h.rank, h.prev_rank, w.tier,
-				coalesce(s.season_points, 0) + coalesce(b.delta, 0) as season_points,
+				coalesce(s.season_points, 0) + coalesce(b.delta, 0) - coalesce(t.cost, 0)
+					as season_points,
 				l.delta as last_delta, l.expected as last_expected, g.season_no
 			from g
 			join dugout_game_coach h on h.game_id = g.id
@@ -244,6 +246,12 @@ export async function loadRanking(
 				join dugout_game_coach_season b on b.game_id = g.id and b.season_no = g.season_no
 				group by b.coach_id
 			) b on b.coach_id = h.id
+			left join (
+				select t.coach_id, sum(t.cost) as cost
+				from g
+				join dugout_game_training_session t on t.game_id = g.id and t.season_no = g.season_no
+				group by t.coach_id
+			) t on t.coach_id = h.id
 			-- One index probe per seat: the cost stays flat as the ledger grows with the seasons.
 			left join lateral (
 				select delta, expected
@@ -261,8 +269,9 @@ export async function loadRanking(
 
 /**
  * Points by coach id from the tables: seed_points + the ledger's sum + the bonuses of every season
- * (goal, move, League Cup trophy and top scorers), never below zero (the bonuses are cut to that,
- * a sum in another order may miss it by a float's rounding).
+ * (goal, move, League Cup trophy and top scorers) - the cost of his paid training sessions, never
+ * below zero (the bonuses are cut to that and a session needs its price, a sum in another order may
+ * miss it by a float's rounding).
  */
 async function loadPointSums(
 	tx: DbOrTx,
@@ -270,7 +279,8 @@ async function loadPointSums(
 ): Promise<Map<number, number>> {
 	const sums = await tx.execute<{ coach_id: number; points: number }>(
 		sql`select h.id as coach_id,
-				greatest(0, h.seed_points + coalesce(m.delta, 0) + coalesce(b.delta, 0)) as points
+				greatest(0, h.seed_points + coalesce(m.delta, 0) + coalesce(b.delta, 0)
+					- coalesce(t.cost, 0)) as points
 			from dugout_game_coach h
 			left join (
 				select coach_id, sum(delta) as delta from dugout_game_coach_match
@@ -283,6 +293,11 @@ async function loadPointSums(
 				where game_id = ${gameId}
 				group by coach_id
 			) b on b.coach_id = h.id
+			left join (
+				select coach_id, sum(cost) as cost from dugout_game_training_session
+				where game_id = ${gameId}
+				group by coach_id
+			) t on t.coach_id = h.id
 			where h.game_id = ${gameId}`,
 	);
 	return new Map(sums.map((s) => [s.coach_id, Number(s.points)]));
@@ -369,8 +384,8 @@ export async function applyCoachPoints(
  * points and is ranked after the employed ones of equal points): prev_rank = rank, points =
  * loadPointSums (summed from the tables, not incremented: a repeated write cannot count anything
  * twice), the new rank (rankCoaches with the tier of the current club's league in `seasonNo`) and
- * best_rank. Used by the step write and the coach windows; a window passes `keepPrevRank`, so the
- * rank change shown is the one since before the step write (a new coach's prev_rank = his rank).
+ * best_rank. Used by the step write, the coach windows and the paid training; the last two pass
+ * `keepPrevRank`, so the rank change shown is the one since before the step write (a new coach's prev_rank = his rank).
  */
 export async function rerankCoaches(
 	tx: DbOrTx,
