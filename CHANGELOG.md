@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-19
+
 ### Added
 
 - Coach market for your coach: up to 3 job offers in a coach window from clubs with a vacancy (accept one or decline them all; play waits for the decision), sacking by the same criteria as AI coaches, and unemployment until the next window with "Next round" and "Skip to the window", then 1-3 offers fitting your ranking (#67).
@@ -79,6 +81,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A penalty shootout without takers no longer throws an error (#19).
 - Player development: the coach offset is ranked within the league (#24).
 
-[Unreleased]: https://github.com/BruceSpruce/dugout/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/BruceSpruce/dugout/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/BruceSpruce/dugout/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/BruceSpruce/dugout/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/BruceSpruce/dugout/releases/tag/v0.1.0

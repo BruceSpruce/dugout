@@ -10,8 +10,10 @@ The game is available in English and Polish, in a light or dark theme (switches 
 
 |                                                                                                          |                                                                                                              |
 | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| ![Round screen: board objective, next match and the League One table](docs/screenshots/round.png)        | ![Squad screen: training focus, formation and the lineup on the pitch](docs/screenshots/squad.png)           |
-| Round: board objective, next match, tables of every league                                               | Squad: training focus, formation, style and lineup                                                           |
+| ![Round screen: board objective, next match and the League Two table](docs/screenshots/round.png)        | ![Squad screen: training focus and a paid team session with its result](docs/screenshots/squad.png)          |
+| Round: board objective, next match, tables of every league                                               | Squad: training focus, paid training, formation and lineup                                                   |
+| ![Job offer for a coach without a club](docs/screenshots/offers.png)                                     | ![League Cup screen: your matches and every round](docs/screenshots/cup.png)                                 |
+| Job offers after a coach window                                                                          | League Cup: your matches and all rounds                                                                      |
 | ![Manager ranking across all leagues, with the player's coach highlighted](docs/screenshots/ranking.png) | ![Coach dashboard: ranking points, best place, coach effect and board objective](docs/screenshots/coach.png) |
 | Manager ranking of all four leagues and the pool                                                         | Coach dashboard: points, ranking, objective and records                                                      |
 | ![Player dashboard: age, position, overall, fitness, form and attributes](docs/screenshots/player.png)   | ![Club dashboard: coach, strength, table position and results and fixtures](docs/screenshots/club.png)       |
@@ -31,7 +33,7 @@ The game is available in English and Polish, in a light or dark theme (switches 
 - Coach market: in a summer and a winter window coaches of tiers 1-4 are sacked and hired, you included. You can get up to 3 job offers from clubs with a vacancy; play waits until you accept one or decline them all. If you are sacked, the world plays on while you are unemployed (next round, or skip to the window) and the next window brings 1-3 offers that fit your ranking.
 - Inbox with messages about cup draws, coach windows, the season end and other events.
 - Player development once per season (age, ratings, the club coach) and a training focus you choose.
-- Paid training: spend coach points on a team session of an area or on one player, at most once per league matchday, and see at once who improved and who got injured; AI coaches pay the same prices.
+- Paid training: spend coach points on a team session of an area (a small chance for every player, with an injury risk) or on one player (a bigger chance, no injury), at most once per league matchday, and see the result at once. The points you pay lower your ranking; AI coaches pay the same prices.
 - Season summary and history of all seasons.
 
 ### Matches
@@ -43,7 +45,7 @@ The game is available in English and Polish, in a light or dark theme (switches 
 ### Tables and dashboards
 
 - League tables with form, home/away, over/under, half-time/full-time, scorers and average ratings; click a column to sort, long lists are paged to fit the screen.
-- Club name pronunciation: 🔈 buttons next to the club names (English and, where the system has a voice, the club's own language, e.g. ES for Spanish); the Welsh clubs' Welsh names are bundled recordings (CY) that work without a system voice; hide the buttons with "Name pronunciation" above the table.
+- Club name pronunciation: 🔈 buttons next to the club names (English and, where the system has a voice, the club's own language, e.g. ES for Spanish); the Welsh clubs' Welsh names are bundled recordings (CY) that work without a system voice; hide the buttons with the small speaker icon above the table.
 - Dashboards for every coach, club and player.
 
 ### Data
@@ -79,8 +81,10 @@ If you already have a database, back it up (`pg_dump`) before `db:migrate`.
 git pull
 npm install
 npm run db:migrate
-npm run open:load                 # idempotent; refreshes club data (e.g. Welsh clubs, 0.2.0)
+npm run open:load                 # idempotent; refreshes club data (needed when coming from 0.1.0)
 ```
+
+From 0.2.0 to 0.3.0: careers keep working; `db:migrate` adds two tables (job offers and paid training).
 
 From 0.1.0 to 0.2.0: careers saved with 0.1.0 beyond matchday 2 are not compatible (the season now has League Cup rounds); start a new career. See the [CHANGELOG](CHANGELOG.md).
 

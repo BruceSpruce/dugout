@@ -14,10 +14,12 @@ The world around your coach stops standing still: cups between league matchdays,
 - Inbox, dark theme, match sounds, club name pronunciation.
 - Lineup and substitution hints, compact round and match screens, sortable and paged tables.
 
-### Done since v0.2.0
+### Done (v0.3.0)
 
 - **Coach market for you**: job offers, getting sacked, waiting for offers while unemployed ([#67](https://github.com/BruceSpruce/dugout/issues/67)).
+- **Paid training**: team and individual sessions paid with coach points, for you and the AI coaches (the training part of [#62](https://github.com/BruceSpruce/dugout/issues/62)).
 - Random coach nationality and age on the new-career form ([#65](https://github.com/BruceSpruce/dugout/issues/65)).
+- Bundled recordings of the Welsh club names ([#71](https://github.com/BruceSpruce/dugout/issues/71)).
 
 ### Next
 
