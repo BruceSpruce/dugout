@@ -882,6 +882,40 @@
 			"goalkeeping": "Bramkarze"
 		}
 	},
+	"paidTraining": {
+		"title": "Płatny trening",
+		"hint": "Płacisz punktami trenera za jeden trening na kolejkę ligową. Efekt jest od razu.",
+		"balance": "Twoje punkty:",
+		"price": "Cena treningu:",
+		"kind": {
+			"team": "Zespołowy (cały obszar)",
+			"individual": "Indywidualny (jeden zawodnik)"
+		},
+		"areaLabel": "Obszar",
+		"playerLabel": "Zawodnik",
+		"playerPlaceholder": "Wybierz zawodnika",
+		"playerOption": "{name} ({position}, {overall})",
+		"noPlayers": "W tym obszarze nikt nie może trenować.",
+		"trained": "{n, plural, one {Trenuje # zawodnik.} few {Trenuje # zawodników.} many {Trenuje # zawodników.} other {Trenuje # zawodnika.}}",
+		"chance": {
+			"team": "Każdy trenowany zawodnik ma {chance} szans na {gain} punktu w jednym atrybucie tego obszaru.",
+			"individual": "Zawodnik ma {chance} szans na {gain} punktu w jednym atrybucie tego obszaru."
+		},
+		"ranking": "Zapłacone punkty obniżają Twój ranking i wpływ trenera na drużynę.",
+		"injuryWarning": "Trening zespołowy może kogoś kontuzjować. Kontuzjowanego zawodnika z wyjściowego składu trzeba zastąpić przed następnym meczem.",
+		"pay": "Zapłać {price} pkt i trenuj",
+		"paying": "Trenujemy…",
+		"moved": "Kolejka się zmieniła albo trening już kupiono. Ekran odświeżono: sprawdź i spróbuj ponownie.",
+		"result": {
+			"current": "Trening w tej kolejce",
+			"previous": "Poprzedni trening (wcześniejsza kolejka)",
+			"team": "Zespołowy, {area} · {cost} pkt",
+			"individual": "Indywidualny, {area}, {player} · {cost} pkt",
+			"noGains": "Nikt się nie poprawił.",
+			"gain": "{name}: {attribute} +{gain}",
+			"injury": "{name}: kontuzja, pauza {n, plural, one {# mecz} few {# mecze} many {# meczów} other {# meczu}}"
+		}
+	},
 	"development": {
 		"title": "Rozwój kadry, sezon {season}",
 		"name": "Piłkarz",

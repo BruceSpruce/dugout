@@ -882,6 +882,40 @@
 			"goalkeeping": "Goalkeeping"
 		}
 	},
+	"paidTraining": {
+		"title": "Paid training",
+		"hint": "Pay coach points for one session per league round. The result applies at once.",
+		"balance": "Your points:",
+		"price": "Session price:",
+		"kind": {
+			"team": "Team (whole area)",
+			"individual": "Individual (one player)"
+		},
+		"areaLabel": "Area",
+		"playerLabel": "Player",
+		"playerPlaceholder": "Choose a player",
+		"playerOption": "{name} ({position}, {overall})",
+		"noPlayers": "Nobody can be trained in this area.",
+		"trained": "{n, plural, one {# player trains.} other {# players train.}}",
+		"chance": {
+			"team": "Each trained player has a {chance} chance to gain {gain} in one attribute of the area.",
+			"individual": "The player has a {chance} chance to gain {gain} in one attribute of the area."
+		},
+		"ranking": "Points you pay lower your ranking and your coach effect on the team.",
+		"injuryWarning": "A team session can injure players. An injured starter must be replaced in the lineup before the next match.",
+		"pay": "Pay {price} pts and train",
+		"paying": "Training…",
+		"moved": "The round changed or the session was already bought. The screen has been refreshed: check and try again.",
+		"result": {
+			"current": "Session of this round",
+			"previous": "Previous session (earlier round)",
+			"team": "Team, {area} · {cost} pts",
+			"individual": "Individual, {area}, {player} · {cost} pts",
+			"noGains": "Nobody improved.",
+			"gain": "{name}: {attribute} +{gain}",
+			"injury": "{name}: injured, out for {n, plural, one {# match} other {# matches}}"
+		}
+	},
 	"development": {
 		"title": "Squad development, season {season}",
 		"name": "Player",

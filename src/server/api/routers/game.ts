@@ -6,6 +6,8 @@ import {
 	type AttributeId,
 	type PlayerAttributeValues,
 } from "~/engine/attributes";
+import { TRAINING_AREAS } from "~/engine/paid-training";
+import type { TrainingArea } from "~/engine/player-development";
 import { bestElevenFor, teamRatings } from "~/engine/tactics";
 import { isKnownNationality } from "~/i18n/nationality";
 import type { Db } from "~/import/api-football/load";
@@ -76,6 +78,7 @@ import {
 	loadPlayoffFinals,
 	loadSeasonOutcome,
 } from "~/server/game/load-transition";
+import { loadTrainingView, payTrainingInTx } from "~/server/game/paid-training";
 import { loadPlayerDashboard } from "~/server/game/player-dashboard";
 import { filterRankingByTier, rankingSummary } from "~/server/game/ranking";
 import { buildRoundScreen } from "~/server/game/round-screen";
@@ -113,6 +116,9 @@ const gameId = id;
 const formationInput = z.enum(FORMATION_IDS);
 const styleInput = z.enum(STYLE_IDS);
 const bench = z.array(id).max(9);
+const trainingArea = z.enum(
+	TRAINING_AREAS as [TrainingArea, ...TrainingArea[]],
+);
 
 const MAX_COACH_NAME = 30;
 
@@ -843,5 +849,59 @@ export const gameRouter = createTRPCRouter({
 				throw gameNotFound();
 			}
 			return { ok: true as const, focus: input.focus };
+		}),
+
+	/**
+	 * The paid training panel: balance, price, why a session is not possible now (`unavailable`, an
+	 * error code), the trainable players per area and the latest session. NOT_FOUND `gameNotFound`.
+	 */
+	paidTraining: publicProcedure
+		.input(z.object({ gameId }))
+		.query(async ({ ctx, input }) => {
+			const view = await loadTrainingView(ctx.db, input.gameId);
+			if (!view) throw gameNotFound();
+			return view;
+		}),
+
+	/**
+	 * Buys a paid session at the position the screen saw (`seasonNo`, `round`) in one transaction and
+	 * returns it with names. BAD_REQUEST `roundMoved`, `offersPending`, `matchInProgress`,
+	 * `unemployed`, `trainingClosed`, `trainingUsed`, `trainingTooExpensive`, `badTraining`;
+	 * NOT_FOUND `gameNotFound`.
+	 */
+	payTraining: publicProcedure
+		.input(
+			z.object({
+				gameId,
+				seasonNo: id,
+				round: id,
+				choice: z.discriminatedUnion("kind", [
+					z.object({ kind: z.literal("team"), area: trainingArea }),
+					z.object({
+						kind: z.literal("individual"),
+						area: trainingArea,
+						playerId: id,
+					}),
+				]),
+			}),
+		)
+		.mutation(async ({ ctx, input }) => {
+			try {
+				return await ctx.db.transaction((tx) =>
+					payTrainingInTx(
+						tx,
+						input.gameId,
+						{ seasonNo: input.seasonNo, round: input.round },
+						input.choice,
+					),
+				);
+			} catch (e) {
+				if (e instanceof AppError) {
+					throw e.code === "gameNotFound"
+						? gameNotFound()
+						: appTRPCError("BAD_REQUEST", e.toData());
+				}
+				throw e;
+			}
 		}),
 });

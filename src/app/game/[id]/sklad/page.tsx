@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { api } from "~/trpc/server";
 import { LineupEditor } from "./_components/lineup-editor";
+import { PaidTraining } from "./_components/paid-training";
 import { TrainingFocusPicker } from "./_components/training-focus";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +36,7 @@ export default async function LineupPage({
 	}
 
 	const training = await api.game.training({ gameId });
+	const paid = await api.game.paidTraining({ gameId });
 	const t = await getTranslations("lineup");
 	const tc = await getTranslations("common");
 
@@ -45,6 +47,7 @@ export default async function LineupPage({
 				<h1 className="mt-2 text-3xl font-extrabold">{t("title")}</h1>
 			</div>
 			<TrainingFocusPicker gameId={gameId} initial={training.focus} />
+			<PaidTraining gameId={gameId} view={paid} />
 			<LineupEditor
 				coachEffect={data.coachEffect}
 				gameId={gameId}
