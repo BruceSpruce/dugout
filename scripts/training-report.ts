@@ -85,11 +85,13 @@ function runParallel(
 		const results: TrainingRun[] = [];
 		let next = 0;
 		let done = 0;
-		let failed = false;
+		let settled = false;
 		const children: ChildProcess[] = [];
+		/** Workers without a task left, ended by this process. */
+		const dismissed = new Set<ChildProcess>();
 		const finish = (error?: Error) => {
-			if (failed) return;
-			failed = error !== undefined;
+			if (settled) return;
+			settled = true;
 			for (const c of children) c.kill();
 			if (error) reject(error);
 			else resolve(results);
@@ -98,6 +100,7 @@ function runParallel(
 			const id = next++;
 			const task = tasks[id];
 			if (!task) {
+				dismissed.add(child);
 				child.kill();
 				return;
 			}
@@ -122,8 +125,10 @@ function runParallel(
 				}
 			});
 			child.on("exit", (code, signal) => {
-				if (!failed && done < tasks.length && signal === null && code !== 0) {
-					finish(new Error(`worker exited with code ${code}`));
+				// Also a worker killed from outside (out of memory): its task would never come back and
+				// the process would end with exit code 0 and no report.
+				if (!dismissed.has(child)) {
+					finish(new Error(`worker exited with ${signal ?? `code ${code}`}`));
 				}
 			});
 			child.send({ type: "input", input } satisfies ToWorker);
@@ -144,7 +149,7 @@ async function main(): Promise<number> {
 	const workers = Number(
 		arg(
 			"workers",
-			String(Math.min(10, Math.floor(availableParallelism() / 2))),
+			String(Math.max(1, Math.min(10, Math.floor(availableParallelism() / 2)))),
 		),
 	);
 	if (source !== undefined && !isSquadSource(source)) {
