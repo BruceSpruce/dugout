@@ -4504,7 +4504,10 @@ async function main(): Promise<number> {
 				market.sackedAt === null ? "trainingClosed" : "unemployed",
 			);
 		}
-		if (training.reachedLimit) mustRefuse.push("trainingLimit");
+		// An employed human who played the whole of season 1 must have hit the season limit.
+		if (training.reachedLimit || (seasonPlayed && !sackHuman)) {
+			mustRefuse.push("trainingLimit");
+		}
 		if (pendingProbed) mustRefuse.push("offersPending");
 		await checkTraining(db, check, id, training, seasonPlayed, mustRefuse);
 		// Every delta = B x tier weight (x the play-off factor) x (score - expected), times the
