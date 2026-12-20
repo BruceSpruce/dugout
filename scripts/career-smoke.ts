@@ -58,6 +58,7 @@ import {
 import { EXTRA_TIME_END, kickoffRatings } from "../src/engine/live-match";
 import { outcomeProbabilities } from "../src/engine/match";
 import {
+	PAID_TRAINING,
 	sessionPrice,
 	TRAINING_AREAS,
 	type TrainingChoice,
@@ -2089,6 +2090,10 @@ async function checkRepeatedSeasonEnd(
 type TrainingLog = {
 	/** Sessions bought. */
 	sessions: number;
+	/** Sessions bought per season (the smoke's own count, to expect trainingLimit). */
+	perSeason: Map<number, number>;
+	/** The human bought the season's last allowed session and tried again right after it. */
+	reachedLimit: boolean;
 	/** Season and league step of the last one. */
 	last: string | null;
 	/** Refusals by code, all of them expected. */
@@ -2138,7 +2143,7 @@ async function expectRefusal(
 /**
  * The human's paid training before the matches of position `at`: what must happen is worked out
  * here from his club, the calendar, his last session and his points (unemployed, trainingClosed,
- * trainingUsed, trainingTooExpensive, else a sale), then tried. A sale takes the price off his
+ * trainingLimit (his own count of the season), trainingUsed, trainingTooExpensive, else a sale), then tried. A sale takes the price off his
  * points, leaves the injured out for at least the matches drawn, and a second one in the same
  * league step gives trainingUsed. Kinds alternate and areas rotate. The first sale is preceded by
  * purchases with a bad player (badTraining) and a moved position (roundMoved).
@@ -2175,6 +2180,11 @@ async function trainHuman(
 		return expectRefusal(db, gameId, log, "trainingClosed", at);
 	}
 	const key = `${at.seasonNo}/${leagueStep}`;
+	if (
+		(log.perSeason.get(at.seasonNo) ?? 0) >= PAID_TRAINING.maxSessionsPerSeason
+	) {
+		return expectRefusal(db, gameId, log, "trainingLimit", at);
+	}
 	if (log.last === key) {
 		return expectRefusal(db, gameId, log, "trainingUsed", at);
 	}
@@ -2235,6 +2245,8 @@ async function trainHuman(
 	}
 	log.sessions++;
 	log.last = key;
+	const bought = (log.perSeason.get(at.seasonNo) ?? 0) + 1;
+	log.perSeason.set(at.seasonNo, bought);
 	const paid = points - (await load()).points;
 	if (Math.abs(paid - price) > 1e-6) {
 		log.wrong.push(`${label}: points fell by ${paid}, price ${price}`);
@@ -2249,11 +2261,18 @@ async function trainHuman(
 			log.wrong.push(`${label}: injury of player ${i.playerId} not stored`);
 		}
 	}
-	await expectRefusal(db, gameId, log, "trainingUsed", at, choice);
+	// The repeat in the same league step: the limit comes before "already trained".
+	if (bought >= PAID_TRAINING.maxSessionsPerSeason) {
+		log.reachedLimit = true;
+		await expectRefusal(db, gameId, log, "trainingLimit", at, choice);
+	} else {
+		await expectRefusal(db, gameId, log, "trainingUsed", at, choice);
+	}
 }
 
 /**
- * The paid training ledger of the whole run: at most one session per coach and league step, every
+ * The paid training ledger of the whole run: at most one session per coach and league step and
+ * PAID_TRAINING.maxSessionsPerSeason per coach and season, every
  * cost = sessionPrice of the league tier of the session's club, the league step = the one its
  * position belongs to, no injury in an individual session; sessions of AI coaches exist, and those
  * of the human are the ones trainHuman bought (`needHuman`: at least one), every attempt ending as
@@ -2293,6 +2312,21 @@ async function checkTraining(
 	const keys = new Set(
 		rows.map((r) => `${r.season_no}/${r.league_step}/${r.coach_id}`),
 	);
+	const perCoachSeason = new Map<string, number>();
+	for (const r of rows) {
+		const k = `${r.season_no}/${r.coach_id}`;
+		perCoachSeason.set(k, (perCoachSeason.get(k) ?? 0) + 1);
+	}
+	const overLimit = [...perCoachSeason.values()].filter(
+		(n) => n > PAID_TRAINING.maxSessionsPerSeason,
+	).length;
+	const mostOf = (human: boolean) =>
+		Math.max(
+			0,
+			...rows
+				.filter((r) => r.is_human === human)
+				.map((r) => perCoachSeason.get(`${r.season_no}/${r.coach_id}`) ?? 0),
+		);
 	const badCost = rows.filter(
 		(r) =>
 			r.tier === null ||
@@ -2307,10 +2341,11 @@ async function checkTraining(
 	check(
 		rows.length > 0 &&
 			keys.size === rows.length &&
+			overLimit === 0 &&
 			badCost === 0 &&
 			badStep === 0 &&
 			badInjury === 0,
-		`paid training ledger: ${rows.length} sessions, ${rows.length - keys.size} beyond one per coach and league step, ${badCost} with a cost other than the price of the club's tier, ${badStep} at a position of another league step, ${badInjury} individual ones with an injury`,
+		`paid training ledger: ${rows.length} sessions, ${rows.length - keys.size} beyond one per coach and league step, ${overLimit} coach seasons over ${PAID_TRAINING.maxSessionsPerSeason} sessions (most in a season: human ${mostOf(true)}, AI ${mostOf(false)}), ${badCost} with a cost other than the price of the club's tier, ${badStep} at a position of another league step, ${badInjury} individual ones with an injury`,
 	);
 	const human = rows.filter((r) => r.is_human);
 	const ai = rows.filter((r) => !r.is_human);
@@ -3830,6 +3865,8 @@ async function main(): Promise<number> {
 		};
 		const training: TrainingLog = {
 			sessions: 0,
+			perSeason: new Map(),
+			reachedLimit: false,
 			last: null,
 			refused: new Map(),
 			wrong: [],
@@ -4467,6 +4504,7 @@ async function main(): Promise<number> {
 				market.sackedAt === null ? "trainingClosed" : "unemployed",
 			);
 		}
+		if (training.reachedLimit) mustRefuse.push("trainingLimit");
 		if (pendingProbed) mustRefuse.push("offersPending");
 		await checkTraining(db, check, id, training, seasonPlayed, mustRefuse);
 		// Every delta = B x tier weight (x the play-off factor) x (score - expected), times the

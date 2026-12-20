@@ -160,6 +160,7 @@ describe("trainingBlock", () => {
 		round: 3,
 		points: sessionPrice(4),
 		last: null,
+		sessionsUsed: 0,
 	};
 
 	it("open with exactly the price, closed just below it", () => {
@@ -175,6 +176,24 @@ describe("trainingBlock", () => {
 		expect(trainingBlock({ ...open, round: 4, last })).toBe("trainingUsed");
 		expect(trainingBlock({ ...open, round: 5, last })).toBeNull();
 		expect(trainingBlock({ ...open, seasonNo: 3, last })).toBeNull();
+	});
+
+	it("limit: 14 sessions of the season may train, the 15th one used up the limit", () => {
+		const max = PAID_TRAINING.maxSessionsPerSeason;
+		expect(trainingBlock({ ...open, sessionsUsed: max - 1 })).toBeNull();
+		expect(trainingBlock({ ...open, sessionsUsed: max })).toBe("trainingLimit");
+		expect(trainingBlock({ ...open, sessionsUsed: max + 1 })).toBe(
+			"trainingLimit",
+		);
+		// A new season starts from none; the limit comes before used and price, after closed.
+		expect(trainingBlock({ ...open, seasonNo: 3, sessionsUsed: 0 })).toBeNull();
+		const last = { seasonNo: 2, leagueStep: 3 };
+		expect(trainingBlock({ ...open, sessionsUsed: max, last, points: 0 })).toBe(
+			"trainingLimit",
+		);
+		expect(
+			trainingBlock({ ...open, sessionsUsed: max, round: LAST_LEAGUE + 1 }),
+		).toBe("trainingClosed");
 	});
 
 	it("the other reasons, in order", () => {

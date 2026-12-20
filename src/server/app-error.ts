@@ -55,6 +55,7 @@ export const APP_ERROR_CODES = [
 	// paid training
 	"badTraining",
 	"trainingClosed",
+	"trainingLimit",
 	"trainingUsed",
 	"trainingTooExpensive",
 	// start swaps

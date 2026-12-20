@@ -154,6 +154,7 @@
 		"badTrainingFocus": "Nieznany nacisk treningu.",
 		"badTraining": "Tego treningu nie da się przeprowadzić: wybierz inny obszar albo zawodnika.",
 		"trainingClosed": "W tym sezonie nie ma już kolejek ligowych: trening będzie dostępny w następnym.",
+		"trainingLimit": "Wykorzystano wszystkie płatne treningi w tym sezonie: kolejne będą w następnym.",
 		"trainingUsed": "Trening w tej kolejce już się odbył: następny po kolejce ligowej.",
 		"trainingTooExpensive": "Masz za mało punktów trenera na ten trening.",
 		"lineupSize": "W składzie musi być dokładnie {n} zawodników.",
@@ -884,9 +885,11 @@
 	},
 	"paidTraining": {
 		"title": "Płatny trening",
-		"hint": "Płacisz punktami trenera za jeden trening na kolejkę ligową. Efekt jest od razu.",
+		"hint": "Płacisz punktami trenera za jeden trening na kolejkę ligową, najwyżej {max} w sezonie. Efekt jest od razu.",
 		"balance": "Twoje punkty:",
 		"price": "Cena treningu:",
+		"sessions": "Treningi do końca sezonu:",
+		"sessionsValue": "{left} z {max}",
 		"kind": {
 			"team": "Zespołowy (cały obszar)",
 			"individual": "Indywidualny (jeden zawodnik)"

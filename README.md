@@ -33,7 +33,7 @@ The game is available in English and Polish, in a light or dark theme (switches 
 - Coach market: in a summer and a winter window coaches of tiers 1-4 are sacked and hired, you included. You can get up to 3 job offers from clubs with a vacancy; play waits until you accept one or decline them all. If you are sacked, the world plays on while you are unemployed (next round, or skip to the window) and the next window brings 1-3 offers that fit your ranking.
 - Inbox with messages about cup draws, coach windows, the season end and other events.
 - Player development once per season (age, ratings, the club coach) and a training focus you choose.
-- Paid training: spend coach points on a team session of an area (a small chance for every player, with an injury risk) or on one player (a bigger chance, no injury), at most once per league matchday, and see the result at once. The points you pay lower your ranking; AI coaches pay the same prices.
+- Paid training: spend coach points on a team session of an area (a small chance for every player, with an injury risk) or on one player (a bigger chance, no injury), at most once per league matchday and 15 times per season, and see the result at once. The points you pay lower your ranking; AI coaches pay the same prices.
 - Season summary and history of all seasons.
 
 ### Matches

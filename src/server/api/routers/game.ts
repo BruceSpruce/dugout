@@ -866,7 +866,7 @@ export const gameRouter = createTRPCRouter({
 	/**
 	 * Buys a paid session at the position the screen saw (`seasonNo`, `round`) in one transaction and
 	 * returns it with names. BAD_REQUEST `roundMoved`, `offersPending`, `matchInProgress`,
-	 * `unemployed`, `trainingClosed`, `trainingUsed`, `trainingTooExpensive`, `badTraining`;
+	 * `unemployed`, `trainingClosed`, `trainingLimit`, `trainingUsed`, `trainingTooExpensive`, `badTraining`;
 	 * NOT_FOUND `gameNotFound`.
 	 */
 	payTraining: publicProcedure

@@ -109,7 +109,9 @@ export function PaidTraining({
 			padding="lg"
 		>
 			<h2 className="text-lg font-bold">{t("title")}</h2>
-			<p className="text-foreground text-sm">{t("hint")}</p>
+			<p className="text-foreground text-sm">
+				{t("hint", { max: view.sessions.max })}
+			</p>
 			<dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
 				<div className="flex gap-1">
 					<dt className="text-muted-foreground">{t("balance")}</dt>
@@ -121,6 +123,15 @@ export function PaidTraining({
 						<dd className="font-semibold">{num(view.price)}</dd>
 					</div>
 				) : null}
+				<div className="flex gap-1">
+					<dt className="text-muted-foreground">{t("sessions")}</dt>
+					<dd className="font-semibold">
+						{t("sessionsValue", {
+							left: view.sessions.left,
+							max: view.sessions.max,
+						})}
+					</dd>
+				</div>
 			</dl>
 
 			<fieldset

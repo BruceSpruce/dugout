@@ -154,6 +154,7 @@
 		"badTrainingFocus": "Unknown training focus.",
 		"badTraining": "This session is not possible: choose another area or player.",
 		"trainingClosed": "There are no league rounds left this season: training opens again in the next one.",
+		"trainingLimit": "You have used all your paid sessions for this season: training opens again in the next one.",
 		"trainingUsed": "You have already trained for this round: the next session is after the league round.",
 		"trainingTooExpensive": "You do not have enough coach points for this session.",
 		"lineupSize": "The lineup must have exactly {n} players.",
@@ -884,9 +885,11 @@
 	},
 	"paidTraining": {
 		"title": "Paid training",
-		"hint": "Pay coach points for one session per league round. The result applies at once.",
+		"hint": "Pay coach points for one session per league round, at most {max} per season. The result applies at once.",
 		"balance": "Your points:",
 		"price": "Session price:",
+		"sessions": "Sessions left this season:",
+		"sessionsValue": "{left} of {max}",
 		"kind": {
 			"team": "Team (whole area)",
 			"individual": "Individual (one player)"

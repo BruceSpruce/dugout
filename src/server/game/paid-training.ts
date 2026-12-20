@@ -1,7 +1,7 @@
 // Paid training sessions (rules in ~/engine/paid-training.ts): a coach pays coach points for a team
-// or an individual session, at most one per league step. Two entry points share one write helper:
-// the human's purchase (payTrainingInTx) and the AI coaches' sessions in the step write
-// (runAiTraining). The ledger is dugout_game_training_session; every sum of the coach points
+// or an individual session, at most one per league step and PAID_TRAINING.maxSessionsPerSeason per
+// season. Two entry points share one write helper: the human's purchase (payTrainingInTx) and the
+// AI coaches' sessions in the step write (runAiTraining). The ledger is dugout_game_training_session; every sum of the coach points
 // subtracts its costs (coach-ranking.ts, development.ts). The keys, the availability, the choice of
 // the AI coaches and the view shapes are pure (tested without a database).
 
@@ -13,9 +13,11 @@ import {
 	aiChoice,
 	aiWantsSession,
 	canAfford,
+	PAID_TRAINING,
 	runSession,
 	STREAM_TRAINING,
 	sessionPrice,
+	sessionsLeft,
 	TRAINING_AREAS,
 	type TrainingChoice,
 	type TrainingGain,
@@ -134,6 +136,8 @@ export type TrainingFacts = {
 	points: number;
 	/** His latest session; null = none yet. */
 	last: { seasonNo: number; leagueStep: number } | null;
+	/** Sessions he bought this season, over all his clubs. */
+	sessionsUsed: number;
 };
 
 /** Why the human cannot buy a session now (the first reason in this order); null = he can. */
@@ -143,6 +147,7 @@ export function trainingBlock(f: TrainingFacts): AppErrorCode | null {
 	if (f.tier === null) return "unemployed";
 	const leagueStep = trainingStepOf(f.round);
 	if (leagueStep === null) return "trainingClosed";
+	if (sessionsLeft(f.sessionsUsed) === 0) return "trainingLimit";
 	if (f.last?.seasonNo === f.seasonNo && f.last.leagueStep === leagueStep) {
 		return "trainingUsed";
 	}
@@ -316,6 +321,16 @@ async function loadHumanTraining(
 		.where(sql`${t.gameId} = ${gameId} and ${t.coachId} = ${h.coach_id}`)
 		.orderBy(sql`${t.seasonNo} desc, ${t.leagueStep} desc`)
 		.limit(1);
+	const [{ used } = { used: 0 }] = await db
+		.select({ used: count() })
+		.from(t)
+		.where(
+			and(
+				eq(t.gameId, gameId),
+				eq(t.coachId, h.coach_id),
+				eq(t.seasonNo, h.season_no),
+			),
+		);
 	return {
 		offersPending: h.offers_pending,
 		live: h.live,
@@ -326,6 +341,7 @@ async function loadHumanTraining(
 		coachId: h.coach_id,
 		clubId: h.club_id,
 		last: last ?? null,
+		sessionsUsed: used,
 	};
 }
 
@@ -513,6 +529,8 @@ export type TrainingView = {
 	balance: number;
 	/** Price of a session in the league of his club; null while he has no club. */
 	price: number | null;
+	/** Sessions he may still buy this season, and the most a season allows. */
+	sessions: { left: number; max: number };
 	/** Why he cannot buy a session now; null = he can. */
 	unavailable: AppErrorCode | null;
 	/** The squad, injured players included (they are in no area); empty without a club. */
@@ -557,6 +575,10 @@ export async function loadTrainingView(
 		round: human.round,
 		balance: human.points,
 		price: human.tier === null ? null : sessionPrice(human.tier),
+		sessions: {
+			left: sessionsLeft(human.sessionsUsed),
+			max: PAID_TRAINING.maxSessionsPerSeason,
+		},
 		unavailable: trainingBlock(human),
 		players: squad.map((p) => ({
 			playerId: p.playerId,

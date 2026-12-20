@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Paid training is limited to 15 sessions per coach and season (#73); the squad screen shows how many are left, and AI coaches obey the limit too. A session now costs three times as much (75 / 22.5 / 7.5 / 0.75 / 0.075 points for tiers 1–5) and gives three times the expected gain: a team session has a 5% chance of +3.6 per player, an individual one 60% of +3.6. Sessions already bought in the running season count towards the 15.
+
 ## [0.3.0] - 2026-12-19
 
 ### Added
