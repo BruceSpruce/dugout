@@ -96,11 +96,17 @@ describe("aiTrainers", () => {
 			points,
 			tier,
 		}));
-	const input = { gameId: 7, seasonNo: 1, leagueStep: 2, humanCoachId: null };
+	const input = {
+		gameId: 7,
+		seasonNo: 1,
+		leagueStep: 2,
+		humanCoachId: null,
+		used: new Map<number, number>(),
+	};
 
 	it("rich coaches train at about aiSessionChance, the same ones for the same key", () => {
 		const all = aiTrainers({ ...input, seats: seats(4000, 5000) });
-		expect(all.length / 4000).toBeCloseTo(PAID_TRAINING.aiSessionChance, 1);
+		expect(all.length / 4000).toBeCloseTo(PAID_TRAINING.aiSessionChance, 2);
 		expect(all.length).toBeGreaterThan(0);
 		expect(aiTrainers({ ...input, seats: seats(4000, 5000) })).toEqual(all);
 		const next = { ...input, leagueStep: 3, seats: seats(4000, 5000) };
@@ -122,6 +128,20 @@ describe("aiTrainers", () => {
 		expect(
 			aiTrainers({ ...input, seats: seats(4000, sessionPrice(1)) }),
 		).toEqual([]);
+	});
+
+	it("a coach at the season limit is skipped, the others stay the same", () => {
+		const all = aiTrainers({ ...input, seats: seats(4000, 5000) });
+		const [first, second] = all;
+		if (!first || !second) throw new Error("fewer than two train");
+		const max = PAID_TRAINING.maxSessionsPerSeason;
+		const used = new Map([
+			[first.coachId, max],
+			[second.coachId, max - 1],
+		]);
+		expect(aiTrainers({ ...input, used, seats: seats(4000, 5000) })).toEqual(
+			all.slice(1),
+		);
 	});
 
 	it("pool coaches train too", () => {

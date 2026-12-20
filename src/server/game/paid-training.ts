@@ -5,7 +5,7 @@
 // subtracts its costs (coach-ranking.ts, development.ts). The keys, the availability, the choice of
 // the AI coaches and the view shapes are pure (tested without a database).
 
-import { inArray, sql } from "drizzle-orm";
+import { and, count, eq, inArray, sql } from "drizzle-orm";
 
 import type { AttributeId, PlayerAttributes } from "~/engine/attributes";
 import { deriveSeed } from "~/engine/live-match";
@@ -81,8 +81,8 @@ export type AiTrainer = { coachId: number; clubId: number; tier: number };
 
 /**
  * The AI coaches who want a session for a league step (aiWantsSession on each coach's own stream).
- * `seats` = the employed coaches (loadSeats); the human and a club outside the season's leagues are
- * skipped.
+ * `seats` = the employed coaches (loadSeats), `used` = the sessions each coach bought this season
+ * (missing = 0); the human and a club outside the season's leagues are skipped.
  */
 export function aiTrainers(input: {
 	gameId: number;
@@ -90,6 +90,7 @@ export function aiTrainers(input: {
 	leagueStep: number;
 	humanCoachId: number | null;
 	seats: Pick<SeatRow, "coach_id" | "club_id" | "points" | "tier">[];
+	used: ReadonlyMap<number, number>;
 }): AiTrainer[] {
 	const { gameId, seasonNo, leagueStep } = input;
 	return input.seats.flatMap((s) => {
@@ -97,7 +98,8 @@ export function aiTrainers(input: {
 		const rng = createRng(
 			sessionSeed(gameId, seasonNo, leagueStep, s.coach_id),
 		);
-		return aiWantsSession({ points: Number(s.points), tier: s.tier }, rng)
+		const used = input.used.get(s.coach_id) ?? 0;
+		return aiWantsSession({ points: Number(s.points), tier: s.tier, used }, rng)
 			? [{ coachId: s.coach_id, clubId: s.club_id, tier: s.tier }]
 			: [];
 	});
@@ -421,6 +423,21 @@ export async function payTrainingInTx(
 	return sessionView(session, new Map(squad.map((p) => [p.playerId, p.name])));
 }
 
+/** Sessions bought in the season per coach, over all his clubs; a coach without one is missing. */
+async function loadSessionsUsed(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+): Promise<Map<number, number>> {
+	const t = gameTrainingSession;
+	const rows = await db
+		.select({ coachId: t.coachId, used: count() })
+		.from(t)
+		.where(and(eq(t.gameId, gameId), eq(t.seasonNo, seasonNo)))
+		.groupBy(t.coachId);
+	return new Map(rows.map((r) => [r.coachId, r.used]));
+}
+
 /**
  * The sessions of the AI coaches in a step write, after its coach points: only in a write that
  * covers a league position with a league step left after it (aiTrainingStepOf). Paid at the position
@@ -440,12 +457,14 @@ export async function runAiTraining(
 	);
 	const seats = await loadSeats(tx, gameId, seasonNo);
 	const pointsOf = new Map(seats.map((s) => [s.coach_id, Number(s.points)]));
+	const used = await loadSessionsUsed(tx, gameId, seasonNo);
 	const trainers = aiTrainers({
 		gameId,
 		seasonNo,
 		leagueStep,
 		humanCoachId: human?.id ?? null,
 		seats: [...seats],
+		used,
 	});
 	if (trainers.length === 0) return 0;
 	const clubIds = trainers.map((t) => t.clubId);
@@ -457,7 +476,13 @@ export async function runAiTraining(
 		// The same stream as in aiTrainers, from its start: the chance roll passes again.
 		const rng = createRng(sessionSeed(gameId, seasonNo, leagueStep, t.coachId));
 		const choice = aiChoice(
-			{ points: pointsOf.get(t.coachId) ?? 0, tier: t.tier, squad, states },
+			{
+				points: pointsOf.get(t.coachId) ?? 0,
+				tier: t.tier,
+				used: used.get(t.coachId) ?? 0,
+				squad,
+				states,
+			},
 			rng,
 		);
 		if (!choice) return [];

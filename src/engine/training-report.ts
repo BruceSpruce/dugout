@@ -2,7 +2,8 @@
 // the development and market reports), variant A without paid training and B with the AI coaches'
 // sessions (paid-training.ts), both with player development. Prints per tier the sessions, the
 // spending, the coaches' points, the squads' strength and the points spread, and gates the price
-// and the AI frequency; an always-training club per tier shows whether a session is worth its price.
+// and the AI frequency; an always-training club per tier (up to the season limit) shows
+// whether a session is worth its price.
 // Proxies of the career ledger: the coaches' points are replayed per league step (stepOfRound) from
 // the start points of the club's strength place (seedPoints) with pointsOfWrite on the kickoff
 // ratings of the played matches, a coach stays with his club (no market, no coach effect on the
@@ -45,8 +46,12 @@ import type { SeasonEngine } from "./season";
 import { bestElevenFor, DEFAULT_TACTIC, teamRatings } from "./tactics";
 import { stepOfRound, WORLD_STEPS } from "./world-calendar";
 
-/** Gate: AI sessions per employed coach and season, tiers 1-4 together, within this range. */
-export const AI_SESSIONS_RANGE = { min: 2, max: 8 } as const;
+/**
+ * Gate: AI sessions per employed coach and season, tiers 1-4 together, within this range. It was
+ * 2-8 while a session cost 0.125 of the stakes; at three times the price and gain a third of the
+ * sessions is the same spending and effect.
+ */
+export const AI_SESSIONS_RANGE = { min: 2 / 3, max: 8 / 3 } as const;
 /** Gate: mean overall of B per tier after the last season at most A + this. */
 export const OVERALL_MARGIN = 1.5;
 /** Gate: median coach points of B per tier 1-4 after the last season at least this share of A. */
@@ -132,8 +137,9 @@ const strengthOf = (squad: readonly PlayerAttributes[]) =>
 	);
 
 /**
- * The clubs that train at every step they can afford: per tier 1-4 the club in the middle of its
- * league by strength at the start (first league of the tier). Same in both variants.
+ * The clubs that train at every step they can afford until the season limit: per tier 1-4 the club
+ * in the middle of its league by strength at the start (first league of the tier). Same in both
+ * variants.
  */
 export function trackedClubs(
 	input: DevelopmentReportInput,
@@ -284,6 +290,7 @@ export function simulateTrainingRun(
 			if (withTraining) {
 				for (const [clubId, tier] of tierOf) {
 					const balance = points.get(clubId) ?? 0;
+					const used = stats.get(clubId)?.sessions ?? 0;
 					const squad = squads.get(clubId) ?? [];
 					const rng = createRng(
 						deriveSeed(opts.runSeed, STREAM_TRAINING, season, step, clubId),
@@ -295,6 +302,7 @@ export function simulateTrainingRun(
 								{
 									points: Number.POSITIVE_INFINITY,
 									tier,
+									used,
 									squad,
 									states: FRESH_STATES,
 								},
@@ -304,7 +312,7 @@ export function simulateTrainingRun(
 						}
 					} else {
 						choice = aiChoice(
-							{ points: balance, tier, squad, states: FRESH_STATES },
+							{ points: balance, tier, used, squad, states: FRESH_STATES },
 							rng,
 						);
 					}
@@ -684,17 +692,17 @@ export function summarizeTrainingReport(
 	const p = PAID_TRAINING;
 	const lines = [
 		`trening płatny: sezonów ${seasons}, przebiegów ${opts.runs}, seed ${opts.seed}, ${Math.round(opts.ms)} ms; A bez treningu, B z sesjami trenerów AI (obie z rozwojem)`,
-		`parametry: cena ${p.priceShare} stawki, szansa drużyna ${p.teamChance} / indywidualny ${p.individualChance}, zysk ${p.teamGain} / ${p.individualGain}, kontuzja ${p.injuryChance}, AI: rezerwa ${p.aiReserveStakes} stawek, szansa na krok ${p.aiSessionChance}`,
+		`parametry: limit ${p.maxSessionsPerSeason} sesji na sezon, cena ${p.priceShare} stawki, szansa drużyna ${p.teamChance} / indywidualny ${p.individualChance}, zysk ${p.teamGain} / ${p.individualGain}, kontuzja ${p.injuryChance}, AI: rezerwa ${p.aiReserveStakes} stawek, szansa na krok ${p.aiSessionChance}`,
 		"proxy: punkty trenerów z kolejek (kroki, seedPoints wg siły klubu, bez pucharu, baraży i premii sezonu), trener zostaje w klubie, zyski sesji po sezonie (przed rozwojem), kontuzje tylko policzone na świeżych stanach (niedoszacowane)",
 		`poz. ${"sesje".padStart(7)} ${"wydano".padStart(8)} ${"kontuz.".padStart(7)} ${"med. A".padStart(8)} ${"med. B".padStart(8)} ${"ovr A".padStart(6)} ${"ovr B".padStart(6)} ${"std A".padStart(6)} ${"std B".padStart(6)} ${"wynik".padStart(6)}`,
 		...tierRows,
 		"(sesje, wydano i kontuzje: na trenera AI i sezon; mediana punktów trenerów i overall po ostatnim sezonie; std = rozrzut punktów ligi, wszystkie sezony)",
 		`sez. ${"sesje".padStart(7)} ${"med B/A: poz. 1".padStart(6)} ${"2".padStart(6)} ${"3".padStart(6)} ${"4".padStart(6)}`,
 		...seasonRows,
-		`sesje AI na trenera i sezon (poziomy 1–4): ${f(aiPerCoach, 2)}, dopuszczalne ${AI_SESSIONS_RANGE.min}–${AI_SESSIONS_RANGE.max} → ${verdict(aiOk)}`,
+		`sesje AI na trenera i sezon (poziomy 1–4): ${f(aiPerCoach, 2)}, dopuszczalne ${f(AI_SESSIONS_RANGE.min, 2)}–${f(AI_SESSIONS_RANGE.max, 2)} → ${verdict(aiOk)}`,
 		`natychmiastowe spadki beniaminków (poziomy razem): A ${f(immediateA)}%, B ${f(immediateB)}%, dopuszczalne ±${IMMEDIATE_RELEGATION_MARGIN_PP} pp → ${verdict(immOk)}`,
 		`najniższe saldo po opłaceniu sesji: ${f(Number.isFinite(minBalance) ? minBalance : null, 2)} → ${verdict(balanceOk)}`,
-		"informacyjnie: klub trenujący na każdym kroku, na który go stać (środek ligi wg siły), B względem tego samego klubu w A; zmiana oceny = średnia ataku i obrony najlepszej jedenastki, zmiana trenera = coachRatingOffset z punktów",
+		`informacyjnie: klub trenujący na każdym kroku, na który go stać, do limitu ${p.maxSessionsPerSeason} sesji na sezon (środek ligi wg siły), B względem tego samego klubu w A; zmiana oceny = średnia ataku i obrony najlepszej jedenastki, zmiana trenera = coachRatingOffset z punktów`,
 		`poz. ${"sezon".padStart(8)} ${"sesje".padStart(7)} ${"wydano".padStart(7)} ${"pkt A".padStart(8)} ${"pkt B".padStart(8)} ${"Δ ovr".padStart(8)} ${"Δ ocena".padStart(8)} ${"Δ trener".padStart(8)} ${"razem".padStart(8)}`,
 		...trackedRows,
 		`po sezonie 1 (średnia poziomów 1–4): ocena + trener ${signed(firstPays)}, overall ${signed(firstOverall)}`,

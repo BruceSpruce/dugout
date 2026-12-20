@@ -23,23 +23,23 @@ export const STREAM_TRAINING = 21;
 
 /**
  * Parameters of a paid session, tuned with `npm run training:report` (10 seasons, 5 runs; rerun it
- * after any change here). priceShare 0.125 and teamChance 0.05 are the owner's numbers.
- * Measured 2026-12-18 (generated squads, seeds 1 / 2 / 3, all gates PASS):
- * - AI coaches: 2.9-3.0 sessions per coach and season (gate 2-8); median coach points of B after
- *   season 10 are 57-82% of A per tier 1-4 (gate >= 50%; at the start values gain 0.5 / 1.0 and
- *   chance 0.1 it was 52-73% and fell by several points every season); points std and immediate
- *   relegations equal A within noise (immediate 32-36% in A and B); mean overall of B at most +0.3
- *   above A; lowest balance after paying 0.00-0.06 (never below zero).
- * - A club that trains at every step it can afford (45 sessions a season): after season 1 best
- *   eleven rating + coach offset -0.3 against A (the points it paid are felt at once), after
- *   season 10 +1.13 / +0.84 / +1.00 (mean of tiers 1-4, gate > 0; seed 1 per tier +0.1 / +0.3 /
- *   +1.8 / +2.3: it pays clearly only in tiers 3-4, where the zero protection shields losses),
- *   squad overall +0.9 / +0.7 / +0.9 (gate <= +5). At gains 0.5 / 1.0 the same sum was +0.3 ..
- *   +0.9 and negative in tiers 1-2.
- * Team gain is half the individual gain, so the starters' expected gain per session is about equal
- * (11 x 0.05 x 1.2 = 0.66 against 0.3 x 2.4 = 0.72).
+ * after any change here). maxSessionsPerSeason 15 and teamChance 0.05 are the owner's numbers; the
+ * price and the expected gain of a session are three times those of 0.3.0 (46 league steps / 15
+ * sessions = 3.07), so a season of training keeps its total weight.
+ * Measured 2026-12-20 (generated squads, seeds 1 / 2 / 3, all gates PASS):
+ * - AI coaches: 0.93-0.97 sessions per coach and season (gate 2/3-8/3); median coach points of B
+ *   after season 10 are 60-84% of A per tier 1-4 (gate >= 50%); points std and immediate
+ *   relegations equal A within noise (immediate 34-35% in A, 34-37% in B); mean overall of B at
+ *   most +0.53 above A; lowest balance after paying 0.00-0.11 (never below zero).
+ * - A club that trains at every step it can afford until the limit (15 sessions a season): after
+ *   season 1 best eleven rating + coach offset -0.27 / -0.24 / -0.30 against A (the points it paid
+ *   are felt at once), after season 10 +1.79 / +0.94 / +1.33 (mean of tiers 1-4, gate > 0; seed 1
+ *   per tier +0.9 / +1.2 / +2.3 / +2.7), squad overall +1.32 / +0.64 / +1.09 (gate <= +5).
+ * Both kinds gain the same, at different chances, so the starters' expected gain per session is
+ * about equal (11 x 0.05 x 3.6 = 1.98 against 0.6 x 3.6 = 2.16).
  *
  * Meaning of the fields:
+ * - maxSessionsPerSeason: sessions a coach may buy in one season, over all his clubs.
  * - priceShare: price of a session as a share of the stakes B x w of a match of the tier.
  * - teamChance / individualChance: chance that a trained player improves.
  * - teamGain / individualGain: gain of one attribute in attribute points.
@@ -48,14 +48,15 @@ export const STREAM_TRAINING = 21;
  * - aiSessionChance: chance per league step that an AI coach with a surplus trains.
  */
 export const PAID_TRAINING = {
-	priceShare: 0.125,
+	maxSessionsPerSeason: 15,
+	priceShare: 0.375,
 	teamChance: 0.05,
-	individualChance: 0.3,
-	teamGain: 1.2,
-	individualGain: 2.4,
+	individualChance: 0.6,
+	teamGain: 3.6,
+	individualGain: 3.6,
 	injuryChance: 0.01,
 	aiReserveStakes: 3,
-	aiSessionChance: 0.07,
+	aiSessionChance: 0.023,
 };
 
 const MAX_TENTHS = 999;
@@ -98,6 +99,11 @@ export function sessionPrice(tier: number): number {
 /** Whether `points` cover a session of the tier (exactly the price is enough). */
 export function canAfford(points: number, tier: number): boolean {
 	return points >= sessionPrice(tier);
+}
+
+/** Sessions a coach may still buy this season after `used` of them; never below 0. */
+export function sessionsLeft(used: number): number {
+	return Math.max(0, PAID_TRAINING.maxSessionsPerSeason - used);
 }
 
 /**
@@ -176,15 +182,17 @@ export function runSession(
 }
 
 /**
- * Whether an AI coach wants a session: he keeps the reserve after paying (`points - price >=
- * aiReserveStakes x B x w`) and the chance roll passes (one draw, taken only when the reserve is
- * kept). The part of aiChoice that needs no squad: a caller can drop the other coaches before
- * loading squads, then call aiChoice with a new rng of the same seed.
+ * Whether an AI coach wants a session: he has a session left this season (`used` = those he already
+ * bought), keeps the reserve after paying (`points - price >= aiReserveStakes x B x w`) and the
+ * chance roll passes (one draw, taken only when the limit and the reserve allow it). The part of
+ * aiChoice that needs no squad: a caller can drop the other coaches before loading squads, then call
+ * aiChoice with a new rng of the same seed.
  */
 export function aiWantsSession(
-	input: { points: number; tier: number },
+	input: { points: number; tier: number; used: number },
 	rng: Rng,
 ): boolean {
+	if (sessionsLeft(input.used) === 0) return false;
 	const reserve =
 		PAID_TRAINING.aiReserveStakes * COACH_POINTS.base * matchWeight(input.tier);
 	if (input.points - sessionPrice(input.tier) < reserve) return false;
@@ -201,6 +209,8 @@ export function aiChoice(
 	input: {
 		points: number;
 		tier: number;
+		/** Sessions he bought this season. */
+		used: number;
 		squad: readonly TrainingPlayer[];
 		states: TrainingStates;
 	},

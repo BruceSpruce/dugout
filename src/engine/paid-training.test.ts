@@ -4,11 +4,13 @@ import type { Position } from "./attributes";
 import { COACH_POINTS, matchWeight } from "./coach-points";
 import {
 	aiChoice,
+	aiWantsSession,
 	canAfford,
 	PAID_TRAINING,
 	runSession,
 	STREAM_TRAINING,
 	sessionPrice,
+	sessionsLeft,
 	TRAINING_AREAS,
 	type TrainingChoice,
 	type TrainingPlayer,
@@ -41,8 +43,8 @@ const ids = (ps: TrainingPlayer[]) => ps.map((p) => p.playerId);
 const noStates = (): TrainingStates => new Map();
 
 describe("sessionPrice / canAfford", () => {
-	it("is priceShare of the stakes of the tier: 25 / 7.5 / 2.5 / 0.25 / 0.025", () => {
-		const want = [25, 7.5, 2.5, 0.25, 0.025];
+	it("is priceShare of the stakes of the tier: 75 / 22.5 / 7.5 / 0.75 / 0.075", () => {
+		const want = [75, 22.5, 7.5, 0.75, 0.075];
 		for (const [i, w] of want.entries()) {
 			expect(sessionPrice(i + 1)).toBeCloseTo(w, 12);
 			expect(sessionPrice(i + 1)).toBeCloseTo(
@@ -64,6 +66,16 @@ describe("sessionPrice / canAfford", () => {
 			expect(canAfford(price - 1e-9, tier)).toBe(false);
 			expect(canAfford(0, tier)).toBe(false);
 		}
+	});
+});
+
+describe("sessionsLeft", () => {
+	it("counts down from 15 a season, never below 0", () => {
+		expect(PAID_TRAINING.maxSessionsPerSeason).toBe(15);
+		expect(sessionsLeft(0)).toBe(15);
+		expect(sessionsLeft(14)).toBe(1);
+		expect(sessionsLeft(15)).toBe(0);
+		expect(sessionsLeft(16)).toBe(0);
 	});
 });
 
@@ -146,7 +158,7 @@ describe("runSession", () => {
 		expect(run()).toEqual(run());
 	});
 
-	it("team chance is about 5% per trainee, gain 1.2 in an attribute of the area", () => {
+	it("team chance is about 5% per trainee, gain 3.6 in an attribute of the area", () => {
 		const choice: TrainingChoice = { kind: "team", area: "attack" };
 		const s = squad();
 		let gained = 0;
@@ -159,7 +171,7 @@ describe("runSession", () => {
 			trained += 22;
 			gained += r.gains.length;
 			for (const g of r.gains) {
-				expect(g.tenths).toBe(12);
+				expect(g.tenths).toBe(36);
 				expect(TRAINING_GROUPS.attack).toContain(g.attribute);
 				expect(ids(trainees(s, noStates(), choice))).toContain(g.playerId);
 			}
@@ -169,7 +181,7 @@ describe("runSession", () => {
 		expect(rate).toBeLessThan(0.06);
 	});
 
-	it("individual chance is about 30%, gain 2.4, one player only", () => {
+	it("individual chance is about 60%, gain 3.6, one player only", () => {
 		const choice: TrainingChoice = {
 			kind: "individual",
 			area: "defense",
@@ -187,12 +199,12 @@ describe("runSession", () => {
 				hits++;
 				expect(r.gains).toHaveLength(1);
 				expect(r.gains[0]?.playerId).toBe(5);
-				expect(r.gains[0]?.tenths).toBe(24);
+				expect(r.gains[0]?.tenths).toBe(36);
 				seen.add(r.gains[0]?.attribute ?? "");
 			}
 		}
-		expect(hits / n).toBeGreaterThan(0.27);
-		expect(hits / n).toBeLessThan(0.33);
+		expect(hits / n).toBeGreaterThan(0.57);
+		expect(hits / n).toBeLessThan(0.63);
 		// Every attribute of the area is drawn, none outside it.
 		expect([...seen].sort()).toEqual([...TRAINING_GROUPS.defense].sort());
 	});
@@ -269,14 +281,14 @@ describe("runSession", () => {
 			}
 			return all;
 		};
-		// Room 0.2: gain 2.4 -> 2 tenths; at 99.9 nothing; room 1.0 -> 10; room 2.9 -> the full 24.
+		// Room 0.2: gain 3.6 -> 2 tenths; at 99.9 nothing; room 1.0 -> 10; room 3.9 -> the full 36.
 		const near = gainsAt(99.7, choice(20));
 		expect(near.length).toBeGreaterThan(0);
 		expect(new Set(near)).toEqual(new Set([2]));
 		expect(gainsAt(99.9, choice(20))).toEqual([]);
 		expect(new Set(gainsAt(98.9, choice(20)))).toEqual(new Set([10]));
-		expect(new Set(gainsAt(97, choice(20)))).toEqual(new Set([24]));
-		// Team gain 1.2: room 0.4 -> 4 tenths, room exactly 1.2 -> 12.
+		expect(new Set(gainsAt(96, choice(20)))).toEqual(new Set([36]));
+		// Team gain 3.6: room 0.4 -> 4 tenths, room exactly 3.6 -> 36.
 		const team: TrainingChoice = { kind: "team", area: "attack" };
 		const many = Array.from({ length: 400 }, (_, i) =>
 			player(100 + i, "Attacker", { value: 99.5 }),
@@ -288,13 +300,13 @@ describe("runSession", () => {
 		expect(r.gains.length).toBeGreaterThan(0);
 		expect(new Set(r.gains.map((g) => g.tenths))).toEqual(new Set([4]));
 		const exact = Array.from({ length: 400 }, (_, i) =>
-			player(100 + i, "Attacker", { value: 98.7 }),
+			player(100 + i, "Attacker", { value: 96.3 }),
 		);
 		const r2 = runSession(
 			{ choice: team, squad: exact, states: noStates() },
 			createRng(3),
 		);
-		expect(new Set(r2.gains.map((g) => g.tenths))).toEqual(new Set([12]));
+		expect(new Set(r2.gains.map((g) => g.tenths))).toEqual(new Set([36]));
 	});
 
 	it("takes exactly 5 rng draws per trainee, whatever the outcome", () => {
@@ -352,17 +364,26 @@ describe("aiChoice", () => {
 	it("trains exactly at the reserve, not just below", () => {
 		const s = squad();
 		const at = aiChoice(
-			{ points: price + reserve, tier, squad: s, states: noStates() },
+			{ points: price + reserve, tier, used: 0, squad: s, states: noStates() },
 			always(0),
 		);
 		expect(at).not.toBeNull();
 		const below = aiChoice(
-			{ points: price + reserve - 1e-6, tier, squad: s, states: noStates() },
+			{
+				points: price + reserve - 1e-6,
+				tier,
+				used: 0,
+				squad: s,
+				states: noStates(),
+			},
 			always(0),
 		);
 		expect(below).toBeNull();
 		expect(
-			aiChoice({ points: 0, tier, squad: s, states: noStates() }, always(0)),
+			aiChoice(
+				{ points: 0, tier, used: 0, squad: s, states: noStates() },
+				always(0),
+			),
 		).toBeNull();
 	});
 
@@ -373,13 +394,25 @@ describe("aiChoice", () => {
 				PAID_TRAINING.aiReserveStakes * COACH_POINTS.base * matchWeight(t);
 			expect(
 				aiChoice(
-					{ points: need, tier: t, squad: squad(), states: noStates() },
+					{
+						points: need,
+						tier: t,
+						used: 0,
+						squad: squad(),
+						states: noStates(),
+					},
 					always(0),
 				),
 			).not.toBeNull();
 			expect(
 				aiChoice(
-					{ points: need * 0.999, tier: t, squad: squad(), states: noStates() },
+					{
+						points: need * 0.999,
+						tier: t,
+						used: 0,
+						squad: squad(),
+						states: noStates(),
+					},
 					always(0),
 				),
 			).toBeNull();
@@ -390,6 +423,7 @@ describe("aiChoice", () => {
 		const input = {
 			points: 1e6,
 			tier,
+			used: 0,
 			squad: squad(),
 			states: noStates(),
 		};
@@ -403,22 +437,46 @@ describe("aiChoice", () => {
 		for (let seed = 1; seed <= 5000; seed++) {
 			if (aiChoice(input, createRng(seed))) hits++;
 		}
-		expect(hits / 5000).toBeGreaterThan(0.05);
-		expect(hits / 5000).toBeLessThan(0.09);
+		expect(hits / 5000).toBeGreaterThan(0.015);
+		expect(hits / 5000).toBeLessThan(0.031);
 	});
 
 	it("no roll is taken when the reserve is not kept", () => {
 		let n = 0;
-		aiChoice({ points: 0, tier, squad: squad(), states: noStates() }, () => {
+		aiChoice(
+			{ points: 0, tier, used: 0, squad: squad(), states: noStates() },
+			() => {
+				n++;
+				return 0;
+			},
+		);
+		expect(n).toBe(0);
+	});
+
+	it("the season limit: 14 used may train, 15 may not, whatever the points, without a draw", () => {
+		const input = { points: 1e6, tier, squad: squad(), states: noStates() };
+		expect(aiWantsSession({ ...input, used: 14 }, always(0))).toBe(true);
+		expect(aiChoice({ ...input, used: 14 }, always(0))).not.toBeNull();
+		let n = 0;
+		const rng: Rng = () => {
 			n++;
 			return 0;
-		});
+		};
+		expect(aiWantsSession({ ...input, used: 15 }, rng)).toBe(false);
+		expect(aiChoice({ ...input, used: 15 }, rng)).toBeNull();
+		expect(aiChoice({ ...input, used: 16 }, rng)).toBeNull();
 		expect(n).toBe(0);
 	});
 
 	it("is deterministic for a seed", () => {
-		const input = { points: 1e6, tier, squad: squad(), states: noStates() };
-		for (let seed = 1; seed <= 50; seed++) {
+		const input = {
+			points: 1e6,
+			tier,
+			used: 0,
+			squad: squad(),
+			states: noStates(),
+		};
+		for (let seed = 1; seed <= 500; seed++) {
 			expect(aiChoice(input, createRng(seed))).toEqual(
 				aiChoice(input, createRng(seed)),
 			);
@@ -426,11 +484,17 @@ describe("aiChoice", () => {
 	});
 
 	it("team and individual with equal chance; team never goalkeeping", () => {
-		const input = { points: 1e6, tier, squad: squad(), states: noStates() };
+		const input = {
+			points: 1e6,
+			tier,
+			used: 0,
+			squad: squad(),
+			states: noStates(),
+		};
 		let team = 0;
 		let individual = 0;
 		const areas = new Set<string>();
-		for (let seed = 1; seed <= 20000; seed++) {
+		for (let seed = 1; seed <= 100000; seed++) {
 			const c = aiChoice(input, createRng(seed));
 			if (!c) continue;
 			if (c.kind === "team") {
@@ -439,7 +503,7 @@ describe("aiChoice", () => {
 			} else individual++;
 		}
 		expect(team + individual).toBeGreaterThan(
-			20000 * PAID_TRAINING.aiSessionChance * 0.8,
+			100000 * PAID_TRAINING.aiSessionChance * 0.8,
 		);
 		expect(team / (team + individual)).toBeGreaterThan(0.45);
 		expect(team / (team + individual)).toBeLessThan(0.55);
@@ -456,9 +520,9 @@ describe("aiChoice", () => {
 			[23, { ...freshState(), suspendedFor: 1 }],
 		]);
 		const picked = new Set<number>();
-		for (let seed = 1; seed <= 4000; seed++) {
+		for (let seed = 1; seed <= 20000; seed++) {
 			const c = aiChoice(
-				{ points: 1e6, tier, squad: s, states },
+				{ points: 1e6, tier, used: 0, squad: s, states },
 				createRng(seed),
 			);
 			if (c?.kind !== "individual") continue;
@@ -476,10 +540,10 @@ describe("aiChoice", () => {
 		const states: TrainingStates = new Map(
 			squad().map((p) => [p.playerId, { ...freshState(), injuredFor: 1 }]),
 		);
-		for (let seed = 1; seed <= 200; seed++) {
+		for (let seed = 1; seed <= 2000; seed++) {
 			expect(
 				aiChoice(
-					{ points: 1e6, tier, squad: squad(), states },
+					{ points: 1e6, tier, used: 0, squad: squad(), states },
 					createRng(seed),
 				),
 			).toBeNull();

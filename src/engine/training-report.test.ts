@@ -132,7 +132,7 @@ describe("simulateTrainingRun", () => {
 			for (const t of r.tracked) expect(t.seasons).toHaveLength(2);
 		}
 		for (const t of b.tracked) {
-			// Trains at every step it can afford: far more than an AI coach.
+			// Trains at every step it can afford until the limit: far more than an AI coach.
 			expect(t.seasons[0]?.sessions).toBeGreaterThan(10);
 			expect(t.seasons[0]?.spent).toBeGreaterThan(0);
 		}
@@ -143,6 +143,18 @@ describe("simulateTrainingRun", () => {
 				a.tracked[i]?.seasons[0]?.points ?? 0,
 			);
 		}
+	});
+});
+
+describe("season limit", () => {
+	it("an always-training club stops at 15 sessions and starts again next season", () => {
+		const max = PAID_TRAINING.maxSessionsPerSeason;
+		const sessions = b.tracked.flatMap((t) => t.seasons.map((s) => s.sessions));
+		for (const n of sessions) expect(n).toBeLessThanOrEqual(max);
+		// The limit binds, in both seasons of at least one club.
+		expect(
+			b.tracked.some((t) => t.seasons.every((s) => s.sessions === max)),
+		).toBe(true);
 	});
 });
 
@@ -157,8 +169,9 @@ describe("summarizeTrainingReport", () => {
 		expect(report.tracked.map((t) => t.startTier)).toEqual([1, 2, 3, 4]);
 		expect(report.aiSessions).toBeGreaterThan(0);
 		expect(report.lines.join("\n")).toContain(
-			`cena ${PAID_TRAINING.priceShare}`,
+			`limit ${PAID_TRAINING.maxSessionsPerSeason} sesji na sezon, cena ${PAID_TRAINING.priceShare}`,
 		);
+		expect(report.lines.join("\n")).toContain("dopuszczalne 0.67–2.67");
 	});
 
 	const fails = (mutate: (r: TrainingRun) => void, what: string) => {
