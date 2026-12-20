@@ -21,6 +21,10 @@ The world around your coach stops standing still: cups between league matchdays,
 - Random coach nationality and age on the new-career form ([#65](https://github.com/BruceSpruce/dugout/issues/65)).
 - Bundled recordings of the Welsh club names ([#71](https://github.com/BruceSpruce/dugout/issues/71)).
 
+### Done (v0.3.1)
+
+- Paid training limited to 15 sessions per season, each session dearer and stronger ([#73](https://github.com/BruceSpruce/dugout/issues/73)).
+
 ### Next
 
 - **FA Cup** with league clubs and the non-league pool, in the same calendar; Community Shield ([#64](https://github.com/BruceSpruce/dugout/issues/64)).

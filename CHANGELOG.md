@@ -6,9 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-20
+
 ### Changed
 
 - Paid training is limited to 15 sessions per coach and season (#73); the squad screen shows how many are left, and AI coaches obey the limit too. A session now costs three times as much (75 / 22.5 / 7.5 / 0.75 / 0.075 points for tiers 1–5) and gives three times the expected gain: a team session has a 5% chance of +3.6 per player, an individual one 60% of +3.6. Sessions already bought in the running season count towards the 15.
+
+### Upgrading
+
+- No migration: `git pull` and `npm install` are enough. Careers keep working and get the new prices and the limit at once.
 
 ## [0.3.0] - 2026-12-19
 
@@ -85,7 +91,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A penalty shootout without takers no longer throws an error (#19).
 - Player development: the coach offset is ranked within the league (#24).
 
-[Unreleased]: https://github.com/BruceSpruce/dugout/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/BruceSpruce/dugout/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/BruceSpruce/dugout/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/BruceSpruce/dugout/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/BruceSpruce/dugout/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/BruceSpruce/dugout/releases/tag/v0.1.0

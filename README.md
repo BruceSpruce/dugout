@@ -84,6 +84,8 @@ npm run db:migrate
 npm run open:load                 # idempotent; refreshes club data (needed when coming from 0.1.0)
 ```
 
+From 0.3.0 to 0.3.1: no migration; careers keep working and get the new paid training prices and the season limit at once.
+
 From 0.2.0 to 0.3.0: careers keep working; `db:migrate` adds two tables (job offers and paid training).
 
 From 0.1.0 to 0.2.0: careers saved with 0.1.0 beyond matchday 2 are not compatible (the season now has League Cup rounds); start a new career. See the [CHANGELOG](CHANGELOG.md).
