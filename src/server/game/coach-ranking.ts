@@ -6,8 +6,9 @@
 import { type SQL, sql } from "drizzle-orm";
 
 import { pointsOfWrite, rankCoaches } from "~/engine/coach-points";
+import { LEAGUE_CUP_ROUNDS } from "~/engine/league-cup";
 import { FULL_TIME, playLive } from "~/engine/live-match";
-import { CALENDAR, CUP_ROUNDS } from "~/engine/world-calendar";
+import { CALENDAR } from "~/engine/world-calendar";
 import { seasonYearOf } from "~/import/world/england";
 import { gameCoachMatch } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
@@ -347,7 +348,7 @@ export async function applyCoachPoints(
 	// The write that leaves the cup final: the trophy bonus of the winner's coach (before the
 	// season-end evaluation, which never touches cup_delta).
 	const awarded =
-		CALENDAR.cupRoundOf(finish.from.round) === CUP_ROUNDS
+		CALENDAR.cupAt(finish.from.round)?.round === LEAGUE_CUP_ROUNDS
 			? await awardCupBonus(
 					tx,
 					gameId,

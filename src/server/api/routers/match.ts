@@ -117,7 +117,7 @@ export const matchRouter = createTRPCRouter({
 
 	/**
 	 * Plays the play-off or League Cup stage `seasonNo`/`step` without a match of the user
-	 * (CALENDAR.PLAYOFF_POSITIONS, CALENDAR.cupRoundOf) and writes it in one transaction.
+	 * (CALENDAR.PLAYOFF_POSITIONS, CALENDAR.cupAt) and writes it in one transaction.
 	 * BAD_REQUEST outside those positions (`notStagePosition`), when the user plays in the stage, or
 	 * `roundMoved` when the game is no longer at that position (another tab).
 	 */

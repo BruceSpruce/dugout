@@ -14,6 +14,7 @@ import {
 	type CareerLeagueId,
 	type ClubMove,
 } from "./season-transition";
+import { type CupId, FA_CUP_ID } from "./world-calendar";
 
 /**
  * Parameters of the board objective.
@@ -21,7 +22,7 @@ import {
  * - luck: every squad score is multiplied by a random factor in 1 - luck .. 1 + luck.
  * - previousShare: share of last year's place in the expected place (the rest is the squad place).
  * - bonus: one-off points at the end of a season, in stakes (COACH_POINTS.base x tier weight);
- *   cupWon is the trophy bonus of the League Cup winner.
+ *   cupWon / faCupWon are the trophy bonuses of the League Cup / FA Cup winner.
  * - maxPenaltyShare: the penalties of a season take at most this share of the coach's points.
  */
 export const BOARD_GOAL = {
@@ -36,6 +37,8 @@ export const BOARD_GOAL = {
 		failed: -3,
 		/** The League Cup winner's coach (cupBonus). */
 		cupWon: 3,
+		/** The FA Cup winner's coach (cupBonus). */
+		faCupWon: 4,
 	},
 	maxPenaltyShare: 0.5,
 };
@@ -302,11 +305,12 @@ export const bonusStake = (tier: number): number =>
 	COACH_POINTS.base * matchWeight(tier);
 
 /**
- * Trophy bonus of the League Cup winner's coach, in stakes of his league `tier`; no luck and never
- * cut (it is positive).
+ * Trophy bonus of the winner's coach of `cup` (League Cup 3 stakes, FA Cup 4), in stakes of his
+ * league `tier`; no luck and never cut (it is positive).
  */
-export const cupBonus = (tier: number): number =>
-	bonusStake(tier) * BOARD_GOAL.bonus.cupWon;
+export const cupBonus = (tier: number, cup: CupId): number =>
+	bonusStake(tier) *
+	(cup === FA_CUP_ID ? BOARD_GOAL.bonus.faCupWon : BOARD_GOAL.bonus.cupWon);
 
 /**
  * The one-off points of a coach at the end of a season, in stakes of the finished season's league

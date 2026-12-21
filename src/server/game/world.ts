@@ -210,7 +210,7 @@ export function careerStageOf(
 ): CareerStage {
 	if (step >= CALENDAR.SEASON_END_POSITION) return { kind: "seasonEnd" };
 	if (CALENDAR.playoffRoundOf(step) !== null) return { kind: "playoffs" };
-	const cupRound = CALENDAR.cupRoundOf(step);
+	const cupRound = CALENDAR.cupAt(step)?.round ?? null;
 	if (cupRound !== null) return { kind: "cup", round: cupRound };
 	const leagueStep = Math.min(CALENDAR.upcomingLeagueStep(step), WORLD_STEPS);
 	return {

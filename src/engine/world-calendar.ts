@@ -72,23 +72,48 @@ export function roundAtStep(step: number, totalRounds: number): number {
 
 // --- positions: league steps with cup rounds between them -----------------------------------
 
-/** Rounds of the League Cup. */
-export const CUP_ROUNDS = 7;
+/** Competition id (API-Football) of the League Cup. */
+export const LEAGUE_CUP_ID = 48;
+/** Competition id (API-Football) of the FA Cup. */
+export const FA_CUP_ID = 45;
+/** A cup of the career, by its competition id. */
+export type CupId = typeof LEAGUE_CUP_ID | typeof FA_CUP_ID;
 
 /**
- * League steps after which the League Cup rounds 1..CUP_ROUNDS are played. Leagues of 38 and 46
- * rounds play in each of these steps (PL pauses in 1, 6, 12, 18, 24, 29, 35, 41), so a live league
- * row never has to cover a cup round.
+ * League steps after which the League Cup rounds 1..7 are played. Leagues of 38 and 46 rounds
+ * play in each of these steps (PL pauses in 1, 6, 12, 18, 24, 29, 35, 41), so a live league row
+ * never has to cover a cup round.
  */
-export const CUP_AFTER_LEAGUE_STEPS: readonly number[] = [
+export const LEAGUE_CUP_AFTER_LEAGUE_STEPS: readonly number[] = [
 	2, 5, 9, 15, 22, 30, 36,
 ];
 
-/** The positions of a season with cup rounds after the league steps `cupAfter`. */
+/**
+ * League steps after which the FA Cup rounds 1..9 (Q, R1-R5, QF, SF, F) are played; distinct
+ * from the League Cup slots and played by leagues of 38 and 46 rounds (calendar tests).
+ */
+export const FA_CUP_AFTER_LEAGUE_STEPS: readonly number[] = [
+	11, 16, 20, 26, 31, 34, 39, 43, 45,
+];
+
+/** Slot lists of every cup (round k after slots[k - 1]). */
+export const CUP_SLOTS: Readonly<Record<CupId, readonly number[]>> = {
+	[LEAGUE_CUP_ID]: LEAGUE_CUP_AFTER_LEAGUE_STEPS,
+	[FA_CUP_ID]: FA_CUP_AFTER_LEAGUE_STEPS,
+};
+
+/** A cup round: cup `cup`, round 1..cupRounds(cup). */
+export type CupRound = { readonly cup: CupId; readonly round: number };
+
+/** The positions of a season with the rounds of some cups between the league steps. */
 export type WorldCalendar = {
-	/** League steps after which a cup round is played (round k after cupAfter[k - 1]). */
-	readonly cupAfter: readonly number[];
-	/** Positions of the play-off rounds, after the last league step and every cup round. */
+	/** Cups with at least one round in this calendar, by competition id ascending. */
+	readonly cups: readonly CupId[];
+	/** League steps after which the rounds of `cup` are played (round k after slots[k - 1]); [] for a cup without slots. */
+	cupSlots(cup: CupId): readonly number[];
+	/** Rounds of `cup` in this calendar (0 for a cup without slots). */
+	cupRounds(cup: CupId): number;
+	/** Position of the play-off rounds, after the last league step and every cup round. */
 	readonly PLAYOFF_POSITIONS: {
 		readonly semi1: number;
 		readonly semi2: number;
@@ -100,10 +125,12 @@ export type WorldCalendar = {
 	positionOfLeagueStep(step: number): number;
 	/** League step played at `position`; null at a cup, play-off or end position. */
 	leagueStepOf(position: number): number | null;
-	/** Cup round (1..cupAfter.length) played at `position`; null elsewhere. */
-	cupRoundOf(position: number): number | null;
-	/** Position of cup round `round` (1..cupAfter.length). */
-	positionOfCupRound(round: number): number;
+	/** Cup and round played at `position`; null elsewhere (two cups never share a position). */
+	cupAt(position: number): CupRound | null;
+	/** True when a cup round is played at `position`. */
+	isCupPosition(position: number): boolean;
+	/** Position of round `round` (1..cupRounds(cup)) of `cup`; throws outside. */
+	positionOfCupRound(cup: CupId, round: number): number;
 	/** Play-off round (1..PLAYOFF_ROUNDS) played at `position`; null outside the play-offs. */
 	playoffRoundOf(position: number): number | null;
 	/** Position of play-off round `round` (1..PLAYOFF_ROUNDS). */
@@ -126,30 +153,61 @@ export type WorldCalendar = {
 const isStep = (step: number) =>
 	Number.isInteger(step) && step >= 1 && step <= WORLD_STEPS;
 
+const CUP_IDS: readonly CupId[] = [FA_CUP_ID, LEAGUE_CUP_ID];
+
 /**
- * The calendar with cup rounds after the league steps `cupAfter` (strictly increasing, each in
- * 1..WORLD_STEPS - 1). With `[]` the positions equal the world steps (play-offs 47-49, end 50).
+ * The calendar with the rounds of each cup after its league steps `cups[cup]` (strictly
+ * increasing, each in 1..WORLD_STEPS - 1; the steps of all cups distinct). With `{}` the positions
+ * equal the world steps (play-offs 47-49, end 50).
  */
-export function calendarOf(cupAfter: readonly number[]): WorldCalendar {
-	for (const [i, step] of cupAfter.entries()) {
-		const previous = i === 0 ? 0 : (cupAfter[i - 1] as number);
-		if (!Number.isInteger(step) || step <= previous || step >= WORLD_STEPS) {
+export function calendarOf(
+	cups: Partial<Record<CupId, readonly number[]>>,
+): WorldCalendar {
+	const slotsOf = new Map<CupId, number[]>();
+	for (const key of Object.keys(cups)) {
+		const cup = Number(key) as CupId;
+		if (!CUP_IDS.includes(cup)) {
+			throw new Error(`world-calendar: unknown cup ${key}`);
+		}
+		const list = cups[cup] ?? [];
+		for (const [i, step] of list.entries()) {
+			const previous = i === 0 ? 0 : (list[i - 1] as number);
+			if (!Number.isInteger(step) || step <= previous || step >= WORLD_STEPS) {
+				throw new Error(
+					`world-calendar: cup ${cup} slots ${list.join(",")} not increasing in 1..${WORLD_STEPS - 1}`,
+				);
+			}
+		}
+		if (list.length > 0) slotsOf.set(cup, [...list]);
+	}
+	/** Every cup round, in the order of its league step. */
+	const all = [...slotsOf.entries()]
+		.flatMap(([cup, list]) =>
+			list.map((step, i) => ({ cup, round: i + 1, step })),
+		)
+		.sort((a, b) => a.step - b.step);
+	for (const [i, slot] of all.entries()) {
+		if (i > 0 && all[i - 1]?.step === slot.step) {
 			throw new Error(
-				`world-calendar: cup slots ${cupAfter.join(",")} not increasing in 1..${WORLD_STEPS - 1}`,
+				`world-calendar: two cups after league step ${slot.step}`,
 			);
 		}
 	}
-	const slots = [...cupAfter];
-	const cups = slots.length;
+	const cupPositions = all.map((slot, i) => slot.step + i + 1);
+	const cupByPosition = new Map<number, CupRound>(
+		all.map((slot, i) => [
+			cupPositions[i] as number,
+			{ cup: slot.cup, round: slot.round },
+		]),
+	);
 	/** Cup rounds played before league step `step`. */
-	const cupsBefore = (step: number) => slots.filter((s) => s < step).length;
-	const lastLeague = WORLD_STEPS + cups;
+	const cupsBefore = (step: number) => all.filter((s) => s.step < step).length;
+	const lastLeague = WORLD_STEPS + all.length;
 	const playoffs = {
 		semi1: lastLeague + 1,
 		semi2: lastLeague + 2,
 		final: lastLeague + PLAYOFF_ROUNDS,
 	} as const;
-	const cupPositions = slots.map((step, i) => step + i + 1);
 
 	const positionOfLeagueStep = (step: number): number => {
 		if (!isStep(step)) {
@@ -157,15 +215,13 @@ export function calendarOf(cupAfter: readonly number[]): WorldCalendar {
 		}
 		return step + cupsBefore(step);
 	};
-	const cupRoundOf = (position: number): number | null => {
-		const i = cupPositions.indexOf(position);
-		return i < 0 ? null : i + 1;
-	};
+	const cupAt = (position: number): CupRound | null =>
+		cupByPosition.get(position) ?? null;
 	const leagueStepOf = (position: number): number | null => {
 		if (!Number.isInteger(position) || position < 1 || position > lastLeague) {
 			return null;
 		}
-		if (cupRoundOf(position) !== null) return null;
+		if (cupByPosition.has(position)) return null;
 		return position - cupPositions.filter((p) => p < position).length;
 	};
 	const nextOwnPosition = (position: number, ownTotalRounds: number) => {
@@ -184,19 +240,24 @@ export function calendarOf(cupAfter: readonly number[]): WorldCalendar {
 		}
 		return next;
 	};
+	const cupSlots = (cup: CupId): readonly number[] => slotsOf.get(cup) ?? [];
 
 	return {
-		cupAfter: slots,
+		cups: [...slotsOf.keys()].sort((a, b) => a - b),
+		cupSlots,
+		cupRounds: (cup) => cupSlots(cup).length,
 		PLAYOFF_POSITIONS: playoffs,
 		SEASON_END_POSITION: lastLeague + PLAYOFF_ROUNDS + 1,
 		positionOfLeagueStep,
 		leagueStepOf,
-		cupRoundOf,
-		positionOfCupRound: (round) => {
-			const p = cupPositions[round - 1];
+		cupAt,
+		isCupPosition: (position) => cupByPosition.has(position),
+		positionOfCupRound: (cup, round) => {
+			const i = all.findIndex((s) => s.cup === cup && s.round === round);
+			const p = cupPositions[i];
 			if (!Number.isInteger(round) || p === undefined) {
 				throw new Error(
-					`world-calendar: cup round ${round} outside 1..${cups}`,
+					`world-calendar: cup ${cup} round ${round} outside 1..${cupSlots(cup).length}`,
 				);
 			}
 			return p;
@@ -232,9 +293,12 @@ export function calendarOf(cupAfter: readonly number[]): WorldCalendar {
 
 /**
  * The active calendar of every career: the whole app reads positions through it. League Cup rounds
- * after CUP_AFTER_LEAGUE_STEPS (positions 3, 7, 12, 19, 27, 36, 43), play-offs 54-56, season end 57.
+ * after LEAGUE_CUP_AFTER_LEAGUE_STEPS (positions 3, 7, 12, 19, 27, 36, 43), play-offs 54-56, season
+ * end 57. The FA Cup slots are not switched on yet (fa-cup phase 3: calendarOf(CUP_SLOTS)).
  */
-export const CALENDAR: WorldCalendar = calendarOf(CUP_AFTER_LEAGUE_STEPS);
+export const CALENDAR: WorldCalendar = calendarOf({
+	[LEAGUE_CUP_ID]: LEAGUE_CUP_AFTER_LEAGUE_STEPS,
+});
 
 // --- coach windows ----------------------------------------------------------------------------
 

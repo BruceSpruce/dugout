@@ -108,7 +108,7 @@ export function pointsInputOf(
 	for (const m of finish.matches) {
 		const competitionSeasonId =
 			m.competitionSeasonId ??
-			(CALENDAR.cupRoundOf(m.step) !== null
+			(CALENDAR.isCupPosition(m.step)
 				? cup
 				: (CALENDAR.playoffRoundOf(m.step) !== null ? playoffOf : leagueOf).get(
 						m.homeClubId,

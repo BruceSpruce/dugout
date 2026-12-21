@@ -10,7 +10,9 @@
 
 import { deriveSeed, type Knockout } from "./live-match";
 import { createRng, hashString, type Rng } from "./rng";
-import { CUP_ROUNDS } from "./world-calendar";
+
+/** Rounds of the League Cup (the calendar has one slot per round: LEAGUE_CUP_AFTER_LEAGUE_STEPS). */
+export const LEAGUE_CUP_ROUNDS = 7;
 
 /** Clubs per tier the cup expects (PL, Championship, League One, League Two). */
 export const CUP_TIER_SIZES = { 1: 20, 2: 24, 3: 24, 4: 24 } as const;
@@ -38,7 +40,7 @@ const tierOf = (
 };
 
 /** Fisher-Yates shuffle of a copy of `items` (n - 1 rng() calls). */
-function shuffled<T>(items: readonly T[], rng: Rng): T[] {
+export function shuffled<T>(items: readonly T[], rng: Rng): T[] {
 	const out = [...items];
 	for (let i = out.length - 1; i > 0; i--) {
 		const j = Math.floor(rng() * (i + 1));
@@ -47,12 +49,14 @@ function shuffled<T>(items: readonly T[], rng: Rng): T[] {
 	return out;
 }
 
-/** Number of clubs in cup round `round` (1..CUP_ROUNDS): 56, 64, 32, 16, 8, 4, 2. */
+/** Number of clubs in cup round `round` (1..LEAGUE_CUP_ROUNDS): 56, 64, 32, 16, 8, 4, 2. */
 export function cupRoundSize(round: number): number {
-	if (!Number.isInteger(round) || round < 1 || round > CUP_ROUNDS) {
-		throw new Error(`league-cup: round ${round} outside 1..${CUP_ROUNDS}`);
+	if (!Number.isInteger(round) || round < 1 || round > LEAGUE_CUP_ROUNDS) {
+		throw new Error(
+			`league-cup: round ${round} outside 1..${LEAGUE_CUP_ROUNDS}`,
+		);
 	}
-	return round === 1 ? 56 : 2 ** (CUP_ROUNDS + 1 - round);
+	return round === 1 ? 56 : 2 ** (LEAGUE_CUP_ROUNDS + 1 - round);
 }
 
 /**
@@ -167,12 +171,12 @@ export function cupRoundDraw(
 }
 
 /**
- * Knockout rules of a cup round: rounds 1..CUP_ROUNDS - 1 go to penalties straight after 90'; the
+ * Knockout rules of a cup round: rounds 1..LEAGUE_CUP_ROUNDS - 1 go to penalties straight after 90'; the
  * final is on a neutral pitch with extra time and penalties. Cup yellows never count.
  */
 export function cupMatchKind(round: number): Knockout {
 	cupRoundSize(round);
-	return round === CUP_ROUNDS
+	return round === LEAGUE_CUP_ROUNDS
 		? { neutral: true, countYellows: false }
 		: { extraTime: false, countYellows: false };
 }

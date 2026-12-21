@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CALENDAR, stepOfRound } from "~/engine/world-calendar";
+import { CALENDAR, LEAGUE_CUP_ID, stepOfRound } from "~/engine/world-calendar";
 import {
 	assembleClubDashboard,
 	type ClubRow,
@@ -311,7 +311,7 @@ describe("clubFixtures", () => {
 		]);
 		expect(out.map((f) => [f.fixtureId, f.step])).toEqual([
 			[3, CALENDAR.positionOfLeagueStep(5)],
-			[1, CALENDAR.positionOfCupRound(2)],
+			[1, CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 2)],
 			[2, CALENDAR.positionOfLeagueStep(6)],
 		]);
 		expect(out.map((f) => f.step)).toEqual([6, 7, 8]);
@@ -335,7 +335,7 @@ describe("clubFixtures", () => {
 		]);
 		expect(f?.stage).toBe("cup");
 		expect(f?.round).toBe(7);
-		expect(f?.step).toBe(CALENDAR.positionOfCupRound(7));
+		expect(f?.step).toBe(CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 7));
 		expect(f?.result).toEqual({
 			goalsFor: 1,
 			goalsAgainst: 1,
@@ -352,10 +352,10 @@ describe("clubFixtures", () => {
 		];
 		const at = (step: number) =>
 			clubFixtures(rows, step).map((f) => f.fixtureId);
-		expect(at(CALENDAR.positionOfCupRound(1))).toEqual([1]);
-		expect(at(CALENDAR.positionOfCupRound(2) - 3)).toEqual([1]);
-		expect(at(CALENDAR.positionOfCupRound(2) - 1)).toEqual([1]);
-		expect(at(CALENDAR.positionOfCupRound(2))).toEqual([1, 2]);
+		expect(at(CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 1))).toEqual([1]);
+		expect(at(CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 2) - 3)).toEqual([1]);
+		expect(at(CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 2) - 1)).toEqual([1]);
+		expect(at(CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 2))).toEqual([1, 2]);
 		expect(clubFixtures(rows)).toHaveLength(2);
 	});
 

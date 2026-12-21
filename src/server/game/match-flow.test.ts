@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { flatValues } from "~/engine/__fixtures__/attribute-values";
 import type { PlayerAttributes, Position } from "~/engine/attributes";
 import { pointsOfWrite } from "~/engine/coach-points";
-import { cupMatchKind } from "~/engine/league-cup";
+import { cupMatchKind, LEAGUE_CUP_ROUNDS } from "~/engine/league-cup";
 import { endMinuteOf, kickoffRatings, playLive } from "~/engine/live-match";
 import { MATCH_MODEL } from "~/engine/match";
 import { freshState, type PlayerState } from "~/engine/player-state";
@@ -13,7 +13,7 @@ import {
 	OUT_OF_POSITION_FACTOR,
 	teamRatings,
 } from "~/engine/tactics";
-import { CALENDAR, CUP_ROUNDS, WORLD_STEPS } from "~/engine/world-calendar";
+import { CALENDAR, LEAGUE_CUP_ID, WORLD_STEPS } from "~/engine/world-calendar";
 import type { AppErrorData } from "~/server/app-error";
 import { aiProposal, validateAvailability } from "./lineup";
 import {
@@ -2037,8 +2037,11 @@ describe("barazy: startRound / playStage (season-transition p5)", () => {
 
 describe("puchar ligi: startRound / playStage / matchView (league-cup p3)", () => {
 	const CUP = 48;
-	const round2 = CALENDAR.positionOfCupRound(2);
-	const finalPos = CALENDAR.positionOfCupRound(CUP_ROUNDS);
+	const round2 = CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 2);
+	const finalPos = CALENDAR.positionOfCupRound(
+		LEAGUE_CUP_ID,
+		LEAGUE_CUP_ROUNDS,
+	);
 	/** The test world plus cup round 2 (10 pairs, user's club 1 at home to 2) and a final (1 v 3). */
 	const cupWorld = () => {
 		const w = world(1, 2);
@@ -2054,7 +2057,7 @@ describe("puchar ligi: startRound / playStage / matchView (league-cup p3)", () =
 		}
 		fixtures.push({
 			fixtureId: 3100,
-			round: CUP_ROUNDS,
+			round: LEAGUE_CUP_ROUNDS,
 			homeClubId: 1,
 			awayClubId: 3,
 			competitionSeasonId: CUP,
@@ -2067,7 +2070,7 @@ describe("puchar ligi: startRound / playStage / matchView (league-cup p3)", () =
 			cup: [
 				{
 					competitionSeasonId: CUP,
-					totalRounds: CUP_ROUNDS,
+					totalRounds: LEAGUE_CUP_ROUNDS,
 					matchModel: MATCH_MODEL,
 				},
 			],
@@ -2272,7 +2275,9 @@ describe("puchar ligi: startRound / playStage / matchView (league-cup p3)", () =
 			code: "stageHasOwnMatch",
 		});
 		// Round 1 has no matches here: the user is not in it, the stage has nothing to play.
-		expect(errorOf(startRound(input(CALENDAR.positionOfCupRound(1))))).toEqual({
+		expect(
+			errorOf(startRound(input(CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 1)))),
+		).toEqual({
 			code: "noOwnFixture",
 		});
 		expect(errorOf(playStage(input(1, { clubId: 99 })))).toEqual({
@@ -2478,7 +2483,7 @@ describe("bezrobotny trener: idleStep (coach-market-player p4)", () => {
 			cup: [
 				{
 					competitionSeasonId: CUP,
-					totalRounds: CUP_ROUNDS,
+					totalRounds: LEAGUE_CUP_ROUNDS,
 					matchModel: MATCH_MODEL,
 				},
 			],
@@ -2529,7 +2534,9 @@ describe("bezrobotny trener: idleStep (coach-market-player p4)", () => {
 	});
 
 	it("pozycja pucharowa: to samo co playStage", () => {
-		const input = idleWorld({ step: CALENDAR.positionOfCupRound(1) });
+		const input = idleWorld({
+			step: CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 1),
+		});
 		const r = idleStep(input);
 		if (!r.ok) throw new Error(r.error.code);
 		expect(r.results.map((x) => x.fixtureId)).toEqual([900]);

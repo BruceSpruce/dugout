@@ -11,9 +11,9 @@ import {
 	cupRoundSize,
 	cupSeededDraw,
 	cupWinner,
+	LEAGUE_CUP_ROUNDS,
 } from "./league-cup";
 import { createRng } from "./rng";
-import { CUP_ROUNDS } from "./world-calendar";
 
 /** Tier t has clubs t*100 + 1 .. t*100 + size, given in a scrambled order. */
 const world = (sizes: Record<number, number> = CUP_TIER_SIZES) =>
@@ -30,7 +30,7 @@ const playCup = (gameId: number, seasonNo: number) => {
 	const byTier = world();
 	const rounds: number[][] = [];
 	let winners: number[] = [];
-	for (let round = 1; round <= CUP_ROUNDS; round++) {
+	for (let round = 1; round <= LEAGUE_CUP_ROUNDS; round++) {
 		const entrants = cupEntrants(
 			round,
 			byTier,

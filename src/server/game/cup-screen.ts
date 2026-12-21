@@ -2,7 +2,7 @@
 // cup matches, the cup's top scorers of the season and the winners of past finals. Pure assembly
 // over the loaders' rows (cup.ts), no DB.
 
-import { CALENDAR } from "~/engine/world-calendar";
+import { CALENDAR, LEAGUE_CUP_ID } from "~/engine/world-calendar";
 import { type CupFinal, type CupMatchRow, cupFinalWinner } from "./cup";
 import { type CupMatchView, cupViewOf } from "./round-screen";
 import {
@@ -56,7 +56,11 @@ export type CupScreen = {
 export function buildCupScreen(input: CupScreenInput): CupScreen {
 	const { clubId } = input;
 	const sorted = [...input.matches]
-		.filter((m) => CALENDAR.positionOfCupRound(m.round) <= input.currentStep)
+		.filter(
+			(m) =>
+				CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, m.round) <=
+				input.currentStep,
+		)
 		.sort((a, b) => a.round - b.round || a.fixtureId - b.fixtureId);
 	const byRound = new Map<number, CupMatchView[]>();
 	for (const m of sorted) {

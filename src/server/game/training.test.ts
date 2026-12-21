@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { TRAINING_FOCUS_IDS } from "~/engine/player-development";
-import { CALENDAR, WORLD_STEPS } from "~/engine/world-calendar";
+import { CALENDAR, LEAGUE_CUP_ID, WORLD_STEPS } from "~/engine/world-calendar";
 import { focusShares, isTrainingFocus, leagueStepsOf } from "./training";
 
 describe("isTrainingFocus", () => {
@@ -27,7 +27,7 @@ describe("leagueStepsOf", () => {
 
 	it("is empty for a cup write (league-cup p3: cup positions are no league steps)", () => {
 		for (const round of [1, 2, 3, 4, 5, 6, 7]) {
-			const p = CALENDAR.positionOfCupRound(round);
+			const p = CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, round);
 			expect(leagueStepsOf(at(p), at(p + 1))).toEqual([]);
 		}
 	});

@@ -8,7 +8,7 @@ import {
 } from "~/engine/attributes";
 import { PAID_TRAINING, sessionPrice } from "~/engine/paid-training";
 import { freshState } from "~/engine/player-state";
-import { CALENDAR, WORLD_STEPS } from "~/engine/world-calendar";
+import { CALENDAR, LEAGUE_CUP_ID, WORLD_STEPS } from "~/engine/world-calendar";
 import {
 	aiTrainers,
 	aiTrainingStepOf,
@@ -50,7 +50,7 @@ describe("trainingStepOf", () => {
 	it("a league position: its own step; a cup position: the league step after it", () => {
 		expect(trainingStepOf(1)).toBe(1);
 		expect(trainingStepOf(2)).toBe(2);
-		expect(CALENDAR.cupRoundOf(3)).toBe(1);
+		expect(CALENDAR.cupAt(3)).toEqual({ cup: LEAGUE_CUP_ID, round: 1 });
 		expect(trainingStepOf(3)).toBe(3);
 		expect(trainingStepOf(4)).toBe(3);
 	});

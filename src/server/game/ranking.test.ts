@@ -8,7 +8,7 @@ import {
 	pointsOfWrite,
 } from "~/engine/coach-points";
 import { MATCH_MODEL } from "~/engine/match";
-import { CALENDAR, WORLD_STEPS } from "~/engine/world-calendar";
+import { CALENDAR, LEAGUE_CUP_ID, WORLD_STEPS } from "~/engine/world-calendar";
 import {
 	coachEffectOf,
 	coachOffsetsOf,
@@ -137,7 +137,7 @@ describe("pointsInputOf", () => {
 				playoff_competition_season_id: null,
 			},
 		].map((s) => ({ ...s, cup_competition_season_id: CUP }));
-		const cupStep = CALENDAR.positionOfCupRound(2);
+		const cupStep = CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 2);
 		const leagueModel = { ...MATCH_MODEL, homeAdvantage: 0.11 };
 		const cupModel = { ...MATCH_MODEL, homeAdvantage: 0.33 };
 		const cupInput = (

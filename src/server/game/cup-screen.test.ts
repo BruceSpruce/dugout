@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CALENDAR } from "~/engine/world-calendar";
+import { CALENDAR, LEAGUE_CUP_ID } from "~/engine/world-calendar";
 import type { CupFinal, CupMatchRow } from "./cup";
 import { buildCupScreen } from "./cup-screen";
 
@@ -34,7 +34,7 @@ describe("buildCupScreen", () => {
 		row(1, 1, 1, 2, played(2, 0)),
 		row(3, 2, 1, 4, played(1, 1)),
 	];
-	const step = CALENDAR.positionOfCupRound(1);
+	const step = CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 1);
 
 	it("shows only revealed rounds, ordered, and the user's matches", () => {
 		const s = buildCupScreen({

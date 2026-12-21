@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
-
+import { FA_CUP_ROUNDS } from "./fa-cup";
+import { LEAGUE_CUP_ROUNDS } from "./league-cup";
 import {
 	CALENDAR,
-	CUP_AFTER_LEAGUE_STEPS,
-	CUP_ROUNDS,
+	CUP_SLOTS,
+	type CupId,
 	calendarOf,
+	FA_CUP_AFTER_LEAGUE_STEPS,
+	FA_CUP_ID,
 	isWinterWindowWrite,
+	LEAGUE_CUP_AFTER_LEAGUE_STEPS,
+	LEAGUE_CUP_ID,
 	nextOwnStep,
 	roundAtStep,
 	roundsAtStep,
@@ -75,18 +80,27 @@ describe("world-calendar", () => {
 });
 
 describe("pozycje sezonu z pucharem (league-cup p1)", () => {
-	const CUP = calendarOf(CUP_AFTER_LEAGUE_STEPS);
-	const EMPTY = calendarOf([]);
+	const CUP = calendarOf({ [LEAGUE_CUP_ID]: LEAGUE_CUP_AFTER_LEAGUE_STEPS });
+	const EMPTY = calendarOf({});
+	const LC = LEAGUE_CUP_ID;
+	/** Round of the League Cup at `p` (the only cup of CUP), null elsewhere. */
+	const lcRound = (cal: typeof CUP, p: number) => {
+		const at = cal.cupAt(p);
+		return at === null ? null : at.cup === LC ? at.round : -1;
+	};
 	const POSITIONS = Array.from({ length: 60 }, (_, i) => i);
 
 	it("sloty pucharu: rundy na pozycjach 3, 7, 12, 19, 27, 36, 43; baraze 54-56; koniec 57", () => {
-		expect(CUP_ROUNDS).toBe(7);
-		expect(CUP_AFTER_LEAGUE_STEPS).toHaveLength(CUP_ROUNDS);
+		expect(LEAGUE_CUP_ROUNDS).toBe(7);
+		expect(LEAGUE_CUP_AFTER_LEAGUE_STEPS).toHaveLength(LEAGUE_CUP_ROUNDS);
+		expect(CUP.cups).toEqual([LC]);
+		expect(CUP.cupRounds(LC)).toBe(7);
+		expect(CUP.cupRounds(FA_CUP_ID)).toBe(0);
 		const cups = [3, 7, 12, 19, 27, 36, 43];
-		expect(cups.map((p) => CUP.cupRoundOf(p))).toEqual([1, 2, 3, 4, 5, 6, 7]);
-		expect([1, 2, 3, 4, 5, 6, 7].map((k) => CUP.positionOfCupRound(k))).toEqual(
-			cups,
-		);
+		expect(cups.map((p) => lcRound(CUP, p))).toEqual([1, 2, 3, 4, 5, 6, 7]);
+		expect(
+			[1, 2, 3, 4, 5, 6, 7].map((k) => CUP.positionOfCupRound(LC, k)),
+		).toEqual(cups);
 		expect(CUP.PLAYOFF_POSITIONS).toEqual({ semi1: 54, semi2: 55, final: 56 });
 		expect(CUP.SEASON_END_POSITION).toBe(57);
 		expect([53, 54, 55, 56, 57].map((p) => CUP.playoffRoundOf(p))).toEqual([
@@ -105,16 +119,18 @@ describe("pozycje sezonu z pucharem (league-cup p1)", () => {
 		for (const p of POSITIONS) {
 			const kinds = [
 				CUP.leagueStepOf(p) !== null,
-				CUP.cupRoundOf(p) !== null,
+				CUP.cupAt(p) !== null,
 				CUP.playoffRoundOf(p) !== null,
 				p === CUP.SEASON_END_POSITION,
 			].filter(Boolean);
 			expect(kinds.length, `position ${p}`).toBe(p >= 1 && p <= 57 ? 1 : 0);
 			expect(CUP.isLeaguePosition(p)).toBe(CUP.leagueStepOf(p) !== null);
-			if (!cups.includes(p)) expect(CUP.cupRoundOf(p)).toBeNull();
+			expect(CUP.isCupPosition(p)).toBe(cups.includes(p));
+			if (!cups.includes(p)) expect(CUP.cupAt(p)).toBeNull();
 		}
-		expect(() => CUP.positionOfCupRound(0)).toThrow();
-		expect(() => CUP.positionOfCupRound(8)).toThrow();
+		expect(() => CUP.positionOfCupRound(LC, 0)).toThrow();
+		expect(() => CUP.positionOfCupRound(LC, 8)).toThrow();
+		expect(() => CUP.positionOfCupRound(FA_CUP_ID, 1)).toThrow();
 	});
 
 	it("pozycja <-> krok ligi w obie strony; pozycje 1-2 bez zmian", () => {
@@ -124,7 +140,7 @@ describe("pozycje sezonu z pucharem (league-cup p1)", () => {
 		for (const s of ALL_STEPS) {
 			const p = CUP.positionOfLeagueStep(s);
 			expect(CUP.leagueStepOf(p)).toBe(s);
-			expect(CUP.cupRoundOf(p)).toBeNull();
+			expect(CUP.cupAt(p)).toBeNull();
 		}
 		const leaguePositions = POSITIONS.filter((p) => CUP.isLeaguePosition(p));
 		expect(leaguePositions).toHaveLength(WORLD_STEPS);
@@ -137,7 +153,7 @@ describe("pozycje sezonu z pucharem (league-cup p1)", () => {
 
 	it("liga 38 i 46 kolejek gra W kroku kazdego slotu pucharu", () => {
 		for (const rounds of [38, 46]) {
-			for (const s of CUP_AFTER_LEAGUE_STEPS) {
+			for (const s of LEAGUE_CUP_AFTER_LEAGUE_STEPS) {
 				expect(
 					roundsAtStep(s, rounds),
 					`${rounds} rounds, step ${s}`,
@@ -154,7 +170,7 @@ describe("pozycje sezonu z pucharem (league-cup p1)", () => {
 				const s = CUP.leagueStepOf(p) ?? 0;
 				const next = CUP.nextOwnPosition(p, rounds);
 				expect(next).toBe(CUP.positionOfLeagueStep(nextOwnStep(s, rounds)));
-				for (let q = p; q <= next; q++) expect(CUP.cupRoundOf(q)).toBeNull();
+				for (let q = p; q <= next; q++) expect(CUP.cupAt(q)).toBeNull();
 			}
 		}
 	});
@@ -162,9 +178,9 @@ describe("pozycje sezonu z pucharem (league-cup p1)", () => {
 	it("nextOwnPosition rzuca tylko, gdy slot jest krokiem pauzy ligi (kalendarz syntetyczny)", () => {
 		// PL pauses in step 29: a slot there would leave position 29 + 5 before the cup round.
 		expect(roundsAtStep(29, 38)).toEqual([]);
-		const paused = calendarOf([2, 5, 9, 15, 22, 29, 36]);
+		const paused = calendarOf({ [LC]: [2, 5, 9, 15, 22, 29, 36] });
 		const p = paused.positionOfLeagueStep(29);
-		expect(paused.cupRoundOf(p + 1)).toBe(6);
+		expect(paused.cupAt(p + 1)).toEqual({ cup: LC, round: 6 });
 		expect(() => paused.nextOwnPosition(p, 38)).toThrow(/next cup round/);
 		expect(paused.nextOwnPosition(p, 46)).toBe(p);
 	});
@@ -187,7 +203,7 @@ describe("pozycje sezonu z pucharem (league-cup p1)", () => {
 		expect(EMPTY.SEASON_END_POSITION).toBe(50);
 		for (const p of POSITIONS) {
 			expect(EMPTY.playoffRoundOf(p)).toBe(p >= 47 && p <= 49 ? p - 46 : null);
-			expect(EMPTY.cupRoundOf(p)).toBeNull();
+			expect(EMPTY.cupAt(p)).toBeNull();
 			expect(EMPTY.leagueStepOf(p)).toBe(p >= 1 && p <= WORLD_STEPS ? p : null);
 		}
 		for (const s of ALL_STEPS) {
@@ -196,7 +212,8 @@ describe("pozycje sezonu z pucharem (league-cup p1)", () => {
 				expect(EMPTY.nextOwnPosition(s, rounds)).toBe(nextOwnStep(s, rounds));
 			}
 		}
-		expect(() => EMPTY.positionOfCupRound(1)).toThrow();
+		expect(EMPTY.cups).toEqual([]);
+		expect(() => EMPTY.positionOfCupRound(LC, 1)).toThrow();
 		expect(EMPTY.playoffRoundOf(47.5)).toBeNull();
 		expect([1, 2, 3].map((r) => EMPTY.positionOfPlayoffRound(r))).toEqual([
 			47, 48, 49,
@@ -204,11 +221,13 @@ describe("pozycje sezonu z pucharem (league-cup p1)", () => {
 	});
 
 	it("aktywny kalendarz (league-cup p3) ma sloty pucharu", () => {
-		expect(CALENDAR.cupAfter).toEqual(CUP_AFTER_LEAGUE_STEPS);
+		expect(CALENDAR.cups).toEqual([LC]);
+		expect(CALENDAR.cupSlots(LC)).toEqual(LEAGUE_CUP_AFTER_LEAGUE_STEPS);
+		expect(CALENDAR.cupSlots(FA_CUP_ID)).toEqual([]);
 		expect(CALENDAR.PLAYOFF_POSITIONS).toEqual(CUP.PLAYOFF_POSITIONS);
 		expect(CALENDAR.SEASON_END_POSITION).toBe(57);
 		for (const p of POSITIONS) {
-			expect(CALENDAR.cupRoundOf(p)).toBe(CUP.cupRoundOf(p));
+			expect(CALENDAR.cupAt(p)).toEqual(CUP.cupAt(p));
 			expect(CALENDAR.leagueStepOf(p)).toBe(CUP.leagueStepOf(p));
 			expect(CALENDAR.playoffRoundOf(p)).toBe(CUP.playoffRoundOf(p));
 		}
@@ -228,18 +247,138 @@ describe("pozycje sezonu z pucharem (league-cup p1)", () => {
 			expect(EMPTY.upcomingLeagueStep(s)).toBe(s);
 		}
 		for (const k of [1, 2, 3, 4, 5, 6, 7]) {
-			const p = CUP.positionOfCupRound(k);
+			const p = CUP.positionOfCupRound(LC, k);
 			expect(CUP.upcomingLeagueStep(p)).toBe(CUP.leagueStepOf(p + 1));
 		}
 		expect(() => CUP.upcomingLeagueStep(0)).toThrow();
 	});
 
 	it("niepoprawne sloty sa odrzucane", () => {
-		expect(() => calendarOf([5, 2])).toThrow();
-		expect(() => calendarOf([2, 2])).toThrow();
-		expect(() => calendarOf([0])).toThrow();
-		expect(() => calendarOf([46])).toThrow();
-		expect(() => calendarOf([2.5])).toThrow();
+		for (const bad of [[5, 2], [2, 2], [0], [46], [2.5]]) {
+			expect(() => calendarOf({ [LC]: bad })).toThrow();
+			expect(() => calendarOf({ [FA_CUP_ID]: bad })).toThrow();
+		}
+		// Two cups after the same league step.
+		expect(() => calendarOf({ [LC]: [2, 5], [FA_CUP_ID]: [5] })).toThrow(
+			/two cups/,
+		);
+		expect(() => calendarOf({ 39: [2] } as never)).toThrow(/unknown cup/);
+	});
+});
+
+describe("kalendarz dwoch pucharow (fa-cup p1)", () => {
+	const FULL = calendarOf(CUP_SLOTS);
+	const LC = LEAGUE_CUP_ID;
+	const FA = FA_CUP_ID;
+	const POSITIONS = Array.from({ length: 70 }, (_, i) => i);
+	const CUP_IDS: CupId[] = [LC, FA];
+
+	it("sloty: Puchar Ligi bez zmian, FA Cup 9 rund, wszystkie kroki rozne", () => {
+		expect(CUP_SLOTS[LC]).toEqual([2, 5, 9, 15, 22, 30, 36]);
+		expect(CUP_SLOTS[FA]).toBe(FA_CUP_AFTER_LEAGUE_STEPS);
+		expect(FA_CUP_AFTER_LEAGUE_STEPS).toEqual([
+			11, 16, 20, 26, 31, 34, 39, 43, 45,
+		]);
+		expect(FA_CUP_AFTER_LEAGUE_STEPS).toHaveLength(FA_CUP_ROUNDS);
+		const all = [...CUP_SLOTS[LC], ...CUP_SLOTS[FA]];
+		expect(new Set(all).size).toBe(all.length);
+		expect(FULL.cups).toEqual([FA, LC]);
+		expect(FULL.cupRounds(LC)).toBe(LEAGUE_CUP_ROUNDS);
+		expect(FULL.cupRounds(FA)).toBe(FA_CUP_ROUNDS);
+		expect(FULL.cupSlots(FA)).toEqual(FA_CUP_AFTER_LEAGUE_STEPS);
+	});
+
+	it("66 pozycji: 46 krokow ligi + 7 + 9 rund pucharow, baraze 63-65, koniec 66", () => {
+		expect(FULL.positionOfLeagueStep(WORLD_STEPS)).toBe(62);
+		expect(FULL.PLAYOFF_POSITIONS).toEqual({ semi1: 63, semi2: 64, final: 65 });
+		expect(FULL.SEASON_END_POSITION).toBe(66);
+		expect([1, 2, 3].map((r) => FULL.positionOfPlayoffRound(r))).toEqual([
+			63, 64, 65,
+		]);
+		const lc = [1, 2, 3, 4, 5, 6, 7].map((k) => FULL.positionOfCupRound(LC, k));
+		const fa = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) =>
+			FULL.positionOfCupRound(FA, k),
+		);
+		expect(lc).toEqual([3, 7, 12, 20, 30, 40, 49]);
+		expect(fa).toEqual([15, 22, 27, 35, 42, 46, 53, 58, 61]);
+		let league = 0;
+		let cup = 0;
+		for (const p of POSITIONS) {
+			const kinds = [
+				FULL.leagueStepOf(p) !== null,
+				FULL.cupAt(p) !== null,
+				FULL.playoffRoundOf(p) !== null,
+				p === FULL.SEASON_END_POSITION,
+			].filter(Boolean);
+			expect(kinds.length, `position ${p}`).toBe(p >= 1 && p <= 66 ? 1 : 0);
+			expect(FULL.isCupPosition(p)).toBe(FULL.cupAt(p) !== null);
+			if (FULL.isLeaguePosition(p)) league++;
+			if (FULL.isCupPosition(p)) cup++;
+		}
+		expect(league).toBe(WORLD_STEPS);
+		expect(cup).toBe(LEAGUE_CUP_ROUNDS + FA_CUP_ROUNDS);
+		expect(() => FULL.positionOfCupRound(FA, 0)).toThrow();
+		expect(() => FULL.positionOfCupRound(FA, 10)).toThrow();
+		expect(() => FULL.positionOfCupRound(LC, 8)).toThrow();
+	});
+
+	it("kazda pozycja w obie strony: krok ligi, (puchar, runda), runda barazy", () => {
+		for (const p of POSITIONS) {
+			const step = FULL.leagueStepOf(p);
+			if (step !== null) expect(FULL.positionOfLeagueStep(step)).toBe(p);
+			const at = FULL.cupAt(p);
+			if (at !== null) {
+				expect(FULL.positionOfCupRound(at.cup, at.round)).toBe(p);
+			}
+			const po = FULL.playoffRoundOf(p);
+			if (po !== null) expect(FULL.positionOfPlayoffRound(po)).toBe(p);
+		}
+		for (const cup of CUP_IDS) {
+			for (let k = 1; k <= FULL.cupRounds(cup); k++) {
+				const p = FULL.positionOfCupRound(cup, k);
+				expect(FULL.cupAt(p)).toEqual({ cup, round: k });
+				// The cup round comes straight after its league step.
+				expect(FULL.leagueStepOf(p - 1)).toBe(FULL.cupSlots(cup)[k - 1]);
+				expect(FULL.upcomingLeagueStep(p)).toBe(
+					(FULL.cupSlots(cup)[k - 1] ?? 0) + 1,
+				);
+			}
+		}
+	});
+
+	it("liga 38 i 46 kolejek gra w kroku kazdego slotu obu pucharow", () => {
+		for (const rounds of [38, 46]) {
+			for (const cup of CUP_IDS) {
+				for (const s of CUP_SLOTS[cup]) {
+					expect(
+						roundsAtStep(s, rounds),
+						`${rounds} rounds, cup ${cup}, step ${s}`,
+					).toHaveLength(1);
+				}
+			}
+		}
+	});
+
+	it("liga 38 i 46 kolejek: nextOwnPosition nie przekracza pozycji pucharu", () => {
+		const leaguePositions = POSITIONS.filter((p) => FULL.isLeaguePosition(p));
+		expect(leaguePositions).toHaveLength(WORLD_STEPS);
+		for (const rounds of [38, 46]) {
+			for (const p of leaguePositions) {
+				const s = FULL.leagueStepOf(p) ?? 0;
+				const next = FULL.nextOwnPosition(p, rounds);
+				expect(next).toBe(FULL.positionOfLeagueStep(nextOwnStep(s, rounds)));
+				for (let q = p; q <= next; q++)
+					expect(FULL.isCupPosition(q)).toBe(false);
+			}
+		}
+	});
+
+	it("okno zimowe nadal po kroku ligi 23", () => {
+		const p = FULL.positionOfLeagueStep(WINTER_WINDOW_AFTER_LEAGUE_STEP);
+		expect(FULL.leagueStepOf(p)).toBe(23);
+		expect(isWinterWindowWrite(p, p + 1, FULL)).toBe(true);
+		expect(isWinterWindowWrite(p - 1, p, FULL)).toBe(false);
+		expect(isWinterWindowWrite(p + 1, p + 2, FULL)).toBe(false);
 	});
 });
 

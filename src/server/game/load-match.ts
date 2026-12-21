@@ -1,9 +1,13 @@
 // DB layer for the round flow: thin SQL, the logic lives in match-flow.ts.
 
 import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
-
+import { LEAGUE_CUP_ROUNDS } from "~/engine/league-cup";
 import { EXTRA_TIME_END, FULL_TIME } from "~/engine/live-match";
-import { CALENDAR, CUP_ROUNDS, PLAYOFF_ROUNDS } from "~/engine/world-calendar";
+import {
+	CALENDAR,
+	LEAGUE_CUP_ID,
+	PLAYOFF_ROUNDS,
+} from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { AppError } from "~/server/app-error";
 import {
@@ -206,7 +210,7 @@ export async function loadStartInput(
 		cup.push({
 			competitionSeasonId: c.competitionSeasonId,
 			// All rounds, also before the later ones are drawn.
-			totalRounds: CUP_ROUNDS,
+			totalRounds: LEAGUE_CUP_ROUNDS,
 			matchModel: await loadSeasonMatchModel(db, c.competitionSeasonId),
 		});
 	}
@@ -358,8 +362,7 @@ export async function loadViewContext(
 } | null> {
 	const career = await loadCareer(db, gameId);
 	if (!career) return null;
-	const cup =
-		CALENDAR.cupRoundOf(career.step) === null ? undefined : career.cup[0];
+	const cup = CALENDAR.isCupPosition(career.step) ? career.cup[0] : undefined;
 	const leagueOfClub = new Map<number, number>();
 	let clubs: SeasonClub[];
 	if (cup) {
@@ -586,7 +589,7 @@ export async function writeRoundFinish(
 	}
 	// The League Cup: round 1 before its position, every later round in the write of the round
 	// before (after its results above, which decide the winners).
-	if (CALENDAR.cupRoundOf(finish.next.round) === 1) {
+	if (CALENDAR.cupAt(finish.next.round)?.round === 1) {
 		await writeCupDrawMessage(
 			db,
 			gameId,
@@ -596,13 +599,13 @@ export async function writeRoundFinish(
 			await createCupRound(db, gameId, finish.from.seasonNo, 1),
 		);
 	}
-	const cupRound = CALENDAR.cupRoundOf(finish.from.round);
-	if (cupRound !== null && cupRound < CUP_ROUNDS) {
+	const cupRound = CALENDAR.cupAt(finish.from.round)?.round ?? null;
+	if (cupRound !== null && cupRound < LEAGUE_CUP_ROUNDS) {
 		await writeCupDrawMessage(
 			db,
 			gameId,
 			finish.from.seasonNo,
-			CALENDAR.positionOfCupRound(cupRound + 1),
+			CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, cupRound + 1),
 			cupRound + 1,
 			await createCupRound(db, gameId, finish.from.seasonNo, cupRound + 1),
 		);

@@ -7,7 +7,7 @@
 
 import type { PlayerAttributes } from "~/engine/attributes";
 import type { PointsMatch } from "~/engine/coach-points";
-import { cupMatchKind } from "~/engine/league-cup";
+import { cupMatchKind, LEAGUE_CUP_ROUNDS } from "~/engine/league-cup";
 import {
 	EXTRA_TIME_END,
 	endMinuteOf,
@@ -55,12 +55,7 @@ import {
 	type Tactic,
 	teamRatings,
 } from "~/engine/tactics";
-import {
-	CALENDAR,
-	CUP_ROUNDS,
-	PLAYOFF_ROUNDS,
-	stepOfRound,
-} from "~/engine/world-calendar";
+import { CALENDAR, PLAYOFF_ROUNDS, stepOfRound } from "~/engine/world-calendar";
 import { type AppErrorData, appError } from "~/server/app-error";
 import { type ZoneKind, zonesFor } from "./league-zones";
 import {
@@ -567,7 +562,7 @@ function cupStepOf(input: StartInput, round: number): StageStep {
 				knockout.neutral ? { ...c, matchModel: neutralModel(c.matchModel) } : c,
 			),
 		),
-		totalRounds: CUP_ROUNDS,
+		totalRounds: LEAGUE_CUP_ROUNDS,
 	};
 }
 
@@ -575,7 +570,7 @@ function cupStepOf(input: StartInput, round: number): StageStep {
 function stageStepOf(input: StartInput): StageStep | null {
 	const playoffRound = CALENDAR.playoffRoundOf(input.step);
 	if (playoffRound !== null) return playoffStepOf(input, playoffRound);
-	const cupRound = CALENDAR.cupRoundOf(input.step);
+	const cupRound = CALENDAR.cupAt(input.step)?.round ?? null;
 	if (cupRound !== null) return cupStepOf(input, cupRound);
 	return null;
 }
@@ -1341,7 +1336,7 @@ export function matchView(
 			awayGoals: live.score.away,
 		},
 	];
-	const cupRound = CALENDAR.cupRoundOf(row.round);
+	const cupRound = CALENDAR.cupAt(row.round)?.round ?? null;
 	const played =
 		CALENDAR.playoffRoundOf(row.round) !== null
 			? results

@@ -7,7 +7,7 @@ import { sql } from "drizzle-orm";
 import type { Position } from "~/engine/attributes";
 import { clubStrength } from "~/engine/club-strength";
 import type { ClubMove } from "~/engine/season-transition";
-import { CALENDAR, stepOfRound } from "~/engine/world-calendar";
+import { CALENDAR, LEAGUE_CUP_ID, stepOfRound } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import {
 	type ClubCoach,
@@ -230,7 +230,7 @@ export function clubFixtures(
 		.filter(
 			(r) =>
 				r.stage !== "cup" ||
-				CALENDAR.positionOfCupRound(r.round) <= currentStep,
+				CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, r.round) <= currentStep,
 		)
 		.map((r): ClubFixture => {
 			const r0 = r.result;
@@ -242,7 +242,7 @@ export function clubFixtures(
 					r.stage === "league"
 						? CALENDAR.positionOfLeagueStep(stepOfRound(r.round, r.totalRounds))
 						: r.stage === "cup"
-							? CALENDAR.positionOfCupRound(r.round)
+							? CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, r.round)
 							: CALENDAR.positionOfPlayoffRound(r.round),
 				kickoffAt: r.kickoffAt,
 				home: r.home,

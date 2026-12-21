@@ -21,6 +21,7 @@ import {
 	type CareerLeagueId,
 	transitionWorld,
 } from "./season-transition";
+import { FA_CUP_ID, LEAGUE_CUP_ID } from "./world-calendar";
 
 const LEAGUES: CareerLeagueId[] = [39, 40, 41, 42, 900001, 900002];
 
@@ -435,13 +436,25 @@ describe("seasonBonuses", () => {
 	});
 });
 
-describe("cupBonus (league-cup p1)", () => {
-	it("3 stawki ligi zwyciezcy: L2 = 200 x 0.01 x 3 = 6", () => {
+describe("cupBonus (league-cup p1, fa-cup p1)", () => {
+	it("Puchar Ligi: 3 stawki ligi zwyciezcy: L2 = 200 x 0.01 x 3 = 6", () => {
 		expect(BOARD_GOAL.bonus.cupWon).toBe(3);
-		expect(cupBonus(4)).toBeCloseTo(6, 12);
-		expect(cupBonus(1)).toBe(600);
+		expect(cupBonus(4, LEAGUE_CUP_ID)).toBeCloseTo(6, 12);
+		expect(cupBonus(1, LEAGUE_CUP_ID)).toBe(600);
 		for (const tier of [1, 2, 3, 4]) {
-			expect(cupBonus(tier)).toBeCloseTo(3 * bonusStake(tier), 12);
+			expect(cupBonus(tier, LEAGUE_CUP_ID)).toBeCloseTo(
+				3 * bonusStake(tier),
+				12,
+			);
+		}
+	});
+
+	it("FA Cup: 4 stawki ligi zwyciezcy (takze pula, tier 5)", () => {
+		expect(BOARD_GOAL.bonus.faCupWon).toBe(4);
+		expect(cupBonus(4, FA_CUP_ID)).toBeCloseTo(8, 12);
+		expect(cupBonus(1, FA_CUP_ID)).toBe(800);
+		for (const tier of [1, 2, 3, 4, 5]) {
+			expect(cupBonus(tier, FA_CUP_ID)).toBeCloseTo(4 * bonusStake(tier), 12);
 		}
 	});
 });

@@ -29,12 +29,12 @@ import {
 	simulateWorld,
 	type WorldSeason,
 } from "./development-report";
-import { cupEntrants, cupRoundDraw } from "./league-cup";
+import { cupEntrants, cupRoundDraw, LEAGUE_CUP_ROUNDS } from "./league-cup";
 import { deriveSeed } from "./live-match";
 import { MATCH_MODEL, type MatchModel, outcomeProbabilities } from "./match";
 import { createRng } from "./rng";
 import type { SeasonEngine } from "./season";
-import { CALENDAR, CUP_ROUNDS, stepOfRound } from "./world-calendar";
+import { CALENDAR, LEAGUE_CUP_ID, stepOfRound } from "./world-calendar";
 
 /** Gate: mean sackings per season (tiers 1-4, both windows) within this range. */
 export const MARKET_SACKINGS_RANGE = { min: 5, max: 10 } as const;
@@ -92,7 +92,7 @@ export function playCup(input: {
 	const upsets: CupUpset[] = [];
 	let winners: number[] = [];
 	const fallback = { attack: 1, defense: 1 };
-	for (let round = 1; round <= CUP_ROUNDS; round++) {
+	for (let round = 1; round <= LEAGUE_CUP_ROUNDS; round++) {
 		const entrants = cupEntrants(
 			round,
 			input.clubsByTier,
@@ -267,7 +267,7 @@ export function simulateMarket(
 		const winterUpset = new Set<number>();
 		const summerUpset = new Set<number>();
 		for (const u of cup.upsets) {
-			const step = CALENDAR.cupAfter[u.round - 1] ?? 0;
+			const step = CALENDAR.cupSlots(LEAGUE_CUP_ID)[u.round - 1] ?? 0;
 			(isWinterStep(step) ? winterUpset : summerUpset).add(u.loser);
 		}
 

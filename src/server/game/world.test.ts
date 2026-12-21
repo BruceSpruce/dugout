@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CALENDAR } from "~/engine/world-calendar";
+import { CALENDAR, LEAGUE_CUP_ID } from "~/engine/world-calendar";
 import { AppError } from "~/server/app-error";
 import type { LeagueAggregate } from "./leagues";
 import {
@@ -319,11 +319,15 @@ describe("careerStageOf", () => {
 		expect(careerStageOf(46, 46)).toEqual({ kind: "round", round: 39 });
 		expect(careerStageOf(5, null)).toEqual({ kind: "round", round: 4 });
 		// A cup position: the cup round.
-		expect(careerStageOf(CALENDAR.positionOfCupRound(1), 46)).toEqual({
+		expect(
+			careerStageOf(CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 1), 46),
+		).toEqual({
 			kind: "cup",
 			round: 1,
 		});
-		expect(careerStageOf(CALENDAR.positionOfCupRound(7), 38)).toEqual({
+		expect(
+			careerStageOf(CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 7), 38),
+		).toEqual({
 			kind: "cup",
 			round: 7,
 		});

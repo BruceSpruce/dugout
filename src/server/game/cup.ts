@@ -13,8 +13,9 @@ import {
 	cupRng,
 	cupRoundDraw,
 	cupWinner,
+	LEAGUE_CUP_ROUNDS,
 } from "~/engine/league-cup";
-import { CALENDAR, CUP_ROUNDS, stepOfRound } from "~/engine/world-calendar";
+import { CALENDAR, LEAGUE_CUP_ID, stepOfRound } from "~/engine/world-calendar";
 import {
 	competitionSeason,
 	fixture,
@@ -80,13 +81,13 @@ export function cupClubsByTier(
 
 /**
  * Kickoff of cup round `round`: halfway between the last league match of the step it follows
- * (CALENDAR.cupAfter) and the first league match of the next step; 3 days after the former when
+ * (CALENDAR.cupSlots(LEAGUE_CUP_ID)) and the first league match of the next step; 3 days after the former when
  * no later match exists. Throws without league fixtures up to that step.
  */
 export function cupKickoff(fixtures: CupLeagueFixture[], round: number): Date {
-	const after = CALENDAR.cupAfter[round - 1];
+	const after = CALENDAR.cupSlots(LEAGUE_CUP_ID)[round - 1];
 	if (after === undefined) {
-		throw new Error(`cup: round ${round} outside 1..${CUP_ROUNDS}`);
+		throw new Error(`cup: round ${round} outside 1..${LEAGUE_CUP_ROUNDS}`);
 	}
 	const totals = new Map<number, number>();
 	for (const f of fixtures) {
@@ -336,7 +337,7 @@ export async function createCupRound(
 		const dayOf = (d: Date) => d.toISOString().slice(0, 10);
 		competitionSeasonId = await ensureCupCompetition(tx, gameId, seasonNo, {
 			startsOn: dayOf(kickoffAt),
-			endsOn: dayOf(cupKickoff(leagueFixtures, CUP_ROUNDS)),
+			endsOn: dayOf(cupKickoff(leagueFixtures, LEAGUE_CUP_ROUNDS)),
 		});
 	} else {
 		const id = await loadCupCompetitionId(tx, gameId, seasonNo);
@@ -558,7 +559,7 @@ export function cupTrophyBonus(
 	return {
 		coachId: seat.coachId,
 		clubId: winner,
-		cupDelta: cupBonus(seat.tier),
+		cupDelta: cupBonus(seat.tier, LEAGUE_CUP_ID),
 	};
 }
 
@@ -586,7 +587,7 @@ export async function loadCupFinals(
 				r.home_pens, r.away_pens
 			from dugout_game_competition gc
 			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
-				and f.round = ${CUP_ROUNDS}
+				and f.round = ${LEAGUE_CUP_ROUNDS}
 			join dugout_club h on h.id = f.home_club_id
 			join dugout_club a on a.id = f.away_club_id
 			left join dugout_game_result r

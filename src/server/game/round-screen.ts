@@ -1,9 +1,10 @@
 // Round screen model: pure function, no DB. Uses only the game's own results.
 
+import { LEAGUE_CUP_ROUNDS } from "~/engine/league-cup";
 import type { LiveChange } from "~/engine/live-match";
 import {
 	CALENDAR,
-	CUP_ROUNDS,
+	LEAGUE_CUP_ID,
 	PLAYOFF_ROUNDS,
 	roundAtStep,
 	WORLD_STEPS,
@@ -338,13 +339,13 @@ export const cupViewOf = (m: CupMatchRow): CupMatchView => ({
 /** The cup round of the position after a league position (RoundScreen.upcomingCup). */
 function upcomingCupOf(step: number): RoundScreen["upcomingCup"] {
 	if (!CALENDAR.isLeaguePosition(step)) return null;
-	const round = CALENDAR.cupRoundOf(step + 1);
+	const round = CALENDAR.cupAt(step + 1)?.round ?? null;
 	return round === null ? null : { round };
 }
 
 /** The League Cup part of the screen (see RoundScreen.cup); null while no round is drawn. */
 function cupOf(input: RoundScreenInput): RoundScreen["cup"] {
-	const round = CALENDAR.cupRoundOf(input.currentStep);
+	const round = CALENDAR.cupAt(input.currentStep)?.round ?? null;
 	if (input.cupMatches.length === 0) return null;
 	const { clubId } = input;
 	const sorted = [...input.cupMatches].sort(
@@ -365,7 +366,8 @@ function cupOf(input: RoundScreenInput): RoundScreen["cup"] {
 		clubId !== null && (m.homeClubId === clubId || m.awayClubId === clubId);
 	const rounds = new Map<number, CupMatchView[]>();
 	for (const m of sorted) {
-		if (CALENDAR.positionOfCupRound(m.round) > input.currentStep) continue;
+		if (CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, m.round) > input.currentStep)
+			continue;
 		const list = rounds.get(m.round) ?? [];
 		list.push(cupViewOf(m));
 		rounds.set(m.round, list);
@@ -382,7 +384,7 @@ function cupOf(input: RoundScreenInput): RoundScreen["cup"] {
 					fixtureId: own.fixtureId,
 					opponent: home ? own.awayName : own.homeName,
 					home,
-					neutral: own.round === CUP_ROUNDS,
+					neutral: own.round === LEAGUE_CUP_ROUNDS,
 					kickoffAt: own.kickoffAt,
 				}
 			: null,

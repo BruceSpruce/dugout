@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { cupBonus } from "~/engine/board-goal";
 import { cupWinner } from "~/engine/league-cup";
-import { CALENDAR, stepOfRound } from "~/engine/world-calendar";
+import { CALENDAR, LEAGUE_CUP_ID, stepOfRound } from "~/engine/world-calendar";
 import {
 	type CupFinal,
 	type CupLeagueFixture,
@@ -64,7 +64,7 @@ describe("cupClubsByTier", () => {
 describe("cupKickoff", () => {
 	it("halfway between the league step of the slot and the next one", () => {
 		const fixtures = world();
-		for (const [i, after] of CALENDAR.cupAfter.entries()) {
+		for (const [i, after] of CALENDAR.cupSlots(LEAGUE_CUP_ID).entries()) {
 			const at = cupKickoff(fixtures, i + 1).getTime();
 			const before = Math.max(
 				...fixtures
@@ -216,7 +216,7 @@ describe("cupFinalWinner / cupTrophyBonus (league-cup p4)", () => {
 				homePens: null,
 				awayPens: null,
 			});
-		// Tier 4: 200 x 0.01 x 3 = 6; tier 1 = cupBonus(1).
+		// Tier 4: 200 x 0.01 x 3 = 6; tier 1 = cupBonus(1, LEAGUE_CUP_ID).
 		expect(cupTrophyBonus(won(2, 0), seats)).toEqual({
 			coachId: 1,
 			clubId: 10,
@@ -225,7 +225,7 @@ describe("cupFinalWinner / cupTrophyBonus (league-cup p4)", () => {
 		expect(cupTrophyBonus(won(0, 1), seats)).toEqual({
 			coachId: 2,
 			clubId: 20,
-			cupDelta: cupBonus(1),
+			cupDelta: cupBonus(1, LEAGUE_CUP_ID),
 		});
 		expect(cupTrophyBonus(final(null), seats)).toBeNull();
 		expect(cupTrophyBonus(won(2, 0), [])).toBeNull();
