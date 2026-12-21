@@ -325,8 +325,8 @@ describe("gameHistory with the user's league per season", () => {
 });
 
 describe("completedBefore", () => {
-	it("the current season counts from the season end (position 57)", () => {
-		expect(CALENDAR.SEASON_END_POSITION).toBe(57);
+	it("the current season counts from the season end (position 66)", () => {
+		expect(CALENDAR.SEASON_END_POSITION).toBe(66);
 		expect(completedBefore({ seasonNo: 2, step: 1 })).toBe(2);
 		expect(
 			completedBefore({ seasonNo: 2, step: CALENDAR.PLAYOFF_POSITIONS.final }),

@@ -183,13 +183,16 @@ describe("buildCupScreen", () => {
 });
 
 describe("cupTabs / nearestCup (fa-cup p2)", () => {
-	it("the active calendar has only the League Cup", () => {
+	it("the active calendar has both cups (fa-cup p3)", () => {
 		expect(cupTabs()).toEqual([
 			{ cup: LEAGUE_CUP_ID, available: true },
-			{ cup: FA_CUP_ID, available: false },
+			{ cup: FA_CUP_ID, available: true },
 		]);
 		expect(nearestCup(1)).toBe(LEAGUE_CUP_ID);
-		expect(nearestCup(CALENDAR.SEASON_END_POSITION)).toBe(LEAGUE_CUP_ID);
+		expect(nearestCup(CALENDAR.positionOfCupRound(FA_CUP_ID, 1))).toBe(
+			FA_CUP_ID,
+		);
+		expect(nearestCup(CALENDAR.SEASON_END_POSITION)).toBe(FA_CUP_ID);
 	});
 
 	it("with both cups: the cup of the nearest cup position, after the last one the last cup", () => {

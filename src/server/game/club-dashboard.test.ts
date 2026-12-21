@@ -292,16 +292,16 @@ describe("clubFixtures", () => {
 		});
 	});
 
-	it("puts play-offs at their positions (54, 55), after the league (53)", () => {
+	it("puts play-offs at their positions (63, 64), after the league (62)", () => {
 		const out = clubFixtures([
 			fixture({ fixtureId: 1, stage: "playoff", round: 1 }),
 			fixture({ fixtureId: 2, stage: "playoff", round: 2 }),
 			fixture({ fixtureId: 3, round: 46 }),
 		]);
 		expect(out.map((f) => [f.fixtureId, f.step])).toEqual([
-			[3, 53],
-			[1, 54],
-			[2, 55],
+			[3, 62],
+			[1, 63],
+			[2, 64],
 		]);
 	});
 

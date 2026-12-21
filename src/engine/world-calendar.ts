@@ -293,12 +293,10 @@ export function calendarOf(
 
 /**
  * The active calendar of every career: the whole app reads positions through it. League Cup rounds
- * after LEAGUE_CUP_AFTER_LEAGUE_STEPS (positions 3, 7, 12, 19, 27, 36, 43), play-offs 54-56, season
- * end 57. The FA Cup slots are not switched on yet (fa-cup phase 3: calendarOf(CUP_SLOTS)).
+ * at positions 3, 7, 12, 20, 30, 40, 49, FA Cup rounds (Q, R1-R5, QF, SF, F) at 15, 22, 27, 35,
+ * 42, 46, 53, 58, 61; the last league step at 62, play-offs 63-65, season end 66.
  */
-export const CALENDAR: WorldCalendar = calendarOf({
-	[LEAGUE_CUP_ID]: LEAGUE_CUP_AFTER_LEAGUE_STEPS,
-});
+export const CALENDAR: WorldCalendar = calendarOf(CUP_SLOTS);
 
 // --- coach windows ----------------------------------------------------------------------------
 

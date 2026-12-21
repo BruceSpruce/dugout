@@ -220,16 +220,21 @@ describe("pozycje sezonu z pucharem (league-cup p1)", () => {
 		]);
 	});
 
-	it("aktywny kalendarz (league-cup p3) ma sloty pucharu", () => {
-		expect(CALENDAR.cups).toEqual([LC]);
+	it("aktywny kalendarz (fa-cup p3) ma sloty obu pucharow", () => {
+		const full = calendarOf(CUP_SLOTS);
+		expect(CALENDAR.cups).toEqual([FA_CUP_ID, LC]);
 		expect(CALENDAR.cupSlots(LC)).toEqual(LEAGUE_CUP_AFTER_LEAGUE_STEPS);
-		expect(CALENDAR.cupSlots(FA_CUP_ID)).toEqual([]);
-		expect(CALENDAR.PLAYOFF_POSITIONS).toEqual(CUP.PLAYOFF_POSITIONS);
-		expect(CALENDAR.SEASON_END_POSITION).toBe(57);
-		for (const p of POSITIONS) {
-			expect(CALENDAR.cupAt(p)).toEqual(CUP.cupAt(p));
-			expect(CALENDAR.leagueStepOf(p)).toBe(CUP.leagueStepOf(p));
-			expect(CALENDAR.playoffRoundOf(p)).toBe(CUP.playoffRoundOf(p));
+		expect(CALENDAR.cupSlots(FA_CUP_ID)).toEqual(FA_CUP_AFTER_LEAGUE_STEPS);
+		expect(CALENDAR.PLAYOFF_POSITIONS).toEqual({
+			semi1: 63,
+			semi2: 64,
+			final: 65,
+		});
+		expect(CALENDAR.SEASON_END_POSITION).toBe(66);
+		for (let p = 0; p <= 70; p++) {
+			expect(CALENDAR.cupAt(p)).toEqual(full.cupAt(p));
+			expect(CALENDAR.leagueStepOf(p)).toBe(full.leagueStepOf(p));
+			expect(CALENDAR.playoffRoundOf(p)).toBe(full.playoffRoundOf(p));
 		}
 	});
 

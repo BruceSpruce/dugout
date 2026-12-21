@@ -34,8 +34,10 @@ describe("leagueStepsOf", () => {
 
 	it("stops at the last league step and is empty for play-off writes", () => {
 		const last = CALENDAR.positionOfLeagueStep(WORLD_STEPS);
+		const before = CALENDAR.positionOfLeagueStep(WORLD_STEPS - 1);
 		const { semi1, semi2, final } = CALENDAR.PLAYOFF_POSITIONS;
-		expect(leagueStepsOf(at(last - 1), at(semi2))).toEqual([last - 1, last]);
+		// The FA Cup final sits between the last two league steps.
+		expect(leagueStepsOf(at(before), at(semi2))).toEqual([before, last]);
 		expect(leagueStepsOf(at(last), at(semi1))).toEqual([last]);
 		expect(leagueStepsOf(at(semi1), at(semi2))).toEqual([]);
 		expect(leagueStepsOf(at(final), at(CALENDAR.SEASON_END_POSITION))).toEqual(

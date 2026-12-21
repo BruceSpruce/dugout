@@ -795,9 +795,10 @@ describe("buildRoundScreen: League Cup", () => {
 			extraTime: true,
 			penalties: { home: 3, away: 5 },
 		});
-		expect(at(END, [played]).cup?.previous?.matches[0]?.result?.extraTime).toBe(
-			true,
-		);
+		// After the final the League Cup stays the screen's cup until the next FA round.
+		expect(
+			at(cupFinal + 1, [played]).cup?.previous?.matches[0]?.result?.extraTime,
+		).toBe(true);
 	});
 });
 

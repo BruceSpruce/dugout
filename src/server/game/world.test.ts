@@ -315,8 +315,8 @@ describe("careerStageOf", () => {
 			kind: "round",
 			round: 46,
 		});
-		// Position 46 is league step 39 (seven cup rounds before it).
-		expect(careerStageOf(46, 46)).toEqual({ kind: "round", round: 39 });
+		// Position 47 is league step 35 (six League Cup and six FA Cup rounds before it).
+		expect(careerStageOf(47, 46)).toEqual({ kind: "round", round: 35 });
 		expect(careerStageOf(5, null)).toEqual({ kind: "round", round: 4 });
 		// A cup position: the cup round.
 		expect(

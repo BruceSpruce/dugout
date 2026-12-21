@@ -113,13 +113,14 @@ describe("cupKickoff", () => {
 		}
 		expect(() => cupKickoff(fixtures, LEAGUE_CUP_ID, 8)).toThrow();
 		expect(() => cupKickoff([], LEAGUE_CUP_ID, 1)).toThrow();
-		// The FA Cup has no slots in the active calendar yet; with them it kicks off after its step.
-		expect(() => cupKickoff(fixtures, FA_CUP_ID, 1)).toThrow();
+		// The FA Cup kicks off after its own step, in the active calendar as in calendarOf(CUP_SLOTS).
+		expect(() => cupKickoff(fixtures, FA_CUP_ID, 10)).toThrow();
 		const full = calendarOf(CUP_SLOTS);
 		for (const [i, after] of full.cupSlots(FA_CUP_ID).entries()) {
 			const at = cupKickoff(fixtures, FA_CUP_ID, i + 1, full).getTime();
 			expect(at).toBeGreaterThan(START + (after - 1) * 7 * DAY);
 			expect(at).toBeLessThan(START + after * 7 * DAY);
+			expect(cupKickoff(fixtures, FA_CUP_ID, i + 1).getTime()).toBe(at);
 		}
 	});
 });

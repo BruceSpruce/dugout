@@ -1302,7 +1302,7 @@ describe("statystyki i oceny w wystepach (match-simulation p4)", () => {
 });
 
 describe("nextPosition", () => {
-	it("kroki ligowe, puchar i barazy w tym samym sezonie: 1->2->3, 52->53->54->55->56->57", () => {
+	it("kroki ligowe, puchar i barazy w tym samym sezonie: 1->2->3, 60->61->62->63->64->65->66", () => {
 		expect(nextPosition({ seasonNo: 2, round: 1 })).toEqual({
 			seasonNo: 2,
 			round: 2,
@@ -1315,8 +1315,8 @@ describe("nextPosition", () => {
 		}
 	});
 
-	it("57 = sezon zakonczony: pozycja nie idzie dalej", () => {
-		expect(END).toBe(57);
+	it("66 = sezon zakonczony: pozycja nie idzie dalej", () => {
+		expect(END).toBe(66);
 		expect(nextPosition({ seasonNo: 1, round: END })).toEqual({
 			seasonNo: 1,
 			round: END,
@@ -1325,8 +1325,8 @@ describe("nextPosition", () => {
 });
 
 describe("playoffRoundOf", () => {
-	it("54->1, 55->2, 56->3, poza barazami null", () => {
-		expect([54, 55, 56].map((p) => CALENDAR.playoffRoundOf(p))).toEqual([
+	it("63->1, 64->2, 65->3, poza barazami null", () => {
+		expect([63, 64, 65].map((p) => CALENDAR.playoffRoundOf(p))).toEqual([
 			1, 2, 3,
 		]);
 		expect(
