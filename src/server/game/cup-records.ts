@@ -79,18 +79,18 @@ const CUP_ORDER: readonly CupId[] = [FA_CUP_ID, LEAGUE_CUP_ID];
 
 /** The winner of a tie by the cup rule; null for a level score without a shootout winner. */
 function tieWinnerSide(t: CupTie): "home" | "away" | null {
-	try {
-		const id = cupWinner({
-			home: t.home.clubId,
-			away: t.away.clubId,
-			homeGoals: t.homeGoals,
-			awayGoals: t.awayGoals,
-			...(t.penalties ? { penalties: t.penalties } : {}),
-		});
-		return id === t.home.clubId ? "home" : "away";
-	} catch {
+	const level = t.homeGoals === t.awayGoals;
+	if (level && (!t.penalties || t.penalties.home === t.penalties.away)) {
 		return null;
 	}
+	const id = cupWinner({
+		home: t.home.clubId,
+		away: t.away.clubId,
+		homeGoals: t.homeGoals,
+		awayGoals: t.awayGoals,
+		...(t.penalties ? { penalties: t.penalties } : {}),
+	});
+	return id === t.home.clubId ? "home" : "away";
 }
 
 /** Every upset of the ties (all of them, ordered), see the order in `compareUpsets`. */
@@ -239,8 +239,14 @@ export function coachCupRecords(
 	const mine = allRuns(ties).filter((r) => r.coach?.coachId === coachId);
 	const runs: CupRun[] = [];
 	for (const cup of CUP_ORDER) {
-		const best = bestRun(mine.filter((r) => r.cup === cup));
-		if (best) runs.push(best);
+		const inCup = mine.filter((r) => r.cup === cup);
+		const best = bestRun(inCup);
+		if (!best) continue;
+		runs.push({
+			...best,
+			times: inCup.filter((r) => r.tier === best.tier && r.stage === best.stage)
+				.length,
+		});
 	}
 	return {
 		upsets: cupUpsets(ties)

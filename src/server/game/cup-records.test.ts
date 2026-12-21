@@ -183,4 +183,16 @@ describe("coachCupRecords", () => {
 		]);
 		expect(coachCupRecords(ties, 99)).toEqual({ upsets: [], runs: [] });
 	});
+
+	it("counts times only in the tier of the best run", () => {
+		const ties = [
+			tie(side(1, 3, 7), side(2, 3, 8), [1, 0], { round: 3, seasonNo: 1 }),
+			tie(side(1, 3, 7), side(2, 3, 8), [1, 0], { round: 3, seasonNo: 2 }),
+			tie(side(4, 2, 7), side(5, 2, 8), [1, 0], { round: 3, seasonNo: 3 }),
+		];
+		const r = coachCupRecords(ties, 7);
+		expect(r.runs).toHaveLength(1);
+		expect(r.runs[0]?.tier).toBe(3);
+		expect(r.runs[0]?.times).toBe(2);
+	});
 });

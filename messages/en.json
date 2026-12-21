@@ -528,8 +528,7 @@
 			"season": "season {season}",
 			"none": "No achievements yet.",
 			"cupUpsets": "Cup upsets",
-			"cupUpset": "{cup}, {round}:",
-			"cupUpsetVs": "vs",
+			"cupUpsetLine": "{cup}, {round}: <winner>{winnerName}</winner> ({winnerLeague}) – <loser>{loserName}</loser> ({loserLeague}) {score}",
 			"cupRuns": "Best cup runs",
 			"cupRunTier": ", tier {tier}{league}",
 			"id": {
@@ -758,7 +757,7 @@
 		"season": "Season",
 		"cup": "Cup",
 		"round": "Round",
-		"winner": "Winner",
+		"winner": "Cup won",
 		"winnerClub": "Winner",
 		"loser": "Loser",
 		"score": "Score",
@@ -768,6 +767,7 @@
 		"league": "League",
 		"stage": "Stage",
 		"club": "Club",
+		"timesHeader": "Times",
 		"times": "×{count}",
 		"aet": "a.e.t.",
 		"pens": "pens {winner}:{loser}"

@@ -83,7 +83,7 @@ export default async function CoachDashboardPage({
 			maximumFractionDigits: digits,
 		});
 	const { upsets: cupUpsets, runs: cupRuns } = data.cupRecords;
-	const clubLink = (clubId: number, name: string) => (
+	const clubLink = (clubId: number, name: React.ReactNode) => (
 		<Link
 			className="text-link hover:underline"
 			href={`/game/${id}/klub/${clubId}`}
@@ -94,6 +94,10 @@ export default async function CoachDashboardPage({
 	const leagueShort = (leagueApiId: number | null) => {
 		const key = leagueShortKeyOf(leagueApiId);
 		return key ? ` (${tls(key)})` : "";
+	};
+	const leagueShortName = (leagueApiId: number | null) => {
+		const key = leagueShortKeyOf(leagueApiId);
+		return key ? tls(key) : "–";
 	};
 	const signed = (v: number) => format.number(v, deltaFormat(v));
 	const leagueName = (leagueApiId: number, fallback: string) => {
@@ -509,25 +513,26 @@ export default async function CoachDashboardPage({
 									key={u.fixtureId}
 								>
 									<span>
-										{t("achievements.cupUpset", {
+										{t.rich("achievements.cupUpsetLine", {
 											cup: tl(cupKeyOf(u.cup)),
 											round: tcup(cupRoundKey(u.cup, u.round)),
-										})}{" "}
-										<span className="font-semibold">
-											{u.score.winner}–{u.score.loser}
-											{u.extraTime ? ` ${trec("aet")}` : ""}
-											{u.penalties
-												? ` (${trec("pens", {
-														winner: u.penalties.winner,
-														loser: u.penalties.loser,
-													})})`
-												: ""}
-										</span>{" "}
-										{t("achievements.cupUpsetVs")}{" "}
-										{clubLink(u.loser.clubId, u.loser.name)}
-										{leagueShort(u.loser.leagueApiId)}
-										{" — "}
-										{clubLink(u.winner.clubId, u.winner.name)}
+											winnerName: u.winner.name,
+											loserName: u.loser.name,
+											winnerLeague: leagueShortName(u.winner.leagueApiId),
+											loserLeague: leagueShortName(u.loser.leagueApiId),
+											score: `${u.score.winner}–${u.score.loser}${
+												u.extraTime ? ` ${trec("aet")}` : ""
+											}${
+												u.penalties
+													? ` (${trec("pens", {
+															winner: u.penalties.winner,
+															loser: u.penalties.loser,
+														})})`
+													: ""
+											}`,
+											winner: (chunks) => clubLink(u.winner.clubId, chunks),
+											loser: (chunks) => clubLink(u.loser.clubId, chunks),
+										})}
 									</span>
 									<span className="text-muted-foreground">
 										{t("achievements.season", { season: u.seasonNo })}
