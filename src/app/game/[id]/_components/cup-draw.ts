@@ -1,5 +1,7 @@
-// The live League Cup draw: how many balls are out after a time, and the key under which a watched
+// The live cup draw: how many balls are out after a time, and the key under which a watched
 // draw is remembered. Pure, no React.
+
+import type { CupId } from "~/engine/world-calendar";
 
 /** One ball every 0.7 s. */
 export const BALL_MS = 700;
@@ -16,11 +18,12 @@ export function revealedBalls(
 	return Math.min(total, Math.floor(elapsedMs / ballMs));
 }
 
-/** localStorage key of a draw the player has already watched. */
+/** localStorage key of a draw the player has already watched (per game, season, cup and round). */
 export function cupDrawSeenKey(
 	gameId: number,
 	seasonNo: number,
+	cup: CupId,
 	round: number,
 ): string {
-	return `dugout:cupDraw:${gameId}:${seasonNo}:${round}`;
+	return `dugout:cupDraw:${gameId}:${seasonNo}:${cup}:${round}`;
 }

@@ -26,10 +26,11 @@ The game is available in English and Polish, in a light or dark theme (switches 
 - Career start: a random League Two club or any club of tiers 1-4. The world is four English leagues (Premier League, Championship, League One, League Two) plus two generated pool groups below them.
 - Your coach: name, nationality and birth date on the new-career form; leave the name empty and one is drawn to fit the nationality, and the nationality and age are drawn when you open the form.
 - Start swap: after a random start below the top tier the board brings in one player from a club of the league above; you compare every attribute of the candidates with the player who would leave, or pass.
-- Manager ranking: coach points weighted by the level of the league, with bonuses for the League Cup and for top-5 scorers of your squad.
+- Manager ranking: coach points weighted by the level of the league, with bonuses for the League Cup, the FA Cup and for top-5 scorers of your squad.
 - Board objective for every season, with a review at the end.
 - Promotions and relegations between all tiers, including the pool, with play-offs in the Championship, League One and League Two; the next seasons follow.
 - League Cup: 92 clubs of tiers 1-4, seven single-match rounds between league matchdays, a live draw and its own screen.
+- FA Cup: the 92 clubs of tiers 1-4 and 32 of the pool clubs, nine single-match rounds (qualifying round, rounds 1-5, quarter-final, semi-final, final) between league matchdays, extra time and penalties in every round, neutral semi-final and final, so a small club can knock out a big one. Both cups share the cup screen, one tab each.
 - Coach market: in a summer and a winter window coaches of tiers 1-4 are sacked and hired, you included. You can get up to 3 job offers from clubs with a vacancy; play waits until you accept one or decline them all. If you are sacked, the world plays on while you are unemployed (next round, or skip to the window) and the next window brings 1-3 offers that fit your ranking.
 - Inbox with messages about cup draws, coach windows, the season end and other events.
 - Player development once per season (age, ratings, the club coach) and a training focus you choose.
@@ -83,6 +84,8 @@ npm install
 npm run db:migrate
 npm run open:load                 # idempotent; refreshes club data (needed when coming from 0.1.0)
 ```
+
+Unreleased (FA Cup): no migration, but the season now has FA Cup rounds (66 positions instead of 57), so careers created before this version do not continue; start a new career.
 
 From 0.3.0 to 0.3.1: no migration; careers keep working and get the new paid training prices and the season limit at once.
 

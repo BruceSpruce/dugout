@@ -147,7 +147,7 @@
 		"savedLineupInvalid": "Saved lineup: {reason}",
 		"roundMoved": "The round has already been saved (the game is in another round).",
 		"notPlayoffStage": "The game is not at a play-off stage.",
-		"notStagePosition": "The game is not at a play-off or League Cup round.",
+		"notStagePosition": "The game is not at a play-off or cup round.",
 		"stageHasOwnMatch": "Your club plays in this play-off stage: play the match.",
 		"unknownFormation": "Unknown formation.",
 		"unknownStyle": "Unknown playing style.",
@@ -295,7 +295,7 @@
 			"round": "round {round}",
 			"playoffs": "play-offs",
 			"seasonEnd": "season over",
-			"cup": "League Cup, {round}"
+			"cup": "{cup}, {round}"
 		},
 		"newGame": "New career",
 		"coach": "Coach: {name} · {formation}",
@@ -317,6 +317,7 @@
 			"41": "League One",
 			"42": "League Two",
 			"48": "League Cup",
+			"45": "FA Cup",
 			"900001": "Non-League A",
 			"900002": "Non-League B"
 		},
@@ -324,7 +325,9 @@
 			"39": "PL",
 			"40": "CH",
 			"41": "L1",
-			"42": "L2"
+			"42": "L2",
+			"900001": "NLA",
+			"900002": "NLB"
 		}
 	},
 	"round": {
@@ -382,18 +385,31 @@
 			"finalPending": "The second legs decide who meets in the final."
 		},
 		"cup": {
-			"title": "League Cup",
-			"header": "League Cup — {round}",
-			"subtitle": "Season {season} · League Cup: {round}",
-			"label": "League Cup, {round}",
+			"button": "Cups",
+			"header": "{cup} — {round}",
+			"subtitle": "Season {season} · {cup}: {round}",
+			"label": "{cup}, {round}",
 			"rounds": {
-				"1": "1st round",
-				"2": "2nd round",
-				"3": "3rd round",
-				"4": "4th round",
-				"5": "quarter-final",
-				"6": "semi-final",
-				"7": "final"
+				"48": {
+					"1": "1st round",
+					"2": "2nd round",
+					"3": "3rd round",
+					"4": "4th round",
+					"5": "quarter-final",
+					"6": "semi-final",
+					"7": "final"
+				},
+				"45": {
+					"1": "qualifying round",
+					"2": "1st round",
+					"3": "2nd round",
+					"4": "3rd round",
+					"5": "4th round",
+					"6": "5th round",
+					"7": "quarter-final",
+					"8": "semi-final",
+					"9": "final"
+				}
 			},
 			"fixture": "{opponent}{league, select, none {} other { ({league})}} ({venue, select, home {home} away {away} other {neutral venue}}) — {date}",
 			"noOwnMatch": "Your club does not play this round.",
@@ -401,10 +417,10 @@
 			"playRound": "Play the round",
 			"fixtures": "Matches: {round}",
 			"previous": "Previous round: {round}",
-			"winner": "League Cup winner: {club}",
-			"upcoming": "After this round: League Cup — {round}. Draw after the round.",
+			"winner": "Winner: {club}",
+			"upcoming": "After this round: {cup} — {round}. Draw after the round.",
 			"draw": {
-				"title": "Draw: {round}",
+				"title": "{cup} draw: {round}",
 				"skip": "Skip",
 				"close": "Close",
 				"watch": "Watch the draw",
@@ -777,7 +793,7 @@
 			"promoted": "Promotion",
 			"relegated": "Relegation",
 			"forGoal": "Objective bonus",
-			"forCup": "League Cup bonus",
+			"forCup": "Cup trophy bonus",
 			"forScorers": "Top-scorer bonus",
 			"scorer": "· {place}. place · {competition} · {goals, plural, one {# goal} other {# goals}} · {points} pts",
 			"forMove": {
@@ -977,7 +993,7 @@
 			"season": "Season",
 			"round": "Round",
 			"roundValue": "Round {round}",
-			"cupRoundValue": "League Cup, {round}",
+			"cupRoundValue": "{cup}, {round}",
 			"venue": "Venue",
 			"opponent": "Opponent",
 			"score": "Score",
@@ -1041,7 +1057,7 @@
 		"reason": {
 			"losses": "Run of defeats",
 			"relegation": "Relegation",
-			"cupUpset": "Knocked out of the League Cup by a lower-ranked club",
+			"cupUpset": "Knocked out of a cup by a lower-ranked club",
 			"random": "Board decision"
 		},
 		"source": {
@@ -1069,7 +1085,7 @@
 		"button": "Swap ({left}/{total})"
 	},
 	"cup": {
-		"title": "League Cup",
+		"title": "Cups",
 		"rounds": "Rounds",
 		"own": "Your matches",
 		"scorers": "Cup scorers",
@@ -1096,7 +1112,7 @@
 			"winter": "winter"
 		},
 		"cupDraw": {
-			"title": "League Cup draw: {round}",
+			"title": "{cup} draw: {round}",
 			"opponent": "Your opponent: {club}",
 			"noOpponent": "Your club plays in this round.",
 			"out": "Your club is not in this round."

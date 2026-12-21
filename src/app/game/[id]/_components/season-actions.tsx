@@ -1,6 +1,6 @@
 "use client";
 
-// The buttons that move the game on without a live match: play a play-off stage or League Cup round
+// The buttons that move the game on without a live match: play a play-off stage or a cup round
 // the user's club is not in, and start the next season. Each call names the position the page shows, so a stale tab
 // gets `roundMoved` instead of moving the game on. A button sends once and stays disabled until the
 // round screen query shows the new data (also after an error: the position may have moved in
@@ -80,7 +80,7 @@ export function PlayStageButton({
 	gameId: number;
 	seasonNo: number;
 	step: number;
-	/** A League Cup round: the button says so. */
+	/** A cup round (League Cup or FA Cup): the button says so. */
 	cup?: boolean;
 }) {
 	const t = useTranslations("round");

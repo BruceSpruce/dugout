@@ -6,14 +6,17 @@
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
+import type { CupId } from "~/engine/world-calendar";
 import type { CupMatchView } from "~/server/game/round-screen";
 import { CupDrawLive } from "../../_components/cup-draw-live";
 
 export function CupDrawButton({
+	cup,
 	round,
 	matches,
 	userClubId,
 }: {
+	cup: CupId;
 	round: number;
 	matches: CupMatchView[];
 	userClubId: number;
@@ -28,6 +31,7 @@ export function CupDrawButton({
 			</Button>
 			{open ? (
 				<CupDrawLive
+					cup={cup}
 					matches={matches}
 					onClose={() => setOpen(false)}
 					round={round}

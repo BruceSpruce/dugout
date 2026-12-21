@@ -11,9 +11,9 @@ import { PitchView, PlayerIcon } from "~/components/ui/pitch-view";
 import { Tabs } from "~/components/ui/tabs";
 import { EXTRA_TIME_END, FULL_TIME } from "~/engine/live-match";
 import { FORMATIONS, type FormationId, type Style } from "~/engine/tactics";
-import { CALENDAR } from "~/engine/world-calendar";
+import { CALENDAR, type CupId } from "~/engine/world-calendar";
 import { appErrorOf, type ErrorKey, errorText } from "~/i18n/error-text";
-import { cupRoundKey, isStyle, STYLE_IDS } from "~/i18n/labels";
+import { cupKeyOf, cupRoundKey, isStyle, STYLE_IDS } from "~/i18n/labels";
 import { offList, onOptions } from "~/server/game/sub-hints";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { LeagueBadge } from "../../_components/league-badge";
@@ -521,7 +521,14 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 	const tm = useTranslations("match");
 	const tp = useTranslations("round.playoffs");
 	const tcup = useTranslations("round.cup");
+	const tleague = useTranslations("career.league");
 	const tl = useTranslations("labels");
+	/** "<cup> — <round>" of a cup round. */
+	const cupHeader = (cup: CupId, round: number) =>
+		tcup("header", {
+			cup: tleague(cupKeyOf(cup)),
+			round: tcup(cupRoundKey(cup, round)),
+		});
 	const tr = useTranslations("ranking");
 	const format = useFormatter();
 	const utils = api.useUtils();
@@ -810,7 +817,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 			>
 				<h1 className="text-2xl font-extrabold">
 					{screen?.cup && screen.cup.round !== null
-						? tcup("header", { round: tcup(cupRoundKey(screen.cup.round)) })
+						? cupHeader(screen.cup.cup, screen.cup.round)
 						: tm("title")}
 				</h1>
 				<p>{tm("noMatch")}</p>
@@ -995,7 +1002,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 							) : null}
 							{view.cup ? (
 								<div className="text-muted-foreground text-sm">
-									{tcup("header", { round: tcup(cupRoundKey(view.cup.round)) })}
+									{cupHeader(view.cup.cup, view.cup.round)}
 								</div>
 							) : null}
 							{view.neutral ? (

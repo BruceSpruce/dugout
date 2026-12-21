@@ -1,29 +1,33 @@
 "use client";
 
-// The live League Cup draw: an overlay that pulls the balls one by one (home ball, then away ball
+// The live cup draw: an overlay that pulls the balls one by one (home ball, then away ball
 // of every pair), with the user's pair highlighted. "Skip" reveals everything, "Close" ends it;
 // `prefers-reduced-motion` shows everything at once. Opening is decided by the parent (round-dashboard).
 
 import { useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
-import { cupRoundKey } from "~/i18n/labels";
+import type { CupId } from "~/engine/world-calendar";
+import { cupKeyOf, cupRoundKey } from "~/i18n/labels";
 import type { CupMatchView } from "~/server/game/round-screen";
 import { BALL_MS, revealedBalls } from "./cup-draw";
 import { LeagueBadge } from "./league-badge";
 
 export function CupDrawLive({
+	cup,
 	round,
 	matches,
 	userClubId,
 	onClose,
 }: {
+	cup: CupId;
 	round: number;
 	matches: CupMatchView[];
 	userClubId: number;
 	onClose: () => void;
 }) {
 	const t = useTranslations("round.cup");
+	const tl = useTranslations("career.league");
 	const titleId = useId();
 	const buttonRef = useRef<HTMLButtonElement>(null);
 	const [elapsed, setElapsed] = useState(0);
@@ -110,7 +114,10 @@ export function CupDrawLive({
 			>
 				<div className="flex items-start justify-between gap-3">
 					<h2 className="text-lg font-bold" id={titleId}>
-						{t("draw.title", { round: t(cupRoundKey(round)) })}
+						{t("draw.title", {
+							cup: tl(cupKeyOf(cup)),
+							round: t(cupRoundKey(cup, round)),
+						})}
 					</h2>
 					<Button
 						onClick={done ? onClose : skip}

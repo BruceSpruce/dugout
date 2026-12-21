@@ -1,18 +1,71 @@
 import { describe, expect, it } from "vitest";
 
-import { CUP_LEAGUE_API_ID } from "~/server/game/cup";
+import { CUP_RULES } from "~/engine/cups";
+import { FA_CUP_ID, LEAGUE_CUP_ID } from "~/engine/world-calendar";
 import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
-import { CUP_LEAGUE_KEY, leagueKeyOf } from "./labels";
+import {
+	CUP_KEYS,
+	cupFinalKey,
+	cupKeyOf,
+	cupKeyOfLeague,
+	cupRoundKey,
+	leagueKeyOf,
+	leagueShortKeyOf,
+} from "./labels";
 
-describe("CUP_LEAGUE_KEY", () => {
-	it("is the League Cup's api id and has a name in both languages", () => {
-		expect(CUP_LEAGUE_KEY).toBe(String(CUP_LEAGUE_API_ID));
-		expect(pl.career.league[CUP_LEAGUE_KEY]).toBeTruthy();
-		expect(en.career.league[CUP_LEAGUE_KEY]).toBeTruthy();
+describe("cup keys", () => {
+	it("are the cups' api ids and have a name in both languages", () => {
+		expect(cupKeyOf(LEAGUE_CUP_ID)).toBe(String(LEAGUE_CUP_ID));
+		expect(cupKeyOf(FA_CUP_ID)).toBe(String(FA_CUP_ID));
+		for (const key of CUP_KEYS) {
+			expect(pl.career.league[key]).toBeTruthy();
+			expect(en.career.league[key]).toBeTruthy();
+		}
 	});
 
-	it("is not a league of the career world", () => {
-		expect(leagueKeyOf(CUP_LEAGUE_API_ID)).toBeNull();
+	it("are not leagues of the career world", () => {
+		expect(leagueKeyOf(LEAGUE_CUP_ID)).toBeNull();
+		expect(leagueKeyOf(FA_CUP_ID)).toBeNull();
+		expect(cupKeyOfLeague(39)).toBeNull();
+		expect(cupKeyOfLeague("45")).toBe("45");
+	});
+});
+
+describe("cupRoundKey", () => {
+	it("names every round of every cup in both languages", () => {
+		for (const cup of [LEAGUE_CUP_ID, FA_CUP_ID] as const) {
+			for (let round = 1; round <= CUP_RULES[cup].rounds; round++) {
+				const [, id, n] = cupRoundKey(cup, round).split(".");
+				expect(n).toBe(String(round));
+				const plRounds = pl.round.cup.rounds as Record<
+					string,
+					Record<string, string>
+				>;
+				const enRounds = en.round.cup.rounds as Record<
+					string,
+					Record<string, string>
+				>;
+				expect(plRounds[id ?? ""]?.[n ?? ""]).toBeTruthy();
+				expect(enRounds[id ?? ""]?.[n ?? ""]).toBeTruthy();
+			}
+			expect(cupFinalKey(cup)).toBe(cupRoundKey(cup, CUP_RULES[cup].rounds));
+		}
+	});
+
+	it("clamps rounds outside the cup", () => {
+		expect(cupRoundKey(LEAGUE_CUP_ID, 0)).toBe("rounds.48.1");
+		expect(cupRoundKey(LEAGUE_CUP_ID, 9)).toBe("rounds.48.7");
+		expect(cupRoundKey(FA_CUP_ID, 9)).toBe("rounds.45.9");
+	});
+});
+
+describe("leagueShortKeyOf", () => {
+	it("gives the pool groups a badge but not the cups", () => {
+		expect(leagueShortKeyOf(900001)).toBe("900001");
+		expect(leagueShortKeyOf(900002)).toBe("900002");
+		expect(leagueShortKeyOf(45)).toBeNull();
+		expect(pl.career.leagueShort["900001"]).toBeTruthy();
+		expect(en.career.leagueShort["900002"]).toBeTruthy();
 	});
 });

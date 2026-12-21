@@ -1,6 +1,6 @@
 // Career smoke test with timing: creates a career through the same server functions as the
 // routers (src/server/game/*, round-tx.ts), checks the goals of every coach (also after the start
-// of season 2), plays the world steps of season 1 (league steps, League Cup rounds and
+// of season 2), plays the world steps of season 1 (league steps, League Cup and FA Cup rounds and
 // play-off stages; the user's match with the AI lineup: start, clock to the end, finish; a stage
 // without his match: playStage; his first cup match and his first play-off match are left at 37'
 // instead), checks both cups (rounds, entrants, winners, shootouts, cup yellows; the FA Cup format

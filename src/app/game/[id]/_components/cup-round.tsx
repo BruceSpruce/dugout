@@ -1,10 +1,12 @@
-// The League Cup on the round screen and in the season summary: the matches of a round, the results
+// A cup (League Cup or FA Cup) on the round screen and in the season summary: the matches of a round, the results
 // of the last played round (aet and penalties, also a 90' + penalties result) and the final with its
 // winner. No state: renders on the server.
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Panel } from "~/components/ui/panel";
+import type { CupId } from "~/engine/world-calendar";
+import { cupFinalKey, cupKeyOf } from "~/i18n/labels";
 import type { CupMatchView } from "~/server/game/round-screen";
 import type { SummaryCup } from "~/server/game/season-summary";
 import { LeagueBadge } from "./league-badge";
@@ -85,20 +87,20 @@ export function CupMatches({
 	matches,
 	userClubId,
 	gameId,
-	showTitle = true,
+	cup,
 }: {
 	title: string;
 	matches: CupMatchView[];
 	userClubId: number;
 	gameId?: number;
-	/** The "League Cup" heading above the block; the cup screen has its own page title. */
-	showTitle?: boolean;
+	/** The cup whose name heads the block; none on the cup screen, which has its own tabs. */
+	cup?: CupId;
 }) {
-	const tc = useTranslations("round.cup");
+	const tl = useTranslations("career.league");
 	return (
 		<section className="w-full max-w-3xl">
-			{showTitle ? (
-				<h2 className="mb-2 text-xl font-bold">{tc("title")}</h2>
+			{cup !== undefined ? (
+				<h2 className="mb-2 text-xl font-bold">{tl(cupKeyOf(cup))}</h2>
 			) : null}
 			<Panel className="text-sm">
 				<h3 className="text-muted-foreground mb-1">{title}</h3>
@@ -140,6 +142,7 @@ export function CupFinalSummary({
 	return (
 		<div className="w-full max-w-3xl">
 			<CupMatches
+				cup={final.cup}
 				gameId={gameId}
 				matches={[
 					{
@@ -158,7 +161,7 @@ export function CupFinalSummary({
 						},
 					},
 				]}
-				title={tc("rounds.7")}
+				title={tc(cupFinalKey(final.cup))}
 				userClubId={userClubId}
 			/>
 			{winner ? (

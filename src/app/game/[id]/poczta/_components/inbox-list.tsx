@@ -10,7 +10,7 @@ import { Pagination } from "~/components/ui/pagination";
 import { useFitPageSize } from "~/components/ui/use-fit-page-size";
 import { useTable } from "~/components/ui/use-table";
 import { CALENDAR } from "~/engine/world-calendar";
-import { cupRoundKey } from "~/i18n/labels";
+import { cupKeyOf, cupRoundKey } from "~/i18n/labels";
 import { api, type RouterOutputs } from "~/trpc/react";
 
 type Inbox = RouterOutputs["game"]["inbox"];
@@ -29,6 +29,7 @@ export function InboxList({
 }) {
 	const t = useTranslations("inbox");
 	const tcup = useTranslations("round.cup");
+	const tleague = useTranslations("career.league");
 	const tround = useTranslations("round");
 	const tgoal = useTranslations("goal.outcome");
 	const tmove = useTranslations("history.move");
@@ -83,11 +84,12 @@ export function InboxList({
 
 	/** Season and the calendar place the message belongs to. */
 	const placeOf = (m: Item) => {
-		const cupRound = CALENDAR.cupAt(m.position)?.round ?? null;
+		const cupRound = CALENDAR.cupAt(m.position);
 		if (cupRound !== null) {
 			return tround("cup.subtitle", {
 				season: m.seasonNo,
-				round: tcup(cupRoundKey(cupRound)),
+				cup: tleague(cupKeyOf(cupRound.cup)),
+				round: tcup(cupRoundKey(cupRound.cup, cupRound.round)),
 			});
 		}
 		const playoff = CALENDAR.playoffRoundOf(m.position);
@@ -110,7 +112,7 @@ export function InboxList({
 	const content = (m: Item): { title: string; lines: string[] } => {
 		const p = m.params;
 		if (m.kind === "cupDraw" && "userIn" in p) {
-			const round = tcup(cupRoundKey(p.round));
+			const round = tcup(cupRoundKey(p.cup, p.round));
 			const opponent =
 				p.opponentClubId === null ? undefined : m.clubNames[p.opponentClubId];
 			const line = !p.userIn
@@ -118,7 +120,10 @@ export function InboxList({
 				: opponent
 					? t("cupDraw.opponent", { club: opponent })
 					: t("cupDraw.noOpponent");
-			return { title: t("cupDraw.title", { round }), lines: [line] };
+			return {
+				title: t("cupDraw.title", { cup: tleague(cupKeyOf(p.cup)), round }),
+				lines: [line],
+			};
 		}
 		if (m.kind === "coachOffers" && "count" in p) {
 			return {

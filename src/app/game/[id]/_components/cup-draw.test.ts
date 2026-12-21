@@ -26,7 +26,8 @@ describe("revealedBalls", () => {
 });
 
 describe("cupDrawSeenKey", () => {
-	it("is scoped by game, season and round", () => {
-		expect(cupDrawSeenKey(3, 2, 5)).toBe("dugout:cupDraw:3:2:5");
+	it("is scoped by game, season, cup and round", () => {
+		expect(cupDrawSeenKey(3, 2, 48, 5)).toBe("dugout:cupDraw:3:2:48:5");
+		expect(cupDrawSeenKey(3, 2, 45, 5)).toBe("dugout:cupDraw:3:2:45:5");
 	});
 });

@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { Panel } from "~/components/ui/panel";
-import { cupRoundKey, leagueKeyOf } from "~/i18n/labels";
+import { cupKeyOf, cupRoundKey, leagueKeyOf } from "~/i18n/labels";
 import type { Leader } from "~/server/game/club-dashboard";
 import { api } from "~/trpc/server";
 import { ClubBadge } from "../../_components/club-badge";
@@ -250,8 +250,11 @@ export default async function ClubDashboardPage({
 									return (
 										<tr className="border-border border-t" key={f.fixtureId}>
 											<td className={tdRight}>
-												{f.stage === "cup"
-													? tcup("label", { round: tcup(cupRoundKey(f.round)) })
+												{f.stage === "cup" && f.cup !== null
+													? tcup("label", {
+															cup: tl(cupKeyOf(f.cup)),
+															round: tcup(cupRoundKey(f.cup, f.round)),
+														})
 													: f.step}
 											</td>
 											<td className={td}>

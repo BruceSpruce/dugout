@@ -5,7 +5,7 @@
 import { useFormatter, useTranslations } from "next-intl";
 import { Panel } from "~/components/ui/panel";
 import type { GoalOutcome } from "~/engine/board-goal";
-import { CUP_LEAGUE_KEY, leagueKeyOf } from "~/i18n/labels";
+import { cupKeyOfLeague, leagueKeyOf } from "~/i18n/labels";
 import type { GoalTarget, GoalView } from "~/server/game/coach-goals";
 import { deltaClass, deltaFormat } from "./points-format";
 
@@ -108,9 +108,7 @@ export function BoardGoal({ goal }: { goal: GoalView }) {
 				<ul className="text-muted-foreground flex flex-col gap-0.5 pb-1 text-xs">
 					{extra.scorers.map((s) => {
 						const key =
-							String(s.leagueApiId) === CUP_LEAGUE_KEY
-								? CUP_LEAGUE_KEY
-								: leagueKeyOf(s.leagueApiId);
+							cupKeyOfLeague(s.leagueApiId) ?? leagueKeyOf(s.leagueApiId);
 						return (
 							<li key={`${s.leagueApiId}:${s.playerId}`}>
 								<span className="text-foreground font-semibold">{s.name}</span>{" "}

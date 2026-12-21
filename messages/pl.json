@@ -147,7 +147,7 @@
 		"savedLineupInvalid": "Zapisany skład: {reason}",
 		"roundMoved": "Kolejka została już zapisana (gra jest w innej kolejce).",
 		"notPlayoffStage": "Gra nie jest na etapie baraży.",
-		"notStagePosition": "Gra nie jest na etapie baraży ani rundy Pucharu Ligi.",
+		"notStagePosition": "Gra nie jest na etapie baraży ani rundy pucharu.",
 		"stageHasOwnMatch": "Twój klub gra w tym etapie baraży — rozegraj mecz.",
 		"unknownFormation": "Nieznana formacja.",
 		"unknownStyle": "Nieznany styl gry.",
@@ -295,7 +295,7 @@
 			"round": "kolejka {round}",
 			"playoffs": "baraże",
 			"seasonEnd": "koniec sezonu",
-			"cup": "Puchar Ligi, {round}"
+			"cup": "{cup}, {round}"
 		},
 		"newGame": "Nowa kariera",
 		"coach": "Trener: {name} · {formation}",
@@ -317,6 +317,7 @@
 			"41": "League One",
 			"42": "League Two",
 			"48": "Puchar Ligi",
+			"45": "Puchar Anglii",
 			"900001": "Pula spoza ligi A",
 			"900002": "Pula spoza ligi B"
 		},
@@ -324,7 +325,9 @@
 			"39": "PL",
 			"40": "CH",
 			"41": "L1",
-			"42": "L2"
+			"42": "L2",
+			"900001": "PA",
+			"900002": "PB"
 		}
 	},
 	"round": {
@@ -382,18 +385,31 @@
 			"finalPending": "Parę finału wyłonią rewanże."
 		},
 		"cup": {
-			"title": "Puchar Ligi",
-			"header": "Puchar Ligi — {round}",
-			"subtitle": "Sezon {season} · Puchar Ligi: {round}",
-			"label": "Puchar Ligi, {round}",
+			"button": "Puchary",
+			"header": "{cup} — {round}",
+			"subtitle": "Sezon {season} · {cup}: {round}",
+			"label": "{cup}, {round}",
 			"rounds": {
-				"1": "1. runda",
-				"2": "2. runda",
-				"3": "3. runda",
-				"4": "4. runda",
-				"5": "ćwierćfinał",
-				"6": "półfinał",
-				"7": "finał"
+				"48": {
+					"1": "1. runda",
+					"2": "2. runda",
+					"3": "3. runda",
+					"4": "4. runda",
+					"5": "ćwierćfinał",
+					"6": "półfinał",
+					"7": "finał"
+				},
+				"45": {
+					"1": "kwalifikacje",
+					"2": "1. runda",
+					"3": "2. runda",
+					"4": "3. runda",
+					"5": "4. runda",
+					"6": "5. runda",
+					"7": "ćwierćfinał",
+					"8": "półfinał",
+					"9": "finał"
+				}
 			},
 			"fixture": "{opponent}{league, select, none {} other { ({league})}} ({venue, select, home {u siebie} away {na wyjeździe} other {boisko neutralne}}) — {date}",
 			"noOwnMatch": "Twój klub nie gra w tej rundzie.",
@@ -401,10 +417,10 @@
 			"playRound": "Zagraj rundę",
 			"fixtures": "Mecze: {round}",
 			"previous": "Poprzednia runda: {round}",
-			"winner": "Zdobywca Pucharu Ligi: {club}",
-			"upcoming": "Po tej kolejce: Puchar Ligi — {round}. Losowanie po kolejce.",
+			"winner": "Zdobywca: {club}",
+			"upcoming": "Po tej kolejce: {cup} — {round}. Losowanie po kolejce.",
 			"draw": {
-				"title": "Losowanie: {round}",
+				"title": "Losowanie: {cup} — {round}",
 				"skip": "Pomiń",
 				"close": "Zamknij",
 				"watch": "Obejrzyj losowanie",
@@ -777,7 +793,7 @@
 			"promoted": "Awans",
 			"relegated": "Spadek",
 			"forGoal": "Bonus za cel",
-			"forCup": "Bonus za Puchar Ligi",
+			"forCup": "Bonus za puchary",
 			"forScorers": "Bonus za strzelców",
 			"scorer": "· {place}. miejsce · {competition} · {goals, plural, one {# gol} few {# gole} many {# goli} other {# gola}} · {points} pkt",
 			"forMove": {
@@ -977,7 +993,7 @@
 			"season": "Sezon",
 			"round": "Kolejka",
 			"roundValue": "Kolejka {round}",
-			"cupRoundValue": "Puchar Ligi, {round}",
+			"cupRoundValue": "{cup}, {round}",
 			"venue": "Miejsce",
 			"opponent": "Rywal",
 			"score": "Wynik",
@@ -1041,7 +1057,7 @@
 		"reason": {
 			"losses": "Seria porażek",
 			"relegation": "Spadek z ligi",
-			"cupUpset": "Odpadnięcie z Pucharu Ligi z niżej notowanym",
+			"cupUpset": "Odpadnięcie z pucharu z niżej notowanym",
 			"random": "Decyzja zarządu"
 		},
 		"source": {
@@ -1069,7 +1085,7 @@
 		"button": "Wymiana ({left}/{total})"
 	},
 	"cup": {
-		"title": "Puchar Ligi",
+		"title": "Puchary",
 		"rounds": "Rundy",
 		"own": "Twoje mecze",
 		"scorers": "Strzelcy Pucharu",
@@ -1096,7 +1112,7 @@
 			"winter": "zimowe"
 		},
 		"cupDraw": {
-			"title": "Losowanie Pucharu Ligi: {round}",
+			"title": "Losowanie: {cup} — {round}",
 			"opponent": "Twój rywal: {club}",
 			"noOpponent": "Twój klub gra w tej rundzie.",
 			"out": "Twojego klubu nie ma w tej rundzie."

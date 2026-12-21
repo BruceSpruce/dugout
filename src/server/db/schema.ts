@@ -56,7 +56,7 @@ export const competitionSeason = createTable(
 		logBaseGoals: doublePrecision("log_base_goals"),
 		// Null = an imported (global) competition. Set = a competition of one game, deleted with
 		// it: squad_source "game" (a league of season N+1), "game_playoff" (the play-offs of
-		// season N) or "game_cup" (the League Cup of season N, league_api_id 48). Import,
+		// season N) or "game_cup" (a cup of season N: league_api_id 48 the League Cup, 45 the FA Cup). Import,
 		// calibration and reports read global rows only.
 		gameId: integer("game_id").references(() => game.id, {
 			onDelete: "cascade",
@@ -235,10 +235,10 @@ export const fixture = createTable(
 
 export const game = createTable("game", {
 	id: integer().primaryKey().generatedByDefaultAsIdentity(),
-	// Position in the season, 1..57 (CALENDAR in src/engine/world-calendar.ts): the 46 league steps
-	// of the world calendar (every league maps its rounds onto them) with the 7 League Cup rounds
-	// between them, then the promotion play-offs (CALENDAR.PLAYOFF_POSITIONS, 54-56) and the
-	// finished season (CALENDAR.SEASON_END_POSITION, 57).
+	// Position in the season, 1..66 (CALENDAR in src/engine/world-calendar.ts): the 46 league steps
+	// of the world calendar (every league maps its rounds onto them) with the 7 League Cup and 9 FA
+	// Cup rounds between them (1..62), then the promotion play-offs (CALENDAR.PLAYOFF_POSITIONS,
+	// 63-65) and the finished season (CALENDAR.SEASON_END_POSITION, 66).
 	currentRound: integer("current_round").notNull().default(1),
 	// Season of the game, from 1; season N+1 has its own competitions (startSeason).
 	seasonNo: integer("season_no").notNull().default(1),
@@ -480,10 +480,11 @@ export const gameCoachSeason = createTable(
 		// Bonus points as applied (a penalty already cut so that points do not drop below zero).
 		goalDelta: doublePrecision("goal_delta").notNull().default(0),
 		moveDelta: doublePrecision("move_delta").notNull().default(0),
-		// Trophy bonus of the League Cup winner's coach (0 for every other seat).
+		// Trophy bonuses of the cup winners' coach: League Cup 3 stakes, FA Cup 4, the sum when the
+		// coach won both (0 for every other seat).
 		cupDelta: doublePrecision("cup_delta").notNull().default(0),
-		// Season-end bonus for the coach's players in the top 5 scorers of the league and of the League
-		// Cup (#40), only for a coach who led the club the whole season; 0 for every other seat.
+		// Season-end bonus for the coach's players in the top 5 scorers of the league and of each
+		// cup (#40), only for a coach who led the club the whole season; 0 for every other seat.
 		scorerDelta: doublePrecision("scorer_delta").notNull().default(0),
 	},
 	(t) => [

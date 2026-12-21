@@ -16,7 +16,12 @@ import { type TabItem, Tabs } from "~/components/ui/tabs";
 import { START_SWAPS } from "~/engine/start-swap";
 import { CALENDAR } from "~/engine/world-calendar";
 import { errorText } from "~/i18n/error-text";
-import { cupRoundKey, leagueKeyOf, leagueShortKeyOf } from "~/i18n/labels";
+import {
+	cupKeyOf,
+	cupRoundKey,
+	leagueKeyOf,
+	leagueShortKeyOf,
+} from "~/i18n/labels";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { isStaleMatchView } from "../mecz/_components/leave";
 import { BoardGoal } from "./board-goal";
@@ -133,6 +138,11 @@ export function RoundDashboard({
 		screen;
 	/** The cup round played at this position; null at the league and play-off positions. */
 	const cupRound = cup?.round ?? null;
+	/** The name of a round of the screen's cup. */
+	const cupRoundName = (round: number) =>
+		cup ? tcup(cupRoundKey(cup.cup, round)) : "";
+	const cupName = cup ? tl(cupKeyOf(cup.cup)) : "";
+	const screenCup = cup?.cup ?? null;
 	// The live draw overlay: opens by itself the first time the round's position is shown, and on
 	// demand from the cup screen (a replay does not touch the seen key).
 	const [drawRound, setDrawRound] = useState<number | null>(null);
@@ -141,8 +151,13 @@ export function RoundDashboard({
 			? cupRound
 			: null;
 	useEffect(() => {
-		if (autoDrawRound === null) return;
-		const key = cupDrawSeenKey(gameId, screen.seasonNo, autoDrawRound);
+		if (autoDrawRound === null || screenCup === null) return;
+		const key = cupDrawSeenKey(
+			gameId,
+			screen.seasonNo,
+			screenCup,
+			autoDrawRound,
+		);
 		try {
 			if (localStorage.getItem(key) !== null) return;
 			localStorage.setItem(key, "1");
@@ -151,7 +166,7 @@ export function RoundDashboard({
 			return;
 		}
 		setDrawRound(autoDrawRound);
-	}, [gameId, screen.seasonNo, autoDrawRound]);
+	}, [gameId, screen.seasonNo, screenCup, autoDrawRound]);
 	const drawMatches =
 		drawRound === null
 			? undefined
@@ -175,7 +190,8 @@ export function RoundDashboard({
 		if (cupRound !== null) {
 			return t("cup.subtitle", {
 				season: screen.seasonNo,
-				round: tcup(cupRoundKey(cupRound)),
+				cup: cupName,
+				round: cupRoundName(cupRound),
 			});
 		}
 		if (playoffs) {
@@ -351,7 +367,7 @@ export function RoundDashboard({
 									className={buttonClass("secondary", "sm")}
 									href={`/game/${gameId}/puchar`}
 								>
-									{tcup("title")}
+									{tcup("button")}
 								</Link>
 							) : null}
 							{screen.startSwapsLeft > 0 ? (
@@ -452,7 +468,10 @@ export function RoundDashboard({
 						{aiNotice ? <div className="mb-2">{aiNotice}</div> : null}
 						<h2 className={heading}>
 							{cupRound !== null
-								? tcup("header", { round: tcup(cupRoundKey(cupRound)) })
+								? tcup("header", {
+										cup: cupName,
+										round: cupRoundName(cupRound),
+									})
 								: t("nextMatch")}
 						</h2>
 						{nextMatch ? (
@@ -496,7 +515,13 @@ export function RoundDashboard({
 						{screen.upcomingCup && cupRound === null && !playoffs ? (
 							<p className="text-muted-foreground mt-2 text-sm">
 								{tcup("upcoming", {
-									round: tcup(cupRoundKey(screen.upcomingCup.round)),
+									cup: tl(cupKeyOf(screen.upcomingCup.cup)),
+									round: tcup(
+										cupRoundKey(
+											screen.upcomingCup.cup,
+											screen.upcomingCup.round,
+										),
+									),
 								})}
 							</p>
 						) : null}
@@ -505,9 +530,10 @@ export function RoundDashboard({
 
 				{cup && cupRound !== null ? (
 					<CupMatches
+						cup={cup.cup}
 						gameId={gameId}
 						matches={cup.fixtures}
-						title={t("cup.fixtures", { round: tcup(cupRoundKey(cupRound)) })}
+						title={t("cup.fixtures", { round: cupRoundName(cupRound) })}
 						userClubId={userClubId}
 					/>
 				) : null}
@@ -532,10 +558,11 @@ export function RoundDashboard({
 
 				{cup?.previous && !atSeasonEnd ? (
 					<CupMatches
+						cup={cup.cup}
 						gameId={gameId}
 						matches={cup.previous.matches}
 						title={t("cup.previous", {
-							round: tcup(cupRoundKey(cup.previous.round)),
+							round: cupRoundName(cup.previous.round),
 						})}
 						userClubId={userClubId}
 					/>
@@ -550,8 +577,9 @@ export function RoundDashboard({
 					tabs={rightTabs}
 				/>
 			</div>
-			{drawRound !== null && drawMatches && drawMatches.length > 0 ? (
+			{cup && drawRound !== null && drawMatches && drawMatches.length > 0 ? (
 				<CupDrawLive
+					cup={cup.cup}
 					matches={drawMatches}
 					onClose={() => setDrawRound(null)}
 					round={drawRound}

@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- FA Cup (#64): the 92 clubs of tiers 1-4 and 32 of the 48 non-league pool clubs, nine single-match rounds (qualifying round, rounds 1-5, quarter-final, semi-final, final) between league matchdays, an open draw every round, extra time and penalties in every round, the semi-final and the final on a neutral pitch. Cup matches count in the manager ranking like League Cup matches; the winner's coach gets 4 stakes of his tier (a coach who wins both cups gets both bonuses).
+- The cup screen has a tab per cup (League Cup | FA Cup); the round screen, match screen, live draw, inbox, season summary, coach achievements and the club and player dashboards name the right cup. Pool clubs get a league badge in cup ties.
+
+### Changed
+
+- The season has 66 positions: 46 league matchdays, 7 League Cup and 9 FA Cup rounds, the play-offs at 63-65.
+
+### Upgrading
+
+- No migration, but careers created before this version do not continue (the calendar changed); start a new career.
+
 ## [0.3.1] - 2026-12-20
 
 ### Changed

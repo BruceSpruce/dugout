@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { getFormatter, getLocale, getTranslations } from "next-intl/server";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { Panel } from "~/components/ui/panel";
-import { cupRoundKey, leagueKeyOf } from "~/i18n/labels";
+import { cupKeyOf, cupRoundKey, leagueKeyOf } from "~/i18n/labels";
 import { flagEmoji, nationalityLabel } from "~/i18n/nationality";
 import { api } from "~/trpc/server";
 import { ATTRIBUTE_GROUPS } from "../../_components/attribute-groups";
@@ -361,9 +361,10 @@ export default async function PlayerDashboardPage({
 													? stage
 														? tp(`stage.${stage}`)
 														: tp("title")
-													: m.stage === "cup"
+													: m.stage === "cup" && m.cup !== null
 														? t("last.cupRoundValue", {
-																round: tcup(cupRoundKey(m.round)),
+																cup: tl(cupKeyOf(m.cup)),
+																round: tcup(cupRoundKey(m.cup, m.round)),
 															})
 														: t("last.roundValue", { round: m.round })}
 											</td>

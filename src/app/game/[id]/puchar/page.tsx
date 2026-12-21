@@ -4,57 +4,47 @@ import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { Panel } from "~/components/ui/panel";
-import { cupRoundKey } from "~/i18n/labels";
+import type { TabItem } from "~/components/ui/tabs";
+import { type CupId, FA_CUP_ID, LEAGUE_CUP_ID } from "~/engine/world-calendar";
+import { cupKeyOf, cupRoundKey } from "~/i18n/labels";
 import { api } from "~/trpc/server";
 import { CupMatches } from "../_components/cup-round";
 import { CupDrawButton } from "./_components/cup-draw-button";
 import { CupScorers } from "./_components/cup-scorers";
+import { CupTabs } from "./_components/cup-tabs";
 
 export const dynamic = "force-dynamic";
 
 const MAX_INT = 2147483647;
 
-export default async function CupPage({
-	params,
+type CupScreenData = Awaited<ReturnType<typeof api.game.cup>>;
+
+/** The `?cup=` parameter: a cup id, else undefined (the server picks the cup). */
+function cupParam(raw: string | string[] | undefined): CupId | undefined {
+	const value = Array.isArray(raw) ? raw[0] : raw;
+	if (value === String(LEAGUE_CUP_ID)) return LEAGUE_CUP_ID;
+	if (value === String(FA_CUP_ID)) return FA_CUP_ID;
+	return undefined;
+}
+
+/** One cup's tab: the user's matches, the rounds, the scorers and the winners. */
+async function CupSections({
+	gameId,
+	screen,
 }: {
-	params: Promise<{ id: string }>;
+	gameId: number;
+	screen: CupScreenData;
 }) {
-	const { id } = await params;
-	if (!/^[1-9]\d*$/.test(id)) notFound();
-	const gameId = Number(id);
-	// Postgres integer range, as in the router's zod schema: larger ids are a 404, not a 500.
-	if (gameId > MAX_INT) notFound();
-
-	// The AI finished an abandoned match: the round screen shows the notice.
-	const { settled } = await api.match.settle({ gameId });
-	if (settled) redirect(`/game/${gameId}`);
-
-	let screen: Awaited<ReturnType<typeof api.game.cup>>;
-	try {
-		screen = await api.game.cup({ gameId });
-	} catch (e) {
-		if (e instanceof TRPCError && e.code === "NOT_FOUND") notFound();
-		throw e;
-	}
-	const userClubId = screen.userClubId ?? -1;
 	const t = await getTranslations("cup");
 	const tr = await getTranslations("round.cup");
-	const tc = await getTranslations("common");
-
+	const { cup } = screen;
+	const userClubId = screen.userClubId ?? -1;
 	const rounds = [...screen.rounds].reverse();
 	const ownRounds = [...new Set(screen.ownMatches.map((m) => m.round))];
 
 	return (
-		<PageShell className="flex min-h-screen flex-col items-center gap-8 px-4 py-10">
-			<div className="w-full max-w-3xl">
-				<BackLink href={`/game/${id}`}>{tc("backToRound")}</BackLink>
-				<h1 className="mt-2 text-3xl font-extrabold">{t("title")}</h1>
-				<p className="text-muted-foreground text-sm">
-					{t("season", { season: screen.seasonNo })}
-				</p>
-			</div>
-
-			<section className="w-full max-w-3xl">
+		<>
+			<section className="w-full">
 				<h2 className="mb-2 text-xl font-bold">{t("own")}</h2>
 				{ownRounds.length === 0 ? (
 					<p className="text-muted-foreground">{t("noOwn")}</p>
@@ -65,8 +55,7 @@ export default async function CupPage({
 								gameId={gameId}
 								key={round}
 								matches={screen.ownMatches.filter((m) => m.round === round)}
-								showTitle={false}
-								title={tr(cupRoundKey(round))}
+								title={tr(cupRoundKey(cup, round))}
 								userClubId={userClubId}
 							/>
 						))}
@@ -74,7 +63,7 @@ export default async function CupPage({
 				)}
 			</section>
 
-			<section className="w-full max-w-3xl">
+			<section className="w-full">
 				<h2 className="mb-2 text-xl font-bold">{t("rounds")}</h2>
 				{rounds.length === 0 ? (
 					<p className="text-muted-foreground">{t("noRounds")}</p>
@@ -85,11 +74,11 @@ export default async function CupPage({
 								<CupMatches
 									gameId={gameId}
 									matches={r.matches}
-									showTitle={false}
-									title={tr(cupRoundKey(r.round))}
+									title={tr(cupRoundKey(cup, r.round))}
 									userClubId={userClubId}
 								/>
 								<CupDrawButton
+									cup={cup}
 									matches={r.matches}
 									round={r.round}
 									userClubId={userClubId}
@@ -100,7 +89,7 @@ export default async function CupPage({
 				)}
 			</section>
 
-			<section className="w-full max-w-3xl">
+			<section className="w-full">
 				<h2 className="mb-2 text-xl font-bold">{t("scorers")}</h2>
 				<Panel>
 					<CupScorers
@@ -111,7 +100,7 @@ export default async function CupPage({
 				</Panel>
 			</section>
 
-			<section className="w-full max-w-3xl">
+			<section className="w-full">
 				<h2 className="mb-2 text-xl font-bold">{t("winners")}</h2>
 				{screen.winners.length === 0 ? (
 					<p className="text-muted-foreground">{t("noWinners")}</p>
@@ -151,6 +140,66 @@ export default async function CupPage({
 					</Panel>
 				)}
 			</section>
+		</>
+	);
+}
+
+export default async function CupPage({
+	params,
+	searchParams,
+}: {
+	params: Promise<{ id: string }>;
+	searchParams: Promise<{ cup?: string | string[] }>;
+}) {
+	const { id } = await params;
+	if (!/^[1-9]\d*$/.test(id)) notFound();
+	const gameId = Number(id);
+	// Postgres integer range, as in the router's zod schema: larger ids are a 404, not a 500.
+	if (gameId > MAX_INT) notFound();
+
+	// The AI finished an abandoned match: the round screen shows the notice.
+	const { settled } = await api.match.settle({ gameId });
+	if (settled) redirect(`/game/${gameId}`);
+
+	// The chosen cup (`?cup=`, else the server's: the cup with the nearest round), then the other
+	// cups of the calendar, so switching a tab needs no server round trip.
+	let first: CupScreenData;
+	try {
+		first = await api.game.cup({
+			gameId,
+			cup: cupParam((await searchParams).cup),
+		});
+	} catch (e) {
+		if (e instanceof TRPCError && e.code === "NOT_FOUND") notFound();
+		throw e;
+	}
+	const shown = first.cups.filter((c) => c.available || c.cup === first.cup);
+	const screens = await Promise.all(
+		shown.map((c) =>
+			c.cup === first.cup ? first : api.game.cup({ gameId, cup: c.cup }),
+		),
+	);
+	const t = await getTranslations("cup");
+	const tc = await getTranslations("common");
+	const tl = await getTranslations("career.league");
+
+	const tabs: TabItem[] = screens.map((screen) => ({
+		id: String(screen.cup),
+		label: tl(cupKeyOf(screen.cup)),
+		content: <CupSections gameId={gameId} screen={screen} />,
+	}));
+
+	return (
+		<PageShell className="flex min-h-screen flex-col items-center gap-8 px-4 py-10">
+			<div className="w-full max-w-3xl">
+				<BackLink href={`/game/${id}`}>{tc("backToRound")}</BackLink>
+				<h1 className="mt-2 text-3xl font-extrabold">{t("title")}</h1>
+				<p className="text-muted-foreground text-sm">
+					{t("season", { season: first.seasonNo })}
+				</p>
+			</div>
+
+			<CupTabs initial={String(first.cup)} tabs={tabs} />
 		</PageShell>
 	);
 }
