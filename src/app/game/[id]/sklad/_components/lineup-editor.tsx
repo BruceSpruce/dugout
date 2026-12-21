@@ -25,6 +25,7 @@ import { isStyle, POSITION_IDS, STYLE_IDS } from "~/i18n/labels";
 import { slotOptions } from "~/server/game/sub-hints";
 import { api } from "~/trpc/react";
 import { effectClass, effectFormat } from "../../_components/points-format";
+import { cleanSaved, placePlayer } from "./lineup-slots";
 import { PlayerAttributesPanel } from "./player-attributes-panel";
 
 type PlayerStatus = {
@@ -185,18 +186,40 @@ export function LineupEditor({
 	proposal: Lineup;
 }) {
 	const initial = saved ?? proposal;
-	const [formation, setFormation] = useState<FormationId>(
-		isFormation(initial.formation) ? initial.formation : "4-4-2",
-	);
+	const initialFormation: FormationId = isFormation(initial.formation)
+		? initial.formation
+		: "4-4-2";
+	// A saved lineup may hold players injured or suspended since it was saved: the server refuses
+	// them, so they leave it and the proposal fills the emptied starter slots.
+	const [initialSlots] = useState(() => {
+		const available = new Map(
+			squad.map((p) => [p.playerId, p.status.available]),
+		);
+		const slots = {
+			starters: padStarters(initial.starters),
+			bench: padBench(initial.bench),
+		};
+		if (!saved) return slots;
+		const positions = new Map(squad.map((p) => [p.playerId, p.position]));
+		return cleanSaved(
+			slots,
+			proposal,
+			(id) => available.get(id) === true,
+			(i) => {
+				const role = FORMATIONS[initialFormation][i];
+				return role ? ROLE_POSITION[role] : undefined;
+			},
+			(id) => positions.get(id),
+		);
+	});
+	const [formation, setFormation] = useState<FormationId>(initialFormation);
 	const [style, setStyle] = useState<Style>(
 		isStyle(initial.style) ? initial.style : "balanced",
 	);
 	const [starters, setStarters] = useState<(number | null)[]>(
-		padStarters(initial.starters),
+		initialSlots.starters,
 	);
-	const [bench, setBench] = useState<(number | null)[]>(
-		padBench(initial.bench),
-	);
+	const [bench, setBench] = useState<(number | null)[]>(initialSlots.bench);
 	const [busy, setBusy] = useState(false);
 	const [detailId, setDetailId] = useState<number | null>(null);
 	const t = useTranslations();
@@ -249,20 +272,17 @@ export function LineupEditor({
 		playerId: number,
 	) => {
 		touch();
-		const nextStarters = [...starters];
-		const nextBench = [...bench];
-		const lists = { starter: nextStarters, bench: nextBench } as const;
-		const previous = lists[target][index] ?? null;
-		const fromStarter = nextStarters.indexOf(playerId);
-		const fromBench = nextBench.indexOf(playerId);
-		// a starter cannot be moved onto an empty bench spot: it would leave its slot empty
-		if (fromStarter >= 0 && previous === null && target === "bench") return;
-		if (fromStarter >= 0) nextStarters[fromStarter] = previous;
-		if (fromBench >= 0) nextBench[fromBench] = previous;
-		lists[target][index] = playerId;
-		// a bench player moved into a starter slot frees only the bench
-		setStarters(nextStarters);
-		setBench(nextBench);
+		// an unavailable previous occupant leaves the lineup instead of taking the player's old place
+		const next = placePlayer(
+			{ starters, bench },
+			target,
+			index,
+			playerId,
+			(id) => byId.get(id)?.status.available === true,
+		);
+		if (!next) return;
+		setStarters(next.starters);
+		setBench(next.bench);
 	};
 
 	const clearBench = (index: number) => {
