@@ -226,7 +226,11 @@ export const fixture = createTable(
 	(t) => [
 		// Round screen: fixtures of one season by round.
 		index("fixture_season_round_idx").on(t.competitionSeasonId, t.round),
-		index("fixture_home_club_idx").on(t.homeClubId),
+		// Club lookups; with the season, the league of a cup club (cup records, #81).
+		index("fixture_home_club_season_idx").on(
+			t.homeClubId,
+			t.competitionSeasonId,
+		),
 		index("fixture_away_club_idx").on(t.awayClubId),
 	],
 );

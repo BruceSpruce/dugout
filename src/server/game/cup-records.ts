@@ -290,14 +290,26 @@ export async function loadCupTies(
 		home_pens: number | null;
 		away_pens: number | null;
 	}>(
-		sql`with league_club as (
-				select distinct lc.season_no, x.club_id, lc.tier, cs.league_api_id
-				from dugout_game_competition lc
+		// The league of a cup club: one probe of fixture_home_club_season_idx per cup club and
+		// league of its season (every league club hosts a match), instead of every league fixture
+		// of every season (#81).
+		sql`with cup_club as (
+				select distinct cg.season_no, x.club_id
+				from dugout_game_competition cg
+				join dugout_fixture cf on cf.competition_season_id = cg.competition_season_id
+				cross join lateral (values (cf.home_club_id), (cf.away_club_id)) x(club_id)
+				where cg.game_id = ${gameId} and cg.stage = 'cup'),
+			league_club as (
+				select cc.season_no, cc.club_id, lc.tier, cs.league_api_id
+				from cup_club cc
+				join dugout_game_competition lc
+					on lc.game_id = ${gameId} and lc.season_no = cc.season_no and lc.stage = 'league'
+					and lc.tier between 1 and ${MAX_CUP_TIER}
 				join dugout_competition_season cs on cs.id = lc.competition_season_id
-				join dugout_fixture lf on lf.competition_season_id = lc.competition_season_id
-				cross join lateral (values (lf.home_club_id), (lf.away_club_id)) x(club_id)
-				where lc.game_id = ${gameId} and lc.stage = 'league'
-					and lc.tier between 1 and ${MAX_CUP_TIER})
+				where exists (
+					select 1 from dugout_fixture lf
+					where lf.home_club_id = cc.club_id
+						and lf.competition_season_id = lc.competition_season_id))
 			select gc.season_no, cs.league_api_id, f.id as fixture_id, f.round, f.home_club_id, f.away_club_id,
 				h.name as home_name, a.name as away_name,
 				hl.tier as home_tier, al.tier as away_tier,
