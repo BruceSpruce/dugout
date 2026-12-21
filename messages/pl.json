@@ -16,6 +16,7 @@
 		"backToRound": "← Kolejka",
 		"backToMatch": "← Wróć do meczu",
 		"history": "Historia",
+		"records": "Rekordy",
 		"ranking": "Ranking",
 		"pagination": {
 			"label": "Strony",
@@ -740,6 +741,31 @@
 			"champions": "Mistrzowie"
 		},
 		"startNext": "Zacznij sezon {season}"
+	},
+	"records": {
+		"title": "Rekordy pucharowe",
+		"upsets": "Największe niespodzianki",
+		"upsetsNote": "Klub z niższej ligi eliminuje klub z wyższej. Najpierw największa różnica poziomów.",
+		"runs": "Najdalszy marsz na poziom ligowy",
+		"runsNote": "Najdalszy etap pucharu osiągnięty przez klub danego poziomu w całej karierze.",
+		"emptyUpsets": "Brak niespodzianek: żaden klub z niższej ligi nie wyeliminował jeszcze klubu z wyższej.",
+		"emptyRuns": "Brak rozegranych meczów pucharowych.",
+		"season": "Sezon",
+		"cup": "Puchar",
+		"round": "Runda",
+		"winner": "Zdobywca",
+		"winnerClub": "Zwycięzca",
+		"loser": "Przegrany",
+		"score": "Wynik",
+		"tierGap": "Różnica poziomów",
+		"coach": "Trener",
+		"tier": "Poziom",
+		"league": "Liga",
+		"stage": "Etap",
+		"club": "Klub",
+		"times": "×{count}",
+		"aet": "po dogr.",
+		"pens": "karne {winner}:{loser}"
 	},
 	"history": {
 		"title": "Historia",

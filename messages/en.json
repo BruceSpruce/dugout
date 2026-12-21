@@ -16,6 +16,7 @@
 		"backToRound": "← Round",
 		"backToMatch": "← Back to match",
 		"history": "History",
+		"records": "Records",
 		"ranking": "Ranking",
 		"pagination": {
 			"label": "Pages",
@@ -740,6 +741,31 @@
 			"champions": "League champions"
 		},
 		"startNext": "Start season {season}"
+	},
+	"records": {
+		"title": "Cup records",
+		"upsets": "Biggest upsets",
+		"upsetsNote": "A club of a lower league knocks out a club of a higher one. The biggest tier gap first.",
+		"runs": "Furthest run per league tier",
+		"runsNote": "The furthest cup stage reached by a club of that tier over the whole career.",
+		"emptyUpsets": "No upsets yet: no club of a lower league has knocked out a club of a higher one.",
+		"emptyRuns": "No cup matches played yet.",
+		"season": "Season",
+		"cup": "Cup",
+		"round": "Round",
+		"winner": "Winner",
+		"winnerClub": "Winner",
+		"loser": "Loser",
+		"score": "Score",
+		"tierGap": "Tier gap",
+		"coach": "Coach",
+		"tier": "Tier",
+		"league": "League",
+		"stage": "Stage",
+		"club": "Club",
+		"times": "×{count}",
+		"aet": "a.e.t.",
+		"pens": "pens {winner}:{loser}"
 	},
 	"history": {
 		"title": "History",

@@ -36,6 +36,7 @@ import {
 } from "~/server/game/coach-profile";
 import { loadRanking } from "~/server/game/coach-ranking";
 import { loadCupFinals, loadCupGoals, loadCupMatches } from "~/server/game/cup";
+import { buildCupRecords, loadCupTies } from "~/server/game/cup-records";
 import { buildCupScreen, cupTabs, nearestCup } from "~/server/game/cup-screen";
 import { loadDevelopment, seasonYearOf } from "~/server/game/development";
 import {
@@ -375,6 +376,18 @@ export const gameRouter = createTRPCRouter({
 		.query(async ({ ctx, input }) => {
 			if (!(await loadCareer(ctx.db, input.gameId))) throw gameNotFound();
 			return { windows: await loadCoachWindows(ctx.db, input.gameId) };
+		}),
+
+	/** Cup records of the career (upsets, furthest runs per tier). NOT_FOUND `gameNotFound`. */
+	records: publicProcedure
+		.input(z.object({ gameId }))
+		.query(async ({ ctx, input }) => {
+			const career = await loadCareer(ctx.db, input.gameId);
+			if (!career) throw gameNotFound();
+			return buildCupRecords(
+				await loadCupTies(ctx.db, input.gameId),
+				career.human.coachId,
+			);
 		}),
 
 	inboxUnread: publicProcedure

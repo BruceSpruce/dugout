@@ -61,6 +61,8 @@ export type CupRun = {
 	tier: number;
 	stage: number;
 	club: { clubId: number; name: string };
+	/** League of the holder's club in that season (null when none is found). */
+	leagueApiId: number | null;
 	seasonNo: number;
 	coach: { coachId: number; name: string } | null;
 	/** How many runs (season, club) of the tier reached the stage. */
@@ -172,6 +174,7 @@ function allRuns(ties: readonly CupTie[]): ClubRun[] {
 			tier: a.side.tier,
 			stage: a.won ? CUP_RULES[a.cup].rounds + 1 : a.round,
 			club: { clubId: a.side.clubId, name: a.side.name },
+			leagueApiId: a.side.leagueApiId,
 			seasonNo: a.seasonNo,
 			coach: a.side.coach,
 		});
