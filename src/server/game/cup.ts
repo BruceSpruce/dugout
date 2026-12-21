@@ -76,7 +76,7 @@ export const CUP_LEAGUE_API_ID = LEAGUE_CUP_ID;
 /** Highest league tier whose fixtures set the cup kickoffs (the pool's dates are not used). */
 const KICKOFF_MAX_TIER = 4;
 /** Highest league tier any cup reads clubs from (the pool, for the FA Cup). */
-const MAX_CUP_TIER = Math.max(
+export const MAX_CUP_TIER = Math.max(
 	...Object.values(CUP_DEFS).flatMap((d) => d.tiers),
 );
 
