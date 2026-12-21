@@ -365,7 +365,7 @@ export function RoundDashboard({
 							{(cup && cup.rounds.length > 0) || screen.seasonNo > 1 ? (
 								<Link
 									className={buttonClass("secondary", "sm")}
-									href={`/game/${gameId}/puchar`}
+									href={`/game/${gameId}/puchar${cup ? `?cup=${cup.cup}` : ""}`}
 								>
 									{tcup("button")}
 								</Link>
