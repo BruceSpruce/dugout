@@ -638,6 +638,7 @@ describe("buildRoundScreen: League Cup", () => {
 		awayClubId: number,
 		result: RoundScreenInput["cupMatches"][number]["result"] = null,
 	): RoundScreenInput["cupMatches"][number] => ({
+		cup: LEAGUE_CUP_ID,
 		fixtureId,
 		round,
 		kickoffAt: new Date(Date.UTC(2024, 8, round)),
@@ -737,11 +738,13 @@ describe("buildRoundScreen: League Cup", () => {
 		expect(
 			league(CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 1) - 1).upcomingCup,
 		).toEqual({
+			cup: LEAGUE_CUP_ID,
 			round: 1,
 		});
 		expect(
 			league(CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 2) - 1).upcomingCup,
 		).toEqual({
+			cup: LEAGUE_CUP_ID,
 			round: 2,
 		});
 		expect(

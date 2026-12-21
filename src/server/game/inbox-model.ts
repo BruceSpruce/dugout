@@ -3,7 +3,9 @@
 
 import { z } from "zod";
 import type { GoalOutcome } from "~/engine/board-goal";
+import { CUP_RULES } from "~/engine/cups";
 import type { ClubMove } from "~/engine/season-transition";
+import { type CupId, FA_CUP_ID, LEAGUE_CUP_ID } from "~/engine/world-calendar";
 
 export type InboxKind =
 	| "cupDraw"
@@ -17,7 +19,12 @@ export type CoachWindow = "summer" | "winter";
 export type InboxMessage =
 	| {
 			kind: "cupDraw";
-			params: { round: number; userIn: boolean; opponentClubId: number | null };
+			params: {
+				cup: CupId;
+				round: number;
+				userIn: boolean;
+				opponentClubId: number | null;
+			};
 	  }
 	| {
 			kind: "coachWindow";
@@ -44,11 +51,13 @@ const count = int.min(0);
 const PARAMS_SCHEMAS = {
 	cupDraw: z
 		.object({
-			round: int.min(1).max(7),
+			cup: z.union([z.literal(LEAGUE_CUP_ID), z.literal(FA_CUP_ID)]),
+			round: int.min(1),
 			userIn: z.boolean(),
 			opponentClubId: int.nullable(),
 		})
-		.strict(),
+		.strict()
+		.refine((p) => p.round <= CUP_RULES[p.cup].rounds),
 	coachWindow: z
 		.object({
 			window: z.enum(["summer", "winter"]),
@@ -75,7 +84,7 @@ const PARAMS_SCHEMAS = {
 export function messageKey(message: InboxMessage): string {
 	switch (message.kind) {
 		case "cupDraw":
-			return `cupDraw:${message.params.round}`;
+			return `cupDraw:${message.params.cup}:${message.params.round}`;
 		case "coachWindow":
 			return `coachWindow:${message.params.window}`;
 		case "seasonEnd":

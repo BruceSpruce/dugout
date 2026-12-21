@@ -2070,6 +2070,7 @@ describe("puchar ligi: startRound / playStage / matchView (league-cup p3)", () =
 			cup: [
 				{
 					competitionSeasonId: CUP,
+					cup: LEAGUE_CUP_ID,
 					totalRounds: LEAGUE_CUP_ROUNDS,
 					matchModel: MATCH_MODEL,
 				},
@@ -2176,6 +2177,7 @@ describe("puchar ligi: startRound / playStage / matchView (league-cup p3)", () =
 		];
 		const early = matchView(atMinute(patched, 89), clubs, results, 39, CUP);
 		expect(early.cup).toEqual({
+			cup: LEAGUE_CUP_ID,
 			round: 2,
 			homeLeagueApiId: null,
 			awayLeagueApiId: null,
@@ -2192,6 +2194,7 @@ describe("puchar ligi: startRound / playStage / matchView (league-cup p3)", () =
 			]),
 		);
 		expect(withLeagues.cup).toEqual({
+			cup: LEAGUE_CUP_ID,
 			round: 2,
 			homeLeagueApiId: 39,
 			awayLeagueApiId: 40,
@@ -2483,6 +2486,7 @@ describe("bezrobotny trener: idleStep (coach-market-player p4)", () => {
 			cup: [
 				{
 					competitionSeasonId: CUP,
+					cup: LEAGUE_CUP_ID,
 					totalRounds: LEAGUE_CUP_ROUNDS,
 					matchModel: MATCH_MODEL,
 				},

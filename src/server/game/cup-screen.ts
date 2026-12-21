@@ -1,8 +1,14 @@
-// The League Cup screen (`/game/[id]/puchar`): every revealed round with its results, the user's
-// cup matches, the cup's top scorers of the season and the winners of past finals. Pure assembly
-// over the loaders' rows (cup.ts), no DB.
+// The cup screen (`/game/[id]/puchar`), one cup at a time: every revealed round with its results,
+// the user's cup matches, the cup's top scorers of the season and the winners of past finals, plus
+// the cups the screen can show. Pure assembly over the loaders' rows (cup.ts), no DB.
 
-import { CALENDAR, LEAGUE_CUP_ID } from "~/engine/world-calendar";
+import {
+	CALENDAR,
+	type CupId,
+	FA_CUP_ID,
+	LEAGUE_CUP_ID,
+	type WorldCalendar,
+} from "~/engine/world-calendar";
 import { type CupFinal, type CupMatchRow, cupFinalWinner } from "./cup";
 import { type CupMatchView, cupViewOf } from "./round-screen";
 import {
@@ -13,6 +19,8 @@ import {
 } from "./standings";
 
 export type CupScreenInput = {
+	/** The cup shown; rows of other cups are ignored. */
+	cup: CupId;
 	seasonNo: number;
 	/** The user's club; null while he is unemployed (no own matches). */
 	clubId: number | null;
@@ -41,6 +49,8 @@ export type CupWinner = {
 };
 
 export type CupScreen = {
+	/** The cup shown. */
+	cup: CupId;
 	seasonNo: number;
 	/** The user's club (null while he is unemployed). */
 	userClubId: number | null;
@@ -53,13 +63,46 @@ export type CupScreen = {
 	winners: CupWinner[];
 };
 
+/** A cup the screen can show: available = it has rounds in the calendar. */
+export type CupTab = { cup: CupId; available: boolean };
+
+/** Every cup of the career in screen order (League Cup, FA Cup) with its availability. */
+export function cupTabs(calendar: WorldCalendar = CALENDAR): CupTab[] {
+	const ids: CupId[] = [LEAGUE_CUP_ID, FA_CUP_ID];
+	return ids.map((cup) => ({
+		cup,
+		available: calendar.cupRounds(cup) > 0,
+	}));
+}
+
+/**
+ * The cup to show without a choice: the cup of the nearest cup position at or after `step`; after
+ * the last one the cup of the latest cup position; the League Cup in a calendar without cups.
+ */
+export function nearestCup(
+	step: number,
+	calendar: WorldCalendar = CALENDAR,
+): CupId {
+	const positions = calendar.cups.flatMap((cup) =>
+		calendar.cupSlots(cup).map((_, i) => ({
+			cup,
+			position: calendar.positionOfCupRound(cup, i + 1),
+		})),
+	);
+	positions.sort((a, b) => a.position - b.position);
+	return (
+		positions.find((p) => p.position >= step)?.cup ??
+		positions.at(-1)?.cup ??
+		LEAGUE_CUP_ID
+	);
+}
+
 export function buildCupScreen(input: CupScreenInput): CupScreen {
-	const { clubId } = input;
-	const sorted = [...input.matches]
+	const { clubId, cup } = input;
+	const ownCup = input.matches.filter((m) => m.cup === cup);
+	const sorted = ownCup
 		.filter(
-			(m) =>
-				CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, m.round) <=
-				input.currentStep,
+			(m) => CALENDAR.positionOfCupRound(cup, m.round) <= input.currentStep,
 		)
 		.sort((a, b) => a.round - b.round || a.fixtureId - b.fixtureId);
 	const byRound = new Map<number, CupMatchView[]>();
@@ -87,7 +130,7 @@ export function buildCupScreen(input: CupScreenInput): CupScreen {
 		]),
 	);
 	const names = new Map<number, string>();
-	for (const m of input.matches) {
+	for (const m of ownCup) {
 		names.set(m.homeClubId, m.homeName);
 		names.set(m.awayClubId, m.awayName);
 	}
@@ -98,6 +141,7 @@ export function buildCupScreen(input: CupScreenInput): CupScreen {
 
 	const winners: CupWinner[] = [];
 	for (const f of input.finals) {
+		if (f.cup !== cup) continue;
 		const winnerId = cupFinalWinner(f);
 		if (winnerId === null || !f.result) continue;
 		const winner = [f.home, f.away].find((c) => c.clubId === winnerId);
@@ -123,6 +167,7 @@ export function buildCupScreen(input: CupScreenInput): CupScreen {
 	winners.sort((a, b) => b.seasonNo - a.seasonNo);
 
 	return {
+		cup,
 		seasonNo: input.seasonNo,
 		userClubId: clubId,
 		rounds: [...byRound].map(([round, matches]) => ({ round, matches })),

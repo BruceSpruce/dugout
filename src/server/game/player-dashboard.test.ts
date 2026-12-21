@@ -20,6 +20,7 @@ const match = (over: Partial<PlayerMatchRow> = {}): PlayerMatchRow => ({
 	clubId: 10,
 	clubName: "Home FC",
 	stage: "league",
+	cup: over.stage === "cup" ? 48 : null,
 	round: 1,
 	home: true,
 	opponentClubId: 20,

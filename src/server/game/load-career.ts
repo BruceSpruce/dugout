@@ -69,8 +69,9 @@ export type Career = {
 	/** The play-off competitions of the current season (none before its last league step). */
 	playoffs: CareerCompetition[];
 	/**
-	 * The League Cup of the current season (none before its first round is drawn). Never part of
-	 * `competitions`: its fixtures are not league rounds.
+	 * The cups of the current season, one row per cup (`leagueApiId` = the cup id; a cup is missing
+	 * before its first round is drawn). Never part of `competitions`: their fixtures are not league
+	 * rounds.
 	 */
 	cup: CareerCompetition[];
 };

@@ -8,7 +8,12 @@ import {
 	pointsOfWrite,
 } from "~/engine/coach-points";
 import { MATCH_MODEL } from "~/engine/match";
-import { CALENDAR, LEAGUE_CUP_ID, WORLD_STEPS } from "~/engine/world-calendar";
+import {
+	CALENDAR,
+	FA_CUP_ID,
+	LEAGUE_CUP_ID,
+	WORLD_STEPS,
+} from "~/engine/world-calendar";
 import {
 	coachEffectOf,
 	coachOffsetsOf,
@@ -136,7 +141,8 @@ describe("pointsInputOf", () => {
 				tier: 4,
 				playoff_competition_season_id: null,
 			},
-		].map((s) => ({ ...s, cup_competition_season_id: CUP }));
+		];
+		const cups = new Map([[LEAGUE_CUP_ID, CUP] as const]);
 		const cupStep = CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 2);
 		const leagueModel = { ...MATCH_MODEL, homeAdvantage: 0.11 };
 		const cupModel = { ...MATCH_MODEL, homeAdvantage: 0.33 };
@@ -144,11 +150,17 @@ describe("pointsInputOf", () => {
 			matches: PointsFinish["matches"],
 			ownModel?: typeof MATCH_MODEL,
 		) =>
-			pointsInputOf(7, 1, cupSeats, {
-				matches,
-				models: { [LEAGUE]: leagueModel, [CUP]: cupModel },
-				...(ownModel ? { ownModel } : {}),
-			});
+			pointsInputOf(
+				7,
+				1,
+				cupSeats,
+				{
+					matches,
+					models: { [LEAGUE]: leagueModel, [CUP]: cupModel },
+					...(ownModel ? { ownModel } : {}),
+				},
+				cups,
+			);
 
 		it("the user's cup match maps to the cup with the cup model; the league model is untouched", () => {
 			const ownCupModel = { ...cupModel, homeAdvantage: 0.2 };
@@ -217,6 +229,52 @@ describe("pointsInputOf", () => {
 					}),
 				]),
 			).toThrow("no league tier");
+		});
+
+		it("two cups: each cup competition counts as a cup; a pool club's tier is 5", () => {
+			const FA = 4500;
+			const poolSeat: SeatRow = {
+				coach_id: 106,
+				club_id: 6,
+				points: 0,
+				competition_season_id: 900001,
+				tier: 5,
+				playoff_competition_season_id: null,
+			};
+			const input = pointsInputOf(
+				7,
+				1,
+				[...cupSeats, poolSeat],
+				{
+					matches: [
+						match({
+							competitionSeasonId: FA,
+							step: cupStep,
+							homeClubId: 6,
+							awayClubId: 5,
+						}),
+						match({
+							competitionSeasonId: CUP,
+							step: cupStep,
+							homeClubId: 5,
+							awayClubId: 3,
+						}),
+					],
+				},
+				new Map([
+					[LEAGUE_CUP_ID, CUP],
+					[FA_CUP_ID, FA],
+				]),
+			);
+			expect(input.matches[0]).toMatchObject({
+				competitionSeasonId: FA,
+				tier: 4,
+			});
+			expect(input.matches[1]).toMatchObject({
+				competitionSeasonId: CUP,
+				tier: 1,
+			});
+			expect(input.tiers.has(FA)).toBe(false);
 		});
 	});
 

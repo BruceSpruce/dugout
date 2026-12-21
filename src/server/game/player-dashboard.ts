@@ -17,8 +17,10 @@ import {
 	freshState,
 	type PlayerState,
 } from "~/engine/player-state";
+import type { CupId } from "~/engine/world-calendar";
 import { nationalityCode } from "~/i18n/nationality";
 import type { Db } from "~/import/api-football/load";
+import { cupIdOf } from "./cup";
 import { type ClubLeague, loadClubLeague } from "./dashboard-data";
 import { seasonYearOf } from "./development";
 import { type UnavailableReason, unavailableReason } from "./lineup";
@@ -37,7 +39,9 @@ export type PlayerMatchRow = {
 	clubId: number;
 	clubName: string;
 	stage: "league" | "playoff" | "cup";
-	/** fixture.round (league round or play-off round). */
+	/** The cup of a cup match (competition_season.league_api_id); null outside the cups. */
+	cup: CupId | null;
+	/** fixture.round (league round, play-off round or the round of its cup). */
 	round: number;
 	home: boolean;
 	opponentClubId: number;
@@ -160,6 +164,8 @@ export type LastMatch = {
 	step: number;
 	fixtureId: number;
 	stage: "league" | "playoff" | "cup";
+	/** The cup of a cup match; null outside the cups. */
+	cup: CupId | null;
 	round: number;
 	opponentClubId: number;
 	opponentName: string;
@@ -201,6 +207,7 @@ export function lastMatches(
 				step: m.step,
 				fixtureId: m.fixtureId,
 				stage: m.stage,
+				cup: m.cup,
 				round: m.round,
 				opponentClubId: m.opponentClubId,
 				opponentName: m.opponentName,
@@ -509,6 +516,7 @@ export async function loadPlayerDashboard(
 				club_id: number;
 				club_name: string;
 				stage: "league" | "playoff" | "cup";
+				cup: number | null;
 				round: number;
 				home: boolean;
 				opponent_id: number;
@@ -534,7 +542,8 @@ export async function loadPlayerDashboard(
 				rating: number | null;
 			}>(
 				sql`select pm.season_no, pm.step, pm.fixture_id, pm.club_id, mc.name as club_name,
-						gc.stage, f.round, (f.home_club_id = pm.club_id) as home,
+						gc.stage, case when gc.stage = 'cup' then cs.league_api_id end as cup,
+						f.round, (f.home_club_id = pm.club_id) as home,
 						o.id as opponent_id, o.name as opponent_name,
 						r.home_goals, r.away_goals, r.extra_time, r.home_pens, r.away_pens,
 						pm.minutes, pm.yellow, (pm.red is not null) as red, pm.goals, pm.assists, pm.shots,
@@ -544,6 +553,7 @@ export async function loadPlayerDashboard(
 					join dugout_fixture f on f.id = pm.fixture_id
 					join dugout_game_competition gc on gc.game_id = pm.game_id
 						and gc.season_no = pm.season_no and gc.competition_season_id = f.competition_season_id
+					join dugout_competition_season cs on cs.id = gc.competition_season_id
 					join dugout_club mc on mc.id = pm.club_id
 					join dugout_club o
 						on o.id = case when f.home_club_id = pm.club_id then f.away_club_id else f.home_club_id end
@@ -631,6 +641,7 @@ export async function loadPlayerDashboard(
 			clubId: r.club_id,
 			clubName: r.club_name,
 			stage: r.stage,
+			cup: r.cup === null ? null : cupIdOf(Number(r.cup)),
 			round: r.round,
 			home: r.home,
 			opponentClubId: r.opponent_id,

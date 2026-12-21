@@ -92,11 +92,12 @@ describe("seasonSummary", () => {
 		expect(s.stats.homeWinPct).toBeCloseTo(50);
 		expect(s.stats.drawPct).toBeCloseTo(100 / 3);
 		expect(s.stats.awayWinPct).toBeCloseTo(100 / 6);
-		expect(s.cup).toBeNull();
+		expect(s.cups).toEqual([]);
 	});
 
 	it("League Cup: the winner of the played final, after the shootout too (league-cup p4)", () => {
 		const final = {
+			cup: 48 as const,
 			seasonNo: 1,
 			fixtureId: 900,
 			home: { clubId: 7, name: "Wrexham" },
@@ -114,34 +115,45 @@ describe("seasonSummary", () => {
 			clubs,
 			results: season1,
 			userClubId: 1,
-			cupFinal: final,
+			cupFinals: [final],
 		});
-		expect(s.cup).toEqual({ winnerClubId: 1, final });
+		expect(s.cups).toEqual([{ winnerClubId: 1, final }]);
 		const won = seasonSummary({
 			seasonNo: 1,
 			clubs,
 			results: season1,
 			userClubId: 1,
-			cupFinal: {
-				...final,
-				result: {
-					...final.result,
-					homeGoals: 3,
-					homePens: null,
-					awayPens: null,
+			cupFinals: [
+				{
+					...final,
+					result: {
+						...final.result,
+						homeGoals: 3,
+						homePens: null,
+						awayPens: null,
+					},
 				},
-			},
+			],
 		});
-		expect(won.cup?.winnerClubId).toBe(7);
+		expect(won.cups[0]?.winnerClubId).toBe(7);
 		expect(
 			seasonSummary({
 				seasonNo: 1,
 				clubs,
 				results: season1,
 				userClubId: 1,
-				cupFinal: { ...final, result: null },
-			}).cup,
-		).toBeNull();
+				cupFinals: [{ ...final, result: null }],
+			}).cups,
+		).toEqual([]);
+		// Both cups: one entry per played final, in the order of the finals.
+		const both = seasonSummary({
+			seasonNo: 1,
+			clubs,
+			results: season1,
+			userClubId: 1,
+			cupFinals: [final, { ...final, cup: 45, fixtureId: 901 }],
+		});
+		expect(both.cups.map((c) => c.final.cup)).toEqual([48, 45]);
 	});
 });
 

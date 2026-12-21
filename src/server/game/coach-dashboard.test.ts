@@ -38,6 +38,7 @@ const match = (
 	opponentClubId: 1,
 	opponentName: "Opp",
 	stage: "league",
+	cup: over.stage === "cup" ? 48 : null,
 	...over,
 });
 
@@ -76,6 +77,7 @@ const cupFinal = (
 	result: CupFinal["result"],
 	over: Partial<CupFinal> = {},
 ): CupFinal => ({
+	cup: 48,
 	seasonNo,
 	fixtureId: ++fx,
 	home: { clubId: 3, name: "Club" },
@@ -355,8 +357,9 @@ describe("achievements", () => {
 				season(2, { move: null, outcome: "met", finalPlace: 10 }),
 			],
 			cupWins: [
-				{ seasonNo: 2, clubId: 3, name: "Club" },
-				{ seasonNo: 1, clubId: 3, name: "Club" },
+				{ cup: 48, seasonNo: 2, clubId: 3, name: "Club" },
+				{ cup: 48, seasonNo: 1, clubId: 3, name: "Club" },
+				{ cup: 45, seasonNo: 2, clubId: 3, name: "Club" },
 			],
 		});
 		expect(r.map((a) => [a.seasonNo, a.id])).toEqual([
@@ -365,6 +368,7 @@ describe("achievements", () => {
 			[1, "leagueCup"],
 			[1, "boardGoal"],
 			[2, "leagueCup"],
+			[2, "faCup"],
 			[2, "survival"],
 			[2, "boardGoal"],
 		]);
@@ -418,7 +422,7 @@ describe("coachCupWins", () => {
 		];
 		// Season 3: club 3 won without him (no row of his).
 		expect(coachCupWins([other, lost, won], rows)).toEqual([
-			{ seasonNo: 1, clubId: 3, name: "Club" },
+			{ cup: 48, seasonNo: 1, clubId: 3, name: "Club" },
 		]);
 		// Season 2 as the away coach (club 4) is a win.
 		const away = [
@@ -429,7 +433,7 @@ describe("coachCupWins", () => {
 			}),
 		];
 		expect(coachCupWins([lost], away)).toEqual([
-			{ seasonNo: 2, clubId: 4, name: "Other" },
+			{ cup: 48, seasonNo: 2, clubId: 4, name: "Other" },
 		]);
 		expect(coachCupWins([won], [])).toEqual([]);
 	});
@@ -469,8 +473,8 @@ describe("cupWinsOf", () => {
 			}),
 		];
 		expect(cupWinsOf(finals, 3)).toEqual([
-			{ seasonNo: 2, clubId: 3, name: "Club" },
-			{ seasonNo: 5, clubId: 3, name: "Club" },
+			{ cup: 48, seasonNo: 2, clubId: 3, name: "Club" },
+			{ cup: 48, seasonNo: 5, clubId: 3, name: "Club" },
 		]);
 		expect(cupWinsOf(finals, 4).map((w) => [w.seasonNo, w.name])).toEqual([
 			[1, "Other"],

@@ -7,7 +7,7 @@
 
 import type { PlayerAttributes } from "~/engine/attributes";
 import type { PointsMatch } from "~/engine/coach-points";
-import { cupMatchKind, LEAGUE_CUP_ROUNDS } from "~/engine/league-cup";
+import { CUP_RULES } from "~/engine/cups";
 import {
 	EXTRA_TIME_END,
 	endMinuteOf,
@@ -55,7 +55,13 @@ import {
 	type Tactic,
 	teamRatings,
 } from "~/engine/tactics";
-import { CALENDAR, PLAYOFF_ROUNDS, stepOfRound } from "~/engine/world-calendar";
+import {
+	CALENDAR,
+	type CupId,
+	type CupRound,
+	PLAYOFF_ROUNDS,
+	stepOfRound,
+} from "~/engine/world-calendar";
 import { type AppErrorData, appError } from "~/server/app-error";
 import { type ZoneKind, zonesFor } from "./league-zones";
 import {
@@ -82,6 +88,9 @@ export type FlowCompetition = {
 	totalRounds: number;
 	matchModel: MatchModel;
 };
+
+/** A cup competition of the season: a FlowCompetition with its cup (totalRounds = the cup's rounds). */
+export type CupFlowCompetition = FlowCompetition & { cup: CupId };
 
 export type StoredBackgroundMatch = {
 	fixtureId: number;
@@ -322,10 +331,10 @@ export type StartInput = {
 	/** The play-off competitions of the season; played in the play-off steps only. */
 	playoffs?: FlowCompetition[];
 	/**
-	 * The League Cup of the season (its drawn rounds); played at the cup positions only, never part
-	 * of `competitions`.
+	 * The cups of the season (their drawn rounds); each played at its own cup positions only, never
+	 * part of `competitions`.
 	 */
-	cup?: FlowCompetition[];
+	cup?: CupFlowCompetition[];
 	/** Results of the play-off matches already played (the first legs of the second legs). */
 	playoffResults?: {
 		fixtureId: number;
@@ -535,14 +544,18 @@ function playoffStepOf(input: StartInput, round: number): StageStep {
 }
 
 /**
- * Cup round `round` of the season: its matches with the knockout of the round (cupMatchKind:
- * penalties after 90', the final on a neutral pitch with extra time; cup yellows do not count).
+ * Round `at.round` of cup `at.cup`: the matches of that cup only, with the knockout of its round
+ * (CUP_RULES kind: League Cup penalties after 90' and the final on a neutral pitch with extra time;
+ * FA Cup extra time every round, semi-final and final neutral; cup yellows never count).
  */
-function cupStepOf(input: StartInput, round: number): StageStep {
+function cupStepOf(input: StartInput, at: CupRound): StageStep {
 	const competitions = new Map(
-		(input.cup ?? []).map((c) => [c.competitionSeasonId, c]),
+		(input.cup ?? [])
+			.filter((c) => c.cup === at.cup)
+			.map((c) => [c.competitionSeasonId, c]),
 	);
-	const knockout = cupMatchKind(round);
+	const { round } = at;
+	const knockout = CUP_RULES[at.cup].kind(round);
 	const fixtures: EngineFixture[] = [];
 	for (const f of input.fixtures) {
 		const c = competitions.get(f.competitionSeasonId);
@@ -562,7 +575,7 @@ function cupStepOf(input: StartInput, round: number): StageStep {
 				knockout.neutral ? { ...c, matchModel: neutralModel(c.matchModel) } : c,
 			),
 		),
-		totalRounds: LEAGUE_CUP_ROUNDS,
+		totalRounds: CUP_RULES[at.cup].rounds,
 	};
 }
 
@@ -570,8 +583,8 @@ function cupStepOf(input: StartInput, round: number): StageStep {
 function stageStepOf(input: StartInput): StageStep | null {
 	const playoffRound = CALENDAR.playoffRoundOf(input.step);
 	if (playoffRound !== null) return playoffStepOf(input, playoffRound);
-	const cupRound = CALENDAR.cupAt(input.step)?.round ?? null;
-	if (cupRound !== null) return cupStepOf(input, cupRound);
+	const cup = CALENDAR.cupAt(input.step);
+	if (cup !== null) return cupStepOf(input, cup);
 	return null;
 }
 
@@ -1039,8 +1052,9 @@ export type MatchView = {
 	endMinute: number;
 	/** Play-off match (world step after the league): the round ends a stage, not a league round. */
 	playoff: boolean;
-	/** League Cup match: its round; null outside the cup positions. */
+	/** Cup match: its cup and round; null outside the cup positions. */
 	cup: {
+		cup: CupId;
 		round: number;
 		/** League (api id) of each club this season; null when `matchView` got no map. */
 		homeLeagueApiId: number | null;
@@ -1336,7 +1350,8 @@ export function matchView(
 			awayGoals: live.score.away,
 		},
 	];
-	const cupRound = CALENDAR.cupAt(row.round)?.round ?? null;
+	const cupAt = CALENDAR.cupAt(row.round);
+	const cupRound = cupAt?.round ?? null;
 	const played =
 		CALENDAR.playoffRoundOf(row.round) !== null
 			? results
@@ -1423,10 +1438,11 @@ export function matchView(
 				: EXTRA_TIME_END,
 		playoff: CALENDAR.playoffRoundOf(row.round) !== null,
 		cup:
-			cupRound === null
+			cupAt === null
 				? null
 				: {
-						round: cupRound,
+						cup: cupAt.cup,
+						round: cupAt.round,
 						homeLeagueApiId: leagueOfClub.get(row.setup.home.clubId) ?? null,
 						awayLeagueApiId: leagueOfClub.get(row.setup.away.clubId) ?? null,
 					},

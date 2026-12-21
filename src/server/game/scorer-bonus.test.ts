@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { matchWeight } from "~/engine/coach-points";
 import {
+	type ScorerGoalRow,
 	type ScorerList,
 	scorerBonusPlayers,
 	scorerDeltasOf,
+	scorerListsOf,
 } from "./scorer-bonus";
 import type { StandingsGoal } from "./standings";
 
@@ -153,5 +155,52 @@ describe("scorerBonusPlayers", () => {
 	it("gives a club without awards an empty list", () => {
 		expect(scorerBonusPlayers([league], 6)).toEqual([]);
 		expect(scorerBonusPlayers([league], 99)).toEqual([]);
+	});
+});
+
+describe("scorerListsOf (fa-cup p2)", () => {
+	const goal = (
+		competitionSeasonId: number,
+		stage: "league" | "cup",
+		tier: number,
+		leagueApiId: number,
+		fixtureId: number,
+		playerId: number,
+	): ScorerGoalRow => ({
+		competition_season_id: competitionSeasonId,
+		stage,
+		tier,
+		league_api_id: leagueApiId,
+		fixture_id: fixtureId,
+		round: 1,
+		home_club_id: 1,
+		away_club_id: 2,
+		minute: 10,
+		side: "home",
+		player_id: playerId,
+		player_name: `P${playerId}`,
+	});
+
+	it("two cups in one season: two cup lists, each tier 1 with its own top 5", () => {
+		const lists = scorerListsOf([
+			goal(10, "league", 5, 900001, 1, 101),
+			goal(20, "cup", 1, 48, 2, 101),
+			goal(30, "cup", 1, 45, 3, 101),
+			goal(30, "cup", 1, 45, 4, 102),
+		]);
+		expect(lists.map((l) => [l.leagueApiId, l.tier])).toEqual([
+			[900001, 5],
+			[48, 1],
+			[45, 1],
+		]);
+		expect(lists[2]?.fixtures).toHaveLength(2);
+		// A pool scorer (club 1) earns in each cup list at tier-1 weight.
+		const deltas = scorerDeltasOf(lists, [{ coachId: 9, clubId: 1 }]);
+		const cupOnly = scorerDeltasOf(lists.slice(1), [{ coachId: 9, clubId: 1 }]);
+		expect(cupOnly[0]?.delta).toBeGreaterThan(
+			scorerDeltasOf([lists[1] as ScorerList], [{ coachId: 9, clubId: 1 }])[0]
+				?.delta ?? 0,
+		);
+		expect(deltas[0]?.delta).toBeGreaterThan(cupOnly[0]?.delta ?? 0);
 	});
 });

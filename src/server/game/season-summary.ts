@@ -28,7 +28,7 @@ export type SummaryRow = TableRow & {
 	goalsAgainst: number;
 };
 
-/** The League Cup of a season: its winner and its final; null without a played final. */
+/** A cup of a season: its winner and its final (`final.cup` = the cup). */
 export type SummaryCup = {
 	winnerClubId: number;
 	final: CupFinal & { result: NonNullable<CupFinal["result"]> };
@@ -64,8 +64,8 @@ export type SeasonSummary = {
 		drawPct: number;
 		awayWinPct: number;
 	};
-	/** The League Cup winner and final of the season; null without a played final. */
-	cup: SummaryCup | null;
+	/** Winner and final of every cup of the season with a played final (League Cup first). */
+	cups: SummaryCup[];
 };
 
 export type GameHistory = {
@@ -98,8 +98,8 @@ export type GameHistory = {
 };
 
 /**
- * Table (same order as the round screen), champion, the user's line, league stats and the League
- * Cup (`cupFinal`: the season's final, loadCupFinals; missing = no cup).
+ * Table (same order as the round screen), champion, the user's line, league stats and the cups
+ * (`cupFinals`: the season's finals, loadCupFinals; a cup without a played final is left out).
  */
 export function seasonSummary(input: {
 	seasonNo: number;
@@ -107,7 +107,7 @@ export function seasonSummary(input: {
 	results: FixtureResult[];
 	/** Null = no user's club (his line is all zero). */
 	userClubId: number | null;
-	cupFinal?: CupFinal | null;
+	cupFinals?: readonly CupFinal[];
 }): SeasonSummary {
 	const { seasonNo, clubs, results, userClubId } = input;
 	// Same model as the round screen; results carry no fixture ids here, so number them.
@@ -158,7 +158,10 @@ export function seasonSummary(input: {
 			drawPct: s.drawPct,
 			awayWinPct: s.awayWinPct,
 		},
-		cup: summaryCup(input.cupFinal),
+		cups: (input.cupFinals ?? []).flatMap((f) => {
+			const cup = summaryCup(f);
+			return cup ? [cup] : [];
+		}),
 	};
 }
 

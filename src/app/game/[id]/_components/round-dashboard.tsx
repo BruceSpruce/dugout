@@ -416,13 +416,14 @@ export function RoundDashboard({
 								{t("summary")}
 							</Link>
 						</div>
-						{finished?.cup ? (
+						{(finished?.cups ?? []).map((cup) => (
 							<CupFinalSummary
-								cup={finished.cup}
+								cup={cup}
 								gameId={gameId}
+								key={cup.final.cup}
 								userClubId={userClubId}
 							/>
-						) : null}
+						))}
 						{finished ? (
 							<SeasonOverview
 								gameId={gameId}

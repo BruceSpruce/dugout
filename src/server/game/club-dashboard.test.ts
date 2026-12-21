@@ -119,6 +119,7 @@ const match = (
 	opponentClubId: 1,
 	opponentName: "Opp",
 	stage,
+	cup: stage === "cup" ? 48 : null,
 });
 
 const season = (
@@ -226,6 +227,7 @@ describe("strengthRank", () => {
 const fixture = (over: Partial<FixtureRow> = {}): FixtureRow => ({
 	fixtureId: ++id,
 	stage: "league",
+	cup: over.stage === "cup" ? 48 : null,
 	round: 1,
 	totalRounds: 46,
 	kickoffAt: new Date("2025-01-01T15:00:00Z"),

@@ -6,7 +6,9 @@ import { sql } from "drizzle-orm";
 
 import type { GoalOutcome } from "~/engine/board-goal";
 import type { ClubMove } from "~/engine/season-transition";
+import type { CupId } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
+import { cupIdOf } from "./cup";
 import { loadFixtures, loadLeagueResults } from "./load-round-screen";
 import {
 	buildStandings,
@@ -16,7 +18,7 @@ import {
 } from "./standings";
 import { POOL_TIER } from "./world";
 
-/** A match of the coach's club with a result in the game (league, play-off or League Cup). */
+/** A match of the coach's club with a result in the game (league, play-off or a cup). */
 export type ClubMatchRow = {
 	seasonNo: number;
 	/** The club of the row's side (the club the coach led in the match). */
@@ -30,6 +32,8 @@ export type ClubMatchRow = {
 	opponentClubId: number;
 	opponentName: string;
 	stage: "league" | "playoff" | "cup";
+	/** The cup of a cup match (competition_season.league_api_id); null for a league or play-off match. */
+	cup: CupId | null;
 };
 
 /** A row of the coach points ledger with the opponent of the fixture. */
@@ -199,6 +203,7 @@ export async function loadMatches(
 		opponent_id: number;
 		opponent_name: string;
 		stage: "league" | "playoff" | "cup";
+		cup: number | null;
 		expected: number;
 		score: number;
 		delta: number;
@@ -209,6 +214,7 @@ export async function loadMatches(
 				case when f.home_club_id = m.club_id then r.away_goals else r.home_goals end
 					as goals_against,
 				o.id as opponent_id, o.name as opponent_name, gc.stage,
+				case when gc.stage = 'cup' then cs.league_api_id end as cup,
 				m.expected, m.score, m.delta
 			from dugout_game_coach_match m
 			join dugout_game_result r on r.game_id = m.game_id and r.season_no = m.season_no
@@ -216,6 +222,7 @@ export async function loadMatches(
 			join dugout_fixture f on f.id = m.fixture_id
 			join dugout_game_competition gc on gc.game_id = m.game_id
 				and gc.season_no = m.season_no and gc.competition_season_id = f.competition_season_id
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
 			join dugout_club o
 				on o.id = case when f.home_club_id = m.club_id then f.away_club_id else f.home_club_id end
 			where m.game_id = ${gameId}
@@ -232,6 +239,7 @@ export async function loadMatches(
 			opponentClubId: r.opponent_id,
 			opponentName: r.opponent_name,
 			stage: r.stage,
+			cup: r.cup === null ? null : cupIdOf(Number(r.cup)),
 		})),
 		ledger: rows.map((r) => ({
 			seasonNo: r.season_no,

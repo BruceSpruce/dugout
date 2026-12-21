@@ -1,9 +1,23 @@
 import { describe, expect, it } from "vitest";
 
 import { cupBonus } from "~/engine/board-goal";
-import { cupWinner } from "~/engine/league-cup";
-import { CALENDAR, LEAGUE_CUP_ID, stepOfRound } from "~/engine/world-calendar";
+import { FA_CUP_ROUNDS } from "~/engine/fa-cup";
 import {
+	cupEntrants,
+	cupRng,
+	cupRoundDraw,
+	cupWinner,
+} from "~/engine/league-cup";
+import {
+	CALENDAR,
+	CUP_SLOTS,
+	calendarOf,
+	FA_CUP_ID,
+	LEAGUE_CUP_ID,
+	stepOfRound,
+} from "~/engine/world-calendar";
+import {
+	CUP_DEFS,
 	type CupFinal,
 	type CupLeagueFixture,
 	cupClubsByTier,
@@ -12,6 +26,7 @@ import {
 	cupRoundMatches,
 	cupSourceKey,
 	cupTrophyBonus,
+	seasonCupDelta,
 } from "./cup";
 
 const DAY = 86_400_000;
@@ -48,8 +63,9 @@ const world = (): CupLeagueFixture[] => [
 	...league(2, 40, 200, 24, 46),
 	...league(3, 41, 300, 24, 46),
 	...league(4, 42, 400, 24, 46),
-	// A pool group: never in the cup.
+	// The pool groups: only in the FA Cup.
 	...league(5, 900001, 500, 24, 46),
+	...league(5, 900002, 600, 24, 46),
 ];
 
 describe("cupClubsByTier", () => {
@@ -59,13 +75,33 @@ describe("cupClubsByTier", () => {
 		expect(byTier.get(1)).toHaveLength(20);
 		expect(byTier.get(4)).toHaveLength(24);
 	});
+
+	it("the FA Cup also reads the pool (tier 5)", () => {
+		const byTier = cupClubsByTier(world(), FA_CUP_ID);
+		expect([...byTier.keys()].sort()).toEqual([1, 2, 3, 4, 5]);
+		expect(byTier.get(5)).toHaveLength(48);
+	});
+});
+
+describe("CUP_DEFS", () => {
+	it("one definition per cup id, rounds as the calendar slots", () => {
+		expect(CUP_DEFS[LEAGUE_CUP_ID].id).toBe(LEAGUE_CUP_ID);
+		expect(CUP_DEFS[FA_CUP_ID].id).toBe(FA_CUP_ID);
+		expect(CUP_DEFS[LEAGUE_CUP_ID].rounds).toBe(
+			CUP_SLOTS[LEAGUE_CUP_ID].length,
+		);
+		expect(CUP_DEFS[FA_CUP_ID].rounds).toBe(FA_CUP_ROUNDS);
+		expect(CUP_DEFS[FA_CUP_ID].rounds).toBe(CUP_SLOTS[FA_CUP_ID].length);
+		expect(CUP_DEFS[LEAGUE_CUP_ID].tiers).toEqual([1, 2, 3, 4]);
+		expect(CUP_DEFS[FA_CUP_ID].tiers).toEqual([1, 2, 3, 4, 5]);
+	});
 });
 
 describe("cupKickoff", () => {
 	it("halfway between the league step of the slot and the next one", () => {
 		const fixtures = world();
 		for (const [i, after] of CALENDAR.cupSlots(LEAGUE_CUP_ID).entries()) {
-			const at = cupKickoff(fixtures, i + 1).getTime();
+			const at = cupKickoff(fixtures, LEAGUE_CUP_ID, i + 1).getTime();
 			const before = Math.max(
 				...fixtures
 					.filter((f) => f.tier <= 4)
@@ -75,8 +111,16 @@ describe("cupKickoff", () => {
 			expect(at).toBeGreaterThan(before);
 			expect(at).toBeLessThan(START + after * 7 * DAY);
 		}
-		expect(() => cupKickoff(fixtures, 8)).toThrow();
-		expect(() => cupKickoff([], 1)).toThrow();
+		expect(() => cupKickoff(fixtures, LEAGUE_CUP_ID, 8)).toThrow();
+		expect(() => cupKickoff([], LEAGUE_CUP_ID, 1)).toThrow();
+		// The FA Cup has no slots in the active calendar yet; with them it kicks off after its step.
+		expect(() => cupKickoff(fixtures, FA_CUP_ID, 1)).toThrow();
+		const full = calendarOf(CUP_SLOTS);
+		for (const [i, after] of full.cupSlots(FA_CUP_ID).entries()) {
+			const at = cupKickoff(fixtures, FA_CUP_ID, i + 1, full).getTime();
+			expect(at).toBeGreaterThan(START + (after - 1) * 7 * DAY);
+			expect(at).toBeLessThan(START + after * 7 * DAY);
+		}
 	});
 });
 
@@ -113,8 +157,48 @@ describe("cupRoundMatches", () => {
 		expect(new Set(clubs).size).toBe(56);
 		expect(clubs.filter((c) => c >= 200 && c < 300)).toHaveLength(8);
 		expect(clubs.some((c) => c < 200)).toBe(false);
-		expect(r1[0]?.sourceKey).toBe(cupSourceKey(7, 2, 1, r1[0]?.home ?? 0));
+		expect(r1[0]?.sourceKey).toBe(
+			cupSourceKey(7, LEAGUE_CUP_ID, 2, 1, r1[0]?.home ?? 0),
+		);
 		expect(r1[0]?.sourceKey).toMatch(/^game:7:2:48:cup:1:\d+$/);
+	});
+
+	it("League Cup draws are the league-cup streams (byte-identical to before the registry)", () => {
+		const r1 = roundOf(1, []);
+		const tierOf = (c: number) => Math.floor(c / 100);
+		const entrants = cupEntrants(1, clubsByTier, [], cupRng(7, 2, 1));
+		expect(r1.map((m) => [m.home, m.away])).toEqual(
+			cupRoundDraw(1, entrants, tierOf, cupRng(7, 2, 101)).map((p) => [
+				p.home,
+				p.away,
+			]),
+		);
+	});
+
+	it("FA Cup: Q of 32 pool clubs, keys with the cup id 45, R1 adds tiers 3-4 and the byes", () => {
+		const fa = cupClubsByTier(world(), FA_CUP_ID);
+		const at = (round: number, previous: ReturnType<typeof played>) =>
+			cupRoundMatches({
+				gameId: 7,
+				seasonNo: 2,
+				cup: FA_CUP_ID,
+				round,
+				clubsByTier: fa,
+				previous,
+				kickoffAt,
+			});
+		const q = at(1, []);
+		expect(q).toHaveLength(16);
+		expect(q.flatMap((m) => [m.home, m.away]).every((c) => c >= 500)).toBe(
+			true,
+		);
+		expect(q[0]?.sourceKey).toMatch(/^game:7:2:45:cup:1:\d+$/);
+		expect(at(1, [])).toEqual(q);
+		const r1 = at(2, played(q));
+		expect(r1).toHaveLength(40);
+		const keys = new Set([...q, ...r1].map((m) => m.sourceKey));
+		// A League Cup key never equals an FA Cup key.
+		for (const m of roundOf(1, [])) expect(keys.has(m.sourceKey)).toBe(false);
 	});
 
 	it("rounds 2-7: winners advance with the other clubs; every tier 1-4 club in round 1 or 2 once", () => {
@@ -177,6 +261,7 @@ describe("cupRoundMatches", () => {
 
 describe("cupFinalWinner / cupTrophyBonus (league-cup p4)", () => {
 	const final = (result: CupFinal["result"]): CupFinal => ({
+		cup: LEAGUE_CUP_ID,
 		seasonNo: 1,
 		fixtureId: 1,
 		home: { clubId: 10, name: "Home" },
@@ -232,5 +317,53 @@ describe("cupFinalWinner / cupTrophyBonus (league-cup p4)", () => {
 		expect(() =>
 			cupTrophyBonus(won(2, 0), [{ coachId: 1, clubId: 10, tier: null }]),
 		).toThrow();
+	});
+});
+
+describe("seasonCupDelta (fa-cup p2)", () => {
+	const won = (cup: CupFinal["cup"], fixtureId: number, home: number) => ({
+		cup,
+		seasonNo: 1,
+		fixtureId,
+		home: { clubId: home, name: "Home" },
+		away: { clubId: 99, name: "Away" },
+		result: {
+			homeGoals: 1,
+			awayGoals: 0,
+			extraTime: false,
+			homePens: null,
+			awayPens: null,
+		},
+	});
+	const seats = [{ coachId: 1, clubId: 10, tier: 2 }];
+
+	it("a coach winning both cups gets the sum; each final alone its own bonus", () => {
+		const lc = won(LEAGUE_CUP_ID, 1, 10);
+		const fa = won(FA_CUP_ID, 2, 10);
+		const both = [lc, fa];
+		const sum = cupBonus(2, LEAGUE_CUP_ID) + cupBonus(2, FA_CUP_ID);
+		expect(seasonCupDelta(fa, both, seats, new Set([1, 2]))?.cupDelta).toBe(
+			sum,
+		);
+		// Repeated (idempotent): the same value from the same finals.
+		expect(seasonCupDelta(fa, both, seats, new Set([1, 2]))?.cupDelta).toBe(
+			sum,
+		);
+		expect(seasonCupDelta(lc, [lc], seats, new Set([1]))?.cupDelta).toBe(
+			cupBonus(2, LEAGUE_CUP_ID),
+		);
+		// The League Cup final was won by the club under another coach: only the FA bonus.
+		expect(seasonCupDelta(fa, both, seats, new Set([2]))?.cupDelta).toBe(
+			cupBonus(2, FA_CUP_ID),
+		);
+		// The other cup won by another club: not added.
+		expect(
+			seasonCupDelta(
+				fa,
+				[won(LEAGUE_CUP_ID, 1, 20), fa],
+				seats,
+				new Set([1, 2]),
+			)?.cupDelta,
+		).toBe(cupBonus(2, FA_CUP_ID));
 	});
 });

@@ -7,7 +7,7 @@ import { sql } from "drizzle-orm";
 import type { Position } from "~/engine/attributes";
 import { clubStrength } from "~/engine/club-strength";
 import type { ClubMove } from "~/engine/season-transition";
-import { CALENDAR, LEAGUE_CUP_ID, stepOfRound } from "~/engine/world-calendar";
+import { CALENDAR, type CupId, stepOfRound } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import {
 	type ClubCoach,
@@ -15,6 +15,7 @@ import {
 	loadClubSpells,
 	type SpellRow,
 } from "./coach-history";
+import { cupIdOf } from "./cup";
 import {
 	type ClubLeague,
 	type ClubMatchRow,
@@ -179,6 +180,8 @@ export function strengthRank(
 export type FixtureRow = {
 	fixtureId: number;
 	stage: "league" | "playoff" | "cup";
+	/** The cup of a cup fixture (competition_season.league_api_id); null outside the cups. */
+	cup: CupId | null;
 	round: number;
 	/** Rounds of the club's league (steps of league fixtures); ignored for play-offs and the cup. */
 	totalRounds: number;
@@ -198,6 +201,8 @@ export type FixtureRow = {
 export type ClubFixture = {
 	fixtureId: number;
 	stage: "league" | "playoff" | "cup";
+	/** The cup of a cup fixture; null outside the cups. */
+	cup: CupId | null;
 	round: number;
 	/** Position (CALENDAR): of the league step stepOfRound(round, totalRounds), of the cup round or of the play-off round. */
 	step: number;
@@ -226,23 +231,28 @@ export function clubFixtures(
 	rows: FixtureRow[],
 	currentStep: number = Number.POSITIVE_INFINITY,
 ): ClubFixture[] {
+	const cupPosition = (r: FixtureRow): number => {
+		if (r.cup === null) {
+			throw new Error(
+				`club-dashboard: cup fixture ${r.fixtureId} without a cup`,
+			);
+		}
+		return CALENDAR.positionOfCupRound(r.cup, r.round);
+	};
 	return rows
-		.filter(
-			(r) =>
-				r.stage !== "cup" ||
-				CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, r.round) <= currentStep,
-		)
+		.filter((r) => r.stage !== "cup" || cupPosition(r) <= currentStep)
 		.map((r): ClubFixture => {
 			const r0 = r.result;
 			return {
 				fixtureId: r.fixtureId,
 				stage: r.stage,
+				cup: r.cup,
 				round: r.round,
 				step:
 					r.stage === "league"
 						? CALENDAR.positionOfLeagueStep(stepOfRound(r.round, r.totalRounds))
 						: r.stage === "cup"
-							? CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, r.round)
+							? cupPosition(r)
 							: CALENDAR.positionOfPlayoffRound(r.round),
 				kickoffAt: r.kickoffAt,
 				home: r.home,
@@ -468,7 +478,7 @@ async function loadSquad(
 
 /**
  * Fixtures of the club in the current season: its league's (loadFixtures) and the play-off and
- * League Cup competitions of this game, left joined with the game's results.
+ * cup competitions of this game, left joined with the game's results.
  */
 async function loadClubFixtures(
 	db: Db,
@@ -484,15 +494,18 @@ async function loadClubFixtures(
 		db.execute<{
 			fixture_id: number;
 			stage: "playoff" | "cup";
+			cup: number | null;
 			round: number;
 			kickoff_at: Date;
 			home_club_id: number;
 			away_club_id: number;
 			opponent_name: string;
 		}>(
-			sql`select f.id as fixture_id, gc.stage, f.round, f.kickoff_at, f.home_club_id,
-					f.away_club_id, o.name as opponent_name
+			sql`select f.id as fixture_id, gc.stage,
+					case when gc.stage = 'cup' then cs.league_api_id end as cup, f.round, f.kickoff_at,
+					f.home_club_id, f.away_club_id, o.name as opponent_name
 				from dugout_game_competition gc
+				join dugout_competition_season cs on cs.id = gc.competition_season_id
 				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 					and (f.home_club_id = ${club.clubId} or f.away_club_id = ${club.clubId})
 				join dugout_club o
@@ -535,6 +548,7 @@ async function loadClubFixtures(
 		rows.push({
 			fixtureId: f.fixtureId,
 			stage: "league",
+			cup: null,
 			round: f.round,
 			totalRounds: league.totalRounds,
 			kickoffAt: f.kickoffAt,
@@ -549,6 +563,7 @@ async function loadClubFixtures(
 		rows.push({
 			fixtureId: f.fixture_id,
 			stage: f.stage,
+			cup: f.cup === null ? null : cupIdOf(Number(f.cup)),
 			round: f.round,
 			totalRounds: 0,
 			kickoffAt: new Date(f.kickoff_at),

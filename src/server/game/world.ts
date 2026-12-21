@@ -7,7 +7,12 @@ import { leagueTable } from "~/engine/club-strength";
 import { rankCoaches, seedPoints } from "~/engine/coach-points";
 import { DEFAULT_TACTIC } from "~/engine/tactics";
 import type { Tier } from "~/engine/tier-strength";
-import { CALENDAR, roundAtStep, WORLD_STEPS } from "~/engine/world-calendar";
+import {
+	CALENDAR,
+	type CupId,
+	roundAtStep,
+	WORLD_STEPS,
+} from "~/engine/world-calendar";
 import {
 	CAREER_TIERS,
 	careerTierOf,
@@ -195,13 +200,13 @@ export function squadSourcesOf(
 /** Where a game position stands, as the saved-games list describes it. */
 export type CareerStage =
 	| { kind: "round"; round: number }
-	| { kind: "cup"; round: number }
+	| { kind: "cup"; cup: CupId; round: number }
 	| { kind: "playoffs" }
 	| { kind: "seasonEnd" };
 
 /**
  * The stage of a game at world position `step`: the round of the user's league (`totalRounds`;
- * null = unknown, the step itself), a League Cup round, the play-offs after the last league step, or the finished
+ * null = unknown, the step itself), a cup round (its cup and round), the play-offs after the last league step, or the finished
  * season.
  */
 export function careerStageOf(
@@ -210,8 +215,8 @@ export function careerStageOf(
 ): CareerStage {
 	if (step >= CALENDAR.SEASON_END_POSITION) return { kind: "seasonEnd" };
 	if (CALENDAR.playoffRoundOf(step) !== null) return { kind: "playoffs" };
-	const cupRound = CALENDAR.cupAt(step)?.round ?? null;
-	if (cupRound !== null) return { kind: "cup", round: cupRound };
+	const cup = CALENDAR.cupAt(step);
+	if (cup !== null) return { kind: "cup", cup: cup.cup, round: cup.round };
 	const leagueStep = Math.min(CALENDAR.upcomingLeagueStep(step), WORLD_STEPS);
 	return {
 		kind: "round",

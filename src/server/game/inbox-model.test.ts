@@ -8,7 +8,7 @@ import {
 
 const cup: InboxMessage = {
 	kind: "cupDraw",
-	params: { round: 3, userIn: true, opponentClubId: 12 },
+	params: { cup: 48, round: 3, userIn: true, opponentClubId: 12 },
 };
 const window: InboxMessage = {
 	kind: "coachWindow",
@@ -35,7 +35,10 @@ const offers: InboxMessage = {
 
 describe("messageKey", () => {
 	it("is unique per kind and discriminator", () => {
-		expect(messageKey(cup)).toBe("cupDraw:3");
+		expect(messageKey(cup)).toBe("cupDraw:48:3");
+		expect(
+			messageKey({ kind: "cupDraw", params: { ...cup.params, cup: 45 } }),
+		).toBe("cupDraw:45:3");
 		expect(messageKey(window)).toBe("coachWindow:winter");
 		expect(messageKey(end)).toBe("seasonEnd");
 		expect(messageKey(world)).toBe("worldMoves");
@@ -63,8 +66,11 @@ describe("parseParams", () => {
 	});
 
 	it("accepts cupDraw with the user out and no opponent", () => {
-		const p = { round: 7, userIn: false, opponentClubId: null };
+		const p = { cup: 48, round: 7, userIn: false, opponentClubId: null };
 		expect(parseParams("cupDraw", p)).toEqual(p);
+		// The FA Cup has 9 rounds.
+		const fa = { ...p, cup: 45, round: 9 };
+		expect(parseParams("cupDraw", fa)).toEqual(fa);
 	});
 
 	it("accepts seasonEnd with nulls", () => {
@@ -83,6 +89,12 @@ describe("parseParams", () => {
 		expect(parseParams("cupDraw", window.params)).toBeNull();
 		expect(parseParams("cupDraw", { ...cup.params, round: "3" })).toBeNull();
 		expect(parseParams("cupDraw", { ...cup.params, round: 8 })).toBeNull();
+		expect(
+			parseParams("cupDraw", { ...cup.params, cup: 45, round: 10 }),
+		).toBeNull();
+		expect(parseParams("cupDraw", { ...cup.params, cup: 39 })).toBeNull();
+		const { cup: _cup, ...noCup } = cup.params as { cup: number };
+		expect(parseParams("cupDraw", noCup)).toBeNull();
 		expect(parseParams("cupDraw", { ...cup.params, round: 1.5 })).toBeNull();
 		expect(parseParams("cupDraw", { ...cup.params, userIn: "yes" })).toBeNull();
 		expect(

@@ -5,8 +5,9 @@
 // Proxies of the career ledger: a loss run comes from the league results between the windows
 // (league rounds mapped to world steps, split after WINTER_WINDOW_AFTER_LEAGUE_STEP; cup matches
 // count only as upsets), coach points are the seed points of the club's place in the league table
-// at the window (the unemployed keep the points they had when sacked), and the League Cup is drawn
-// with league-cup.ts and decided with outcomeProbabilities of the clubs' mean kickoff ratings.
+// at the window (the unemployed keep the points they had when sacked), and every cup of the calendar
+// (CALENDAR.cups) is drawn with its rules (cups.ts) and decided with outcomeProbabilities of the
+// clubs' mean kickoff ratings.
 // Every club is AI (no human seat).
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
@@ -24,17 +25,22 @@ import {
 	WINTER_WINDOW_AFTER_LEAGUE_STEP,
 } from "./coach-market";
 import { seedPoints } from "./coach-points";
+import { CUP_RULES } from "./cups";
 import {
 	type DevelopmentReportInput,
 	simulateWorld,
 	type WorldSeason,
 } from "./development-report";
-import { cupEntrants, cupRoundDraw, LEAGUE_CUP_ROUNDS } from "./league-cup";
 import { deriveSeed } from "./live-match";
 import { MATCH_MODEL, type MatchModel, outcomeProbabilities } from "./match";
 import { createRng } from "./rng";
 import type { SeasonEngine } from "./season";
-import { CALENDAR, LEAGUE_CUP_ID, stepOfRound } from "./world-calendar";
+import {
+	CALENDAR,
+	type CupId,
+	LEAGUE_CUP_ID,
+	stepOfRound,
+} from "./world-calendar";
 
 /** Gate: mean sackings per season (tiers 1-4, both windows) within this range. */
 export const MARKET_SACKINGS_RANGE = { min: 5, max: 10 } as const;
@@ -68,7 +74,12 @@ export type MarketSeason = {
 	sackings: number;
 };
 
-export type CupUpset = { round: number; loser: number; winner: number };
+export type CupUpset = {
+	cup: CupId;
+	round: number;
+	loser: number;
+	winner: number;
+};
 
 const emptyCounts = (): WindowCounts => ({
 	sacked: { losses: 0, relegation: 0, cupUpset: 0, random: 0 },
@@ -78,28 +89,32 @@ const emptyCounts = (): WindowCounts => ({
 const isWinterStep = (step: number) => step <= WINTER_WINDOW_AFTER_LEAGUE_STEP;
 
 /**
- * The League Cup of a season: entrants and draws of league-cup.ts, each tie won by the home club
- * with P(home win) + P(draw) / 2 of outcomeProbabilities (a draw goes to a coin-flip shootout).
- * Returns the upsets: ties won by a club of a lower tier (a higher tier number).
+ * A cup of a season (`cup`, default the League Cup): entrants and draws of its rules (CUP_RULES),
+ * each tie won by the home club with P(home win) + P(draw) / 2 of outcomeProbabilities (a draw
+ * goes to a coin-flip shootout). `clubsByTier` holds the clubs of the cup's tiers. Returns the
+ * upsets: ties won by a club of a lower tier (a higher tier number).
  */
 export function playCup(input: {
+	cup?: CupId;
 	clubsByTier: ReadonlyMap<number, readonly number[]>;
 	tierOf: (clubId: number) => number;
 	ratings: ReadonlyMap<number, { attack: number; defense: number }>;
 	model: MatchModel;
 	seed: number;
 }): { upsets: CupUpset[]; winner: number } {
+	const cup = input.cup ?? LEAGUE_CUP_ID;
+	const rules = CUP_RULES[cup];
 	const upsets: CupUpset[] = [];
 	let winners: number[] = [];
 	const fallback = { attack: 1, defense: 1 };
-	for (let round = 1; round <= LEAGUE_CUP_ROUNDS; round++) {
-		const entrants = cupEntrants(
+	for (let round = 1; round <= rules.rounds; round++) {
+		const entrants = rules.entrants(
 			round,
 			input.clubsByTier,
 			winners,
 			createRng(deriveSeed(input.seed, CUP_ENTRANTS)),
 		);
-		const pairs = cupRoundDraw(
+		const pairs = rules.draw(
 			round,
 			entrants,
 			input.tierOf,
@@ -115,7 +130,7 @@ export function playCup(input: {
 			const homeWins = rng() < p.home + 0.5 * p.draw;
 			const [winner, loser] = homeWins ? [home, away] : [away, home];
 			if (input.tierOf(winner) > input.tierOf(loser)) {
-				upsets.push({ round, loser, winner });
+				upsets.push({ cup, round, loser, winner });
 			}
 			return winner;
 		});
@@ -247,27 +262,36 @@ export function simulateMarket(
 	const onSeason = (ws: WorldSeason) => {
 		const s = ws.season;
 		const tierOf = new Map<number, number>();
-		const clubsByTier = new Map<number, number[]>();
 		for (const l of ws.leagues) {
 			for (const c of l.clubIds) tierOf.set(c, l.tier);
-			if (l.tier <= 4) {
+		}
+		// Every cup with slots in the calendar, each on its own seed (the League Cup's as before).
+		const upsets = CALENDAR.cups.flatMap((cupId) => {
+			const tiers = CUP_RULES[cupId].tiers;
+			const clubsByTier = new Map<number, number[]>();
+			for (const l of ws.leagues) {
+				if (!tiers.includes(l.tier)) continue;
 				clubsByTier.set(l.tier, [
 					...(clubsByTier.get(l.tier) ?? []),
 					...l.clubIds,
 				]);
 			}
-		}
-		const cup = playCup({
-			clubsByTier,
-			tierOf: (c) => tierOf.get(c) ?? 99,
-			ratings: ws.ratings,
-			model: cupModel,
-			seed: deriveSeed(opts.runSeed, s, KEY_CUP),
+			return playCup({
+				cup: cupId,
+				clubsByTier,
+				tierOf: (c) => tierOf.get(c) ?? 99,
+				ratings: ws.ratings,
+				model: cupModel,
+				seed:
+					cupId === LEAGUE_CUP_ID
+						? deriveSeed(opts.runSeed, s, KEY_CUP)
+						: deriveSeed(opts.runSeed, s, KEY_CUP, cupId),
+			}).upsets;
 		});
 		const winterUpset = new Set<number>();
 		const summerUpset = new Set<number>();
-		for (const u of cup.upsets) {
-			const step = CALENDAR.cupSlots(LEAGUE_CUP_ID)[u.round - 1] ?? 0;
+		for (const u of upsets) {
+			const step = CALENDAR.cupSlots(u.cup)[u.round - 1] ?? 0;
 			(isWinterStep(step) ? winterUpset : summerUpset).add(u.loser);
 		}
 
@@ -347,7 +371,7 @@ export function simulateMarket(
 		out.push({
 			winter,
 			summer,
-			upsets: cup.upsets.length,
+			upsets: upsets.length,
 			sackings: total(winter) + total(summer),
 		});
 	};

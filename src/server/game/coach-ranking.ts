@@ -6,7 +6,6 @@
 import { type SQL, sql } from "drizzle-orm";
 
 import { pointsOfWrite, rankCoaches } from "~/engine/coach-points";
-import { LEAGUE_CUP_ROUNDS } from "~/engine/league-cup";
 import { FULL_TIME, playLive } from "~/engine/live-match";
 import { CALENDAR } from "~/engine/world-calendar";
 import { seasonYearOf } from "~/import/world/england";
@@ -14,7 +13,7 @@ import { gameCoachMatch } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
 import { loadSeasonMatchModel } from "~/server/engine-input/competition-season";
 import { evaluateSeasonGoals } from "./coach-goals";
-import { awardCupBonus } from "./cup";
+import { awardCupBonus, CUP_DEFS, loadCupCompetitionIds } from "./cup";
 import {
 	type LiveRowLite,
 	previewFinish,
@@ -114,8 +113,9 @@ export async function seedCoachPoints(
  * Every employed coach of a game (the current coach of each club: the inner join on the club
  * leaves the unemployed out on purpose, they play no matches) with his points, his club's league
  * competition and tier in `seasonNo`, the
- * play-off competition of that league (null before it exists), the season's League Cup (null
- * before round 1 is drawn), and whether the game has its start points.
+ * play-off competition of that league (null before it exists), and whether the game has its start
+ * points. Cup rows are never joined (a season has one per cup: they would duplicate the seats);
+ * the cup competitions come from loadCupCompetitionIds.
  */
 export async function loadSeats(tx: DbOrTx, gameId: number, seasonNo: number) {
 	return tx.execute<{
@@ -126,13 +126,11 @@ export async function loadSeats(tx: DbOrTx, gameId: number, seasonNo: number) {
 		competition_season_id: number | null;
 		tier: number | null;
 		playoff_competition_season_id: number | null;
-		cup_competition_season_id: number | null;
 		seeded: boolean;
 	}>(
 		sql`select h.id as coach_id, h.club_id, h.points, c.name as club_name,
 				w.competition_season_id, w.tier,
 				p.competition_season_id as playoff_competition_season_id,
-				k.competition_season_id as cup_competition_season_id,
 				g.ranking_seeded_at is not null as seeded
 			from dugout_game g
 			join dugout_game_coach h on h.game_id = g.id
@@ -147,8 +145,6 @@ export async function loadSeats(tx: DbOrTx, gameId: number, seasonNo: number) {
 			left join dugout_game_competition p
 				on p.game_id = g.id and p.season_no = ${seasonNo} and p.stage = 'playoff'
 					and p.tier = w.tier
-			left join dugout_game_competition k
-				on k.game_id = g.id and k.season_no = ${seasonNo} and k.stage = 'cup'
 			where g.id = ${gameId}`,
 	);
 }
@@ -164,7 +160,13 @@ async function loadPointsInput(
 	seats: SeatRow[],
 	finish: PointsFinish,
 ) {
-	const input = pointsInputOf(gameId, seasonNo, seats, finish);
+	const input = pointsInputOf(
+		gameId,
+		seasonNo,
+		seats,
+		finish,
+		await loadCupCompetitionIds(db, gameId, seasonNo),
+	);
 	for (const id of new Set(input.matches.map((m) => m.competitionSeasonId))) {
 		if (!input.models.has(id)) {
 			input.models.set(id, await loadSeasonMatchModel(db, id));
@@ -309,7 +311,7 @@ async function loadPointSums(
  * when the game has none, the deltas of every match of the write (pointsOfWrite) appended to the
  * ledger with the club each coach led (on conflict do nothing), at the write that ends the season
  * the top-scorer bonus (awardScorerBonus) and then the goal evaluation and its bonuses (cut
- * against the points after those matches and that bonus), at the write that leaves the cup
+ * against the points after those matches and that bonus), at the write that leaves a cup's
  * final the winner's trophy bonus (awardCupBonus), then rerankCoaches (every coach of the game,
  * the unemployed too), once for the matches and the bonuses. Models come from the row; a
  * competition without one (older rows) is read from its version. Any error rolls the whole step
@@ -345,14 +347,16 @@ export async function applyCoachPoints(
 			.returning({ coachId: gameCoachMatch.coachId });
 		inserted = added.length;
 	}
-	// The write that leaves the cup final: the trophy bonus of the winner's coach (before the
+	// The write that leaves a cup's final: the trophy bonus of the winner's coach (before the
 	// season-end evaluation, which never touches cup_delta).
+	const leaving = CALENDAR.cupAt(finish.from.round);
 	const awarded =
-		CALENDAR.cupAt(finish.from.round)?.round === LEAGUE_CUP_ROUNDS
+		leaving !== null && leaving.round === CUP_DEFS[leaving.cup].rounds
 			? await awardCupBonus(
 					tx,
 					gameId,
 					seasonNo,
+					leaving.cup,
 					seats.map((s) => ({
 						coachId: s.coach_id,
 						clubId: s.club_id,

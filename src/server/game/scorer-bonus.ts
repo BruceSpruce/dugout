@@ -1,6 +1,8 @@
 // Season-end ranking points for a coach's players in the top 5 scorers (GitHub #40): one scorers
-// list per league competition of the game (its tier) and one for the League Cup (tier 1, play-offs
-// excluded), scorerAwards per list, each club's award to the coach who led the club the whole
+// list per league competition of the game (its tier) and one per cup competition (League Cup and
+// FA Cup each its own list with its own top 5, weighted as tier 1: owner's decision for #40, "a cup
+// has its own scorers list with its own top 5, weighted by the higher league"; a pool scorer in a
+// cup's top 5 earns at tier-1 weight like any cup scorer; play-offs excluded), scorerAwards per list, each club's award to the coach who led the club the whole
 // season (a spell opened before the season or at its position 1 and not closed within it), summed
 // into scorer_delta of his season row. The formula is in ~/engine/scorer-bonus.ts.
 
@@ -17,7 +19,7 @@ import {
 /** The goals of one scorers list and the tier its points are weighted with. */
 export type ScorerList = {
 	tier: number;
-	/** `dugout_competition_season.league_api_id` of the competition (48 = the League Cup). */
+	/** `dugout_competition_season.league_api_id` of the competition (48 League Cup, 45 FA Cup). */
 	leagueApiId: number;
 	fixtures: StandingsFixture[];
 	goals: StandingsGoal[];
@@ -97,42 +99,29 @@ export async function awardScorerBonus(
 	return updated.length;
 }
 
+/** A goal of a league or cup competition of the season, as loadScorerLists reads it. */
+export type ScorerGoalRow = {
+	competition_season_id: number;
+	stage: "league" | "cup";
+	tier: number;
+	league_api_id: number;
+	fixture_id: number;
+	round: number;
+	home_club_id: number;
+	away_club_id: number;
+	minute: number;
+	side: "home" | "away";
+	player_id: number | null;
+	player_name: string | null;
+};
+
 /**
- * The scorers lists of season `seasonNo` of a game: one per league competition and one for the
- * League Cup, with the goals of every fixture. The write (awardScorerBonus) and the views read
- * the same lists.
+ * The scorers lists of the goal rows: one per competition (each cup competition its own list,
+ * tier 1; a league its tier), in the order of the rows.
  */
-export async function loadScorerLists(
-	db: DbOrTx,
-	gameId: number,
-	seasonNo: number,
-): Promise<ScorerList[]> {
-	const goalRows = await db.execute<{
-		competition_season_id: number;
-		stage: "league" | "cup";
-		tier: number;
-		league_api_id: number;
-		fixture_id: number;
-		round: number;
-		home_club_id: number;
-		away_club_id: number;
-		minute: number;
-		side: "home" | "away";
-		player_id: number | null;
-		player_name: string | null;
-	}>(
-		sql`select gc.competition_season_id, gc.stage, gc.tier, cs.league_api_id, f.id as fixture_id, f.round,
-				f.home_club_id, f.away_club_id, g.minute, g.side, g.player_id, p.name as player_name
-			from dugout_game_competition gc
-			join dugout_competition_season cs on cs.id = gc.competition_season_id
-			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
-			join dugout_game_goal g on g.fixture_id = f.id
-				and g.game_id = gc.game_id and g.season_no = gc.season_no
-			left join dugout_player p on p.id = g.player_id
-			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo}
-				and gc.stage in ('league', 'cup')
-			order by gc.competition_season_id, g.fixture_id, g.seq`,
-	);
+export function scorerListsOf(
+	goalRows: readonly ScorerGoalRow[],
+): ScorerList[] {
 	const lists = new Map<number, ScorerList & { seen: Set<number> }>();
 	for (const r of goalRows) {
 		let list = lists.get(r.competition_season_id);
@@ -166,11 +155,37 @@ export async function loadScorerLists(
 	return [...lists.values()].map(({ seen: _seen, ...list }) => list);
 }
 
+/**
+ * The scorers lists of season `seasonNo` of a game: one per league competition and one per cup
+ * competition, with the goals of every fixture (scorerListsOf). The write (awardScorerBonus) and
+ * the views read the same lists.
+ */
+export async function loadScorerLists(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+): Promise<ScorerList[]> {
+	const goalRows = await db.execute<ScorerGoalRow>(
+		sql`select gc.competition_season_id, gc.stage, gc.tier, cs.league_api_id, f.id as fixture_id, f.round,
+				f.home_club_id, f.away_club_id, g.minute, g.side, g.player_id, p.name as player_name
+			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
+			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+			join dugout_game_goal g on g.fixture_id = f.id
+				and g.game_id = gc.game_id and g.season_no = gc.season_no
+			left join dugout_player p on p.id = g.player_id
+			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo}
+				and gc.stage in ('league', 'cup')
+			order by gc.competition_season_id, g.fixture_id, g.seq`,
+	);
+	return scorerListsOf(goalRows);
+}
+
 /** A player of the club in the top 5 of a scorers list, with the points he earned. */
 export type ScorerBonusPlayer = {
 	playerId: number;
 	name: string;
-	/** The league of the list (48 = the League Cup). */
+	/** The league of the list (48 League Cup, 45 FA Cup). */
 	leagueApiId: number;
 	rank: number;
 	goals: number;

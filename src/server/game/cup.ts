@@ -1,21 +1,25 @@
-// The League Cup of a career season (S-15): its competition (one per game and season, league api
-// id 48, squad_source "game_cup", stage "cup") and the fixtures of each round, created lazily in
-// the guarded step write like the play-offs. The rules (entrants, draw, winner) are in
-// ~/engine/league-cup.ts; the pure part here builds a round's matches, the SQL part stores them.
+// The cups of a career season (S-15 League Cup, S-16 FA Cup): per cup its competition (one per
+// game, season and cup; league api id = the cup id, squad_source "game_cup", stage "cup", tier 1)
+// and the fixtures of each round, created lazily in the guarded step write like the play-offs.
+// The rules (entrants, draw, winner) are in ~/engine/cups.ts; CUP_DEFS adds what the game needs
+// (name, match model, rng streams). The pure part here builds a round's matches, the SQL part
+// stores and reads them. Every query picks a cup by competition_season.league_api_id.
 
 import { sql } from "drizzle-orm";
 
 import { cupBonus } from "~/engine/board-goal";
+import { CUP_RULES, type CupRules, isCupId } from "~/engine/cups";
+import { faCupRng } from "~/engine/fa-cup";
+import { type CupResult, cupRng, cupWinner } from "~/engine/league-cup";
+import type { Rng } from "~/engine/rng";
 import {
-	CUP_TIER_SIZES,
-	type CupResult,
-	cupEntrants,
-	cupRng,
-	cupRoundDraw,
-	cupWinner,
-	LEAGUE_CUP_ROUNDS,
-} from "~/engine/league-cup";
-import { CALENDAR, LEAGUE_CUP_ID, stepOfRound } from "~/engine/world-calendar";
+	CALENDAR,
+	type CupId,
+	FA_CUP_ID,
+	LEAGUE_CUP_ID,
+	stepOfRound,
+	type WorldCalendar,
+} from "~/engine/world-calendar";
 import {
 	competitionSeason,
 	fixture,
@@ -25,25 +29,65 @@ import type { DbOrTx } from "~/server/db/types";
 import { yearOf } from "./load-transition";
 import type { StandingsGoal } from "./standings";
 
-/** League api id of the cup's competition (the EFL Cup id of API-Football: no league has it). */
-export const CUP_LEAGUE_API_ID = 48;
-/** Name of the cup's competition_season row (the UI translates career.league.48). */
-export const CUP_NAME = "League Cup";
-/** League tiers that play the cup (the pool groups, tier 5, do not). */
-export const CUP_LEAGUE_TIERS = 4;
-/** League of the season whose fitted match model the cup plays (the Championship). */
-export const CUP_MODEL_LEAGUE_API_ID = 40;
-/** Stream offset of the draws: rounds 1-2 take cupRng(game, season, 1) for the entrants. */
-const DRAW_STREAM = 100;
+/** A cup of the game: its rules plus its competition row, match model and rng streams. */
+export type CupDef = CupRules & {
+	/** Name of the cup's competition_season row (the UI translates career.league.<id>). */
+	name: string;
+	/** League of the season whose fitted match model the cup plays (the Championship). */
+	modelLeagueApiId: number;
+	/** The entrants stream of a season (the same for every round, see CupRules.entrants). */
+	entrantsRng(gameId: number, seasonNo: number): Rng;
+	/** The draw stream of round `round` of a season. */
+	drawRng(gameId: number, seasonNo: number, round: number): Rng;
+};
 
-/** `fixture.source_key` of a cup match: stable for a game, season, round and home club. */
+/** Stream offset of the League Cup draws: rounds 1-2 take cupRng(game, season, 1) for the entrants. */
+const LEAGUE_CUP_DRAW_STREAM = 100;
+
+/** Every cup of the game by its competition id (league api id of its competition_season). */
+export const CUP_DEFS: Readonly<Record<CupId, CupDef>> = {
+	[LEAGUE_CUP_ID]: {
+		...CUP_RULES[LEAGUE_CUP_ID],
+		name: "League Cup",
+		modelLeagueApiId: 40,
+		entrantsRng: (gameId, seasonNo) => cupRng(gameId, seasonNo, 1),
+		drawRng: (gameId, seasonNo, round) =>
+			cupRng(gameId, seasonNo, LEAGUE_CUP_DRAW_STREAM + round),
+	},
+	[FA_CUP_ID]: {
+		...CUP_RULES[FA_CUP_ID],
+		name: "FA Cup",
+		modelLeagueApiId: 40,
+		entrantsRng: (gameId, seasonNo) => faCupRng(gameId, seasonNo, 0),
+		drawRng: (gameId, seasonNo, round) => faCupRng(gameId, seasonNo, round),
+	},
+};
+
+/** The cup of a competition's league api id; throws for an id that is no cup. */
+export function cupIdOf(leagueApiId: number): CupId {
+	if (!isCupId(leagueApiId)) {
+		throw new Error(`cup: league api id ${leagueApiId} is no cup`);
+	}
+	return leagueApiId;
+}
+
+/** League api id of the League Cup's competition (the EFL Cup id of API-Football: no league has it). */
+export const CUP_LEAGUE_API_ID = LEAGUE_CUP_ID;
+/** Highest league tier whose fixtures set the cup kickoffs (the pool's dates are not used). */
+const KICKOFF_MAX_TIER = 4;
+/** Highest league tier any cup reads clubs from (the pool, for the FA Cup). */
+const MAX_CUP_TIER = Math.max(
+	...Object.values(CUP_DEFS).flatMap((d) => d.tiers),
+);
+
+/** `fixture.source_key` of a cup match: stable for a game, cup, season, round and home club. */
 export const cupSourceKey = (
 	gameId: number,
+	cup: CupId,
 	seasonNo: number,
 	round: number,
 	home: number,
-): string =>
-	`game:${gameId}:${seasonNo}:${CUP_LEAGUE_API_ID}:cup:${round}:${home}`;
+): string => `game:${gameId}:${seasonNo}:${cup}:cup:${round}:${home}`;
 
 /** A league fixture of the season as the cup reads it: its club tiers and its kickoff. */
 export type CupLeagueFixture = {
@@ -64,13 +108,15 @@ export type CupMatch = {
 	sourceKey: string;
 };
 
-/** Clubs of the season's leagues by tier (1..4), from their fixtures. */
+/** Clubs of the season's leagues by tier (the tiers of `cup`), from their fixtures. */
 export function cupClubsByTier(
 	fixtures: CupLeagueFixture[],
+	cup: CupId = LEAGUE_CUP_ID,
 ): Map<number, number[]> {
+	const tiers = CUP_DEFS[cup].tiers;
 	const byTier = new Map<number, Set<number>>();
 	for (const f of fixtures) {
-		if (!(f.tier in CUP_TIER_SIZES)) continue;
+		if (!tiers.includes(f.tier)) continue;
 		const set = byTier.get(f.tier) ?? new Set<number>();
 		set.add(f.homeClubId);
 		set.add(f.awayClubId);
@@ -80,14 +126,22 @@ export function cupClubsByTier(
 }
 
 /**
- * Kickoff of cup round `round`: halfway between the last league match of the step it follows
- * (CALENDAR.cupSlots(LEAGUE_CUP_ID)) and the first league match of the next step; 3 days after the former when
- * no later match exists. Throws without league fixtures up to that step.
+ * Kickoff of round `round` of `cup`: halfway between the last league match of the step it follows
+ * (calendar.cupSlots(cup)) and the first league match of the next step; 3 days after the former
+ * when no later match exists. Throws for a round without a slot and without league fixtures up to
+ * that step.
  */
-export function cupKickoff(fixtures: CupLeagueFixture[], round: number): Date {
-	const after = CALENDAR.cupSlots(LEAGUE_CUP_ID)[round - 1];
+export function cupKickoff(
+	fixtures: CupLeagueFixture[],
+	cup: CupId,
+	round: number,
+	calendar: WorldCalendar = CALENDAR,
+): Date {
+	const after = calendar.cupSlots(cup)[round - 1];
 	if (after === undefined) {
-		throw new Error(`cup: round ${round} outside 1..${LEAGUE_CUP_ROUNDS}`);
+		throw new Error(
+			`cup: cup ${cup} round ${round} outside 1..${calendar.cupRounds(cup)}`,
+		);
 	}
 	const totals = new Map<number, number>();
 	for (const f of fixtures) {
@@ -105,7 +159,7 @@ export function cupKickoff(fixtures: CupLeagueFixture[], round: number): Date {
 		else next = Math.min(next, t);
 	}
 	if (!Number.isFinite(before)) {
-		throw new Error(`cup: no league match before cup round ${round}`);
+		throw new Error(`cup: no league match before cup ${cup} round ${round}`);
 	}
 	return new Date(
 		Number.isFinite(next) && next > before
@@ -115,26 +169,30 @@ export function cupKickoff(fixtures: CupLeagueFixture[], round: number): Date {
 }
 
 /**
- * The matches of cup round `round` of season `seasonNo` of a game: entrants (cupEntrants with the
- * round-1 stream, so rounds 1 and 2 agree on the drawn tier-2 clubs) from the season's clubs per
- * tier and the winners of `previous` (the played matches of round `round - 1`, ignored in round 1),
- * then the draw (pots in rounds 1-2, open later). Throws when a previous match has no winner.
+ * The matches of round `round` of `cup` (default the League Cup) in season `seasonNo` of a game:
+ * entrants (CupDef.entrants with the season's entrants stream, so rounds agree on what they draw
+ * from it: the League Cup's tier-2 clubs of rounds 1-2, the FA Cup's byes) from the season's clubs
+ * per tier and the winners of `previous` (the played matches of round `round - 1`, ignored in round
+ * 1), then the draw of the round's stream. Throws when a previous match has no winner.
  */
 export function cupRoundMatches(input: {
 	gameId: number;
 	seasonNo: number;
+	cup?: CupId;
 	round: number;
 	clubsByTier: ReadonlyMap<number, readonly number[]>;
 	previous: CupResult[];
 	kickoffAt: Date;
 }): CupMatch[] {
 	const { gameId, seasonNo, round } = input;
+	const cup = input.cup ?? LEAGUE_CUP_ID;
+	const def = CUP_DEFS[cup];
 	const winners = round === 1 ? [] : input.previous.map(cupWinner);
-	const entrants = cupEntrants(
+	const entrants = def.entrants(
 		round,
 		input.clubsByTier,
 		winners,
-		cupRng(gameId, seasonNo, 1),
+		def.entrantsRng(gameId, seasonNo),
 	);
 	const tiers = new Map<number, number>();
 	for (const [tier, clubs] of input.clubsByTier) {
@@ -147,21 +205,18 @@ export function cupRoundMatches(input: {
 		}
 		return tier;
 	};
-	return cupRoundDraw(
-		round,
-		entrants,
-		tierOf,
-		cupRng(gameId, seasonNo, DRAW_STREAM + round),
-	).map((p) => ({
-		round,
-		home: p.home,
-		away: p.away,
-		kickoffAt: input.kickoffAt,
-		sourceKey: cupSourceKey(gameId, seasonNo, round, p.home),
-	}));
+	return def
+		.draw(round, entrants, tierOf, def.drawRng(gameId, seasonNo, round))
+		.map((p) => ({
+			round,
+			home: p.home,
+			away: p.away,
+			kickoffAt: input.kickoffAt,
+			sourceKey: cupSourceKey(gameId, cup, seasonNo, round, p.home),
+		}));
 }
 
-/** The league fixtures of tiers 1-4 of a season of a game. */
+/** The league fixtures of a season of a game (every tier a cup reads, pool included). */
 async function loadCupLeagueFixtures(
 	tx: DbOrTx,
 	gameId: number,
@@ -180,7 +235,7 @@ async function loadCupLeagueFixtures(
 			from dugout_game_competition gc
 			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'league'
-				and gc.tier between 1 and ${CUP_LEAGUE_TIERS}`,
+				and gc.tier between 1 and ${MAX_CUP_TIER}`,
 	);
 	return rows.map((r) => ({
 		tier: r.tier,
@@ -192,27 +247,53 @@ async function loadCupLeagueFixtures(
 	}));
 }
 
-/** The cup competition of a season of a game; null before round 1 is drawn. */
+/** The cup competitions of a season of a game by cup (a cup is missing before its round 1 is drawn). */
+export async function loadCupCompetitionIds(
+	tx: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+): Promise<Map<CupId, number>> {
+	const rows = await tx.execute<{
+		competition_season_id: number;
+		league_api_id: number;
+	}>(
+		sql`select gc.competition_season_id, cs.league_api_id
+			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
+			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'cup'`,
+	);
+	return new Map(
+		rows.map((r) => [cupIdOf(r.league_api_id), r.competition_season_id]),
+	);
+}
+
+/** The competition of `cup` in a season of a game; null before its round 1 is drawn. */
 export async function loadCupCompetitionId(
 	tx: DbOrTx,
 	gameId: number,
 	seasonNo: number,
+	cup: CupId,
 ): Promise<number | null> {
 	const [r] = await tx.execute<{ competition_season_id: number }>(
-		sql`select competition_season_id from dugout_game_competition
-			where game_id = ${gameId} and season_no = ${seasonNo} and stage = 'cup'`,
+		sql`select gc.competition_season_id
+			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
+			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'cup'
+				and cs.league_api_id = ${cup}`,
 	);
 	return r?.competition_season_id ?? null;
 }
 
-/** The cup competition of a season, created with its game_competition row when missing. */
-async function ensureCupCompetition(
+/** The competition of `cup` in a season, created with its game_competition row when missing. */
+export async function ensureCupCompetition(
 	tx: DbOrTx,
 	gameId: number,
 	seasonNo: number,
+	cup: CupId,
 	days: { startsOn: string; endsOn: string },
 ): Promise<number> {
-	const existing = await loadCupCompetitionId(tx, gameId, seasonNo);
+	const def = CUP_DEFS[cup];
+	const existing = await loadCupCompetitionId(tx, gameId, seasonNo, cup);
 	if (existing !== null) return existing;
 	const [model] = await tx.execute<{
 		country: string | null;
@@ -223,11 +304,11 @@ async function ensureCupCompetition(
 			from dugout_game_competition gc
 			join dugout_competition_season cs on cs.id = gc.competition_season_id
 			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'league'
-				and cs.league_api_id = ${CUP_MODEL_LEAGUE_API_ID}`,
+				and cs.league_api_id = ${def.modelLeagueApiId}`,
 	);
 	if (!model) {
 		throw new Error(
-			`cup: game ${gameId} season ${seasonNo} has no league ${CUP_MODEL_LEAGUE_API_ID}`,
+			`cup: game ${gameId} season ${seasonNo} has no league ${def.modelLeagueApiId}`,
 		);
 	}
 	const season = yearOf(seasonNo);
@@ -235,10 +316,10 @@ async function ensureCupCompetition(
 		.insert(competitionSeason)
 		.values({
 			gameId,
-			leagueApiId: CUP_LEAGUE_API_ID,
+			leagueApiId: cup,
 			season,
 			squadSource: "game_cup",
-			name: CUP_NAME,
+			name: def.name,
 			country: model.country,
 			strengthBeta:
 				model.strength_beta === null ? null : Number(model.strength_beta),
@@ -253,13 +334,13 @@ async function ensureCupCompetition(
 	if (id === undefined) {
 		const [row] = await tx.execute<{ id: number }>(
 			sql`select id from dugout_competition_season
-				where game_id = ${gameId} and league_api_id = ${CUP_LEAGUE_API_ID}
+				where game_id = ${gameId} and league_api_id = ${cup}
 					and season = ${season} and squad_source = 'game_cup'`,
 		);
 		id = row?.id;
 	}
 	if (id === undefined) {
-		throw new Error(`cup: competition of game ${gameId} not created`);
+		throw new Error(`cup: cup ${cup} of game ${gameId} not created`);
 	}
 	await tx
 		.insert(gameCompetition)
@@ -318,32 +399,44 @@ async function loadCupResults(
 }
 
 /**
- * Cup round `round` of season `seasonNo` of a game, inside the step write that precedes it: round
- * 1 also creates the cup competition (model of the season's Championship) and its game_competition
- * row; a later round draws the winners of the round before (their results must be written). The
- * fixtures are inserted with on conflict do nothing on source_key, so a repeated write adds none.
- * Returns the drawn pairs.
+ * Round `round` of `cup` in season `seasonNo` of a game, inside the step write that precedes it:
+ * round 1 also creates the cup's competition (model of the season's Championship) and its
+ * game_competition row; a later round draws the winners of the round before (their results must
+ * be written). The fixtures are inserted with on conflict do nothing on source_key, so a repeated
+ * write adds none. Returns the drawn pairs.
  */
 export async function createCupRound(
 	tx: DbOrTx,
 	gameId: number,
 	seasonNo: number,
+	cup: CupId,
 	round: number,
 ): Promise<{ home: number; away: number }[]> {
+	const def = CUP_DEFS[cup];
 	const leagueFixtures = await loadCupLeagueFixtures(tx, gameId, seasonNo);
-	const kickoffAt = cupKickoff(leagueFixtures, round);
+	// Kickoffs follow the calendar of the leagues of tiers 1-4 (not the pool's dates).
+	const calendarFixtures = leagueFixtures.filter(
+		(f) => f.tier <= KICKOFF_MAX_TIER,
+	);
+	const kickoffAt = cupKickoff(calendarFixtures, cup, round);
 	let competitionSeasonId: number;
 	if (round === 1) {
 		const dayOf = (d: Date) => d.toISOString().slice(0, 10);
-		competitionSeasonId = await ensureCupCompetition(tx, gameId, seasonNo, {
-			startsOn: dayOf(kickoffAt),
-			endsOn: dayOf(cupKickoff(leagueFixtures, LEAGUE_CUP_ROUNDS)),
-		});
+		competitionSeasonId = await ensureCupCompetition(
+			tx,
+			gameId,
+			seasonNo,
+			cup,
+			{
+				startsOn: dayOf(kickoffAt),
+				endsOn: dayOf(cupKickoff(calendarFixtures, cup, def.rounds)),
+			},
+		);
 	} else {
-		const id = await loadCupCompetitionId(tx, gameId, seasonNo);
+		const id = await loadCupCompetitionId(tx, gameId, seasonNo, cup);
 		if (id === null) {
 			throw new Error(
-				`cup: game ${gameId} season ${seasonNo} has no cup before round ${round}`,
+				`cup: game ${gameId} season ${seasonNo} has no cup ${cup} before round ${round}`,
 			);
 		}
 		competitionSeasonId = id;
@@ -351,8 +444,9 @@ export async function createCupRound(
 	const matches = cupRoundMatches({
 		gameId,
 		seasonNo,
+		cup,
 		round,
-		clubsByTier: cupClubsByTier(leagueFixtures),
+		clubsByTier: cupClubsByTier(leagueFixtures, cup),
 		previous:
 			round === 1
 				? []
@@ -386,6 +480,8 @@ export async function createCupRound(
 
 /** A cup match of the current season with the clubs' names and its result (null = not played). */
 export type CupMatchRow = {
+	/** The cup of the match. */
+	cup: CupId;
 	fixtureId: number;
 	round: number;
 	kickoffAt: Date;
@@ -405,13 +501,18 @@ export type CupMatchRow = {
 	} | null;
 };
 
-/** Every drawn match of the cup of a game's season with its result (round screen), by round. */
+/**
+ * Every drawn match of the cups of a game's season (only `cup` when given) with its result, by
+ * cup, round and fixture. Clubs of every league tier get their league (pool included).
+ */
 export async function loadCupMatches(
 	db: DbOrTx,
 	gameId: number,
 	seasonNo: number,
+	cup?: CupId,
 ): Promise<CupMatchRow[]> {
 	const rows = await db.execute<{
+		league_api_id: number;
 		fixture_id: number;
 		round: number;
 		kickoff_at: Date | string;
@@ -434,12 +535,13 @@ export async function loadCupMatches(
 				join dugout_fixture lf on lf.competition_season_id = lc.competition_season_id
 				cross join lateral (values (lf.home_club_id), (lf.away_club_id)) x(club_id)
 				where lc.game_id = ${gameId} and lc.season_no = ${seasonNo} and lc.stage = 'league'
-					and lc.tier between 1 and ${CUP_LEAGUE_TIERS})
-			select f.id as fixture_id, f.round, f.kickoff_at, f.home_club_id, f.away_club_id,
+					and lc.tier between 1 and ${MAX_CUP_TIER})
+			select cs.league_api_id, f.id as fixture_id, f.round, f.kickoff_at, f.home_club_id, f.away_club_id,
 				h.name as home_name, a.name as away_name,
 				hl.league_api_id as home_league, al.league_api_id as away_league,
 				r.home_goals, r.away_goals, r.extra_time, r.home_pens, r.away_pens
 			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
 			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 			join dugout_club h on h.id = f.home_club_id
 			join dugout_club a on a.id = f.away_club_id
@@ -448,9 +550,11 @@ export async function loadCupMatches(
 			left join dugout_game_result r
 				on r.game_id = gc.game_id and r.season_no = gc.season_no and r.fixture_id = f.id
 			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'cup'
-			order by f.round, f.id`,
+				and (${cup ?? null}::int is null or cs.league_api_id = ${cup ?? null}::int)
+			order by cs.league_api_id desc, f.round, f.id`,
 	);
 	return rows.map((r) => ({
+		cup: cupIdOf(r.league_api_id),
 		fixtureId: r.fixture_id,
 		round: r.round,
 		kickoffAt: new Date(r.kickoff_at),
@@ -474,11 +578,15 @@ export async function loadCupMatches(
 	}));
 }
 
-/** Goals of the game's cup competition in one season with the scorer's name (null scorer = unknown). */
+/**
+ * Goals of the game's cup competitions in one season (only `cup` when given) with the scorer's
+ * name (null scorer = unknown).
+ */
 export async function loadCupGoals(
 	db: DbOrTx,
 	gameId: number,
 	seasonNo: number,
+	cup?: CupId,
 ): Promise<StandingsGoal[]> {
 	const rows = await db.execute<{
 		fixture_id: number;
@@ -489,11 +597,13 @@ export async function loadCupGoals(
 	}>(
 		sql`select g.fixture_id, g.minute, g.side, g.player_id, p.name as player_name
 			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
 			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 			join dugout_game_goal g on g.fixture_id = f.id
 				and g.game_id = gc.game_id and g.season_no = gc.season_no
 			left join dugout_player p on p.id = g.player_id
 			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'cup'
+				and (${cup ?? null}::int is null or cs.league_api_id = ${cup ?? null}::int)
 			order by g.fixture_id, g.seq`,
 	);
 	return rows.map((r) => ({
@@ -508,8 +618,10 @@ export async function loadCupGoals(
 /** A club of a cup final with its name. */
 export type CupFinalClub = { clubId: number; name: string };
 
-/** The final (round 7) of a season's cup with its result, as the summary and the dashboards read it. */
+/** The final (last round) of a season's cup with its result, as the summary and the dashboards read it. */
 export type CupFinal = {
+	/** The cup of the final. */
+	cup: CupId;
 	seasonNo: number;
 	fixtureId: number;
 	home: CupFinalClub;
@@ -541,9 +653,9 @@ export function cupFinalWinner(final: CupFinal): number | null {
 
 /**
  * The trophy bonus of a played cup final: the winner club's current coach (seats as loadSeats
- * reads them: employed coaches only) and cupBonus of the tier of the club's league in that season.
- * Null before the final is played or when the winner has no coach; throws for a winner without a
- * league tier (the cup is played by the clubs of tiers 1-4 only).
+ * reads them: employed coaches only) and cupBonus of the final's cup and the tier of the club's
+ * league in that season. Null before the final is played or when the winner has no coach; throws
+ * for a winner without a league tier.
  */
 export function cupTrophyBonus(
 	final: CupFinal,
@@ -559,17 +671,54 @@ export function cupTrophyBonus(
 	return {
 		coachId: seat.coachId,
 		clubId: winner,
-		cupDelta: cupBonus(seat.tier, LEAGUE_CUP_ID),
+		cupDelta: cupBonus(seat.tier, final.cup),
 	};
 }
 
-/** The cup finals of a game (every season, or only `seasonNo`), with their results; by season. */
+/**
+ * cup_delta of the season row of the coach who gets the trophy bonus of `final` (cupTrophyBonus):
+ * the sum of the bonuses of every played final of the season `finals` won by the same club with
+ * him in charge, `final` itself plus each other one whose fixture he coached (`coachedFixtures`,
+ * his ledger rows with that club). A coach winning both cups gets the sum; recomputed from the
+ * finals, so a repeated write gives the same value. Null when `final` gives no bonus.
+ */
+export function seasonCupDelta(
+	final: CupFinal,
+	finals: readonly CupFinal[],
+	seats: readonly { coachId: number; clubId: number; tier: number | null }[],
+	coachedFixtures: ReadonlySet<number>,
+): { coachId: number; clubId: number; cupDelta: number } | null {
+	const bonus = cupTrophyBonus(final, seats);
+	if (!bonus) return null;
+	let cupDelta = bonus.cupDelta;
+	for (const f of finals) {
+		if (f.cup === final.cup || f.seasonNo !== final.seasonNo) continue;
+		if (cupFinalWinner(f) !== bonus.clubId) continue;
+		if (!coachedFixtures.has(f.fixtureId)) continue;
+		cupDelta += cupTrophyBonus(f, seats)?.cupDelta ?? 0;
+	}
+	return { ...bonus, cupDelta };
+}
+
+/** `(values (cup, rounds), ...)` of every cup: the round of its final. */
+const finalRounds = () =>
+	sql.join(
+		Object.values(CUP_DEFS).map((d) => sql`(${d.id}::int, ${d.rounds}::int)`),
+		sql`, `,
+	);
+
+/**
+ * The cup finals of a game (every season, or only `seasonNo`; every cup, or only `cup`), each its
+ * cup's own last round, with their results; by season, then League Cup before FA Cup.
+ */
 export async function loadCupFinals(
 	db: DbOrTx,
 	gameId: number,
 	seasonNo?: number,
+	cup?: CupId,
 ): Promise<CupFinal[]> {
 	const rows = await db.execute<{
+		league_api_id: number;
 		season_no: number;
 		fixture_id: number;
 		home_club_id: number;
@@ -582,21 +731,25 @@ export async function loadCupFinals(
 		home_pens: number | null;
 		away_pens: number | null;
 	}>(
-		sql`select gc.season_no, f.id as fixture_id, f.home_club_id, h.name as home_name,
-				f.away_club_id, a.name as away_name, r.home_goals, r.away_goals, r.extra_time,
-				r.home_pens, r.away_pens
+		sql`select cs.league_api_id, gc.season_no, f.id as fixture_id, f.home_club_id,
+				h.name as home_name, f.away_club_id, a.name as away_name, r.home_goals, r.away_goals,
+				r.extra_time, r.home_pens, r.away_pens
 			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
+			join (values ${finalRounds()}) lr(cup, rounds) on lr.cup = cs.league_api_id
 			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
-				and f.round = ${LEAGUE_CUP_ROUNDS}
+				and f.round = lr.rounds
 			join dugout_club h on h.id = f.home_club_id
 			join dugout_club a on a.id = f.away_club_id
 			left join dugout_game_result r
 				on r.game_id = gc.game_id and r.season_no = gc.season_no and r.fixture_id = f.id
 			where gc.game_id = ${gameId} and gc.stage = 'cup'
 				and (${seasonNo ?? null}::int is null or gc.season_no = ${seasonNo ?? null}::int)
-			order by gc.season_no, f.id`,
+				and (${cup ?? null}::int is null or cs.league_api_id = ${cup ?? null}::int)
+			order by gc.season_no, cs.league_api_id desc, f.id`,
 	);
 	return rows.map((r) => ({
+		cup: cupIdOf(r.league_api_id),
 		seasonNo: r.season_no,
 		fixtureId: r.fixture_id,
 		home: { clubId: r.home_club_id, name: r.home_name },
@@ -615,22 +768,44 @@ export async function loadCupFinals(
 }
 
 /**
- * The trophy bonus of season `seasonNo`, in the transaction of the step write that leaves the cup
- * final's position (after its result is written): cup_delta = cupTrophyBonus on the season row of
- * the winner club's current coach with that club. Like the goal and move bonuses it lives on that
- * row only (a coach without one gets none). Returns the number of rows changed; 0 on a repeated call (the value is already stored).
+ * The trophy bonus of `cup` in season `seasonNo`, in the transaction of the step write that leaves
+ * the cup's final position (after its result and ledger rows are written): cup_delta =
+ * seasonCupDelta on the season row of the winner club's current coach with that club (the sum of
+ * his trophy bonuses of the season). Like the goal and move bonuses it lives on that row only (a
+ * coach without one gets none). Returns the number of rows changed; 0 on a repeated call (the
+ * value is already stored).
  */
 export async function awardCupBonus(
 	tx: DbOrTx,
 	gameId: number,
 	seasonNo: number,
+	cup: CupId,
 	seats: readonly { coachId: number; clubId: number; tier: number | null }[],
 ): Promise<number> {
-	const [final] = await loadCupFinals(tx, gameId, seasonNo);
+	const finals = await loadCupFinals(tx, gameId, seasonNo);
+	const final = finals.find((f) => f.cup === cup);
 	if (!final) {
-		throw new Error(`cup: game ${gameId} season ${seasonNo} has no final`);
+		throw new Error(
+			`cup: game ${gameId} season ${seasonNo} has no final of cup ${cup}`,
+		);
 	}
-	const bonus = cupTrophyBonus(final, seats);
+	const winner = cupTrophyBonus(final, seats);
+	if (!winner) return 0;
+	const coached = await tx.execute<{ fixture_id: number }>(
+		sql`select fixture_id from dugout_game_coach_match
+			where game_id = ${gameId} and season_no = ${seasonNo}
+				and coach_id = ${winner.coachId} and club_id = ${winner.clubId}
+				and fixture_id in (${sql.join(
+					finals.map((f) => sql`${f.fixtureId}`),
+					sql`, `,
+				)})`,
+	);
+	const bonus = seasonCupDelta(
+		final,
+		finals,
+		seats,
+		new Set(coached.map((r) => r.fixture_id)),
+	);
 	if (!bonus) return 0;
 	const updated = await tx.execute(
 		sql`update dugout_game_coach_season set cup_delta = ${bonus.cupDelta}::float8

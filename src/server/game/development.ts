@@ -204,7 +204,7 @@ export function developmentCoachOffsets(input: {
 
 /**
  * Points of every coach of the game at the start of `seasonNo`: greatest(0, seed_points + the
- * match deltas and the board, League Cup and top-scorer bonuses of the earlier seasons - the cost of
+ * match deltas and the board, cup trophy and top-scorer bonuses of the earlier seasons - the cost of
  * their paid training sessions), as loadPointSums at that moment.
  */
 export async function loadSeasonStartPoints(

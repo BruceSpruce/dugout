@@ -19,6 +19,7 @@ import {
 } from "./development-report";
 import { MATCH_MODEL } from "./match";
 import { CAREER_LEAGUE_SIZES, type CareerLeagueId } from "./season-transition";
+import { FA_CUP_ID } from "./world-calendar";
 
 const LEAGUES: [CareerLeagueId, number][] = [
 	[39, 1],
@@ -143,6 +144,39 @@ describe("playCup", () => {
 		expect(
 			playCup({ clubsByTier, tierOf, ratings, model: MATCH_MODEL, seed: 3 }),
 		).toEqual(cup);
+	});
+
+	it("plays the FA Cup (9 rounds, the pool included) by its rules", () => {
+		const clubsByTier = new Map<number, number[]>();
+		const tiers = new Map<number, number>();
+		for (const l of input.leagues) {
+			clubsByTier.set(l.tier, [
+				...(clubsByTier.get(l.tier) ?? []),
+				...l.clubs.map((c) => c.clubId),
+			]);
+			for (const c of l.clubs) tiers.set(c.clubId, l.tier);
+		}
+		const tierOf = (c: number) => tiers.get(c) ?? 99;
+		const ratings = new Map(
+			[...tiers.keys()].map((c) => [
+				c,
+				{ attack: 2 - tierOf(c) * 0.2, defense: 1 },
+			]),
+		);
+		const cup = playCup({
+			cup: FA_CUP_ID,
+			clubsByTier,
+			tierOf,
+			ratings,
+			model: MATCH_MODEL,
+			seed: 3,
+		});
+		expect(tiers.has(cup.winner)).toBe(true);
+		for (const u of cup.upsets) {
+			expect(u.cup).toBe(FA_CUP_ID);
+			expect(u.round).toBeLessThanOrEqual(9);
+			expect(tierOf(u.winner)).toBeGreaterThan(tierOf(u.loser));
+		}
 	});
 });
 

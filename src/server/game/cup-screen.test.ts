@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { CALENDAR, LEAGUE_CUP_ID } from "~/engine/world-calendar";
+import {
+	CALENDAR,
+	CUP_SLOTS,
+	calendarOf,
+	FA_CUP_ID,
+	LEAGUE_CUP_ID,
+} from "~/engine/world-calendar";
 import type { CupFinal, CupMatchRow } from "./cup";
-import { buildCupScreen } from "./cup-screen";
+import { buildCupScreen, cupTabs, nearestCup } from "./cup-screen";
 
 const row = (
 	fixtureId: number,
@@ -11,6 +17,7 @@ const row = (
 	away: number,
 	result: CupMatchRow["result"] = null,
 ): CupMatchRow => ({
+	cup: LEAGUE_CUP_ID,
 	fixtureId,
 	round,
 	kickoffAt: new Date("2025-01-01T15:00:00Z"),
@@ -38,6 +45,7 @@ describe("buildCupScreen", () => {
 
 	it("shows only revealed rounds, ordered, and the user's matches", () => {
 		const s = buildCupScreen({
+			cup: LEAGUE_CUP_ID,
 			seasonNo: 1,
 			clubId: 1,
 			currentStep: step,
@@ -54,6 +62,7 @@ describe("buildCupScreen", () => {
 
 	it("counts scorers of revealed fixtures with the scorer's club and shared ranks", () => {
 		const s = buildCupScreen({
+			cup: LEAGUE_CUP_ID,
 			seasonNo: 1,
 			clubId: 1,
 			currentStep: step,
@@ -101,6 +110,7 @@ describe("buildCupScreen", () => {
 
 	it("lists winners of played finals, newest first, skipping an unplayed one", () => {
 		const final = (seasonNo: number, result: CupFinal["result"]): CupFinal => ({
+			cup: LEAGUE_CUP_ID,
 			seasonNo,
 			fixtureId: seasonNo,
 			home: { clubId: 1, name: "C1" },
@@ -108,6 +118,7 @@ describe("buildCupScreen", () => {
 			result,
 		});
 		const s = buildCupScreen({
+			cup: LEAGUE_CUP_ID,
 			seasonNo: 3,
 			clubId: 1,
 			currentStep: 1,
@@ -136,5 +147,60 @@ describe("buildCupScreen", () => {
 			[1, 2],
 		]);
 		expect(s.winners[1]?.final.penalties).toEqual({ home: 3, away: 4 });
+	});
+
+	it("shows one cup: matches and finals of the other cup are left out", () => {
+		const fa = { ...row(9, 1, 1, 5, played(3, 0)), cup: FA_CUP_ID } as const;
+		const s = buildCupScreen({
+			cup: LEAGUE_CUP_ID,
+			seasonNo: 1,
+			clubId: 1,
+			currentStep: step,
+			matches: [...matches, fa],
+			goals: [],
+			finals: [
+				{
+					cup: FA_CUP_ID,
+					seasonNo: 1,
+					fixtureId: 9,
+					home: { clubId: 1, name: "C1" },
+					away: { clubId: 5, name: "C5" },
+					result: {
+						homeGoals: 3,
+						awayGoals: 0,
+						extraTime: false,
+						homePens: null,
+						awayPens: null,
+					},
+				},
+			],
+		});
+		expect(s.cup).toBe(LEAGUE_CUP_ID);
+		expect(s.rounds[0]?.matches.map((m) => m.fixtureId)).toEqual([1, 2]);
+		expect(s.ownMatches.map((m) => m.fixtureId)).toEqual([1]);
+		expect(s.winners).toEqual([]);
+	});
+});
+
+describe("cupTabs / nearestCup (fa-cup p2)", () => {
+	it("the active calendar has only the League Cup", () => {
+		expect(cupTabs()).toEqual([
+			{ cup: LEAGUE_CUP_ID, available: true },
+			{ cup: FA_CUP_ID, available: false },
+		]);
+		expect(nearestCup(1)).toBe(LEAGUE_CUP_ID);
+		expect(nearestCup(CALENDAR.SEASON_END_POSITION)).toBe(LEAGUE_CUP_ID);
+	});
+
+	it("with both cups: the cup of the nearest cup position, after the last one the last cup", () => {
+		const full = calendarOf(CUP_SLOTS);
+		expect(cupTabs(full).every((t) => t.available)).toBe(true);
+		const fa1 = full.positionOfCupRound(FA_CUP_ID, 1);
+		const lc4 = full.positionOfCupRound(LEAGUE_CUP_ID, 4);
+		expect(nearestCup(fa1, full)).toBe(FA_CUP_ID);
+		expect(nearestCup(fa1 + 1, full)).toBe(LEAGUE_CUP_ID);
+		expect(nearestCup(lc4, full)).toBe(LEAGUE_CUP_ID);
+		// The FA final is the last cup position of the season.
+		expect(nearestCup(full.SEASON_END_POSITION, full)).toBe(FA_CUP_ID);
 	});
 });

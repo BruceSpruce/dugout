@@ -103,13 +103,14 @@ export default async function SeasonSummaryPage({
 				{data.goal ? <BoardGoal goal={data.goal} /> : null}
 			</div>
 
-			{data.cup ? (
+			{data.cups.map((cup) => (
 				<CupFinalSummary
-					cup={data.cup}
+					cup={cup}
 					gameId={gameId}
+					key={cup.final.cup}
 					userClubId={userClubId}
 				/>
-			) : null}
+			))}
 
 			<section className="w-full max-w-3xl">
 				<h2 className="mb-2 text-xl font-bold">{t("finalTable")}</h2>

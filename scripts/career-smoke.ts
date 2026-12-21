@@ -50,12 +50,7 @@ import {
 	PLAYOFF_WEIGHT_FACTOR,
 	squadExpected,
 } from "../src/engine/coach-points";
-import {
-	CUP_TIER_SIZES,
-	cupRoundSize,
-	cupWinner,
-	LEAGUE_CUP_ROUNDS,
-} from "../src/engine/league-cup";
+import { CUP_TIER_SIZES, cupWinner } from "../src/engine/league-cup";
 import { EXTRA_TIME_END, kickoffRatings } from "../src/engine/live-match";
 import { outcomeProbabilities } from "../src/engine/match";
 import {
@@ -75,6 +70,8 @@ import {
 import { START_SWAPS } from "../src/engine/start-swap";
 import {
 	CALENDAR,
+	type CupId,
+	FA_CUP_ID,
 	LEAGUE_CUP_ID,
 	PLAYOFF_ROUNDS,
 	stepOfRound,
@@ -103,8 +100,10 @@ import {
 import { humanCoachProfile } from "../src/server/game/coach-profile";
 import { loadRanking } from "../src/server/game/coach-ranking";
 import {
+	CUP_DEFS,
 	createCupRound,
 	cupFinalWinner,
+	cupIdOf,
 	loadCupFinals,
 } from "../src/server/game/cup";
 import {
@@ -266,7 +265,7 @@ async function checkResults(
 					(c.stage === "playoff"
 						? CALENDAR.positionOfPlayoffRound(r.round)
 						: c.stage === "cup"
-							? CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, r.round)
+							? CALENDAR.positionOfCupRound(cupIdOf(c.league_api_id), r.round)
 							: CALENDAR.positionOfLeagueStep(
 									stepOfRound(r.round, c.total_rounds),
 								)) <= lastStep,
@@ -464,11 +463,12 @@ async function checkPlayoffs(
 	return winners;
 }
 
-/** League tier (1-4) of every club of the season's leagues of tiers 1-4. */
+/** League tier of every club of the season's leagues of `tiers` (default 1-4). */
 async function loadCupTiers(
 	db: DbOrTx,
 	gameId: number,
 	seasonNo: number,
+	tiers: readonly number[] = [1, 2, 3, 4],
 ): Promise<Map<number, number>> {
 	const rows = await db.execute<{ club_id: number; tier: number }>(
 		sql`select distinct x.club_id, gc.tier
@@ -476,24 +476,32 @@ async function loadCupTiers(
 			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 			cross join lateral (values (f.home_club_id), (f.away_club_id)) as x(club_id)
 			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'league'
-				and gc.tier between 1 and 4`,
+				and gc.tier in (${sql.join(
+					tiers.map((t) => sql`${t}`),
+					sql`, `,
+				)})`,
 	);
 	return new Map(rows.map((r) => [Number(r.club_id), Number(r.tier)]));
 }
 
 /**
- * The League Cup of a season after its final: 28, 32, 16, 8, 4, 2, 1 fixtures per round, every
- * club of tiers 1-4 enters once (round 1, or round 2 without having played round 1), the winners
- * of a round (goals, else the shootout) are exactly the clubs of the next round that played it, a
- * shootout only after a level match and every level match with one, extra time only in the final.
- * Prints the share of the matches between tiers won by the lower-tier club.
+ * Cup `cup` of a season after its final: its round sizes halved per round (League Cup 28, 32,
+ * 16, 8, 4, 2, 1), the winners of a round (goals, else the shootout) are exactly the clubs of the
+ * next round that played it (every club of a round that keeps the halving played the round
+ * before), a shootout only after a level match and every level match with one, extra time only in
+ * the rounds whose kind allows it. League Cup: every club of tiers 1-4 enters once (round 1, or
+ * round 2 without having played round 1). Prints the share of the matches between tiers won by
+ * the lower-tier club.
  */
 async function checkCup(
 	db: DbOrTx,
 	check: Check,
 	gameId: number,
 	seasonNo: number,
+	cup: CupId,
 ) {
+	const def = CUP_DEFS[cup];
+	const name = `${def.name} (${cup})`;
 	const rows = await db.execute<{
 		fixture_id: number;
 		round: number;
@@ -511,7 +519,9 @@ async function checkCup(
 			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 			left join dugout_game_result r
 				on r.game_id = gc.game_id and r.season_no = gc.season_no and r.fixture_id = f.id
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
 			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'cup'
+				and cs.league_api_id = ${cup}
 			order by f.round, f.id`,
 	);
 	type CupRow = (typeof rows)[number];
@@ -522,17 +532,19 @@ async function checkCup(
 		byRound.set(r.round, list);
 	}
 	const counts = Array.from(
-		{ length: LEAGUE_CUP_ROUNDS },
+		{ length: def.rounds },
 		(_, i) => byRound.get(i + 1)?.length ?? 0,
 	);
 	const expected = Array.from(
-		{ length: LEAGUE_CUP_ROUNDS },
-		(_, i) => cupRoundSize(i + 1) / 2,
+		{ length: def.rounds },
+		(_, i) => def.roundSize(i + 1) / 2,
 	);
 	check(
 		counts.join(",") === expected.join(","),
-		`season ${seasonNo} cup fixtures per round: ${counts.join(", ")} (expected ${expected.join(", ")})`,
+		`season ${seasonNo} ${name} fixtures per round: ${counts.join(", ")} (expected ${expected.join(", ")})`,
 	);
+	/** Whether round `round` of the cup may go to extra time. */
+	const extraAllowed = (round: number) => def.kind(round).extraTime !== false;
 	const unplayed = rows.filter(
 		(r) => r.home_goals === null || r.away_goals === null,
 	).length;
@@ -542,15 +554,13 @@ async function checkCup(
 		const pens = r.home_pens !== null && r.away_pens !== null;
 		return level !== pens || (pens && r.home_pens === r.away_pens);
 	}).length;
-	const extraOutsideFinal = rows.filter(
-		(r) => r.extra_time === true && r.round !== LEAGUE_CUP_ROUNDS,
+	const extraNotAllowed = rows.filter(
+		(r) => r.extra_time === true && !extraAllowed(r.round),
 	).length;
-	const finalExtra = rows.filter(
-		(r) => r.extra_time === true && r.round === LEAGUE_CUP_ROUNDS,
-	).length;
+	const extra = rows.filter((r) => r.extra_time === true).length;
 	check(
-		unplayed === 0 && badShootout === 0 && extraOutsideFinal === 0,
-		`season ${seasonNo} cup results: ${unplayed} unplayed, ${badShootout} with a shootout not matching a level score, ${extraOutsideFinal} with extra time outside the final (final aet: ${finalExtra})`,
+		unplayed === 0 && badShootout === 0 && extraNotAllowed === 0,
+		`season ${seasonNo} ${name} results: ${unplayed} unplayed, ${badShootout} with a shootout not matching a level score, ${extraNotAllowed} with extra time in a round without it (aet: ${extra})`,
 	);
 	if (unplayed > 0) return;
 	const winnerOf = (r: CupRow) =>
@@ -566,41 +576,47 @@ async function checkCup(
 	const clubsOf = (round: number) =>
 		(byRound.get(round) ?? []).flatMap((r) => [r.home_club_id, r.away_club_id]);
 	const winnersOf = (round: number) => (byRound.get(round) ?? []).map(winnerOf);
-	const tiers = await loadCupTiers(db, gameId, seasonNo);
-	const r1 = new Set(clubsOf(1));
-	const r2 = clubsOf(2);
-	const winners1 = new Set(winnersOf(1));
-	const entered = [...r1, ...r2.filter((c) => !winners1.has(c))];
-	const all = [...tiers.keys()];
-	const enteredOnce =
-		entered.length === all.length &&
-		new Set(entered).size === all.length &&
-		all.every((c) => entered.includes(c)) &&
-		r2.filter((c) => r1.has(c)).every((c) => winners1.has(c)) &&
-		[...winners1].every((c) => r2.includes(c));
-	const tierCounts = [1, 2, 3, 4].map(
-		(t) => all.filter((c) => tiers.get(c) === t).length,
-	);
-	check(
-		enteredOnce &&
-			tierCounts.join(",") === Object.values(CUP_TIER_SIZES).join(","),
-		`season ${seasonNo} cup entrants: ${entered.length} clubs entered (tiers ${tierCounts.join("/")}), each of tiers 1-4 in exactly one of rounds 1-2 (round 1: ${r1.size}, round 2 newcomers: ${r2.length - winners1.size})`,
-	);
+	const tiers = await loadCupTiers(db, gameId, seasonNo, def.tiers);
+	if (cup === LEAGUE_CUP_ID) {
+		const r1 = new Set(clubsOf(1));
+		const r2 = clubsOf(2);
+		const winners1 = new Set(winnersOf(1));
+		const entered = [...r1, ...r2.filter((c) => !winners1.has(c))];
+		const all = [...tiers.keys()];
+		const enteredOnce =
+			entered.length === all.length &&
+			new Set(entered).size === all.length &&
+			all.every((c) => entered.includes(c)) &&
+			r2.filter((c) => r1.has(c)).every((c) => winners1.has(c)) &&
+			[...winners1].every((c) => r2.includes(c));
+		const tierCounts = [1, 2, 3, 4].map(
+			(t) => all.filter((c) => tiers.get(c) === t).length,
+		);
+		check(
+			enteredOnce &&
+				tierCounts.join(",") === Object.values(CUP_TIER_SIZES).join(","),
+			`season ${seasonNo} ${name} entrants: ${entered.length} clubs entered (tiers ${tierCounts.join("/")}), each of tiers 1-4 in exactly one of rounds 1-2 (round 1: ${r1.size}, round 2 newcomers: ${r2.length - winners1.size})`,
+		);
+	}
 	const wrongAdvance: string[] = [];
-	for (let round = 2; round <= LEAGUE_CUP_ROUNDS; round++) {
+	for (let round = 2; round <= def.rounds; round++) {
 		const winners = new Set(winnersOf(round - 1));
 		const next = clubsOf(round);
-		const fromPrevious =
-			round === 2 ? next.filter((c) => r1.has(c)) : [...next];
+		const played = new Set(clubsOf(round - 1));
+		// A round that keeps the halving has no newcomers: all its clubs played the round before.
+		const halving = def.roundSize(round) * 2 === def.roundSize(round - 1);
+		const fromPrevious = halving
+			? [...next]
+			: next.filter((c) => played.has(c));
 		const ok =
 			fromPrevious.length === winners.size &&
 			fromPrevious.every((c) => winners.has(c));
 		if (!ok) wrongAdvance.push(`round ${round}`);
 	}
-	const final = byRound.get(LEAGUE_CUP_ROUNDS)?.[0];
+	const final = byRound.get(def.rounds)?.[0];
 	check(
 		wrongAdvance.length === 0 && final !== undefined,
-		`season ${seasonNo} cup winners advance round by round${wrongAdvance.length > 0 ? ` (wrong: ${wrongAdvance.join(", ")})` : ""}; winner club ${final ? winnerOf(final) : "?"} (tier ${final ? tiers.get(winnerOf(final)) : "?"})`,
+		`season ${seasonNo} ${name} winners advance round by round${wrongAdvance.length > 0 ? ` (wrong: ${wrongAdvance.join(", ")})` : ""}; winner club ${final ? winnerOf(final) : "?"} (tier ${final ? tiers.get(winnerOf(final)) : "?"})`,
 	);
 	let between = 0;
 	let lowerWins = 0;
@@ -614,7 +630,7 @@ async function checkCup(
 		if (winner === lower) lowerWins++;
 	}
 	console.log(
-		`season ${seasonNo} cup: lower-tier club won ${lowerWins} of ${between} matches between tiers (${between === 0 ? "-" : ((100 * lowerWins) / between).toFixed(1)}%)`,
+		`season ${seasonNo} ${name}: lower-tier club won ${lowerWins} of ${between} matches between tiers (${between === 0 ? "-" : ((100 * lowerWins) / between).toFixed(1)}%)`,
 	);
 }
 
@@ -671,22 +687,29 @@ async function checkInbox(
 		rows.every((r) => r.read_at === null),
 		`${label} inbox: nothing read yet`,
 	);
-	// cupDraw: the rounds of every finished season's cup, plus the one of a started season.
-	const cupRounds = await db.execute<{ season_no: number; round: number }>(
-		sql`select distinct gc.season_no, f.round
+	// cupDraw: the rounds of every cup of every finished season, plus those of a started season.
+	const cupRounds = await db.execute<{
+		season_no: number;
+		cup: number;
+		round: number;
+	}>(
+		sql`select distinct gc.season_no, cs.league_api_id as cup, f.round
 			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
 			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 			where gc.game_id = ${gameId} and gc.stage = 'cup'`,
 	);
 	const draws = parsed.filter((r) => r.kind === "cupDraw");
-	const drawKey = (s: number, round: number) => `${s}|${round}`;
+	const drawKey = (s: number, cup: number, round: number) =>
+		`${s}|${cup}|${round}`;
 	const haveDraws = new Set(
-		draws.map((r) =>
-			drawKey(r.season_no, (r.p as { round: number } | null)?.round ?? -1),
-		),
+		draws.map((r) => {
+			const p = r.p as { cup: number; round: number } | null;
+			return drawKey(r.season_no, p?.cup ?? -1, p?.round ?? -1);
+		}),
 	);
 	const wantDraws = new Set(
-		cupRounds.map((r) => drawKey(r.season_no, r.round)),
+		cupRounds.map((r) => drawKey(r.season_no, Number(r.cup), r.round)),
 	);
 	check(
 		draws.length === cupRounds.length &&
@@ -694,11 +717,8 @@ async function checkInbox(
 		`${label} inbox: cupDraw messages ${draws.length} = drawn cup rounds ${cupRounds.length} (season 1: ${draws.filter((r) => r.season_no === 1).length})`,
 	);
 	const cupPositionOff = draws.filter((d) => {
-		const round = (d.p as { round: number } | null)?.round;
-		return (
-			round === undefined ||
-			d.position !== CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, round)
-		);
+		const p = d.p as { cup: CupId; round: number } | null;
+		return !p || d.position !== CALENDAR.positionOfCupRound(p.cup, p.round);
 	});
 	check(
 		cupPositionOff.length === 0,
@@ -707,6 +727,7 @@ async function checkInbox(
 	let opponentMismatch = 0;
 	for (const d of draws) {
 		const p = d.p as {
+			cup: CupId;
 			round: number;
 			userIn: boolean;
 			opponentClubId: number | null;
@@ -725,9 +746,10 @@ async function checkInbox(
 		const [mine] = await db.execute<{ home: number; away: number }>(
 			sql`select f.home_club_id as home, f.away_club_id as away
 				from dugout_game_competition gc
+				join dugout_competition_season cs on cs.id = gc.competition_season_id
 				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 				where gc.game_id = ${gameId} and gc.season_no = ${d.season_no}
-					and gc.stage = 'cup' and f.round = ${p.round}
+					and gc.stage = 'cup' and cs.league_api_id = ${p.cup} and f.round = ${p.round}
 					and (f.home_club_id = ${human.club_id} or f.away_club_id = ${human.club_id})`,
 		);
 		const opponent = mine
@@ -845,9 +867,10 @@ async function checkInbox(
 }
 
 /**
- * The League Cup trophy bonus of a season after its final: the season row of the winner club's
- * current coach with that club has cup_delta = cupBonus(tier of the club's league in that season, League Cup),
- * every other season row 0.
+ * The cup trophy bonuses of a season after its finals: for every cup with a played final, the
+ * season row of the winner club's current coach with that club gets cupBonus(tier of the club's
+ * league in that season, the cup); cup_delta of each row = the sum of its bonuses (a coach winning
+ * both cups gets both), every other season row 0.
  */
 async function checkCupBonus(
 	db: DbOrTx,
@@ -855,25 +878,37 @@ async function checkCupBonus(
 	gameId: number,
 	seasonNo: number,
 ) {
-	const [final] = await loadCupFinals(db, gameId, seasonNo);
-	const winner = final ? cupFinalWinner(final) : null;
-	const [seat] = await db.execute<{ coach_id: number; tier: number | null }>(
-		sql`select h.id as coach_id, (
-					select gc.tier from dugout_game_competition gc
-					join dugout_fixture f on f.competition_season_id = gc.competition_season_id
-					where gc.game_id = h.game_id and gc.season_no = ${seasonNo}
-						and gc.stage = 'league'
-						and (f.home_club_id = h.club_id or f.away_club_id = h.club_id)
-					limit 1
-				) as tier
-			-- The winner club's current coach.
-			from dugout_game_coach h
-			where h.game_id = ${gameId} and h.club_id = ${winner ?? -1}`,
-	);
-	const expected =
-		seat?.tier === null || seat?.tier === undefined
-			? null
-			: cupBonus(seat.tier, LEAGUE_CUP_ID);
+	const finals = await loadCupFinals(db, gameId, seasonNo);
+	const expected = new Map<string, number>();
+	const parts: string[] = [];
+	let missing = 0;
+	for (const final of finals) {
+		const winner = cupFinalWinner(final);
+		const [seat] = await db.execute<{ coach_id: number; tier: number | null }>(
+			sql`select h.id as coach_id, (
+						select gc.tier from dugout_game_competition gc
+						join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+						where gc.game_id = h.game_id and gc.season_no = ${seasonNo}
+							and gc.stage = 'league'
+							and (f.home_club_id = h.club_id or f.away_club_id = h.club_id)
+						limit 1
+					) as tier
+				-- The winner club's current coach.
+				from dugout_game_coach h
+				where h.game_id = ${gameId} and h.club_id = ${winner ?? -1}`,
+		);
+		if (!seat || seat.tier === null || winner === null) {
+			missing++;
+			parts.push(`${final.cup}: winner ${winner ?? "?"} without a seat`);
+			continue;
+		}
+		const key = `${seat.coach_id}:${winner}`;
+		const bonus = cupBonus(seat.tier, final.cup);
+		expected.set(key, (expected.get(key) ?? 0) + bonus);
+		parts.push(
+			`${final.cup}: winner club ${winner} (coach ${seat.coach_id}, tier ${seat.tier}) cupBonus ${bonus}`,
+		);
+	}
 	const rows = await db.execute<{
 		coach_id: number;
 		club_id: number;
@@ -882,18 +917,21 @@ async function checkCupBonus(
 		sql`select coach_id, club_id, cup_delta::float8 as cup_delta from dugout_game_coach_season
 			where game_id = ${gameId} and season_no = ${seasonNo}`,
 	);
-	const isOwn = (r: { coach_id: number; club_id: number }) =>
-		r.coach_id === seat?.coach_id && r.club_id === winner;
-	const own = rows.find(isOwn);
-	const others = rows.filter(
-		(r) => !isOwn(r) && Number(r.cup_delta) !== 0,
+	const wrong = rows.filter(
+		(r) =>
+			Math.abs(
+				Number(r.cup_delta) - (expected.get(`${r.coach_id}:${r.club_id}`) ?? 0),
+			) >= 1e-9,
+	).length;
+	const found = [...expected.keys()].filter((k) =>
+		rows.some((r) => `${r.coach_id}:${r.club_id}` === k),
 	).length;
 	check(
-		expected !== null &&
-			own !== undefined &&
-			Math.abs(Number(own.cup_delta) - expected) < 1e-9 &&
-			others === 0,
-		`season ${seasonNo} cup trophy bonus: winner club ${winner ?? "?"} (coach ${seat?.coach_id ?? "?"}, tier ${seat?.tier ?? "?"}) cup_delta ${own ? Number(own.cup_delta) : "?"} = cupBonus ${expected ?? "?"}; ${others} other season rows with cup_delta != 0 of ${rows.length}`,
+		finals.length === CALENDAR.cups.length &&
+			missing === 0 &&
+			wrong === 0 &&
+			found === expected.size,
+		`season ${seasonNo} cup trophy bonus: ${finals.length} finals of ${CALENDAR.cups.length} cups (${parts.join("; ")}); ${wrong} of ${rows.length} season rows with cup_delta != the sum of their bonuses`,
 	);
 }
 
@@ -1054,8 +1092,9 @@ async function checkRepeatedCupWrite(
 		.select()
 		.from(schema.gameLiveMatch)
 		.where(eq(schema.gameLiveMatch.gameId, gameId));
-	const cupRound = row ? (CALENDAR.cupAt(row.round)?.round ?? null) : null;
-	if (!row || cupRound === null) throw new Error("no finished cup row");
+	const cupAt = row ? CALENDAR.cupAt(row.round) : null;
+	if (!row || cupAt === null) throw new Error("no finished cup row");
+	const { cup, round: cupRound } = cupAt;
 	const finish = finishRound({ ...row, status: row.status as LiveStatus });
 	if (!finish.ok) throw new Error(finish.error.code);
 	const count = async (tx: DbOrTx) => {
@@ -1085,10 +1124,12 @@ async function checkRepeatedCupWrite(
 	let recreated = "";
 	try {
 		await db.transaction(async (tx) => {
-			if (cupRound < LEAGUE_CUP_ROUNDS) {
-				await createCupRound(tx, gameId, seasonNo, cupRound + 1);
+			if (cupRound < CUP_DEFS[cup].rounds) {
+				await createCupRound(tx, gameId, seasonNo, cup, cupRound + 1);
 			}
-			await createCupRound(tx, gameId, seasonNo, 1);
+			for (const c of CALENDAR.cups) {
+				await createCupRound(tx, gameId, seasonNo, c, 1);
+			}
 			recreated = await count(tx);
 			throw new Rollback();
 		});
@@ -3262,12 +3303,26 @@ async function checkDashboards(
 				sideOf.get(f.fixtureId) === cupFinalWinner(f),
 		);
 		const cupSeasons = won.map((f) => f.seasonNo);
-		const winnerOf = new Map(won.map((f) => [f.seasonNo, cupFinalWinner(f)]));
-		const cup =
-			same(got("leagueCup"), cupSeasons) &&
-			d.achievements
-				.filter((a) => a.id === "leagueCup")
-				.every((a) => a.club?.clubId === winnerOf.get(a.seasonNo));
+		const cup = (
+			[
+				[LEAGUE_CUP_ID, "leagueCup"],
+				[FA_CUP_ID, "faCup"],
+			] as const
+		).every(([cupId, achievement]) => {
+			const ofCup = won.filter((f) => f.cup === cupId);
+			const winnerOf = new Map(
+				ofCup.map((f) => [f.seasonNo, cupFinalWinner(f)]),
+			);
+			return (
+				same(
+					got(achievement),
+					ofCup.map((f) => f.seasonNo),
+				) &&
+				d.achievements
+					.filter((a) => a.id === achievement)
+					.every((a) => a.club?.clubId === winnerOf.get(a.seasonNo))
+			);
+		});
 		check(
 			title &&
 				promotion &&
@@ -3320,10 +3375,18 @@ async function checkClubDashboards(
 	);
 	const seasonNo = cur?.season_no ?? 1;
 	const step = cur?.current_round ?? 1;
-	// A cup round stored by the step write before its position is not revealed yet.
-	const revealedCupRounds = CALENDAR.cupSlots(LEAGUE_CUP_ID).filter(
-		(_, i) => CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, i + 1) <= step,
-	).length;
+	// A cup round stored by the step write before its position is not revealed yet (per cup).
+	const revealedCupRounds = sql.join(
+		([LEAGUE_CUP_ID, FA_CUP_ID] as CupId[]).map(
+			(cup) =>
+				sql`(${cup}::int, ${
+					CALENDAR.cupSlots(cup).filter(
+						(_, i) => CALENDAR.positionOfCupRound(cup, i + 1) <= step,
+					).length
+				}::int)`,
+		),
+		sql`, `,
+	);
 	const outcomes = new Map<
 		number,
 		Awaited<ReturnType<typeof loadSeasonOutcome>>
@@ -3343,12 +3406,15 @@ async function checkClubDashboards(
 			sql`select count(*)::int as n,
 					count(r.fixture_id)::int as played
 				from dugout_game_competition gc
+				join dugout_competition_season cs on cs.id = gc.competition_season_id
 				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 					and (f.home_club_id = ${row.clubId} or f.away_club_id = ${row.clubId})
 				left join dugout_game_result r on r.game_id = gc.game_id
 					and r.season_no = gc.season_no and r.fixture_id = f.id
 				where gc.game_id = ${gameId} and gc.season_no = ${seasonNo}
-					and (gc.stage <> 'cup' or f.round <= ${revealedCupRounds})`,
+					and (gc.stage <> 'cup' or f.round <= (
+						select v.n from (values ${revealedCupRounds}) v(cup, n)
+						where v.cup = cs.league_api_id))`,
 		);
 		const playedHere = d.fixtures.filter((f) => f.result !== null).length;
 		check(
@@ -3954,11 +4020,14 @@ async function main(): Promise<number> {
 			seasonNo: number,
 			stage: "playoff" | "cup",
 			round: number,
+			cup: CupId | null = null,
 		) => {
 			const rows = await db.execute(
 				sql`select 1 from dugout_game_competition gc
+					join dugout_competition_season cs on cs.id = gc.competition_season_id
 					join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 					where gc.game_id = ${id} and gc.season_no = ${seasonNo} and gc.stage = ${stage}
+						and (${cup}::int is null or cs.league_api_id = ${cup}::int)
 						and f.round = ${round}
 						and (f.home_club_id = ${clubOfUser} or f.away_club_id = ${clubOfUser})`,
 			);
@@ -4037,7 +4106,8 @@ async function main(): Promise<number> {
 			const hooks = sackHuman && seasonNo === 1 ? { forceSackHuman: true } : {};
 			while (played < count && step < CALENDAR.SEASON_END_POSITION) {
 				const playoffRound = CALENDAR.playoffRoundOf(step);
-				const cupRound = CALENDAR.cupAt(step)?.round ?? null;
+				const cupAt = CALENDAR.cupAt(step);
+				const cupRound = cupAt?.round ?? null;
 				const userClub = await humanClub();
 				const idle = userClub === null;
 				await trainHuman(db, id, training, { seasonNo, round: step });
@@ -4070,8 +4140,14 @@ async function main(): Promise<number> {
 					? false
 					: playoffRound !== null
 						? await hasStageMatch(userClub, seasonNo, "playoff", playoffRound)
-						: cupRound !== null
-							? await hasStageMatch(userClub, seasonNo, "cup", cupRound)
+						: cupAt !== null
+							? await hasStageMatch(
+									userClub,
+									seasonNo,
+									"cup",
+									cupAt.round,
+									cupAt.cup,
+								)
 							: true;
 				const yellowsBefore = cupRound === null ? null : await yellowCounts();
 				let from = step;
@@ -4242,8 +4318,10 @@ async function main(): Promise<number> {
 							join dugout_game_competition gc on gc.game_id = pm.game_id
 								and gc.season_no = pm.season_no
 								and gc.competition_season_id = f.competition_season_id
+							join dugout_competition_season cs on cs.id = gc.competition_season_id
 							where pm.game_id = ${id} and pm.season_no = ${seasonNo}
-								and gc.stage = 'cup' and f.round = ${cupRound} and pm.yellow`,
+								and gc.stage = 'cup' and cs.league_api_id = ${cupAt?.cup ?? -1}
+								and f.round = ${cupRound} and pm.yellow`,
 					);
 					const changed = [...after].filter(
 						([playerId, n]) => (yellowsBefore.get(playerId) ?? 0) !== n,
@@ -4334,7 +4412,7 @@ async function main(): Promise<number> {
 		if (at.step === CALENDAR.SEASON_END_POSITION) {
 			const tables = await loadTables(db, id, 1);
 			const winners = await checkPlayoffs(db, check, id, 1, tables);
-			await checkCup(db, check, id, 1);
+			for (const cup of CALENDAR.cups) await checkCup(db, check, id, 1, cup);
 			await checkCupBonus(db, check, id, 1);
 			await checkScorerBonus(db, check, id, 1);
 			await checkBonusView(db, check, id, 1);

@@ -386,7 +386,7 @@ export type GoalRecord = {
 	/** Bonus points as stored (a penalty may be cut). */
 	goalDelta: number;
 	moveDelta: number;
-	/** League Cup bonus as stored (0 before the season end). */
+	/** Cup trophy bonuses as stored (League Cup and FA Cup summed; 0 without a trophy). */
 	cupDelta: number;
 	/** Top-scorer bonus as stored (0 before the season end). */
 	scorerDelta: number;

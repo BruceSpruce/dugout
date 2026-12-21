@@ -323,12 +323,14 @@ describe("careerStageOf", () => {
 			careerStageOf(CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 1), 46),
 		).toEqual({
 			kind: "cup",
+			cup: LEAGUE_CUP_ID,
 			round: 1,
 		});
 		expect(
 			careerStageOf(CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 7), 38),
 		).toEqual({
 			kind: "cup",
+			cup: LEAGUE_CUP_ID,
 			round: 7,
 		});
 		for (const step of Object.values(CALENDAR.PLAYOFF_POSITIONS)) {

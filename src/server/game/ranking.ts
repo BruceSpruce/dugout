@@ -7,7 +7,7 @@ import { type PointsMatch, pointsOfWrite } from "~/engine/coach-points";
 import { deriveSeed } from "~/engine/live-match";
 import type { MatchModel } from "~/engine/match";
 import { ageAt } from "~/engine/player-development";
-import { CALENDAR } from "~/engine/world-calendar";
+import { CALENDAR, type CupId } from "~/engine/world-calendar";
 import type { RoundFinish } from "./match-flow";
 import { POOL_TIER } from "./world";
 
@@ -23,8 +23,6 @@ export type SeatRow = {
 	tier: number | null;
 	/** Play-off competition of the club's league in the season; missing or null = none. */
 	playoff_competition_season_id?: number | null;
-	/** The season's League Cup competition (the same in every seat); missing or null = none yet. */
-	cup_competition_season_id?: number | null;
 };
 
 /**
@@ -68,9 +66,10 @@ export type PointsFinish = Pick<RoundFinish, "matches" | "models" | "ownModel">;
 /**
  * The input of pointsOfWrite for the matches of `finish`: the user's match (no competition in the
  * row) gets its home club's one (after the league steps: the play-off competition; at a cup
- * position: the cup) and the model it was started with. A match of a play-off competition counts
- * with the tier of its league and `playoff: true`; a cup match with its own `tier`, the higher
- * tier (lower number) of the two clubs' leagues. `models` holds only what the row knows; the
+ * position: the competition of the cup played there, from `cups`) and the model it was started
+ * with. A match of a play-off competition counts with the tier of its league and `playoff: true`;
+ * a match of any cup competition (`cups`: the season's cup competitions by cup) with its own
+ * `tier`, the higher tier (lower number) of the two clubs' leagues (the pool = 5). `models` holds only what the row knows; the
  * caller adds the missing ones. The luck seed comes from the game and the season, so the preview
  * and the write agree. Throws for a match without a competition, and for a cup match of a club
  * without a league tier.
@@ -80,6 +79,7 @@ export function pointsInputOf(
 	seasonNo: number,
 	seats: SeatRow[],
 	finish: PointsFinish,
+	cups: ReadonlyMap<CupId, number> = new Map(),
 ): Parameters<typeof pointsOfWrite>[0] {
 	const leagueOf = new Map<number, number>();
 	const playoffOf = new Map<number, number>();
@@ -87,9 +87,8 @@ export function pointsInputOf(
 	const playoffs = new Set<number>();
 	/** League tier per club id (cup matches). */
 	const clubTier = new Map<number, number>();
-	let cup: number | undefined;
+	const cupCompetitions = new Set(cups.values());
 	for (const s of seats) {
-		cup ??= s.cup_competition_season_id ?? undefined;
 		if (s.competition_season_id === null || s.tier === null) continue;
 		clubTier.set(s.club_id, s.tier);
 		leagueOf.set(s.club_id, s.competition_season_id);
@@ -109,7 +108,7 @@ export function pointsInputOf(
 		const competitionSeasonId =
 			m.competitionSeasonId ??
 			(CALENDAR.isCupPosition(m.step)
-				? cup
+				? cups.get(CALENDAR.cupAt(m.step)?.cup as CupId)
 				: (CALENDAR.playoffRoundOf(m.step) !== null ? playoffOf : leagueOf).get(
 						m.homeClubId,
 					));
@@ -123,7 +122,7 @@ export function pointsInputOf(
 			models.set(competitionSeasonId, finish.ownModel);
 		}
 		let tier: number | undefined;
-		if (competitionSeasonId === cup) {
+		if (cupCompetitions.has(competitionSeasonId)) {
 			const home = clubTier.get(m.homeClubId);
 			const away = clubTier.get(m.awayClubId);
 			if (home === undefined || away === undefined) {

@@ -9,6 +9,7 @@ import {
 import { TRAINING_AREAS } from "~/engine/paid-training";
 import type { TrainingArea } from "~/engine/player-development";
 import { bestElevenFor, teamRatings } from "~/engine/tactics";
+import { FA_CUP_ID, LEAGUE_CUP_ID } from "~/engine/world-calendar";
 import { isKnownNationality } from "~/i18n/nationality";
 import type { Db } from "~/import/api-football/load";
 import {
@@ -35,7 +36,7 @@ import {
 } from "~/server/game/coach-profile";
 import { loadRanking } from "~/server/game/coach-ranking";
 import { loadCupFinals, loadCupGoals, loadCupMatches } from "~/server/game/cup";
-import { buildCupScreen } from "~/server/game/cup-screen";
+import { buildCupScreen, cupTabs, nearestCup } from "~/server/game/cup-screen";
 import { loadDevelopment, seasonYearOf } from "~/server/game/development";
 import {
 	countUnread,
@@ -400,30 +401,43 @@ export const gameRouter = createTRPCRouter({
 		}),
 
 	/**
-	 * The League Cup screen: revealed rounds with results, the user's cup matches, the season's cup
-	 * scorers and the winners of past finals. NOT_FOUND `gameNotFound` for an unknown game.
+	 * The cup screen of one cup (`cup`, default the cup with the nearest round): revealed rounds
+	 * with results, the user's cup matches, the season's cup scorers and the winners of past finals,
+	 * plus every cup with its availability (`cups`). NOT_FOUND `gameNotFound` for an unknown game.
 	 */
 	cup: publicProcedure
-		.input(z.object({ gameId }))
+		.input(
+			z.object({
+				gameId,
+				cup: z
+					.union([z.literal(LEAGUE_CUP_ID), z.literal(FA_CUP_ID)])
+					.optional(),
+			}),
+		)
 		.query(async ({ ctx, input }) => {
 			const career = await loadCareer(ctx.db, input.gameId);
 			if (!career) {
 				throw gameNotFound();
 			}
 			const { seasonNo } = career;
+			const cup = input.cup ?? nearestCup(career.step);
 			const [matches, goals, finals] = await Promise.all([
-				loadCupMatches(ctx.db, input.gameId, seasonNo),
-				loadCupGoals(ctx.db, input.gameId, seasonNo),
-				loadCupFinals(ctx.db, input.gameId),
+				loadCupMatches(ctx.db, input.gameId, seasonNo, cup),
+				loadCupGoals(ctx.db, input.gameId, seasonNo, cup),
+				loadCupFinals(ctx.db, input.gameId, undefined, cup),
 			]);
-			return buildCupScreen({
-				seasonNo,
-				clubId: career.human.clubId,
-				currentStep: career.step,
-				matches,
-				goals,
-				finals,
-			});
+			return {
+				...buildCupScreen({
+					cup,
+					seasonNo,
+					clubId: career.human.clubId,
+					currentStep: career.step,
+					matches,
+					goals,
+					finals,
+				}),
+				cups: cupTabs(),
+			};
 		}),
 
 	/**
@@ -561,7 +575,7 @@ export const gameRouter = createTRPCRouter({
 				input.seasonNo,
 				g.competitionSeasonId,
 			);
-			const [cupFinal] = await loadCupFinals(
+			const cupFinals = await loadCupFinals(
 				ctx.db,
 				input.gameId,
 				input.seasonNo,
@@ -571,7 +585,7 @@ export const gameRouter = createTRPCRouter({
 				clubs: g.clubs,
 				results,
 				userClubId: g.clubId,
-				cupFinal,
+				cupFinals,
 			});
 			// Finished season: no nextFixtures, so no "?" in the form.
 			const standings = buildStandings({
