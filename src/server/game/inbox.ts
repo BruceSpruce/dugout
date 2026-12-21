@@ -52,6 +52,14 @@ export async function loadHumanClubId(
 	return r?.club_id ?? null;
 }
 
+/**
+ * A message is delivered once the game has reached its season position: the draw of a later cup
+ * round is written right after the round before (often several league steps ahead of it), and
+ * must stay hidden until the round's position, where the live draw is shown.
+ */
+const delivered = sql`(${gameMessage.seasonNo}, ${gameMessage.position}) <= (
+	select g.season_no, g.current_round from dugout_game g where g.id = ${gameMessage.gameId})`;
+
 export type InboxItem = {
 	id: number;
 	seasonNo: number;
@@ -80,7 +88,7 @@ export async function loadInbox(
 	const rows = await db
 		.select()
 		.from(gameMessage)
-		.where(eq(gameMessage.gameId, gameId))
+		.where(and(eq(gameMessage.gameId, gameId), delivered))
 		.orderBy(desc(gameMessage.id));
 	const parsed = rows.flatMap((r) => {
 		const params = parseParams(r.kind, r.params);
@@ -125,7 +133,13 @@ export async function countUnread(db: DbOrTx, gameId: number): Promise<number> {
 	const [r] = await db
 		.select({ n: sql<number>`count(*)::int` })
 		.from(gameMessage)
-		.where(and(eq(gameMessage.gameId, gameId), isNull(gameMessage.readAt)));
+		.where(
+			and(
+				eq(gameMessage.gameId, gameId),
+				isNull(gameMessage.readAt),
+				delivered,
+			),
+		);
 	return r?.n ?? 0;
 }
 
@@ -143,6 +157,7 @@ export async function markRead(
 				eq(gameMessage.gameId, gameId),
 				eq(gameMessage.id, messageId),
 				isNull(gameMessage.readAt),
+				delivered,
 			),
 		);
 }
@@ -151,5 +166,11 @@ export async function markAllRead(db: DbOrTx, gameId: number): Promise<void> {
 	await db
 		.update(gameMessage)
 		.set({ readAt: sql`now()` })
-		.where(and(eq(gameMessage.gameId, gameId), isNull(gameMessage.readAt)));
+		.where(
+			and(
+				eq(gameMessage.gameId, gameId),
+				isNull(gameMessage.readAt),
+				delivered,
+			),
+		);
 }

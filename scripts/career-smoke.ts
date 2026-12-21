@@ -114,6 +114,7 @@ import {
 	seasonYearOf,
 	sumTenths,
 } from "../src/server/game/development";
+import { countUnread, loadInbox } from "../src/server/game/inbox";
 import { messageKey, parseParams } from "../src/server/game/inbox-model";
 import { MIN_SQUAD_SIZE } from "../src/server/game/leagues";
 import { loadPlayerStates } from "../src/server/game/lineup";
@@ -873,6 +874,26 @@ async function checkInbox(
 		draws.length === cupRounds.length &&
 			[...wantDraws].every((k) => haveDraws.has(k)),
 		`${label} inbox: cupDraw messages ${draws.length} = drawn cup rounds ${cupRounds.length} (season 1: ${draws.filter((r) => r.season_no === 1).length})`,
+	);
+	// Delivery: loadInbox shows exactly the messages at or before the game's position; a draw of a
+	// later cup round (written right after the round before) waits for its round's position.
+	const [game] = await db.execute<{ season_no: number; current_round: number }>(
+		sql`select season_no, current_round from dugout_game where id = ${gameId}`,
+	);
+	const reached = (r: { season_no: number; position: number }) =>
+		game !== undefined &&
+		(r.season_no < game.season_no ||
+			(r.season_no === game.season_no && r.position <= game.current_round));
+	const shown = await loadInbox(db, gameId);
+	const unread = await countUnread(db, gameId);
+	const due = rows.filter(reached).length;
+	check(
+		shown.length === due &&
+			unread === due &&
+			shown.every((m) =>
+				reached({ season_no: m.seasonNo, position: m.position }),
+			),
+		`${label} inbox: shown ${shown.length} = unread ${unread} = messages reached by the game ${due} (${rows.length - due} wait for their position)`,
 	);
 	const cupPositionOff = draws.filter((d) => {
 		const p = d.p as { cup: CupId; round: number } | null;
