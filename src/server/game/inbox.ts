@@ -55,7 +55,7 @@ export async function loadHumanClubId(
 /**
  * A message is delivered once the game has reached its season position: the draw of a later cup
  * round is written right after the round before (often several league steps ahead of it), and
- * must stay hidden until the round's position, where the live draw is shown.
+ * must stay hidden until the round's position, where its draw window opens.
  */
 const delivered = sql`(${gameMessage.seasonNo}, ${gameMessage.position}) <= (
 	select g.season_no, g.current_round from dugout_game g where g.id = ${gameMessage.gameId})`;

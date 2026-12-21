@@ -423,9 +423,16 @@
 				"title": "{cup} draw: {round}",
 				"skip": "Skip",
 				"close": "Close",
-				"watch": "Watch the draw",
+				"watch": "See the draw",
 				"yourPair": "Your pair",
-				"yourPairIs": "Your pair: {home} – {away}"
+				"yourPairIs": "Your pair: {home} – {away}",
+				"drawOne": "Draw",
+				"drawAll": "Draw to the end",
+				"seeded": "Seeded",
+				"unseeded": "Unseeded",
+				"pot": "Pot",
+				"potEmpty": "Pot empty",
+				"progress": "Drawn {drawn} of {total}"
 			}
 		}
 	},

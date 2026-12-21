@@ -27,7 +27,6 @@ import { isStaleMatchView } from "../mecz/_components/leave";
 import { BoardGoal } from "./board-goal";
 import { CoachOffers } from "./coach-offers";
 import { CoachRankingTable } from "./coach-ranking-table";
-import { cupDrawSeenKey } from "./cup-draw";
 import { CupDrawLive } from "./cup-draw-live";
 import { CupFinalSummary, CupMatches } from "./cup-round";
 import { DevelopmentPanel } from "./development-panel";
@@ -142,31 +141,18 @@ export function RoundDashboard({
 	const cupRoundName = (round: number) =>
 		cup ? tcup(cupRoundKey(cup.cup, round)) : "";
 	const cupName = cup ? tl(cupKeyOf(cup.cup)) : "";
-	const screenCup = cup?.cup ?? null;
-	// The live draw overlay: opens by itself the first time the round's position is shown, and on
-	// demand from the cup screen (a replay does not touch the seen key).
+	// The draw window of the round, opened on demand ("See the draw" next to the match button).
 	const [drawRound, setDrawRound] = useState<number | null>(null);
-	const autoDrawRound =
-		cup && cupRound !== null && cup.rounds.some((r) => r.round === cupRound)
-			? cupRound
-			: null;
-	useEffect(() => {
-		if (autoDrawRound === null || screenCup === null) return;
-		const key = cupDrawSeenKey(
-			gameId,
-			screen.seasonNo,
-			screenCup,
-			autoDrawRound,
-		);
-		try {
-			if (localStorage.getItem(key) !== null) return;
-			localStorage.setItem(key, "1");
-		} catch {
-			// blocked storage: no automatic draw (the cup screen still replays it)
-			return;
-		}
-		setDrawRound(autoDrawRound);
-	}, [gameId, screen.seasonNo, screenCup, autoDrawRound]);
+	const watchDraw =
+		cup && cupRound !== null && cup.fixtures.length > 0 ? (
+			<Button
+				onClick={() => setDrawRound(cupRound)}
+				type="button"
+				variant="secondary"
+			>
+				{tcup("draw.watch")}
+			</Button>
+		) : null;
 	const drawMatches =
 		drawRound === null
 			? undefined
@@ -477,28 +463,31 @@ export function RoundDashboard({
 						{nextMatch ? (
 							<>
 								<p>{nextMatchText(nextMatch)}</p>
-								<Link
-									className={`${buttonClass()} mt-2`}
-									href={`/game/${gameId}/mecz`}
-								>
-									{live
-										? t("backToMatch")
-										: playoffs || cupRound !== null
-											? t("playoffs.toMatch")
-											: t("playMatch")}
-								</Link>
+								<div className="mt-2 flex flex-wrap items-center gap-2">
+									<Link className={buttonClass()} href={`/game/${gameId}/mecz`}>
+										{live
+											? t("backToMatch")
+											: playoffs || cupRound !== null
+												? t("playoffs.toMatch")
+												: t("playMatch")}
+									</Link>
+									{watchDraw}
+								</div>
 							</>
 						) : cupRound !== null ? (
 							<>
 								<p className="mb-2">
 									{cup?.out ? t("cup.out") : t("cup.noOwnMatch")}
 								</p>
-								<PlayStageButton
-									cup
-									gameId={gameId}
-									seasonNo={screen.seasonNo}
-									step={screen.step}
-								/>
+								<div className="flex flex-wrap items-start gap-2">
+									<PlayStageButton
+										cup
+										gameId={gameId}
+										seasonNo={screen.seasonNo}
+										step={screen.step}
+									/>
+									{watchDraw}
+								</div>
 							</>
 						) : playoffs ? (
 							<>
@@ -536,16 +525,6 @@ export function RoundDashboard({
 						title={t("cup.fixtures", { round: cupRoundName(cupRound) })}
 						userClubId={userClubId}
 					/>
-				) : null}
-				{cup && cupRound !== null && cup.fixtures.length > 0 ? (
-					<Button
-						className="self-start"
-						onClick={() => setDrawRound(cupRound)}
-						size="sm"
-						variant="secondary"
-					>
-						{tcup("draw.watch")}
-					</Button>
 				) : null}
 
 				{playoffs ? (

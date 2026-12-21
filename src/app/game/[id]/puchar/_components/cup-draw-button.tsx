@@ -1,7 +1,7 @@
 "use client";
 
-// "Watch the draw" of one past cup round: opens the live draw overlay on demand (a replay; it does
-// not touch the seen key that the round screen uses for the automatic draw).
+// "See the draw" of one cup round on the cup screen: opens the draw window (a replay of the stored
+// draw, as from the round screen).
 
 import { useTranslations } from "next-intl";
 import { useState } from "react";

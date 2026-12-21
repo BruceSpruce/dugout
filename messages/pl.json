@@ -423,9 +423,16 @@
 				"title": "Losowanie: {cup} — {round}",
 				"skip": "Pomiń",
 				"close": "Zamknij",
-				"watch": "Obejrzyj losowanie",
+				"watch": "Zobacz losowanie",
 				"yourPair": "Twoja para",
-				"yourPairIs": "Twoja para: {home} – {away}"
+				"yourPairIs": "Twoja para: {home} – {away}",
+				"drawOne": "Losuj",
+				"drawAll": "Losuj do końca",
+				"seeded": "Rozstawieni",
+				"unseeded": "Nierozstawieni",
+				"pot": "Koszyk",
+				"potEmpty": "Koszyk pusty",
+				"progress": "Wylosowano {drawn} z {total}"
 			}
 		}
 	},

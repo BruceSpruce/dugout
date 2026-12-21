@@ -1,33 +1,92 @@
 import { describe, expect, it } from "vitest";
-import { BALL_MS, cupDrawSeenKey, revealedBalls } from "./cup-draw";
+import {
+	BALL_MS,
+	ballInterval,
+	type DrawMatch,
+	drawBalls,
+	isSeededRound,
+	potContents,
+	tierOfLeague,
+} from "./cup-draw";
 
-describe("revealedBalls", () => {
-	it("starts with no ball", () => {
-		expect(revealedBalls(0, 8)).toBe(0);
-		expect(revealedBalls(-5, 8)).toBe(0);
-	});
+const pair = (
+	home: number,
+	homeLeague: number,
+	away: number,
+	awayLeague: number,
+): DrawMatch => ({
+	homeClubId: home,
+	awayClubId: away,
+	home: `C${home}`,
+	away: `C${away}`,
+	homeLeagueApiId: homeLeague,
+	awayLeagueApiId: awayLeague,
+});
 
-	it("reveals a ball per interval, home then away", () => {
-		expect(revealedBalls(BALL_MS - 1, 8)).toBe(0);
-		expect(revealedBalls(BALL_MS, 8)).toBe(1);
-		expect(revealedBalls(BALL_MS * 3 + 10, 8)).toBe(3);
-	});
-
-	it("shows everything after the end and never more than 2 per pair", () => {
-		expect(revealedBalls(BALL_MS * 16, 8)).toBe(16);
-		expect(revealedBalls(10_000_000, 8)).toBe(16);
-		expect(revealedBalls(Number.POSITIVE_INFINITY, 8)).toBe(16);
-		expect(revealedBalls(1000, 0)).toBe(0);
-	});
-
-	it("takes a custom interval", () => {
-		expect(revealedBalls(1000, 4, 250)).toBe(4);
+describe("isSeededRound", () => {
+	it("seeds League Cup rounds 1-2 only and never the FA Cup", () => {
+		expect(isSeededRound(48, 1)).toBe(true);
+		expect(isSeededRound(48, 2)).toBe(true);
+		expect(isSeededRound(48, 3)).toBe(false);
+		expect(isSeededRound(45, 1)).toBe(false);
 	});
 });
 
-describe("cupDrawSeenKey", () => {
-	it("is scoped by game, season, cup and round", () => {
-		expect(cupDrawSeenKey(3, 2, 48, 5)).toBe("dugout:cupDraw:3:2:48:5");
-		expect(cupDrawSeenKey(3, 2, 45, 5)).toBe("dugout:cupDraw:3:2:45:5");
+describe("tierOfLeague", () => {
+	it("maps the career leagues and the pool", () => {
+		expect(tierOfLeague(39)).toBe(1);
+		expect(tierOfLeague(42)).toBe(4);
+		expect(tierOfLeague(900002)).toBe(5);
+		expect(tierOfLeague(null)).toBe(9);
+	});
+});
+
+describe("drawBalls", () => {
+	it("goes home then away, pair by pair", () => {
+		const balls = drawBalls([pair(1, 39, 2, 40), pair(3, 41, 4, 42)], false);
+		expect(balls.map((b) => b.clubId)).toEqual([1, 2, 3, 4]);
+		expect(balls.every((b) => b.pot === 0)).toBe(true);
+	});
+
+	it("puts the higher league of a seeded pair into the seeded pot", () => {
+		const balls = drawBalls(
+			[pair(1, 42, 2, 40), pair(3, 39, 4, 41), pair(5, 41, 6, 41)],
+			true,
+		);
+		expect(balls.map((b) => [b.clubId, b.pot])).toEqual([
+			[1, 1],
+			[2, 0],
+			[3, 0],
+			[4, 1],
+			[5, 0],
+			[6, 1],
+		]);
+	});
+});
+
+describe("potContents", () => {
+	const balls = drawBalls(
+		[pair(1, 42, 2, 40), pair(3, 39, 4, 41), pair(5, 41, 6, 41)],
+		true,
+	);
+
+	it("holds every club of its pot before the draw, by tier", () => {
+		expect(potContents(balls, 0, 0).map((b) => b.clubId)).toEqual([3, 2, 5]);
+		expect(potContents(balls, 0, 1).map((b) => b.clubId)).toEqual([4, 6, 1]);
+	});
+
+	it("loses every drawn club", () => {
+		expect(potContents(balls, 3, 0).map((b) => b.clubId)).toEqual([5]);
+		expect(potContents(balls, 3, 1).map((b) => b.clubId)).toEqual([4, 6]);
+		expect(potContents(balls, 6, 0)).toEqual([]);
+	});
+});
+
+describe("ballInterval", () => {
+	it("keeps a draw to the end within a few seconds", () => {
+		expect(ballInterval(4)).toBe(BALL_MS);
+		expect(ballInterval(100)).toBe(60);
+		expect(ballInterval(160)).toBe(60);
+		expect(ballInterval(0)).toBe(BALL_MS);
 	});
 });

@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The cup draw opens on demand ("See the draw" next to the match button and on the cup screen) in a window with the pots (seeded and unseeded in League Cup rounds 1-2, one pot otherwise): draw one ball per click or draw to the end; every drawn club leaves its pot (#80).
 - The season has 66 positions: 46 league matchdays, 7 League Cup and 9 FA Cup rounds, the play-offs at 63-65.
 
 ### Upgrading

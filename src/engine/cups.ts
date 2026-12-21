@@ -12,6 +12,7 @@ import {
 	faCupRoundSize,
 } from "./fa-cup";
 import {
+	CUP_SEEDED_ROUNDS,
 	type CupPair,
 	cupEntrants,
 	cupMatchKind,
@@ -52,6 +53,11 @@ export type CupRules = {
 	): CupPair[];
 	/** Knockout rules of round `round`. */
 	kind(round: number): Knockout;
+	/**
+	 * Rounds 1..seededRounds are drawn from a seeded and an unseeded pot (one club of each per
+	 * pair, the seeded one from the higher league); later rounds are an open draw.
+	 */
+	seededRounds: number;
 };
 
 /** League Cup (league-cup.ts): tiers 1-4, seeded draws in rounds 1-2. */
@@ -63,6 +69,7 @@ const LEAGUE_CUP_RULES: CupRules = {
 	entrants: cupEntrants,
 	draw: cupRoundDraw,
 	kind: cupMatchKind,
+	seededRounds: CUP_SEEDED_ROUNDS,
 };
 
 /** FA Cup (fa-cup.ts): tiers 1-4 and the pool, open draw every round. */
@@ -74,6 +81,7 @@ const FA_CUP_RULES: CupRules = {
 	entrants: faCupEntrants,
 	draw: (_round, clubs, _tierOf, rng) => faCupDraw(clubs, rng),
 	kind: faCupMatchKind,
+	seededRounds: 0,
 };
 
 /** Rules of every cup by its competition id. */
