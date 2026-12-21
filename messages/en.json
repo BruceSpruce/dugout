@@ -527,6 +527,11 @@
 			"title": "Achievements",
 			"season": "season {season}",
 			"none": "No achievements yet.",
+			"cupUpsets": "Cup upsets",
+			"cupUpset": "{cup}, {round}:",
+			"cupUpsetVs": "vs",
+			"cupRuns": "Best cup runs",
+			"cupRunTier": ", tier {tier}{league}",
 			"id": {
 				"title": "League title",
 				"promotion": "Promotion",

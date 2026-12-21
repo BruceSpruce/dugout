@@ -527,6 +527,11 @@
 			"title": "Osiągnięcia",
 			"season": "sezon {season}",
 			"none": "Brak osiągnięć.",
+			"cupUpsets": "Niespodzianki w pucharach",
+			"cupUpset": "{cup}, {round}:",
+			"cupUpsetVs": "vs",
+			"cupRuns": "Najlepsze występy w pucharach",
+			"cupRunTier": ", poziom {tier}{league}",
 			"id": {
 				"title": "Mistrzostwo ligi",
 				"promotion": "Awans",

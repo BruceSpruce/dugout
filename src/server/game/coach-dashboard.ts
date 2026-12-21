@@ -15,6 +15,13 @@ import {
 } from "./coach-history";
 import { type CupFinal, cupFinalWinner, loadCupFinals } from "./cup";
 import {
+	type CupRun,
+	type CupTie,
+	type CupUpset,
+	coachCupRecords,
+	loadCupTies,
+} from "./cup-records";
+import {
 	type ClubLeague,
 	type ClubMatchRow,
 	type LedgerRow,
@@ -416,6 +423,8 @@ export type CoachDashboard = {
 	seasons: SeasonRow[];
 	/** Career spells at clubs in order (club, seasons, how it ended); the open one is current. */
 	spells: CoachSpell[];
+	/** The coach's cup upset wins (best first, at most 5) and his furthest run per cup. */
+	cupRecords: { upsets: CupUpset[]; runs: CupRun[] };
 };
 
 export type DashboardRows = {
@@ -430,6 +439,8 @@ export type DashboardRows = {
 	cupFinals?: CupFinal[];
 	/** Spells of the coach (game_coach_spell); missing = none. */
 	spells?: SpellRow[];
+	/** Played cup ties of the game (every season); missing = none. */
+	cupTies?: CupTie[];
 };
 
 /** Puts the rows of one coach together into the dashboard (pure). */
@@ -489,6 +500,7 @@ export function assembleCoachDashboard(rows: DashboardRows): CoachDashboard {
 		}),
 		seasons,
 		spells: coachSpells(rows.spells ?? []),
+		cupRecords: coachCupRecords(rows.cupTies ?? [], coach.coachId),
 	};
 }
 
@@ -607,6 +619,7 @@ export async function loadCoachDashboard(
 		players,
 		cupFinals,
 		spells,
+		cupTies,
 	] = await Promise.all([
 		coach.clubId === null
 			? null
@@ -624,6 +637,7 @@ export async function loadCoachDashboard(
 		loadPlayers(db, gameId, coach.coachId),
 		loadCupFinals(db, gameId),
 		loadCoachSpells(db, gameId, coach.coachId),
+		loadCupTies(db, gameId),
 	]);
 	return assembleCoachDashboard({
 		coach,
@@ -635,5 +649,6 @@ export async function loadCoachDashboard(
 		players,
 		cupFinals,
 		spells,
+		cupTies,
 	});
 }

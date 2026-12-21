@@ -5,8 +5,14 @@ import { getFormatter, getLocale, getTranslations } from "next-intl/server";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { Panel } from "~/components/ui/panel";
 import type { GoalId } from "~/engine/board-goal";
+import { CUP_RULES } from "~/engine/cups";
 import type { ClubMove } from "~/engine/season-transition";
-import { leagueKeyOf } from "~/i18n/labels";
+import {
+	cupKeyOf,
+	cupRoundKey,
+	leagueKeyOf,
+	leagueShortKeyOf,
+} from "~/i18n/labels";
 import {
 	flagEmoji,
 	nationalityCode,
@@ -65,6 +71,9 @@ export default async function CoachDashboardPage({
 	const tm = await getTranslations("history.move");
 	const tr = await getTranslations("ranking");
 	const tn = await getTranslations("player.nation");
+	const tcup = await getTranslations("round.cup");
+	const tls = await getTranslations("career.leagueShort");
+	const trec = await getTranslations("records");
 	const locale = await getLocale();
 	const format = await getFormatter();
 	const { status, ranking } = data;
@@ -73,6 +82,19 @@ export default async function CoachDashboardPage({
 			minimumFractionDigits: digits,
 			maximumFractionDigits: digits,
 		});
+	const { upsets: cupUpsets, runs: cupRuns } = data.cupRecords;
+	const clubLink = (clubId: number, name: string) => (
+		<Link
+			className="text-link hover:underline"
+			href={`/game/${id}/klub/${clubId}`}
+		>
+			{name}
+		</Link>
+	);
+	const leagueShort = (leagueApiId: number | null) => {
+		const key = leagueShortKeyOf(leagueApiId);
+		return key ? ` (${tls(key)})` : "";
+	};
 	const signed = (v: number) => format.number(v, deltaFormat(v));
 	const leagueName = (leagueApiId: number, fallback: string) => {
 		const key = leagueKeyOf(leagueApiId);
@@ -449,9 +471,12 @@ export default async function CoachDashboardPage({
 
 			<section className="w-full max-w-3xl">
 				<h2 className="mb-2 text-xl font-bold">{t("achievements.title")}</h2>
-				{data.achievements.length === 0 ? (
-					empty(t("achievements.none"))
-				) : (
+				{data.achievements.length === 0 &&
+				cupUpsets.length === 0 &&
+				cupRuns.length === 0
+					? empty(t("achievements.none"))
+					: null}
+				{data.achievements.length > 0 ? (
 					<ul className="text-sm">
 						{data.achievements.map((a) => (
 							<li
@@ -471,7 +496,81 @@ export default async function CoachDashboardPage({
 							</li>
 						))}
 					</ul>
-				)}
+				) : null}
+				{cupUpsets.length > 0 ? (
+					<>
+						<h3 className="mt-3 mb-1 font-semibold">
+							{t("achievements.cupUpsets")}
+						</h3>
+						<ul className="text-sm">
+							{cupUpsets.map((u) => (
+								<li
+									className="border-border flex flex-wrap justify-between gap-x-3 border-t py-1"
+									key={u.fixtureId}
+								>
+									<span>
+										{t("achievements.cupUpset", {
+											cup: tl(cupKeyOf(u.cup)),
+											round: tcup(cupRoundKey(u.cup, u.round)),
+										})}{" "}
+										<span className="font-semibold">
+											{u.score.winner}–{u.score.loser}
+											{u.extraTime ? ` ${trec("aet")}` : ""}
+											{u.penalties
+												? ` (${trec("pens", {
+														winner: u.penalties.winner,
+														loser: u.penalties.loser,
+													})})`
+												: ""}
+										</span>{" "}
+										{t("achievements.cupUpsetVs")}{" "}
+										{clubLink(u.loser.clubId, u.loser.name)}
+										{leagueShort(u.loser.leagueApiId)}
+										{" — "}
+										{clubLink(u.winner.clubId, u.winner.name)}
+									</span>
+									<span className="text-muted-foreground">
+										{t("achievements.season", { season: u.seasonNo })}
+									</span>
+								</li>
+							))}
+						</ul>
+					</>
+				) : null}
+				{cupRuns.length > 0 ? (
+					<>
+						<h3 className="mt-3 mb-1 font-semibold">
+							{t("achievements.cupRuns")}
+						</h3>
+						<ul className="text-sm">
+							{cupRuns.map((r) => (
+								<li
+									className="border-border flex flex-wrap justify-between gap-x-3 border-t py-1"
+									key={r.cup}
+								>
+									<span>
+										<span className="font-semibold">
+											{tl(cupKeyOf(r.cup))}:{" "}
+											{r.stage > CUP_RULES[r.cup].rounds
+												? trec("winner")
+												: tcup(cupRoundKey(r.cup, r.stage))}
+										</span>
+										{" — "}
+										{clubLink(r.club.clubId, r.club.name)}
+										{t("achievements.cupRunTier", {
+											tier: r.tier,
+											league: leagueShort(r.leagueApiId),
+										})}
+										{r.times > 1 ? ` ${trec("times", { count: r.times })}` : ""}
+									</span>
+									<span className="text-muted-foreground">
+										{t("achievements.season", { season: r.seasonNo })}
+									</span>
+								</li>
+							))}
+						</ul>
+					</>
+				) : null}
 			</section>
 		</PageShell>
 	);

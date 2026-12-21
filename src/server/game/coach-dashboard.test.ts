@@ -19,6 +19,7 @@ import {
 	topPlayers,
 } from "./coach-dashboard";
 import type { CupFinal } from "./cup";
+import type { CupTie, TieSide } from "./cup-records";
 import { seasonYearOf } from "./development";
 
 let fx = 0;
@@ -628,6 +629,56 @@ describe("assembleCoachDashboard", () => {
 		expect(d.achievements.map((a) => a.id)).toEqual(["leagueCup", "boardGoal"]);
 		expect(d.achievements[0]).toMatchObject({
 			club: { clubId: 3, name: "Club" },
+		});
+	});
+
+	it("keeps only the cup records of this coach", () => {
+		const side = (
+			clubId: number,
+			tier: number,
+			coachId: number | null,
+		): TieSide => ({
+			clubId,
+			name: `Club ${clubId}`,
+			tier,
+			leagueApiId: 38 + tier,
+			coach: coachId === null ? null : { coachId, name: `Coach ${coachId}` },
+			expected: null,
+		});
+		const tie = (fixtureId: number, home: TieSide, away: TieSide): CupTie => ({
+			seasonNo: 1,
+			cup: 45,
+			round: 3,
+			fixtureId,
+			home,
+			away,
+			homeGoals: 2,
+			awayGoals: 0,
+			extraTime: false,
+		});
+		const base = {
+			coach: coachRow(),
+			table: null,
+			goal: null,
+			matches: [],
+			ledger: [],
+			seasons: [season(1)],
+			players: [],
+		};
+		const d = assembleCoachDashboard({
+			...base,
+			cupTies: [
+				tie(1, side(3, 3, 7), side(10, 1, 20)), // coach 7 beats a tier 1 club
+				tie(2, side(4, 3, 8), side(11, 1, 21)), // another coach's upset
+			],
+		});
+		expect(d.cupRecords.upsets.map((u) => u.fixtureId)).toEqual([1]);
+		expect(d.cupRecords.upsets[0]?.loser.clubId).toBe(10);
+		expect(d.cupRecords.runs.every((r) => r.coach?.coachId === 7)).toBe(true);
+		expect(d.cupRecords.runs.length).toBeGreaterThan(0);
+		expect(assembleCoachDashboard(base).cupRecords).toEqual({
+			upsets: [],
+			runs: [],
 		});
 	});
 
