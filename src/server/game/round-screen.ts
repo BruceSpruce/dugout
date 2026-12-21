@@ -46,6 +46,8 @@ export type LeagueViewInput = {
 export type RoundScreenInput = {
 	/** The human's club; null while he is unemployed (no own matches, the shown league is his last club's). */
 	clubId: number | null;
+	/** The human coach (dugout_game_coach.id, name): the header links to his dashboard. */
+	coach: { coachId: number; name: string };
 	/** Competition season of the user's league. */
 	competitionSeasonId: number;
 	/** World competitions of the current season, by tier (the league tabs). */
@@ -119,6 +121,8 @@ export type RoundScreen = {
 	highlightClubId: number | null;
 	/** Null while the user is unemployed. */
 	clubName: string | null;
+	/** The human coach (dugout_game_coach.id, name). */
+	coach: { coachId: number; name: string };
 	seasonNo: number;
 	/** Position of the game (CALENDAR): league steps, play-offs, season finished. */
 	step: number;
@@ -295,6 +299,7 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 				},
 		highlightClubId: view ? null : clubId,
 		clubName: clubId === null ? null : nameOf(clubId),
+		coach: input.coach,
 		seasonNo: input.seasonNo,
 		step: input.currentStep,
 		round: currentRound,

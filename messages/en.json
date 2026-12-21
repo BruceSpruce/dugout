@@ -331,6 +331,7 @@
 		}
 	},
 	"round": {
+		"coachLine": "Coach: <link>{name}</link>",
 		"backToGames": "← Games",
 		"lineup": "Squad",
 		"seasonRound": "Season {season} · Round {round} / {total}",

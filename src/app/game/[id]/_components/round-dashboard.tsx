@@ -336,9 +336,33 @@ export function RoundDashboard({
 						{t("backToGames")}
 					</BackLink>
 					<div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-						<h1 className="text-2xl font-extrabold">
-							{screen.clubName ?? to("noClub")}
-						</h1>
+						<div>
+							<h1 className="text-2xl font-extrabold">
+								{screen.clubId !== null && screen.clubName !== null ? (
+									<Link
+										className="hover:underline"
+										href={`/game/${gameId}/klub/${screen.clubId}`}
+									>
+										{screen.clubName}
+									</Link>
+								) : (
+									to("noClub")
+								)}
+							</h1>
+							<p className="text-sm">
+								{t.rich("coachLine", {
+									name: screen.coach.name,
+									link: (chunks) => (
+										<Link
+											className="font-semibold hover:underline"
+											href={`/game/${gameId}/trener/${screen.coach.coachId}`}
+										>
+											{chunks}
+										</Link>
+									),
+								})}
+							</p>
+						</div>
 						<div className="flex gap-2">
 							{screen.seasonNo > 1 || atSeasonEnd ? (
 								<Link

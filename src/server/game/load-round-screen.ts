@@ -232,6 +232,7 @@ export async function loadRoundScreenInput(
 		ok: true,
 		input: {
 			clubId: human.clubId,
+			coach: { coachId: human.coachId, name: human.name },
 			competitionSeasonId: human.competitionSeasonId,
 			competitions: career.competitions,
 			view,

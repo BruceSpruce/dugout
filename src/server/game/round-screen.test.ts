@@ -39,6 +39,7 @@ const fixtures = pairs.flatMap(([h, a], i) => {
 
 const base: RoundScreenInput = {
 	clubId: 1,
+	coach: { coachId: 7, name: "Jan Trener" },
 	competitionSeasonId: 10,
 	competitions: [{ competitionSeasonId: 10, leagueApiId: 39, tier: 1 }],
 	view: null,
@@ -78,6 +79,7 @@ describe("buildRoundScreen", () => {
 			round: 1,
 		});
 		expect(s.clubName).toBe("Delta");
+		expect(s.coach).toEqual({ coachId: 7, name: "Jan Trener" });
 		const away = buildRoundScreen({ ...base, clubId: 2 });
 		expect(away.nextMatch).toMatchObject({ opponent: "Delta", home: false });
 	});
