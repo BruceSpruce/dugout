@@ -10,11 +10,13 @@ import type { CupId } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { cupIdOf } from "./cup";
 import { loadFixtures, loadLeagueResults } from "./load-round-screen";
+import { loadSeasonGoals, loadSeasonRatings } from "./load-season";
 import {
 	buildStandings,
 	type FormMatch,
 	type FormResult,
 	type StandingRow,
+	type Standings,
 } from "./standings";
 import { POOL_TIER } from "./world";
 
@@ -123,15 +125,23 @@ export async function loadClubLeague(
 		: null;
 }
 
-/** The club's place and form in the current table of its league (goals are not needed here). */
-export async function loadTableStanding(
+/**
+ * The full standings of the league season of a club (clubs, fixtures, results); with `withPlayers`
+ * also the goals and ratings of the competition season, so the scorers and ratings tabs are filled.
+ * Null without a league.
+ */
+export async function loadLeagueStandings(
 	db: Db,
 	gameId: number,
-	input: { clubId: number; seasonNo: number; league: ClubLeague | null },
-): Promise<TableStanding | null> {
+	input: {
+		seasonNo: number;
+		league: ClubLeague | null;
+		withPlayers?: boolean;
+	},
+): Promise<Standings | null> {
 	if (!input.league) return null;
 	const csId = input.league.competitionSeasonId;
-	const [clubRows, { fixtures }, results] = await Promise.all([
+	const [clubRows, { fixtures }, results, goals, ratings] = await Promise.all([
 		db.execute<{
 			club_id: number;
 			name: string;
@@ -149,9 +159,15 @@ export async function loadTableStanding(
 		),
 		loadFixtures(db, csId),
 		loadLeagueResults(db, gameId, input.seasonNo, csId),
+		input.withPlayers
+			? loadSeasonGoals(db, gameId, input.seasonNo, csId)
+			: Promise.resolve([]),
+		input.withPlayers
+			? loadSeasonRatings(db, gameId, input.seasonNo, csId)
+			: Promise.resolve([]),
 	]);
 	const played = new Set(results.map((r) => r.fixtureId));
-	const standings = buildStandings({
+	return buildStandings({
 		clubs: clubRows.map((c) => ({
 			clubId: c.club_id,
 			name: c.name,
@@ -161,7 +177,8 @@ export async function loadTableStanding(
 		})),
 		fixtures,
 		results,
-		goals: [],
+		goals,
+		ratings,
 		nextFixtures: fixtures
 			.filter((f) => !played.has(f.fixtureId))
 			.sort(
@@ -169,7 +186,14 @@ export async function loadTableStanding(
 					a.round - b.round || a.kickoffAt.getTime() - b.kickoffAt.getTime(),
 			),
 	});
-	const row = standings.table.all.find((x) => x.clubId === input.clubId);
+}
+
+/** The club's place and form in the standings (pure); null when the club is not in the table. */
+export function tableStandingOf(
+	standings: Standings,
+	clubId: number,
+): TableStanding | null {
+	const row = standings.table.all.find((x) => x.clubId === clubId);
 	return row
 		? {
 				position: row.position,
@@ -180,6 +204,16 @@ export async function loadTableStanding(
 				nextMatch: row.nextMatch,
 			}
 		: null;
+}
+
+/** The club's place and form in the current table of its league (goals are not needed here). */
+export async function loadTableStanding(
+	db: Db,
+	gameId: number,
+	input: { clubId: number; seasonNo: number; league: ClubLeague | null },
+): Promise<TableStanding | null> {
+	const standings = await loadLeagueStandings(db, gameId, input);
+	return standings ? tableStandingOf(standings, input.clubId) : null;
 }
 
 /**

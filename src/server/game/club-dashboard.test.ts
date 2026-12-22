@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { ATTRIBUTE_IDS, type PlayerAttributes } from "~/engine/attributes";
+import { freshState } from "~/engine/player-state";
 import { CALENDAR, LEAGUE_CUP_ID, stepOfRound } from "~/engine/world-calendar";
 import {
 	assembleClubDashboard,
@@ -9,10 +11,16 @@ import {
 	type FixtureRow,
 	type SquadPlayerRow,
 	seasonHistory,
+	squadPlayer,
 	squadRows,
 	strengthRank,
 } from "./club-dashboard";
-import type { ClubMatchRow, SeasonRow } from "./dashboard-data";
+import {
+	type ClubMatchRow,
+	type SeasonRow,
+	tableStandingOf,
+} from "./dashboard-data";
+import { buildStandings } from "./standings";
 
 let id = 0;
 const player = (
@@ -28,6 +36,21 @@ const player = (
 	assists: 0,
 	ratedApps: 0,
 	avgTenths: null,
+	age: 25,
+	nationality: "England",
+	nationalityCode: "GB-ENG",
+	overall: 60,
+	attack: 60,
+	creativity: 60,
+	defense: 60,
+	goalkeeping: 60,
+	discipline: 60,
+	values: Object.fromEntries(ATTRIBUTE_IDS.map((a) => [a, 60])) as Record<
+		(typeof ATTRIBUTE_IDS)[number],
+		number
+	>,
+	fitness: 100,
+	unavailable: null,
 	...over,
 });
 
@@ -481,5 +504,143 @@ describe("assembleClubDashboard", () => {
 		expect(d.seasons).toEqual([]);
 		expect(d.fixtures).toEqual([]);
 		expect(d.coaches).toEqual([]);
+	});
+});
+
+const storedAttributes = (): PlayerAttributes => {
+	const values = {
+		...Object.fromEntries(ATTRIBUTE_IDS.map((a, i) => [a, 40 + i])),
+		class: 77,
+	} as unknown as PlayerAttributes["values"];
+	return {
+		playerId: 1,
+		name: "P",
+		clubId: 5,
+		position: "Attacker",
+		minutes: 0,
+		attack: 61.5,
+		creativity: 52,
+		defense: 33,
+		goalkeeping: 10,
+		discipline: 48,
+		overall: 55.5,
+		values,
+		heightCm: null,
+	};
+};
+
+const baseOf = (over: Partial<Parameters<typeof squadPlayer>[0]> = {}) => ({
+	playerId: 1,
+	name: "P",
+	position: "Attacker" as const,
+	apps: 3,
+	minutes: 270,
+	goals: 1,
+	assists: 0,
+	ratedApps: 3,
+	avgTenths: 68,
+	nationality: "England",
+	birthDate: "2000-01-15",
+	...over,
+});
+
+describe("squadPlayer", () => {
+	it("maps age, nationality code, aggregates and a fresh state as fully fit", () => {
+		const p = squadPlayer(baseOf(), storedAttributes(), undefined, 1);
+		expect(p.age).toBe(24);
+		expect(p.nationalityCode).toBe("GB-ENG");
+		expect(p.overall).toBe(55.5);
+		expect(p.attack).toBe(61.5);
+		expect(p.fitness).toBe(100);
+		expect(p.unavailable).toBeNull();
+		expect(p).not.toHaveProperty("birthDate");
+	});
+
+	it("copies the 18 visible attributes and never the hidden class", () => {
+		const p = squadPlayer(baseOf(), storedAttributes(), undefined, 1);
+		expect(Object.keys(p.values)).toHaveLength(18);
+		expect(Object.keys(p.values)).toEqual([...ATTRIBUTE_IDS]);
+		expect(p.values).not.toHaveProperty("class");
+	});
+
+	it("reports an injury before a suspension and tired fitness at the next kickoff", () => {
+		const injured = squadPlayer(
+			baseOf(),
+			storedAttributes(),
+			{ ...freshState(), injuredFor: 3, suspendedFor: 1 },
+			1,
+		);
+		expect(injured.unavailable).toEqual({ kind: "injury", matches: 3 });
+		const banned = squadPlayer(
+			baseOf(),
+			storedAttributes(),
+			{ ...freshState(), suspendedFor: 2, fitness: 50 },
+			1,
+		);
+		expect(banned.unavailable).toEqual({ kind: "suspension", matches: 2 });
+		expect(banned.fitness).toBeGreaterThanOrEqual(50);
+		expect(banned.fitness).toBeLessThanOrEqual(100);
+	});
+
+	it("keeps nulls for an unknown birth date and nationality", () => {
+		const p = squadPlayer(
+			baseOf({ birthDate: null, nationality: null }),
+			storedAttributes(),
+			undefined,
+			1,
+		);
+		expect(p.age).toBeNull();
+		expect(p.nationalityCode).toBeNull();
+	});
+});
+
+describe("tableStandingOf and leagueTable", () => {
+	const standings = buildStandings({
+		clubs: [
+			{ clubId: 5, name: "A", code: null, logoUrl: null, country: null },
+			{ clubId: 6, name: "B", code: null, logoUrl: null, country: null },
+		],
+		fixtures: [{ fixtureId: 1, round: 1, homeClubId: 5, awayClubId: 6 }],
+		results: [{ fixtureId: 1, homeGoals: 2, awayGoals: 0 }],
+		goals: [],
+	});
+
+	it("finds the club in the table and returns null for an absent club", () => {
+		expect(tableStandingOf(standings, 5)).toMatchObject({
+			position: 1,
+			clubs: 2,
+		});
+		expect(tableStandingOf(standings, 6)?.position).toBe(2);
+		expect(tableStandingOf(standings, 99)).toBeNull();
+	});
+
+	const rows = {
+		club: clubRow,
+		table: null,
+		fixtures: [],
+		squad: [],
+		strengths: [],
+		matches: [],
+		seasons: [],
+	};
+
+	it("carries the full standings and one zone per position", () => {
+		const d = assembleClubDashboard({ ...rows, standings });
+		expect(d.leagueTable?.standings).toBe(standings);
+		expect(d.leagueTable?.zones).toHaveLength(2);
+	});
+
+	it("has no league table without a league or without standings", () => {
+		expect(
+			assembleClubDashboard({ ...rows, standings }).leagueTable,
+		).not.toBeNull();
+		expect(
+			assembleClubDashboard({
+				...rows,
+				club: { ...clubRow, league: null },
+				standings: null,
+			}),
+		).toMatchObject({ leagueTable: null, table: null });
+		expect(assembleClubDashboard(rows).leagueTable).toBeNull();
 	});
 });

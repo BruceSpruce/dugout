@@ -4,10 +4,22 @@
 
 import { sql } from "drizzle-orm";
 
-import type { Position } from "~/engine/attributes";
+import {
+	ATTRIBUTE_IDS,
+	type AttributeId,
+	type PlayerAttributes,
+	type Position,
+} from "~/engine/attributes";
 import { clubStrength } from "~/engine/club-strength";
+import { ageAt } from "~/engine/player-development";
+import {
+	beforeRound,
+	freshState,
+	type PlayerState,
+} from "~/engine/player-state";
 import type { ClubMove } from "~/engine/season-transition";
 import { CALENDAR, type CupId, stepOfRound } from "~/engine/world-calendar";
+import { nationalityCode } from "~/i18n/nationality";
 import type { Db } from "~/import/api-football/load";
 import {
 	type ClubCoach,
@@ -20,15 +32,24 @@ import {
 	type ClubLeague,
 	type ClubMatchRow,
 	loadClubLeague,
+	loadLeagueStandings,
 	loadMatches,
 	loadSeasons,
-	loadTableStanding,
 	type SeasonRow,
 	type TableStanding,
+	tableStandingOf,
 } from "./dashboard-data";
-import { POSITION_ORDER } from "./lineup";
+import { seasonYearOf } from "./development";
+import { type ZoneKind, zonesFor } from "./league-zones";
+import {
+	loadPlayerStates,
+	POSITION_ORDER,
+	type UnavailableReason,
+	unavailableReason,
+} from "./lineup";
 import { loadFixtures, loadSeasonClubs } from "./load-round-screen";
 import { loadGameSquads } from "./player-attributes";
+import type { Standings } from "./standings";
 
 export const TOP_LEADERS = 3;
 /** Minimum of rated appearances to enter the rating leaders. */
@@ -48,7 +69,68 @@ export type SquadPlayerRow = {
 	ratedApps: number;
 	/** Mean of the non-null ratings in tenths; null without one. */
 	avgTenths: number | null;
+	/** Age in the game's season (ageAt); null without a birth date. */
+	age: number | null;
+	nationality: string | null;
+	/** ISO code of the nationality (nationalityCode); null when unknown. */
+	nationalityCode: string | null;
+	/** Aggregates recomputed from the stored attributes (playerFromRow). */
+	overall: number;
+	attack: number;
+	creativity: number;
+	defense: number;
+	goalkeeping: number;
+	discipline: number;
+	/** The 18 visible attributes (no hidden class). */
+	values: Record<AttributeId, number>;
+	/** Fitness at the next kickoff, 1 decimal. */
+	fitness: number;
+	/** Injury first, then suspension; null when available. */
+	unavailable: UnavailableReason | null;
 };
+
+/** Season numbers of the player (loader columns) that are not part of the attributes or the state. */
+export type SquadPlayerBase = Pick<
+	SquadPlayerRow,
+	| "playerId"
+	| "name"
+	| "position"
+	| "apps"
+	| "minutes"
+	| "goals"
+	| "assists"
+	| "ratedApps"
+	| "avgTenths"
+	| "nationality"
+> & { birthDate: string | null };
+
+const round1 = (x: number) => Math.round(x * 10) / 10;
+
+/** A squad row from the season numbers, stored attributes and the stored state (pure). */
+export function squadPlayer(
+	base: SquadPlayerBase,
+	attributes: PlayerAttributes,
+	state: PlayerState | undefined,
+	seasonNo: number,
+): SquadPlayerRow {
+	const { birthDate, ...rest } = base;
+	return {
+		...rest,
+		age: ageAt(birthDate, seasonYearOf(seasonNo)),
+		nationalityCode: nationalityCode(base.nationality),
+		overall: attributes.overall,
+		attack: attributes.attack,
+		creativity: attributes.creativity,
+		defense: attributes.defense,
+		goalkeeping: attributes.goalkeeping,
+		discipline: attributes.discipline,
+		values: Object.fromEntries(
+			ATTRIBUTE_IDS.map((id) => [id, attributes.values[id]]),
+		) as Record<AttributeId, number>,
+		fitness: round1(beforeRound(state ?? freshState(), true).state.fitness),
+		unavailable: unavailableReason(state),
+	};
+}
 
 /** Squad order: position (Goalkeeper..Attacker), appearances descending, name. */
 export function squadRows(rows: SquadPlayerRow[]): SquadPlayerRow[] {
@@ -323,6 +405,8 @@ export type ClubRow = {
 export type ClubDashboardRows = {
 	club: ClubRow;
 	table: TableStanding | null;
+	/** Full standings of the club's league season (goals and ratings included); null without a league. */
+	standings?: Standings | null;
 	fixtures: FixtureRow[];
 	squad: SquadPlayerRow[];
 	/** Strength of the clubs of the league (the club itself included, also without a league). */
@@ -349,6 +433,8 @@ export type ClubDashboard = {
 		strengthRank: { rank: number; clubs: number } | null;
 	};
 	table: TableStanding | null;
+	/** Full table of the club's league with the zones per position (index 0 = position 1); null without a league. */
+	leagueTable: { standings: Standings; zones: (ZoneKind | null)[] } | null;
 	fixtures: ClubFixture[];
 	squad: SquadPlayerRow[];
 	leaders: ClubLeaders;
@@ -376,6 +462,16 @@ export function assembleClubDashboard(rows: ClubDashboardRows): ClubDashboard {
 				: null,
 		},
 		table: rows.table,
+		leagueTable:
+			club.league && rows.standings
+				? {
+						standings: rows.standings,
+						zones: zonesFor(
+							club.league.leagueApiId,
+							rows.standings.table.all.length,
+						),
+					}
+				: null,
 		fixtures: clubFixtures(rows.fixtures, club.revealPosition),
 		squad: squadRows(rows.squad),
 		leaders: clubLeaders(rows.squad),
@@ -438,12 +534,17 @@ async function loadClubRow(
 	};
 }
 
-/** Squad of the club with the numbers of the season: every player with stored attributes. */
+/**
+ * Squad of the club with the numbers of the season: every player with stored attributes. The
+ * attributes come from `attributes` (the game's squads, already loaded for the strengths), the
+ * states from one query.
+ */
 async function loadSquad(
 	db: Db,
 	gameId: number,
 	clubId: number,
 	seasonNo: number,
+	attributes: PlayerAttributes[],
 ): Promise<SquadPlayerRow[]> {
 	const rows = await db.execute<{
 		player_id: number;
@@ -455,11 +556,13 @@ async function loadSquad(
 		assists: number;
 		rated_apps: number;
 		avg_tenths: number | null;
+		birth_date: string | null;
+		nationality: string | null;
 	}>(
 		sql`select a.player_id, p.name, a.position, coalesce(s.apps, 0)::int as apps,
 				coalesce(s.minutes, 0)::int as minutes, coalesce(s.goals, 0)::int as goals,
 				coalesce(s.assists, 0)::int as assists, coalesce(s.rated_apps, 0)::int as rated_apps,
-				s.avg_tenths
+				s.avg_tenths, p.birth_date::text as birth_date, p.nationality
 			from dugout_game_player_attributes a
 			join dugout_player p on p.id = a.player_id
 			left join (
@@ -472,17 +575,36 @@ async function loadSquad(
 			) s on s.player_id = a.player_id
 			where a.game_id = ${gameId} and a.club_id = ${clubId}`,
 	);
-	return rows.map((r) => ({
-		playerId: r.player_id,
-		name: r.name,
-		position: r.position,
-		apps: r.apps,
-		minutes: r.minutes,
-		goals: r.goals,
-		assists: r.assists,
-		ratedApps: r.rated_apps,
-		avgTenths: r.avg_tenths === null ? null : Number(r.avg_tenths),
-	}));
+	const attributesOf = new Map(attributes.map((a) => [a.playerId, a]));
+	const states = await loadPlayerStates(
+		db,
+		gameId,
+		rows.map((r) => r.player_id),
+	);
+	return rows.flatMap((r) => {
+		const stored = attributesOf.get(r.player_id);
+		if (!stored) return [];
+		return [
+			squadPlayer(
+				{
+					playerId: r.player_id,
+					name: r.name,
+					position: r.position,
+					apps: r.apps,
+					minutes: r.minutes,
+					goals: r.goals,
+					assists: r.assists,
+					ratedApps: r.rated_apps,
+					avgTenths: r.avg_tenths === null ? null : Number(r.avg_tenths),
+					nationality: r.nationality,
+					birthDate: r.birth_date,
+				},
+				stored,
+				states.get(r.player_id),
+				seasonNo,
+			),
+		];
+	});
 }
 
 /**
@@ -585,13 +707,11 @@ async function loadClubFixtures(
 	return rows;
 }
 
-/** Strength of the clubs (best eleven of the stored attributes); one query for all of them. */
-async function loadStrengths(
-	db: Db,
-	gameId: number,
+/** Strength of the clubs (best eleven of the stored attributes) from their loaded squads. */
+function strengthsOf(
+	squads: Map<number, PlayerAttributes[]>,
 	clubIds: number[],
-): Promise<{ clubId: number; strength: number }[]> {
-	const squads = await loadGameSquads(db, gameId, clubIds);
+): { clubId: number; strength: number }[] {
 	return clubIds.map((clubId) => ({
 		clubId,
 		strength: clubStrength(squads.get(clubId) ?? []),
@@ -615,23 +735,31 @@ export async function loadClubDashboard(
 	const strengthIds = [
 		...new Set([club.clubId, ...leagueClubs.map((c) => c.clubId)]),
 	];
-	const [table, fixtures, squad, strengths, { matches }, seasons, spells] =
+	const [standings, fixtures, squads, { matches }, seasons, spells] =
 		await Promise.all([
-			loadTableStanding(db, gameId, {
-				clubId: club.clubId,
+			loadLeagueStandings(db, gameId, {
 				seasonNo: club.seasonNo,
 				league: club.league,
+				withPlayers: true,
 			}),
 			loadClubFixtures(db, gameId, club, leagueClubs),
-			loadSquad(db, gameId, club.clubId, club.seasonNo),
-			loadStrengths(db, gameId, strengthIds),
+			loadGameSquads(db, gameId, strengthIds),
 			loadMatches(db, gameId, { clubId: club.clubId }),
 			loadSeasons(db, gameId, { clubId: club.clubId }),
 			loadClubSpells(db, gameId, club.clubId),
 		]);
+	const squad = await loadSquad(
+		db,
+		gameId,
+		club.clubId,
+		club.seasonNo,
+		squads.get(club.clubId) ?? [],
+	);
+	const strengths = strengthsOf(squads, strengthIds);
 	return assembleClubDashboard({
 		club,
-		table,
+		table: standings ? tableStandingOf(standings, club.clubId) : null,
+		standings,
 		fixtures,
 		squad,
 		strengths,
