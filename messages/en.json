@@ -591,7 +591,35 @@
 			"minutes": "Min",
 			"goals": "Goals",
 			"assists": "Assists",
-			"rating": "Rating"
+			"rating": "Rating",
+			"age": "Age",
+			"nationality": "Nationality",
+			"available": "Available",
+			"tabs": {
+				"overview": "Overview",
+				"season": "Season",
+				"attributes": "Attributes"
+			},
+			"short": {
+				"finishing": "Fin",
+				"shooting": "Sho",
+				"penalties": "Pen",
+				"heading": "Hea",
+				"passing": "Pas",
+				"keyPassing": "KPa",
+				"dribbling": "Dri",
+				"tackling": "Tac",
+				"interceptions": "Int",
+				"duels": "Due",
+				"marking": "Mar",
+				"shotStopping": "SSt",
+				"penaltySaving": "PSa",
+				"sweeping": "Swe",
+				"pace": "Pac",
+				"stamina": "Sta",
+				"discipline": "Dis",
+				"injuryProneness": "Inj"
+			}
 		},
 		"leaders": {
 			"title": "Leaders",
@@ -623,6 +651,9 @@
 				"sacked": "Sacked",
 				"poached": "Left for another club"
 			}
+		},
+		"table": {
+			"title": "League table"
 		}
 	},
 	"match": {

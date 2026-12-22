@@ -9,7 +9,9 @@ import type { Leader } from "~/server/game/club-dashboard";
 import { api } from "~/trpc/server";
 import { ClubBadge } from "../../_components/club-badge";
 import { FormStrip } from "../../_components/form-strip";
+import { LeagueTable } from "../../_components/league-table";
 import { ratingClass } from "../../_components/rating";
+import { ClubSquad } from "./_components/club-squad";
 
 export const dynamic = "force-dynamic";
 
@@ -56,10 +58,18 @@ export default async function ClubDashboardPage({
 	const tm = await getTranslations("history.move");
 	const tp = await getTranslations("round.playoffs");
 	const tcup = await getTranslations("round.cup");
-	const tpos = await getTranslations("labels.position");
 	const tr = await getTranslations("ranking");
 	const format = await getFormatter();
-	const { header, table, fixtures, squad, leaders, seasons, coaches } = data;
+	const {
+		header,
+		table,
+		leagueTable,
+		fixtures,
+		squad,
+		leaders,
+		seasons,
+		coaches,
+	} = data;
 	const num = (v: number, digits: number) =>
 		format.number(v, {
 			minimumFractionDigits: digits,
@@ -218,6 +228,18 @@ export default async function ClubDashboardPage({
 				)}
 			</section>
 
+			{leagueTable ? (
+				<section className="w-full max-w-3xl">
+					<h2 className="mb-2 text-xl font-bold">{t("table.title")}</h2>
+					<LeagueTable
+						gameId={gameId}
+						standings={leagueTable.standings}
+						userClubId={header.clubId}
+						zones={leagueTable.zones}
+					/>
+				</section>
+			) : null}
+
 			<section className="w-full max-w-3xl">
 				<h2 className="mb-2 text-xl font-bold">{t("fixtures.title")}</h2>
 				{fixtures.length === 0 ? (
@@ -290,43 +312,7 @@ export default async function ClubDashboardPage({
 				{squad.length === 0 ? (
 					empty(t("squad.none"))
 				) : (
-					<div className="overflow-x-auto">
-						<table className="w-full text-sm">
-							<thead className="text-muted-foreground">
-								<tr>
-									<th className={th}>{t("squad.position")}</th>
-									<th className={th}>{t("squad.name")}</th>
-									<th className={thRight}>{t("squad.apps")}</th>
-									<th className={thRight}>{t("squad.minutes")}</th>
-									<th className={thRight}>{t("squad.goals")}</th>
-									<th className={thRight}>{t("squad.assists")}</th>
-									<th className={thRight}>{t("squad.rating")}</th>
-								</tr>
-							</thead>
-							<tbody>
-								{squad.map((p) => (
-									<tr className="border-border border-t" key={p.playerId}>
-										<td className={td}>{tpos(p.position)}</td>
-										<td className={td}>
-											<Link
-												className="hover:underline"
-												href={`/game/${id}/pilkarz/${p.playerId}`}
-											>
-												{p.name}
-											</Link>
-										</td>
-										<td className={tdRight}>{p.apps}</td>
-										<td className={tdRight}>{p.minutes}</td>
-										<td className={tdRight}>{p.goals}</td>
-										<td className={tdRight}>{p.assists}</td>
-										<td className={tdRight}>
-											{p.avgTenths === null ? "—" : ratingBox(p.avgTenths)}
-										</td>
-									</tr>
-								))}
-							</tbody>
-						</table>
-					</div>
+					<ClubSquad gameId={gameId} squad={squad} />
 				)}
 			</section>
 

@@ -591,7 +591,35 @@
 			"minutes": "Min.",
 			"goals": "Gole",
 			"assists": "Asysty",
-			"rating": "Ocena"
+			"rating": "Ocena",
+			"age": "Wiek",
+			"nationality": "Narodowość",
+			"available": "Dostępny",
+			"tabs": {
+				"overview": "Przegląd",
+				"season": "Sezon",
+				"attributes": "Atrybuty"
+			},
+			"short": {
+				"finishing": "Wyk",
+				"shooting": "Str",
+				"penalties": "Karn",
+				"heading": "Gło",
+				"passing": "Pod",
+				"keyPassing": "KPo",
+				"dribbling": "Dry",
+				"tackling": "Odb",
+				"interceptions": "Prz",
+				"duels": "Poj",
+				"marking": "Krycie",
+				"shotStopping": "Ref",
+				"penaltySaving": "Obr.k",
+				"sweeping": "Wyj",
+				"pace": "Szy",
+				"stamina": "Wyt",
+				"discipline": "Dys",
+				"injuryProneness": "Kon"
+			}
 		},
 		"leaders": {
 			"title": "Liderzy",
@@ -623,6 +651,9 @@
 				"sacked": "Zwolniony",
 				"poached": "Odszedł do innego klubu"
 			}
+		},
+		"table": {
+			"title": "Tabela ligi"
 		}
 	},
 	"match": {
