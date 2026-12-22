@@ -13,6 +13,7 @@ import {
 	aiTrainers,
 	aiTrainingStepOf,
 	sessionView,
+	sumSeasonGains,
 	type TrainingFacts,
 	type TrainingSession,
 	trainableByArea,
@@ -282,5 +283,41 @@ describe("sessionView", () => {
 			new Map([[1, "Adam"]]),
 		);
 		expect(view.player).toEqual({ playerId: 1, name: "Adam" });
+	});
+});
+
+describe("sumSeasonGains", () => {
+	const sess = (
+		...gains: {
+			playerId: number;
+			attribute: "finishing" | "pace";
+			tenths: number;
+		}[]
+	) => ({ gains });
+
+	it("sums two sessions on the same attribute and keeps first-seen order", () => {
+		const m = sumSeasonGains(
+			[
+				sess({ playerId: 1, attribute: "finishing", tenths: 36 }),
+				sess(
+					{ playerId: 1, attribute: "pace", tenths: 36 },
+					{ playerId: 1, attribute: "finishing", tenths: 36 },
+				),
+			],
+			new Set([1]),
+		);
+		expect(m.get(1)).toEqual([
+			{ attribute: "finishing", tenths: 72 },
+			{ attribute: "pace", tenths: 36 },
+		]);
+	});
+
+	it("filters out other players; a player without gains is absent", () => {
+		const m = sumSeasonGains(
+			[sess({ playerId: 2, attribute: "pace", tenths: 36 })],
+			new Set([1]),
+		);
+		expect(m.has(2)).toBe(false);
+		expect(m.has(1)).toBe(false);
 	});
 });

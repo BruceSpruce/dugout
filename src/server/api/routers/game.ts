@@ -85,7 +85,11 @@ import {
 	loadPlayoffFinals,
 	loadSeasonOutcome,
 } from "~/server/game/load-transition";
-import { loadTrainingView, payTrainingInTx } from "~/server/game/paid-training";
+import {
+	loadSeasonTrainingGains,
+	loadTrainingView,
+	payTrainingInTx,
+} from "~/server/game/paid-training";
 import { loadPlayerDashboard } from "~/server/game/player-dashboard";
 import { filterRankingByTier, rankingSummary } from "~/server/game/ranking";
 import { buildRoundScreen } from "~/server/game/round-screen";
@@ -729,6 +733,17 @@ export const gameRouter = createTRPCRouter({
 			const order = new Map(
 				sortSquad(data.squad).map((p, i) => [p.playerId, i]),
 			);
+			const [seasonRow] = await ctx.db
+				.select({ seasonNo: game.seasonNo })
+				.from(game)
+				.where(eq(game.id, input.gameId));
+			// Training gains of the current season per player (tenths), for the squad table.
+			const trainingGains = await loadSeasonTrainingGains(
+				ctx.db,
+				input.gameId,
+				seasonRow?.seasonNo ?? 1,
+				data.squad.map((p) => p.playerId),
+			);
 			return {
 				// Base attributes plus `status` (kickoff fitness, injury / ban matches, availability).
 				// `values` carries the 18 attributes only: the class stays hidden from the client.
@@ -751,6 +766,7 @@ export const gameRouter = createTRPCRouter({
 								),
 							},
 							values: visibleValues(values),
+							trainingGains: trainingGains.get(p.playerId) ?? [],
 						})),
 					await loadCareerMinutes(
 						ctx.db,

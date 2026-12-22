@@ -188,6 +188,46 @@ export function trainedValues(
 	});
 }
 
+/**
+ * The gains of the sessions summed per player and attribute (integer tenths, attributes in
+ * first-seen order), only for the given players.
+ */
+export function sumSeasonGains(
+	sessions: Pick<TrainingSession, "gains">[],
+	playerIds: Set<number>,
+): Map<number, { attribute: AttributeId; tenths: number }[]> {
+	const out = new Map<number, { attribute: AttributeId; tenths: number }[]>();
+	for (const g of sessions.flatMap((s) => s.gains)) {
+		if (!playerIds.has(g.playerId)) continue;
+		const list = out.get(g.playerId) ?? [];
+		const found = list.find((x) => x.attribute === g.attribute);
+		if (found) found.tenths += g.tenths;
+		else list.push({ attribute: g.attribute, tenths: g.tenths });
+		out.set(g.playerId, list);
+	}
+	return out;
+}
+
+/** The training gains of the game's season, per player of the list (one select of the ledger). */
+export async function loadSeasonTrainingGains(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+	playerIds: number[],
+): Promise<Map<number, { attribute: AttributeId; tenths: number }[]>> {
+	if (playerIds.length === 0) return new Map();
+	const rows = await db
+		.select({ gains: gameTrainingSession.gains })
+		.from(gameTrainingSession)
+		.where(
+			and(
+				eq(gameTrainingSession.gameId, gameId),
+				eq(gameTrainingSession.seasonNo, seasonNo),
+			),
+		);
+	return sumSeasonGains(rows, new Set(playerIds));
+}
+
 /** A session as the screen shows it: with names and gains in attribute points. */
 export type TrainingSessionView = {
 	seasonNo: number;
