@@ -307,7 +307,7 @@ export default async function ClubDashboardPage({
 				)}
 			</section>
 
-			<section className="w-full max-w-3xl">
+			<section className="w-full max-w-4xl">
 				<h2 className="mb-2 text-xl font-bold">{t("squad.title")}</h2>
 				{squad.length === 0 ? (
 					empty(t("squad.none"))

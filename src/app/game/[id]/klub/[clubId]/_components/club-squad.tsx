@@ -264,11 +264,11 @@ export function ClubSquad({
 			right: false,
 			render: (r) =>
 				r.unavailable ? (
-					<span className="text-danger">
+					<span className="text-danger whitespace-nowrap">
 						{tl(`absence.${r.unavailable.kind}`, { n: r.unavailable.matches })}
 					</span>
 				) : (
-					t("available")
+					<span className="whitespace-nowrap">{t("available")}</span>
 				),
 		},
 	];
