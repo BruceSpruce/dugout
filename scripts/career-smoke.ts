@@ -107,7 +107,9 @@ import {
 	createCupRound,
 	cupFinalWinner,
 	cupIdOf,
+	loadCupCompetitionId,
 	loadCupFinals,
+	loadRevealPosition,
 } from "../src/server/game/cup";
 import {
 	loadSeasonStartPoints,
@@ -115,7 +117,12 @@ import {
 	sumTenths,
 } from "../src/server/game/development";
 import { countUnread, loadInbox } from "../src/server/game/inbox";
-import { messageKey, parseParams } from "../src/server/game/inbox-model";
+import {
+	type InboxKind,
+	isDelivered,
+	messageKey,
+	parseParams,
+} from "../src/server/game/inbox-model";
 import { MIN_SQUAD_SIZE } from "../src/server/game/leagues";
 import { loadPlayerStates } from "../src/server/game/lineup";
 import { createCareer, loadCareer } from "../src/server/game/load-career";
@@ -876,14 +883,20 @@ async function checkInbox(
 		`${label} inbox: cupDraw messages ${draws.length} = drawn cup rounds ${cupRounds.length} (season 1: ${draws.filter((r) => r.season_no === 1).length})`,
 	);
 	// Delivery: loadInbox shows exactly the messages at or before the game's position; a draw of a
-	// later cup round (written right after the round before) waits for its round's position.
+	// cup round (stored at its round's position, a later round written right after the round
+	// before) is delivered from its draw position against the reveal position (isDelivered).
 	const [game] = await db.execute<{ season_no: number; current_round: number }>(
 		sql`select season_no, current_round from dugout_game where id = ${gameId}`,
 	);
-	const reached = (r: { season_no: number; position: number }) =>
+	const reveal = await loadRevealPosition(db, gameId);
+	const reached = (r: { kind: string; season_no: number; position: number }) =>
 		game !== undefined &&
-		(r.season_no < game.season_no ||
-			(r.season_no === game.season_no && r.position <= game.current_round));
+		reveal !== null &&
+		isDelivered(r.kind as InboxKind, r.season_no, r.position, {
+			seasonNo: game.season_no,
+			currentRound: game.current_round,
+			revealPosition: reveal.position,
+		});
 	const shown = await loadInbox(db, gameId);
 	const unread = await countUnread(db, gameId);
 	const due = rows.filter(reached).length;
@@ -891,9 +904,9 @@ async function checkInbox(
 		shown.length === due &&
 			unread === due &&
 			shown.every((m) =>
-				reached({ season_no: m.seasonNo, position: m.position }),
+				reached({ kind: m.kind, season_no: m.seasonNo, position: m.position }),
 			),
-		`${label} inbox: shown ${shown.length} = unread ${unread} = messages reached by the game ${due} (${rows.length - due} wait for their position)`,
+		`${label} inbox: shown ${shown.length} = unread ${unread} = messages reached by the game ${due} (${rows.length - due} wait for their position; reveal position ${reveal?.position ?? "?"}, game position ${game?.current_round ?? "?"})`,
 	);
 	const cupPositionOff = draws.filter((d) => {
 		const p = d.p as { cup: CupId; round: number } | null;
@@ -1262,6 +1275,82 @@ async function checkBonusView(
 	);
 }
 
+/** Cup draw timing at the game's position (cup-draw-earlier), per cup. */
+type CupDrawTiming = {
+	/** Positions checked. */
+	checked: number;
+	/** Positions where a due round was missing, a round was stored too early or the competition differs. */
+	violations: string[];
+	/** First checked position with round 1 stored; null before. */
+	firstRoundOneAt: number | null;
+};
+
+/**
+ * Checks at the game's current position (= the next position of the last step write) that every
+ * round of each cup whose draw position is at most that position is stored, that no round is
+ * stored before its draw (round 1 before its draw position, a later round before the round
+ * before is played), and that a cup whose round 1 draw position lies ahead has no competition.
+ */
+async function cupDrawTimingAt(
+	db: DbOrTx,
+	gameId: number,
+	timing: Map<CupId, CupDrawTiming>,
+): Promise<void> {
+	const [g] = await db.execute<{ season_no: number; current_round: number }>(
+		sql`select season_no, current_round from dugout_game where id = ${gameId}`,
+	);
+	if (!g || g.current_round >= CALENDAR.SEASON_END_POSITION) return;
+	const position = g.current_round;
+	const rows = await db.execute<{ league_api_id: number; round: number }>(
+		sql`select distinct cs.league_api_id, f.round
+			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
+			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+			where gc.game_id = ${gameId} and gc.season_no = ${g.season_no} and gc.stage = 'cup'`,
+	);
+	for (const cup of CALENDAR.cups) {
+		const t = timing.get(cup) ?? {
+			checked: 0,
+			violations: [],
+			firstRoundOneAt: null,
+		};
+		timing.set(cup, t);
+		t.checked++;
+		const stored = new Set(
+			rows.filter((r) => r.league_api_id === cup).map((r) => r.round),
+		);
+		const competition = await loadCupCompetitionId(
+			db,
+			gameId,
+			g.season_no,
+			cup,
+		);
+		const rounds = CALENDAR.cupRounds(cup);
+		const missing: number[] = [];
+		const early: number[] = [];
+		for (let r = 1; r <= rounds; r++) {
+			const due = CALENDAR.cupDrawPosition(cup, r) <= position;
+			const allowed =
+				r === 1 ? due : CALENDAR.positionOfCupRound(cup, r - 1) < position;
+			if (due && !stored.has(r)) missing.push(r);
+			if (stored.has(r) && !allowed) early.push(r);
+		}
+		const competitionDue = CALENDAR.cupDrawPosition(cup, 1) <= position;
+		if (
+			missing.length > 0 ||
+			early.length > 0 ||
+			(competition !== null) !== competitionDue
+		) {
+			t.violations.push(
+				`season ${g.season_no} position ${position}: missing [${missing.join(",")}], early [${early.join(",")}], competition ${competition === null ? "none" : "exists"} (due ${competitionDue})`,
+			);
+		}
+		if (t.firstRoundOneAt === null && stored.has(1)) {
+			t.firstRoundOneAt = position;
+		}
+	}
+}
+
 /**
  * The write of a played cup position once more (its finish, from the finished live row): the
  * position guard gives `roundMoved` and rolls it back; then the creation of the next round again
@@ -1312,10 +1401,12 @@ async function checkRepeatedCupWrite(
 			if (cupRound < CUP_DEFS[cup].rounds) {
 				await createCupRound(tx, gameId, seasonNo, cup, cupRound + 1);
 			}
-			// Round 1 of each cup already drawn (in the write entering its position, at the latest
-			// the one just repeated); a cup whose round 1 lies ahead is not drawn yet.
+			// Round 1 of every cup already drawn (its competition exists: drawn in the write that
+			// reached its draw position); a cup whose round 1 lies ahead is not drawn yet.
 			for (const c of CALENDAR.cups) {
-				if (CALENDAR.positionOfCupRound(c, 1) > row.round + 1) continue;
+				if ((await loadCupCompetitionId(tx, gameId, seasonNo, c)) === null) {
+					continue;
+				}
 				await createCupRound(tx, gameId, seasonNo, c, 1);
 			}
 			recreated = await count(tx);
@@ -3562,14 +3653,16 @@ async function checkClubDashboards(
 		sql`select season_no, current_round from dugout_game where id = ${gameId}`,
 	);
 	const seasonNo = cur?.season_no ?? 1;
-	const step = cur?.current_round ?? 1;
-	// A cup round stored by the step write before its position is not revealed yet (per cup).
+	// A cup round stored after the round before is revealed from its draw position on, against the
+	// game's reveal position (per cup).
+	const reveal =
+		(await loadRevealPosition(db, gameId))?.position ?? cur?.current_round ?? 1;
 	const revealedCupRounds = sql.join(
 		([LEAGUE_CUP_ID, FA_CUP_ID] as CupId[]).map(
 			(cup) =>
 				sql`(${cup}::int, ${
 					CALENDAR.cupSlots(cup).filter(
-						(_, i) => CALENDAR.positionOfCupRound(cup, i + 1) <= step,
+						(_, i) => CALENDAR.cupDrawPosition(cup, i + 1) <= reveal,
 					).length
 				}::int)`,
 		),
@@ -4292,12 +4385,15 @@ async function main(): Promise<number> {
 			let played = 0;
 			let step = 1;
 			const idleMs: number[] = [];
+			/** Cup draw timing at every position the season stands at (cup-draw-earlier). */
+			const drawTiming = new Map<CupId, CupDrawTiming>();
 			/** Test hook of the step writes: --sack-human sacks him in the season 1 winter window. */
 			const hooks = sackHuman && seasonNo === 1 ? { forceSackHuman: true } : {};
 			while (played < count && step < CALENDAR.SEASON_END_POSITION) {
 				const playoffRound = CALENDAR.playoffRoundOf(step);
 				const cupAt = CALENDAR.cupAt(step);
 				const cupRound = cupAt?.round ?? null;
+				await cupDrawTimingAt(db, id, drawTiming);
 				const userClub = await humanClub();
 				const idle = userClub === null;
 				await trainHuman(db, id, training, { seasonNo, round: step });
@@ -4584,6 +4680,14 @@ async function main(): Promise<number> {
 				check(
 					yellows.changed === 0,
 					`season ${seasonNo} cup yellows not counted: ${yellows.yellows} cup yellow cards in ${yellows.writes} cup writes, ${yellows.changed} yellow_count changes`,
+				);
+			}
+			await cupDrawTimingAt(db, id, drawTiming);
+			for (const cup of CALENDAR.cups) {
+				const t = drawTiming.get(cup);
+				check(
+					t !== undefined && t.violations.length === 0,
+					`season ${seasonNo} ${CUP_DEFS[cup].name} draw timing: ${t?.checked ?? 0} positions checked, every round stored by its draw position and none before it (round 1 draw position ${CALENDAR.cupDrawPosition(cup, 1)}, first seen stored at position ${t?.firstRoundOneAt ?? "-"})${t && t.violations.length > 0 ? `; ${t.violations.slice(0, 3).join("; ")}` : ""}`,
 				);
 			}
 			const at = await position();
