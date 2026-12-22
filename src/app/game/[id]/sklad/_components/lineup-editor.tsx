@@ -27,6 +27,7 @@ import { api } from "~/trpc/react";
 import { effectClass, effectFormat } from "../../_components/points-format";
 import { cleanSaved, placePlayer } from "./lineup-slots";
 import { PlayerAttributesPanel } from "./player-attributes-panel";
+import { type TrainedGain, trainedColumns } from "./trained-columns";
 
 type PlayerStatus = {
 	fitness: number;
@@ -46,6 +47,7 @@ type SquadPlayer = Omit<PlayerAttributes, "values" | "minutes"> & {
 	careerMinutes: number;
 	values: Record<AttributeId, number>;
 	status: PlayerStatus;
+	trainingGains: TrainedGain[];
 };
 
 type Lineup = {
@@ -247,6 +249,12 @@ export function LineupEditor({
 		[squad],
 	);
 
+	/** "Finishing +3.6, Heading +3.6" for the title of a trained cell. */
+	const gainList = (gains: TrainedGain[]) =>
+		format.list(
+			gains.map((g) => `${tAttr(g.attribute)} +${fmt(g.tenths / 10)}`),
+			{ type: "unit", style: "short" },
+		);
 	const detail = detailId === null ? undefined : byId.get(detailId);
 
 	const slots: Slot[] = FORMATIONS[formation].map((role, i) => ({
@@ -563,6 +571,13 @@ export function LineupEditor({
 									: benchSet.has(p.playerId)
 										? "bench"
 										: null;
+								const trained = trainedColumns(p.position, p.trainingGains);
+								const mark = (column: keyof typeof trained) => {
+									const gains = trained[column];
+									return gains
+										? tLineup("trainedHint", { list: gainList(gains) })
+										: undefined;
+								};
 								return (
 									<tr
 										className={`${
@@ -595,22 +610,40 @@ export function LineupEditor({
 										<td className="py-1 pr-2 text-right tabular-nums">
 											{p.careerMinutes}
 										</td>
-										<td className="py-1 pr-2 text-right tabular-nums">
+										<td
+											className={`py-1 pr-2 text-right tabular-nums ${trained.attack ? "text-success" : ""}`}
+											title={mark("attack")}
+										>
 											{fmt(p.attack)}
 										</td>
-										<td className="py-1 pr-2 text-right tabular-nums">
+										<td
+											className={`py-1 pr-2 text-right tabular-nums ${trained.creativity ? "text-success" : ""}`}
+											title={mark("creativity")}
+										>
 											{fmt(p.creativity)}
 										</td>
-										<td className="py-1 pr-2 text-right tabular-nums">
+										<td
+											className={`py-1 pr-2 text-right tabular-nums ${trained.defense ? "text-success" : ""}`}
+											title={mark("defense")}
+										>
 											{fmt(p.defense)}
 										</td>
-										<td className="py-1 pr-2 text-right tabular-nums">
+										<td
+											className={`py-1 pr-2 text-right tabular-nums ${trained.goalkeeping ? "text-success" : ""}`}
+											title={mark("goalkeeping")}
+										>
 											{fmt(p.goalkeeping)}
 										</td>
-										<td className="py-1 pr-2 text-right tabular-nums">
+										<td
+											className={`py-1 pr-2 text-right tabular-nums ${trained.discipline ? "text-success" : ""}`}
+											title={mark("discipline")}
+										>
 											{fmt(p.discipline)}
 										</td>
-										<td className="py-1 pr-2 text-right font-bold tabular-nums">
+										<td
+											className={`py-1 pr-2 text-right font-bold tabular-nums ${trained.overall ? "text-success" : ""}`}
+											title={mark("overall")}
+										>
 											{fmt(p.overall)}
 										</td>
 										<td className="py-1 pr-2 text-right tabular-nums">
@@ -636,6 +669,9 @@ export function LineupEditor({
 			</section>
 			{detail ? (
 				<PlayerAttributesPanel
+					gains={Object.fromEntries(
+						detail.trainingGains.map((g) => [g.attribute, g.tenths / 10]),
+					)}
 					name={detail.name}
 					onClose={() => setDetailId(null)}
 					position={detail.position}

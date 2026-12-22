@@ -13,11 +13,14 @@ export function PlayerAttributesPanel({
 	name,
 	position,
 	values,
+	gains,
 	onClose,
 }: {
 	name: string;
 	position: Position;
 	values: Record<AttributeId, number>;
+	/** Season paid-training gains in attribute points; optional, the panel stays game-agnostic. */
+	gains?: Partial<Record<AttributeId, number>>;
 	onClose: () => void;
 }) {
 	const t = useTranslations("attributes");
@@ -99,6 +102,7 @@ export function PlayerAttributesPanel({
 							<ul className="flex flex-col gap-1">
 								{group.attributes.map((id) => {
 									const value = values[id];
+									const gain = gains?.[id];
 									return (
 										<li
 											className="grid grid-cols-[8rem_1fr_3rem] items-center gap-2 text-sm"
@@ -116,7 +120,14 @@ export function PlayerAttributesPanel({
 													}}
 												/>
 											</span>
-											<span className="text-right font-semibold tabular-nums">
+											<span
+												className={`text-right font-semibold tabular-nums ${gain ? "text-success" : ""}`}
+												title={
+													gain
+														? t("trainedGain", { gain: fmt(gain) })
+														: undefined
+												}
+											>
 												{fmt(value)}
 											</span>
 										</li>

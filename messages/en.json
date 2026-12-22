@@ -189,6 +189,7 @@
 		"dataStartFailed": "Could not start the download."
 	},
 	"lineup": {
+		"trainedHint": "Paid training this season: {list}",
 		"absence": {
 			"injury": "injury {n, plural, one {# match} other {# matches}}",
 			"suspension": "ban {n, plural, one {# match} other {# matches}}"
@@ -229,6 +230,7 @@
 		}
 	},
 	"attributes": {
+		"trainedGain": "Paid training this season: +{gain}",
 		"title": "Attributes: {name}",
 		"close": "Close",
 		"show": "Show attributes: {name}",

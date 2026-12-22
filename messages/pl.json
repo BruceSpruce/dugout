@@ -189,6 +189,7 @@
 		"dataStartFailed": "Nie udało się uruchomić pobierania."
 	},
 	"lineup": {
+		"trainedHint": "Płatne treningi w tym sezonie: {list}",
 		"absence": {
 			"injury": "kontuzja {n, plural, one {# mecz} few {# mecze} many {# meczów} other {# meczu}}",
 			"suspension": "pauza {n, plural, one {# mecz} few {# mecze} many {# meczów} other {# meczu}}"
@@ -229,6 +230,7 @@
 		}
 	},
 	"attributes": {
+		"trainedGain": "Płatne treningi w tym sezonie: +{gain}",
 		"title": "Atrybuty: {name}",
 		"close": "Zamknij",
 		"show": "Pokaż atrybuty: {name}",

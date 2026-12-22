@@ -43,6 +43,7 @@ const PAIRS: [string, string][] = [
 	["foreground", "surface"],
 	["foreground", "surface-muted"],
 	["foreground", "highlight"],
+	["success", "highlight"],
 	["muted-foreground", "background"],
 	["muted-foreground", "surface"],
 	["muted-foreground", "surface-muted"],
