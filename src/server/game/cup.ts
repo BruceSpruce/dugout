@@ -1,6 +1,10 @@
 // The cups of a career season (S-15 League Cup, S-16 FA Cup): per cup its competition (one per
 // game, season and cup; league api id = the cup id, squad_source "game_cup", stage "cup", tier 1)
-// and the fixtures of each round, created lazily in the guarded step write like the play-offs.
+// and the fixtures of each round, created lazily in the guarded step write like the play-offs:
+// round 1 in the write whose range reaches its draw position (CALENDAR.cupDrawPosition, one
+// position before the cup position; at the latest the write entering the cup position), a later
+// round in the write leaving the round before. Every round is revealed once its draw position is
+// at most the game's reveal position (revealPosition, loadRevealPosition).
 // The rules (entrants, draw, winner) are in ~/engine/cups.ts; CUP_DEFS adds what the game needs
 // (name, match model, rng streams). The pure part here builds a round's matches, the SQL part
 // stores and reads them. Every query picks a cup by competition_season.league_api_id.
@@ -17,6 +21,7 @@ import {
 	type CupId,
 	FA_CUP_ID,
 	LEAGUE_CUP_ID,
+	revealPosition,
 	stepOfRound,
 	type WorldCalendar,
 } from "~/engine/world-calendar";
@@ -247,6 +252,73 @@ async function loadCupLeagueFixtures(
 	}));
 }
 
+/**
+ * The cups whose round 1 a step write from position `from` to position `next` (same season) may
+ * draw: the write starts before the cup position and its range reaches the draw position. It covers
+ * the write entering the draw position, a write that jumps over it (a league pausing there) and,
+ * for a career saved at the draw position before round 1 was drawn there, the write entering the
+ * cup position. The caller draws only a cup whose competition does not exist yet.
+ */
+export function cupFirstRoundsDue(
+	from: number,
+	next: number,
+	calendar: WorldCalendar = CALENDAR,
+): CupId[] {
+	return calendar.cups.filter(
+		(cup) =>
+			from < calendar.positionOfCupRound(cup, 1) &&
+			next >= calendar.cupDrawPosition(cup, 1),
+	);
+}
+
+/**
+ * The reveal position of a game (revealPosition): its season and current position, and the rounds
+ * of the human's league in that season (null while he is unemployed). The league is read from the
+ * game's league competitions only (stage 'league'), never from a cup row.
+ */
+export async function loadRevealPosition(
+	tx: DbOrTx,
+	gameId: number,
+): Promise<{ seasonNo: number; position: number } | null> {
+	const [g] = await tx.execute<{
+		season_no: number;
+		current_round: number;
+		club_id: number | null;
+	}>(
+		sql`select g.season_no, g.current_round, c.club_id
+			from dugout_game g
+			left join dugout_game_coach c on c.game_id = g.id and c.is_human
+			where g.id = ${gameId}`,
+	);
+	if (!g) return null;
+	let totalRounds: number | null = null;
+	if (g.club_id !== null) {
+		// The human's league competition of the season (as loadCareer's own competition).
+		const [r] = await tx.execute<{ total_rounds: number | null }>(
+			sql`select max(f.round) as total_rounds
+				from dugout_fixture f
+				where f.competition_season_id = (
+					select gc.competition_season_id
+					from dugout_game_competition gc
+					where gc.game_id = ${gameId} and gc.season_no = ${g.season_no}
+						and gc.stage = 'league'
+						and exists (
+							select 1 from dugout_fixture f2
+							where f2.competition_season_id = gc.competition_season_id
+								and (f2.home_club_id = ${g.club_id} or f2.away_club_id = ${g.club_id})
+						)
+					limit 1
+				)`,
+		);
+		const total = r?.total_rounds ?? null;
+		totalRounds = total === null ? null : Number(total);
+	}
+	return {
+		seasonNo: g.season_no,
+		position: revealPosition(g.current_round, totalRounds),
+	};
+}
+
 /** The cup competitions of a season of a game by cup (a cup is missing before its round 1 is drawn). */
 export async function loadCupCompetitionIds(
 	tx: DbOrTx,
@@ -399,7 +471,8 @@ async function loadCupResults(
 }
 
 /**
- * Round `round` of `cup` in season `seasonNo` of a game, inside the step write that precedes it:
+ * Round `round` of `cup` in season `seasonNo` of a game, inside a step write before it (round 1
+ * in the write reaching its draw position, cupFirstRoundsDue; a later round after the round before):
  * round 1 also creates the cup's competition (model of the season's Championship) and its
  * game_competition row; a later round draws the winners of the round before (their results must
  * be written). The fixtures are inserted with on conflict do nothing on source_key, so a repeated

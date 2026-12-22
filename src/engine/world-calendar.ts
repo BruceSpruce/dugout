@@ -102,6 +102,13 @@ export const CUP_SLOTS: Readonly<Record<CupId, readonly number[]>> = {
 	[FA_CUP_ID]: FA_CUP_AFTER_LEAGUE_STEPS,
 };
 
+/**
+ * Positions between the draw of a cup round and the round itself: a round is drawn and shown one
+ * league step before it is played (no two cup positions are consecutive, so the draw position is
+ * always a league position).
+ */
+export const CUP_DRAW_LEAD = 1;
+
 /** A cup round: cup `cup`, round 1..cupRounds(cup). */
 export type CupRound = { readonly cup: CupId; readonly round: number };
 
@@ -131,6 +138,11 @@ export type WorldCalendar = {
 	isCupPosition(position: number): boolean;
 	/** Position of round `round` (1..cupRounds(cup)) of `cup`; throws outside. */
 	positionOfCupRound(cup: CupId, round: number): number;
+	/**
+	 * Position at which round `round` of `cup` is drawn and revealed: CUP_DRAW_LEAD positions before
+	 * its cup position (always a league position); throws like positionOfCupRound.
+	 */
+	cupDrawPosition(cup: CupId, round: number): number;
 	/** Play-off round (1..PLAYOFF_ROUNDS) played at `position`; null outside the play-offs. */
 	playoffRoundOf(position: number): number | null;
 	/** Position of play-off round `round` (1..PLAYOFF_ROUNDS). */
@@ -241,6 +253,16 @@ export function calendarOf(
 		return next;
 	};
 	const cupSlots = (cup: CupId): readonly number[] => slotsOf.get(cup) ?? [];
+	const positionOfCupRound = (cup: CupId, round: number): number => {
+		const i = all.findIndex((s) => s.cup === cup && s.round === round);
+		const p = cupPositions[i];
+		if (!Number.isInteger(round) || p === undefined) {
+			throw new Error(
+				`world-calendar: cup ${cup} round ${round} outside 1..${cupSlots(cup).length}`,
+			);
+		}
+		return p;
+	};
 
 	return {
 		cups: [...slotsOf.keys()].sort((a, b) => a - b),
@@ -252,16 +274,9 @@ export function calendarOf(
 		leagueStepOf,
 		cupAt,
 		isCupPosition: (position) => cupByPosition.has(position),
-		positionOfCupRound: (cup, round) => {
-			const i = all.findIndex((s) => s.cup === cup && s.round === round);
-			const p = cupPositions[i];
-			if (!Number.isInteger(round) || p === undefined) {
-				throw new Error(
-					`world-calendar: cup ${cup} round ${round} outside 1..${cupSlots(cup).length}`,
-				);
-			}
-			return p;
-		},
+		positionOfCupRound,
+		cupDrawPosition: (cup, round) =>
+			positionOfCupRound(cup, round) - CUP_DRAW_LEAD,
 		playoffRoundOf: (position) => {
 			const round = position - lastLeague;
 			return Number.isInteger(round) && round >= 1 && round <= PLAYOFF_ROUNDS
@@ -297,6 +312,21 @@ export function calendarOf(
  * 42, 46, 53, 58, 61; the last league step at 62, play-offs 63-65, season end 66.
  */
 export const CALENDAR: WorldCalendar = calendarOf(CUP_SLOTS);
+
+/**
+ * The position against which drawn cup rounds are revealed: the position of the human's upcoming
+ * own league match while he has a club (`ownTotalRounds` set) and the game stands at a league
+ * position (his step write covers every position up to that match), else the step itself.
+ */
+export function revealPosition(
+	step: number,
+	ownTotalRounds: number | null,
+	calendar: WorldCalendar = CALENDAR,
+): number {
+	return ownTotalRounds !== null && calendar.isLeaguePosition(step)
+		? calendar.nextOwnPosition(step, ownTotalRounds)
+		: step;
+}
 
 // --- coach windows ----------------------------------------------------------------------------
 

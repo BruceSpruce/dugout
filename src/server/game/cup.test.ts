@@ -22,6 +22,7 @@ import {
 	type CupLeagueFixture,
 	cupClubsByTier,
 	cupFinalWinner,
+	cupFirstRoundsDue,
 	cupKickoff,
 	cupRoundMatches,
 	cupSourceKey,
@@ -366,5 +367,27 @@ describe("seasonCupDelta (fa-cup p2)", () => {
 				new Set([1, 2]),
 			)?.cupDelta,
 		).toBe(cupBonus(2, FA_CUP_ID));
+	});
+});
+
+describe("cupFirstRoundsDue (cup-draw-earlier)", () => {
+	it("draws League Cup round 1 in the write reaching position 2", () => {
+		expect(cupFirstRoundsDue(1, 2)).toEqual([LEAGUE_CUP_ID]);
+		// a 38-round league pauses at 2: its write 1 -> 3 draws it
+		expect(cupFirstRoundsDue(1, 3)).toEqual([LEAGUE_CUP_ID]);
+		// fallback: a career saved at 2 before the change
+		expect(cupFirstRoundsDue(2, 3)).toEqual([LEAGUE_CUP_ID]);
+		expect(cupFirstRoundsDue(3, 4)).toEqual([]);
+	});
+
+	it("draws FA Cup round 1 in the write reaching position 14", () => {
+		expect(cupFirstRoundsDue(13, 14)).toEqual([FA_CUP_ID]);
+		expect(cupFirstRoundsDue(14, 15)).toEqual([FA_CUP_ID]);
+		expect(cupFirstRoundsDue(12, 13)).toEqual([]);
+		expect(cupFirstRoundsDue(15, 16)).toEqual([]);
+	});
+
+	it("draws nothing in a calendar without cups", () => {
+		expect(cupFirstRoundsDue(1, 2, calendarOf({}))).toEqual([]);
 	});
 });

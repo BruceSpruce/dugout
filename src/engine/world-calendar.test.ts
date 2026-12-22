@@ -3,6 +3,7 @@ import { FA_CUP_ROUNDS } from "./fa-cup";
 import { LEAGUE_CUP_ROUNDS } from "./league-cup";
 import {
 	CALENDAR,
+	CUP_DRAW_LEAD,
 	CUP_SLOTS,
 	type CupId,
 	calendarOf,
@@ -12,6 +13,7 @@ import {
 	LEAGUE_CUP_AFTER_LEAGUE_STEPS,
 	LEAGUE_CUP_ID,
 	nextOwnStep,
+	revealPosition,
 	roundAtStep,
 	roundsAtStep,
 	stepOfRound,
@@ -396,5 +398,55 @@ describe("isWinterWindowWrite", () => {
 		expect(isWinterWindowWrite(p - 1, p + 1)).toBe(true);
 		expect(isWinterWindowWrite(p - 1, p)).toBe(false);
 		expect(isWinterWindowWrite(p + 1, p + 2)).toBe(false);
+	});
+});
+
+describe("cupDrawPosition (cup-draw-earlier)", () => {
+	it("draws every round of both cups one league position before its cup position", () => {
+		for (const cup of CALENDAR.cups) {
+			for (let round = 1; round <= CALENDAR.cupRounds(cup); round++) {
+				const d = CALENDAR.cupDrawPosition(cup, round);
+				expect(d).toBe(CALENDAR.positionOfCupRound(cup, round) - CUP_DRAW_LEAD);
+				expect(d).toBeGreaterThanOrEqual(1);
+				expect(CALENDAR.isLeaguePosition(d)).toBe(true);
+				if (round > 1) {
+					expect(d).toBeGreaterThan(
+						CALENDAR.positionOfCupRound(cup, round - 1),
+					);
+				}
+			}
+		}
+	});
+
+	it("draws League Cup round 1 at 2 and FA Cup round 1 at 14", () => {
+		expect(CALENDAR.cupDrawPosition(LEAGUE_CUP_ID, 1)).toBe(2);
+		expect(CALENDAR.cupDrawPosition(FA_CUP_ID, 1)).toBe(14);
+		expect(() => CALENDAR.cupDrawPosition(LEAGUE_CUP_ID, 8)).toThrow();
+	});
+});
+
+describe("revealPosition (cup-draw-earlier)", () => {
+	it("is the next own league match of a 38-round league", () => {
+		expect(revealPosition(1, 38)).toBe(2);
+		expect(revealPosition(38, 38)).toBe(39);
+		expect(revealPosition(47, 38)).toBe(48);
+	});
+
+	it("is the step itself at every league position of a 46-round league", () => {
+		for (let p = 1; p < CALENDAR.SEASON_END_POSITION; p++) {
+			if (CALENDAR.isLeaguePosition(p)) expect(revealPosition(p, 46)).toBe(p);
+		}
+	});
+
+	it("is the step without a league and at cup, play-off and end positions", () => {
+		expect(revealPosition(1, null)).toBe(1);
+		expect(revealPosition(38, null)).toBe(38);
+		expect(revealPosition(3, 38)).toBe(3);
+		expect(revealPosition(CALENDAR.PLAYOFF_POSITIONS.semi1, 38)).toBe(
+			CALENDAR.PLAYOFF_POSITIONS.semi1,
+		);
+		expect(revealPosition(CALENDAR.SEASON_END_POSITION, 46)).toBe(
+			CALENDAR.SEASON_END_POSITION,
+		);
 	});
 });

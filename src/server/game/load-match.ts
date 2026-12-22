@@ -18,7 +18,13 @@ import type { DbOrTx } from "~/server/db/types";
 import { loadGameCoachTactics } from "~/server/engine-input/coaches";
 import { loadSeasonMatchModel } from "~/server/engine-input/competition-season";
 import { loadSeats } from "./coach-ranking";
-import { CUP_DEFS, createCupRound, cupIdOf } from "./cup";
+import {
+	CUP_DEFS,
+	createCupRound,
+	cupFirstRoundsDue,
+	cupIdOf,
+	loadCupCompetitionId,
+} from "./cup";
 import { insertMessage, loadHumanClubId } from "./inbox";
 import { loadPlayerStates } from "./lineup";
 import { loadCareer, loadTotalRounds, loadWorldSquads } from "./load-career";
@@ -489,8 +495,9 @@ async function writeCupDrawMessage(
  * Writes a step (of a live row or of playStage): results, goals and appearances of every match of
  * its steps in `finish.from.seasonNo` (on conflict do nothing), player states (upsert in chunks);
  * after the last league step yellow cards 0 for every player state of the game and the play-offs
- * with their semi-finals, after the second legs the finals; per cup, before its first position its
- * round 1, after its round k (not the final) round k + 1; then moves the game to `finish.next` guarded by
+ * with their semi-finals, after the second legs the finals; per cup its round 1 when the range
+ * reaches its draw position (cupFirstRoundsDue, not drawn yet), after its round k (not the final)
+ * round k + 1; then moves the game to `finish.next` guarded by
  * `finish.from` (the step it started at).
  */
 export async function writeRoundFinish(
@@ -591,18 +598,25 @@ export async function writeRoundFinish(
 	if (finish.next.round === CALENDAR.PLAYOFF_POSITIONS.final) {
 		await createPlayoffFinals(db, gameId, finish.from.seasonNo);
 	}
-	// Each cup: round 1 in the write entering its position, every later round in the write of the
-	// round before (after its results above, which decide the winners).
-	const entering = CALENDAR.cupAt(finish.next.round);
-	if (entering?.round === 1) {
+	// Each cup: round 1 in the write whose range reaches its draw position (one position before
+	// the cup position; a career saved there before it was drawn gets it in the write entering the
+	// cup position), every later round in the write of the round before (after its results above,
+	// which decide the winners).
+	for (const cup of cupFirstRoundsDue(finish.from.round, finish.next.round)) {
+		if (
+			(await loadCupCompetitionId(db, gameId, finish.from.seasonNo, cup)) !==
+			null
+		) {
+			continue;
+		}
 		await writeCupDrawMessage(
 			db,
 			gameId,
 			finish.from.seasonNo,
-			finish.next.round,
-			entering.cup,
+			CALENDAR.positionOfCupRound(cup, 1),
+			cup,
 			1,
-			await createCupRound(db, gameId, finish.from.seasonNo, entering.cup, 1),
+			await createCupRound(db, gameId, finish.from.seasonNo, cup, 1),
 		);
 	}
 	const leaving = CALENDAR.cupAt(finish.from.round);
