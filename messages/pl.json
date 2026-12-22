@@ -249,7 +249,7 @@
 		"tackling": "Odbiór",
 		"interceptions": "Przechwyt",
 		"duels": "Pojedynki",
-		"marking": "Krycie",
+		"marking": "Kry",
 		"shotStopping": "Obrona strzałów",
 		"penaltySaving": "Obrona karnych",
 		"sweeping": "Wyjścia",
@@ -603,7 +603,7 @@
 			"short": {
 				"finishing": "Wyk",
 				"shooting": "Str",
-				"penalties": "Karn",
+				"penalties": "Kar",
 				"heading": "Gło",
 				"passing": "Pod",
 				"keyPassing": "KPo",
@@ -611,14 +611,14 @@
 				"tackling": "Odb",
 				"interceptions": "Prz",
 				"duels": "Poj",
-				"marking": "Krycie",
+				"marking": "Kry",
 				"shotStopping": "Ref",
-				"penaltySaving": "Obr.k",
+				"penaltySaving": "OKa",
 				"sweeping": "Wyj",
 				"pace": "Szy",
 				"stamina": "Wyt",
 				"discipline": "Dys",
-				"injuryProneness": "Kon"
+				"injuryProneness": "Kntz"
 			}
 		},
 		"leaders": {

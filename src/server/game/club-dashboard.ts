@@ -539,13 +539,12 @@ async function loadClubRow(
  * attributes come from `attributes` (the game's squads, already loaded for the strengths), the
  * states from one query.
  */
-async function loadSquad(
+async function loadSquadData(
 	db: Db,
 	gameId: number,
 	clubId: number,
 	seasonNo: number,
-	attributes: PlayerAttributes[],
-): Promise<SquadPlayerRow[]> {
+) {
 	const rows = await db.execute<{
 		player_id: number;
 		name: string;
@@ -575,12 +574,22 @@ async function loadSquad(
 			) s on s.player_id = a.player_id
 			where a.game_id = ${gameId} and a.club_id = ${clubId}`,
 	);
-	const attributesOf = new Map(attributes.map((a) => [a.playerId, a]));
 	const states = await loadPlayerStates(
 		db,
 		gameId,
 		rows.map((r) => r.player_id),
 	);
+	return { rows: [...rows], states };
+}
+
+/** Squad rows from the loaded stats and states, joined with the stored attributes (pure). */
+function buildSquad(
+	data: Awaited<ReturnType<typeof loadSquadData>>,
+	seasonNo: number,
+	attributes: PlayerAttributes[],
+): SquadPlayerRow[] {
+	const { rows, states } = data;
+	const attributesOf = new Map(attributes.map((a) => [a.playerId, a]));
 	return rows.flatMap((r) => {
 		const stored = attributesOf.get(r.player_id);
 		if (!stored) return [];
@@ -735,7 +744,7 @@ export async function loadClubDashboard(
 	const strengthIds = [
 		...new Set([club.clubId, ...leagueClubs.map((c) => c.clubId)]),
 	];
-	const [standings, fixtures, squads, { matches }, seasons, spells] =
+	const [standings, fixtures, squads, { matches }, seasons, spells, squadData] =
 		await Promise.all([
 			loadLeagueStandings(db, gameId, {
 				seasonNo: club.seasonNo,
@@ -747,11 +756,10 @@ export async function loadClubDashboard(
 			loadMatches(db, gameId, { clubId: club.clubId }),
 			loadSeasons(db, gameId, { clubId: club.clubId }),
 			loadClubSpells(db, gameId, club.clubId),
+			loadSquadData(db, gameId, club.clubId, club.seasonNo),
 		]);
-	const squad = await loadSquad(
-		db,
-		gameId,
-		club.clubId,
+	const squad = buildSquad(
+		squadData,
 		club.seasonNo,
 		squads.get(club.clubId) ?? [],
 	);

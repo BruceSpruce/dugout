@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import { SortHeader } from "~/components/ui/sort-header";
 import { Tabs } from "~/components/ui/tabs";
 import { useTable } from "~/components/ui/use-table";
@@ -37,10 +37,14 @@ const ACCESSORS = {
 	position: (r) => POSITION_RANK[r.position],
 	name: (r) => r.name,
 	age: (r) => r.age,
-	nationality: (r) => r.nationality,
 	overall: (r) => r.overall,
 	fitness: (r) => r.fitness,
-	status: (r) => (r.unavailable ? r.unavailable.matches : 0),
+	status: (r) =>
+		r.unavailable
+			? r.unavailable.kind === "injury"
+				? 1000 + r.unavailable.matches
+				: r.unavailable.matches
+			: 0,
 	apps: (r) => r.apps,
 	minutes: (r) => r.minutes,
 	goals: (r) => r.goals,
@@ -51,6 +55,7 @@ const ACCESSORS = {
 	defense: (r) => r.defense,
 	goalkeeping: (r) => r.goalkeeping,
 	discipline: (r) => r.discipline,
+	nationality: (r) => r.nationality,
 	...(Object.fromEntries(
 		ATTRIBUTE_IDS.map((id) => [
 			`attr:${id}`,
@@ -77,16 +82,19 @@ type Column = {
 function SquadTable({
 	squad,
 	columns,
+	accessors,
 	gameId,
 }: {
 	squad: SquadPlayerRow[];
-	columns: (Column | null)[];
+	columns: Column[];
+	accessors: Record<Key, Accessor>;
 	gameId: number;
 }) {
 	const t = useTranslations("club.squad");
 	const tpos = useTranslations("labels.position");
-	const { rows, sort, onSort } = useTable(squad, { accessors: ACCESSORS });
-	const cols = columns.filter((c): c is Column => c !== null);
+	const tp = useTranslations("player");
+	const { rows, sort, onSort } = useTable(squad, { accessors });
+	const cols = columns;
 	return (
 		<div className="overflow-x-auto">
 			<table className="w-full text-sm">
@@ -97,6 +105,7 @@ function SquadTable({
 							onSort={onSort}
 							sort={sort}
 							sortKey="position"
+							title={tp("position")}
 						>
 							{t("position")}
 						</SortHeader>
@@ -158,6 +167,7 @@ export function ClubSquad({
 	const t = useTranslations("club.squad");
 	const tl = useTranslations("lineup");
 	const ta = useTranslations("attributes");
+	const tp = useTranslations("player");
 	const tn = useTranslations("player.nation");
 	const locale = useLocale();
 	const format = useFormatter();
@@ -186,12 +196,38 @@ export function ClubSquad({
 		key: Key,
 		label: string,
 		render: Column["render"],
+		title?: string,
 	): Column => ({
 		key,
 		label,
+		title,
 		right: true,
 		render,
 	});
+	const aggregates = AGGREGATES.map((a) =>
+		plain(
+			a,
+			tl(`col.${a}`),
+			(r) => num(r[a], 1),
+			a === "discipline" ? ta("discipline") : ta(`group.${a}`),
+		),
+	);
+	const overallCol = plain(
+		"overall",
+		tl("col.overall"),
+		(r) => num(r.overall, 1),
+		tp("overall"),
+	);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: names depend only on the locale
+	const accessors = useMemo(
+		() => ({
+			...ACCESSORS,
+			nationality: (r: SquadPlayerRow) =>
+				nationalityLabel(r.nationalityCode, locale, subregionNames) ??
+				r.nationality,
+		}),
+		[locale],
+	);
 
 	const overview: Column[] = [
 		plain("age", t("age"), (r) => r.age ?? "—"),
@@ -214,8 +250,14 @@ export function ClubSquad({
 				);
 			},
 		},
-		plain("overall", tl("col.overall"), (r) => num(r.overall, 1)),
-		plain("fitness", tl("col.fitness"), (r) => `${num(r.fitness, 1)}%`),
+		...aggregates,
+		overallCol,
+		plain(
+			"fitness",
+			tl("col.fitness"),
+			(r) => `${num(r.fitness, 1)}%`,
+			tp("status.fitness"),
+		),
 		{
 			key: "status",
 			label: tl("col.status"),
@@ -238,8 +280,7 @@ export function ClubSquad({
 		plain("rating", t("rating"), (r) => ratingBox(r.avgTenths)),
 	];
 	const attributes: Column[] = [
-		plain("overall", tl("col.overall"), (r) => num(r.overall, 1)),
-		...AGGREGATES.map((a) => plain(a, tl(`col.${a}`), (r) => num(r[a], 1))),
+		overallCol,
 		...ATTRIBUTE_IDS.map((id) => ({
 			...plain(`attr:${id}`, t(`short.${id}`), (r: SquadPlayerRow) =>
 				num(r.values[id], 1),
@@ -251,7 +292,14 @@ export function ClubSquad({
 	const tab = (id: string, label: string, columns: Column[]) => ({
 		id,
 		label,
-		content: <SquadTable columns={columns} gameId={gameId} squad={squad} />,
+		content: (
+			<SquadTable
+				accessors={accessors}
+				columns={columns}
+				gameId={gameId}
+				squad={squad}
+			/>
+		),
 	});
 	return (
 		<Tabs
