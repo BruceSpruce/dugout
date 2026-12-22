@@ -742,12 +742,16 @@ describe("buildRoundScreen: League Cup", () => {
 		).toEqual({
 			cup: LEAGUE_CUP_ID,
 			round: 1,
+			matches: [],
+			ownFixture: null,
 		});
 		expect(
 			league(CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 2) - 1).upcomingCup,
 		).toEqual({
 			cup: LEAGUE_CUP_ID,
 			round: 2,
+			matches: [],
+			ownFixture: null,
 		});
 		expect(
 			league(CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 1) + 1).upcomingCup,
@@ -758,7 +762,7 @@ describe("buildRoundScreen: League Cup", () => {
 		expect(at(cup1, [row(1, 1, 1, 2)]).upcomingCup).toBeNull();
 	});
 
-	it("rounds: a round stored at the previous position stays hidden until its own position", () => {
+	it("rounds: a round stored after the round before stays hidden until its draw position", () => {
 		const matches = [
 			row(1, 1, 1, 2, { homeGoals: 1, awayGoals: 0, extraTime: false }),
 			row(2, 1, 3, 4, { homeGoals: 2, awayGoals: 0, extraTime: false }),
@@ -776,16 +780,85 @@ describe("buildRoundScreen: League Cup", () => {
 		});
 		expect(
 			at(
-				CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 2) - 1,
+				CALENDAR.cupDrawPosition(LEAGUE_CUP_ID, 2) - 1,
 				matches,
 			).cup?.rounds.map((r) => r.round),
 		).toEqual([1]);
+		expect(
+			at(CALENDAR.cupDrawPosition(LEAGUE_CUP_ID, 2), matches).cup?.rounds.map(
+				(r) => r.round,
+			),
+		).toEqual([1, 2]);
 		expect(
 			at(
 				CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 2),
 				matches,
 			).cup?.rounds.map((r) => r.round),
 		).toEqual([1, 2]);
+	});
+
+	describe("upcomingCup drawn one league step earlier (cup-draw-earlier)", () => {
+		const d1 = CALENDAR.cupDrawPosition(LEAGUE_CUP_ID, 1);
+		const screen = (
+			position: number,
+			cupMatches: RoundScreenInput["cupMatches"],
+			totalRounds = 46,
+			clubId: number | null = 1,
+		) =>
+			buildRoundScreen({
+				...base,
+				clubId,
+				currentStep: position,
+				totalRounds,
+				cupMatches,
+			});
+
+		it("46 rounds at the draw position: the drawn round in draw order with the user's pair", () => {
+			const s = screen(d1, [row(5, 1, 3, 4), row(4, 1, 6, 1)]);
+			expect(s.upcomingCup?.cup).toBe(LEAGUE_CUP_ID);
+			expect(s.upcomingCup?.round).toBe(1);
+			expect(s.upcomingCup?.matches.map((m) => m.fixtureId)).toEqual([4, 5]);
+			expect(s.upcomingCup?.ownFixture).toMatchObject({
+				opponent: "Club 6",
+				opponentLeagueApiId: 39,
+				home: false,
+				neutral: false,
+			});
+			expect(s.cup?.rounds.map((r) => r.round)).toEqual([1]);
+		});
+
+		it("not drawn yet: no matches; club not in the round: no own fixture", () => {
+			expect(screen(d1, []).upcomingCup).toMatchObject({
+				round: 1,
+				matches: [],
+				ownFixture: null,
+			});
+			const out = screen(d1, [row(4, 1, 5, 6)]);
+			expect(out.upcomingCup?.matches).toHaveLength(1);
+			expect(out.upcomingCup?.ownFixture).toBeNull();
+		});
+
+		it("38 rounds: the round after the user's next own match", () => {
+			// Position 38: his next match is at 39, the draw position of League Cup round 6 (40).
+			const r6 = [row(20, 6, 1, 2), row(21, 6, 3, 4)];
+			const s = screen(38, r6, 38);
+			expect(s.upcomingCup).toMatchObject({ cup: LEAGUE_CUP_ID, round: 6 });
+			expect(s.upcomingCup?.matches.map((m) => m.fixtureId)).toEqual([20, 21]);
+			expect(s.upcomingCup?.ownFixture?.opponent).toBe("Club 2");
+			// The same position with 46 rounds: nothing announced yet.
+			expect(screen(38, r6, 46).upcomingCup).toBeNull();
+			// Position 1: League Cup round 1 (3) not drawn yet.
+			expect(screen(1, [], 38).upcomingCup).toMatchObject({
+				round: 1,
+				matches: [],
+			});
+			// Unemployed: the game's own position.
+			expect(screen(1, [], 38, null).upcomingCup).toBeNull();
+		});
+
+		it("null after the cup position", () => {
+			expect(screen(cup1 + 1, [row(4, 1, 5, 6)]).upcomingCup).toBeNull();
+		});
 	});
 
 	it("the final is on a neutral pitch with extra time shown in the previous results", () => {

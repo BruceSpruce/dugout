@@ -15,7 +15,7 @@ import {
 	loadClubSpells,
 	type SpellRow,
 } from "./coach-history";
-import { cupIdOf } from "./cup";
+import { cupIdOf, loadRevealPosition } from "./cup";
 import {
 	type ClubLeague,
 	type ClubMatchRow,
@@ -224,23 +224,28 @@ export type ClubFixture = {
 
 /**
  * All matches of the season in step order (then round, kickoff, fixture id). A cup match whose
- * position is after `currentStep` is left out: the next round is stored by the step write before
- * it, but is revealed only by the live draw at its own position (same rule as RoundScreen.cup.rounds).
+ * draw position (CALENDAR.cupDrawPosition) is after `revealPosition` is left out: the next round
+ * is stored by the step write after the round before, but is revealed only one league step before
+ * it is played (same rule as RoundScreen.cup.rounds).
  */
 export function clubFixtures(
 	rows: FixtureRow[],
-	currentStep: number = Number.POSITIVE_INFINITY,
+	revealPosition: number = Number.POSITIVE_INFINITY,
 ): ClubFixture[] {
-	const cupPosition = (r: FixtureRow): number => {
+	const cupOf = (r: FixtureRow): CupId => {
 		if (r.cup === null) {
 			throw new Error(
 				`club-dashboard: cup fixture ${r.fixtureId} without a cup`,
 			);
 		}
-		return CALENDAR.positionOfCupRound(r.cup, r.round);
+		return r.cup;
 	};
+	const cupPosition = (r: FixtureRow): number =>
+		CALENDAR.positionOfCupRound(cupOf(r), r.round);
+	const drawPosition = (r: FixtureRow): number =>
+		CALENDAR.cupDrawPosition(cupOf(r), r.round);
 	return rows
-		.filter((r) => r.stage !== "cup" || cupPosition(r) <= currentStep)
+		.filter((r) => r.stage !== "cup" || drawPosition(r) <= revealPosition)
 		.map((r): ClubFixture => {
 			const r0 = r.result;
 			return {
@@ -300,8 +305,11 @@ export type ClubRow = {
 	logoUrl: string | null;
 	/** The game's current season. */
 	seasonNo: number;
-	/** Position of the game in the season (dugout_game.current_round, see CALENDAR). */
-	currentStep: number;
+	/**
+	 * The game's reveal position (loadRevealPosition: the human's upcoming own league match, else
+	 * dugout_game.current_round); cup rounds drawn after it stay hidden.
+	 */
+	revealPosition: number;
 	league: ClubLeague | null;
 	/** The club's current coach; null while the club has none (a vacancy held by an offer). */
 	coach: {
@@ -368,7 +376,7 @@ export function assembleClubDashboard(rows: ClubDashboardRows): ClubDashboard {
 				: null,
 		},
 		table: rows.table,
-		fixtures: clubFixtures(rows.fixtures, club.currentStep),
+		fixtures: clubFixtures(rows.fixtures, club.revealPosition),
 		squad: squadRows(rows.squad),
 		leaders: clubLeaders(rows.squad),
 		seasons: seasonHistory(rows.seasons, rows.matches),
@@ -416,7 +424,8 @@ async function loadClubRow(
 		code: r.code,
 		logoUrl: r.logo_url,
 		seasonNo: r.season_no,
-		currentStep: r.current_round,
+		revealPosition:
+			(await loadRevealPosition(db, gameId))?.position ?? r.current_round,
 		league: await loadClubLeague(db, gameId, r.club_id, r.season_no),
 		coach:
 			r.coach_id === null

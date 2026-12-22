@@ -7,6 +7,7 @@ import {
 	type CupId,
 	LEAGUE_CUP_ID,
 	PLAYOFF_ROUNDS,
+	revealPosition,
 	roundAtStep,
 	WORLD_STEPS,
 } from "~/engine/world-calendar";
@@ -167,16 +168,31 @@ export type RoundScreen = {
 		fixtures: CupMatchView[];
 		previous: { round: number; matches: CupMatchView[] } | null;
 		/**
-		 * Every revealed round (its position <= the current step), ascending, matches in draw
-		 * order. A round stored by the step write before it is played stays out until its position.
+		 * Every revealed round (its draw position, CALENDAR.cupDrawPosition, <= the reveal position,
+		 * roundRevealPosition), ascending, matches in draw order. A round stored by the step write
+		 * after the round before stays out until then.
 		 */
 		rounds: { round: number; matches: CupMatchView[] }[];
 	} | null;
 	/**
-	 * The cup round played at the next position, when the current one is a league position (the
-	 * announcement of the live draw); also present while no cup round is stored yet.
+	 * The cup round played right after the reveal position (roundRevealPosition), when the current
+	 * position is a league position: the round drawn one league step before it is played. `matches`
+	 * = its drawn matches in draw order ([] = not drawn yet), `ownFixture` = the user's match in it
+	 * (null = his club does not play in it, or not drawn yet).
 	 */
-	upcomingCup: { cup: CupId; round: number } | null;
+	upcomingCup: {
+		cup: CupId;
+		round: number;
+		matches: CupMatchView[];
+		ownFixture: {
+			opponent: string;
+			opponentLeagueApiId: number | null;
+			home: boolean;
+			/** The round is played on a neutral pitch. */
+			neutral: boolean;
+			kickoffAt: Date;
+		} | null;
+	} | null;
 	/**
 	 * Fixtures of the user's league (not the league shown in the tab) in the current round; only
 	 * at a league position, empty at cup and play-off positions (cup ties are in `cup.fixtures`).
@@ -305,7 +321,7 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 		round: currentRound,
 		totalRounds,
 		cup,
-		upcomingCup: upcomingCupOf(input.currentStep),
+		upcomingCup: upcomingCupOf(input),
 		currentRoundFixtures: CALENDAR.isLeaguePosition(input.currentStep)
 			? fixtures
 					.filter((f) => f.round === currentRound)
@@ -344,11 +360,49 @@ export const cupViewOf = (m: CupMatchRow): CupMatchView => ({
 	awayLeagueApiId: m.awayLeagueApiId,
 });
 
-/** The cup round of the position after a league position (RoundScreen.upcomingCup). */
-function upcomingCupOf(step: number): RoundScreen["upcomingCup"] {
-	if (!CALENDAR.isLeaguePosition(step)) return null;
-	const at = CALENDAR.cupAt(step + 1);
-	return at === null ? null : { cup: at.cup, round: at.round };
+/**
+ * The reveal position of the screen (revealPosition): the user's upcoming own league match while
+ * he has a club, else the game's position. A league whose calendar cannot reach its next match
+ * before a cup round (only short leagues of unit tests; 38 and 46 rounds always can) falls back
+ * to the game's position.
+ */
+export function roundRevealPosition(input: RoundScreenInput): number {
+	if (input.clubId === null || input.totalRounds < 1) return input.currentStep;
+	try {
+		return revealPosition(input.currentStep, input.totalRounds);
+	} catch {
+		return input.currentStep;
+	}
+}
+
+/** The cup round right after the reveal position of a league position (RoundScreen.upcomingCup). */
+function upcomingCupOf(input: RoundScreenInput): RoundScreen["upcomingCup"] {
+	if (!CALENDAR.isLeaguePosition(input.currentStep)) return null;
+	const at = CALENDAR.cupAt(roundRevealPosition(input) + 1);
+	if (at === null) return null;
+	const { clubId } = input;
+	const drawn = input.cupMatches
+		.filter((m) => m.cup === at.cup && m.round === at.round)
+		.sort((a, b) => a.fixtureId - b.fixtureId);
+	const own = drawn.find(
+		(m) =>
+			clubId !== null && (m.homeClubId === clubId || m.awayClubId === clubId),
+	);
+	const home = own?.homeClubId === clubId;
+	return {
+		cup: at.cup,
+		round: at.round,
+		matches: drawn.map(cupViewOf),
+		ownFixture: own
+			? {
+					opponent: home ? own.awayName : own.homeName,
+					opponentLeagueApiId: home ? own.awayLeagueApiId : own.homeLeagueApiId,
+					home,
+					neutral: CUP_RULES[at.cup].kind(at.round).neutral ?? false,
+					kickoffAt: own.kickoffAt,
+				}
+			: null,
+	};
 }
 
 /**
@@ -398,8 +452,9 @@ function cupOf(input: RoundScreenInput): RoundScreen["cup"] {
 	const involves = (m: CupMatchRow) =>
 		clubId !== null && (m.homeClubId === clubId || m.awayClubId === clubId);
 	const rounds = new Map<number, CupMatchView[]>();
+	const reveal = roundRevealPosition(input);
 	for (const m of sorted) {
-		if (CALENDAR.positionOfCupRound(cup, m.round) > input.currentStep) continue;
+		if (CALENDAR.cupDrawPosition(cup, m.round) > reveal) continue;
 		const list = rounds.get(m.round) ?? [];
 		list.push(cupViewOf(m));
 		rounds.set(m.round, list);

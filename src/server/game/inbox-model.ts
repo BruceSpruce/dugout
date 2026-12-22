@@ -5,7 +5,12 @@ import { z } from "zod";
 import type { GoalOutcome } from "~/engine/board-goal";
 import { CUP_RULES } from "~/engine/cups";
 import type { ClubMove } from "~/engine/season-transition";
-import { type CupId, FA_CUP_ID, LEAGUE_CUP_ID } from "~/engine/world-calendar";
+import {
+	CUP_DRAW_LEAD,
+	type CupId,
+	FA_CUP_ID,
+	LEAGUE_CUP_ID,
+} from "~/engine/world-calendar";
 
 export type InboxKind =
 	| "cupDraw"
@@ -122,4 +127,30 @@ export function parseParams(
 	const schema = PARAMS_SCHEMAS[kind as InboxKind];
 	const parsed = schema.safeParse(json);
 	return parsed.success ? (parsed.data as InboxMessageParams) : null;
+}
+
+/** Where the game stands for the inbox: its season, position and reveal position (revealPosition). */
+export type InboxAt = {
+	seasonNo: number;
+	currentRound: number;
+	revealPosition: number;
+};
+
+/**
+ * Whether a message stored at (`seasonNo`, `position`) is delivered: a cupDraw message (stored at
+ * its round's cup position) once its draw position (position - CUP_DRAW_LEAD) is at most the
+ * reveal position of the game's season, every other kind once the game has reached its position.
+ * The SQL rule in inbox.ts (`delivered`) is the same.
+ */
+export function isDelivered(
+	kind: InboxKind,
+	seasonNo: number,
+	position: number,
+	at: InboxAt,
+): boolean {
+	const [p, limit] =
+		kind === "cupDraw"
+			? [position - CUP_DRAW_LEAD, at.revealPosition]
+			: [position, at.currentRound];
+	return seasonNo < at.seasonNo || (seasonNo === at.seasonNo && p <= limit);
 }

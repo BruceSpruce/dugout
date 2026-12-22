@@ -35,7 +35,12 @@ import {
 	humanCoachProfile,
 } from "~/server/game/coach-profile";
 import { loadRanking } from "~/server/game/coach-ranking";
-import { loadCupFinals, loadCupGoals, loadCupMatches } from "~/server/game/cup";
+import {
+	loadCupFinals,
+	loadCupGoals,
+	loadCupMatches,
+	loadRevealPosition,
+} from "~/server/game/cup";
 import { buildCupRecords, loadCupTies } from "~/server/game/cup-records";
 import { buildCupScreen, cupTabs, nearestCup } from "~/server/game/cup-screen";
 import { loadDevelopment, seasonYearOf } from "~/server/game/development";
@@ -434,17 +439,18 @@ export const gameRouter = createTRPCRouter({
 			}
 			const { seasonNo } = career;
 			const cup = input.cup ?? nearestCup(career.step);
-			const [matches, goals, finals] = await Promise.all([
+			const [matches, goals, finals, reveal] = await Promise.all([
 				loadCupMatches(ctx.db, input.gameId, seasonNo, cup),
 				loadCupGoals(ctx.db, input.gameId, seasonNo, cup),
 				loadCupFinals(ctx.db, input.gameId, undefined, cup),
+				loadRevealPosition(ctx.db, input.gameId),
 			]);
 			return {
 				...buildCupScreen({
 					cup,
 					seasonNo,
 					clubId: career.human.clubId,
-					currentStep: career.step,
+					revealPosition: reveal?.position ?? career.step,
 					matches,
 					goals,
 					finals,

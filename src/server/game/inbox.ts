@@ -3,8 +3,10 @@
 
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
+import { CUP_DRAW_LEAD } from "~/engine/world-calendar";
 import { club, gameMessage } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
+import { loadRevealPosition } from "./cup";
 import {
 	type InboxKind,
 	type InboxMessage,
@@ -53,12 +55,23 @@ export async function loadHumanClubId(
 }
 
 /**
- * A message is delivered once the game has reached its season position: the draw of a later cup
- * round is written right after the round before (often several league steps ahead of it), and
- * must stay hidden until the round's position, where its draw window opens.
+ * A message is delivered once the game has reached its season position (isDelivered). A cupDraw
+ * message is stored at its round's cup position but delivered from the round's draw position
+ * (position - CUP_DRAW_LEAD) on, compared with the game's reveal position (loadRevealPosition: the
+ * human's upcoming own league match): a later round is written right after the round before,
+ * often several league steps ahead, and stays hidden until one league step before it is played.
  */
-const delivered = sql`(${gameMessage.seasonNo}, ${gameMessage.position}) <= (
-	select g.season_no, g.current_round from dugout_game g where g.id = ${gameMessage.gameId})`;
+async function deliveredOf(db: DbOrTx, gameId: number) {
+	const reveal = await loadRevealPosition(db, gameId);
+	const current = sql`(select g.season_no, g.current_round from dugout_game g where g.id = ${gameMessage.gameId})`;
+	if (reveal === null) {
+		return sql`(${gameMessage.seasonNo}, ${gameMessage.position}) <= ${current}`;
+	}
+	return sql`(case when ${gameMessage.kind} = 'cupDraw'
+		then (${gameMessage.seasonNo}, ${gameMessage.position} - ${CUP_DRAW_LEAD}::int)
+			<= (${reveal.seasonNo}::int, ${reveal.position}::int)
+		else (${gameMessage.seasonNo}, ${gameMessage.position}) <= ${current} end)`;
+}
 
 export type InboxItem = {
 	id: number;
@@ -88,7 +101,7 @@ export async function loadInbox(
 	const rows = await db
 		.select()
 		.from(gameMessage)
-		.where(and(eq(gameMessage.gameId, gameId), delivered))
+		.where(and(eq(gameMessage.gameId, gameId), await deliveredOf(db, gameId)))
 		.orderBy(desc(gameMessage.id));
 	const parsed = rows.flatMap((r) => {
 		const params = parseParams(r.kind, r.params);
@@ -137,7 +150,7 @@ export async function countUnread(db: DbOrTx, gameId: number): Promise<number> {
 			and(
 				eq(gameMessage.gameId, gameId),
 				isNull(gameMessage.readAt),
-				delivered,
+				await deliveredOf(db, gameId),
 			),
 		);
 	return r?.n ?? 0;
@@ -157,7 +170,7 @@ export async function markRead(
 				eq(gameMessage.gameId, gameId),
 				eq(gameMessage.id, messageId),
 				isNull(gameMessage.readAt),
-				delivered,
+				await deliveredOf(db, gameId),
 			),
 		);
 }
@@ -170,7 +183,7 @@ export async function markAllRead(db: DbOrTx, gameId: number): Promise<void> {
 			and(
 				eq(gameMessage.gameId, gameId),
 				isNull(gameMessage.readAt),
-				delivered,
+				await deliveredOf(db, gameId),
 			),
 		);
 }

@@ -24,8 +24,11 @@ export type CupScreenInput = {
 	seasonNo: number;
 	/** The user's club; null while he is unemployed (no own matches). */
 	clubId: number | null;
-	/** The world position the game is at; rounds of later positions stay hidden. */
-	currentStep: number;
+	/**
+	 * The game's reveal position (revealPosition, loadRevealPosition): a round is shown once its
+	 * draw position (CALENDAR.cupDrawPosition) is at most this; later rounds stay hidden.
+	 */
+	revealPosition: number;
 	matches: CupMatchRow[];
 	goals: StandingsGoal[];
 	/** Finals of every season of the game, by season. */
@@ -102,7 +105,7 @@ export function buildCupScreen(input: CupScreenInput): CupScreen {
 	const ownCup = input.matches.filter((m) => m.cup === cup);
 	const sorted = ownCup
 		.filter(
-			(m) => CALENDAR.positionOfCupRound(cup, m.round) <= input.currentStep,
+			(m) => CALENDAR.cupDrawPosition(cup, m.round) <= input.revealPosition,
 		)
 		.sort((a, b) => a.round - b.round || a.fixtureId - b.fixtureId);
 	const byRound = new Map<number, CupMatchView[]>();

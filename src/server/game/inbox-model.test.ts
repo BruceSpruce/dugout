@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	type InboxMessage,
+	isDelivered,
 	messageHref,
 	messageKey,
 	parseParams,
@@ -122,5 +123,30 @@ describe("parseParams", () => {
 			expect(parseParams("coachOffers", bad)).toBeNull();
 		}
 		expect(parseParams("toString", {})).toBeNull();
+	});
+});
+
+describe("isDelivered (cup-draw-earlier)", () => {
+	const at = (currentRound: number, revealPosition = currentRound) => ({
+		seasonNo: 2,
+		currentRound,
+		revealPosition,
+	});
+
+	it("delivers a cup draw from its draw position, compared with the reveal position", () => {
+		// League Cup round 2 at position 7, drawn at 6.
+		expect(isDelivered("cupDraw", 2, 7, at(5))).toBe(false);
+		expect(isDelivered("cupDraw", 2, 7, at(6))).toBe(true);
+		// A 38-round user at 5 whose next match is at 6.
+		expect(isDelivered("cupDraw", 2, 7, at(5, 6))).toBe(true);
+		// An earlier season is always delivered, a later one never.
+		expect(isDelivered("cupDraw", 1, 60, at(1))).toBe(true);
+		expect(isDelivered("cupDraw", 3, 2, at(60))).toBe(false);
+	});
+
+	it("delivers other kinds from their own position, never from the reveal position", () => {
+		expect(isDelivered("coachWindow", 2, 32, at(31, 32))).toBe(false);
+		expect(isDelivered("coachWindow", 2, 32, at(32))).toBe(true);
+		expect(isDelivered("seasonEnd", 1, 66, at(1))).toBe(true);
 	});
 });

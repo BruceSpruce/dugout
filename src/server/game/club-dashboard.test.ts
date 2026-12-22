@@ -347,7 +347,7 @@ describe("clubFixtures", () => {
 		});
 	});
 
-	it("hides a cup round stored before its position: round 2 is listed from position 7", () => {
+	it("hides a cup round stored before its draw position: round 2 is listed from position 6 (cup-draw-earlier)", () => {
 		const rows = [
 			fixture({ fixtureId: 1, stage: "cup", round: 1, totalRounds: 0 }),
 			fixture({ fixtureId: 2, stage: "cup", round: 2, totalRounds: 0 }),
@@ -356,7 +356,8 @@ describe("clubFixtures", () => {
 			clubFixtures(rows, step).map((f) => f.fixtureId);
 		expect(at(CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 1))).toEqual([1]);
 		expect(at(CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 2) - 3)).toEqual([1]);
-		expect(at(CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 2) - 1)).toEqual([1]);
+		expect(at(CALENDAR.cupDrawPosition(LEAGUE_CUP_ID, 2) - 1)).toEqual([1]);
+		expect(at(CALENDAR.cupDrawPosition(LEAGUE_CUP_ID, 2))).toEqual([1, 2]);
 		expect(at(CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 2))).toEqual([1, 2]);
 		expect(clubFixtures(rows)).toHaveLength(2);
 	});
@@ -372,7 +373,7 @@ const clubRow: ClubRow = {
 	code: "CLB",
 	logoUrl: null,
 	seasonNo: 2,
-	currentStep: 1,
+	revealPosition: 1,
 	league: {
 		competitionSeasonId: 1,
 		name: "League Two",

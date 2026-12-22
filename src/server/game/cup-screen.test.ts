@@ -48,7 +48,7 @@ describe("buildCupScreen", () => {
 			cup: LEAGUE_CUP_ID,
 			seasonNo: 1,
 			clubId: 1,
-			currentStep: step,
+			revealPosition: step,
 			matches,
 			goals: [],
 			finals: [],
@@ -60,12 +60,28 @@ describe("buildCupScreen", () => {
 		expect(s.ownMatches[0]?.round).toBe(1);
 	});
 
+	it("reveals a round at its draw position, not one position before (cup-draw-earlier)", () => {
+		const d2 = CALENDAR.cupDrawPosition(LEAGUE_CUP_ID, 2);
+		const at = (revealPosition: number) =>
+			buildCupScreen({
+				cup: LEAGUE_CUP_ID,
+				seasonNo: 1,
+				clubId: 1,
+				revealPosition,
+				matches,
+				goals: [],
+				finals: [],
+			}).rounds.map((r) => r.round);
+		expect(at(d2 - 1)).toEqual([1]);
+		expect(at(d2)).toEqual([1, 2]);
+	});
+
 	it("counts scorers of revealed fixtures with the scorer's club and shared ranks", () => {
 		const s = buildCupScreen({
 			cup: LEAGUE_CUP_ID,
 			seasonNo: 1,
 			clubId: 1,
-			currentStep: step,
+			revealPosition: step,
 			matches,
 			goals: [
 				{
@@ -121,7 +137,7 @@ describe("buildCupScreen", () => {
 			cup: LEAGUE_CUP_ID,
 			seasonNo: 3,
 			clubId: 1,
-			currentStep: 1,
+			revealPosition: 1,
 			matches: [],
 			goals: [],
 			finals: [
@@ -155,7 +171,7 @@ describe("buildCupScreen", () => {
 			cup: LEAGUE_CUP_ID,
 			seasonNo: 1,
 			clubId: 1,
-			currentStep: step,
+			revealPosition: step,
 			matches: [...matches, fa],
 			goals: [],
 			finals: [
