@@ -14,7 +14,7 @@ import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { Panel } from "~/components/ui/panel";
 import { type TabItem, Tabs } from "~/components/ui/tabs";
 import { START_SWAPS } from "~/engine/start-swap";
-import { CALENDAR } from "~/engine/world-calendar";
+import { CALENDAR, type CupId } from "~/engine/world-calendar";
 import { errorText } from "~/i18n/error-text";
 import {
 	cupKeyOf,
@@ -22,6 +22,7 @@ import {
 	leagueKeyOf,
 	leagueShortKeyOf,
 } from "~/i18n/labels";
+import type { CupMatchView } from "~/server/game/round-screen";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { isStaleMatchView } from "../mecz/_components/leave";
 import { BoardGoal } from "./board-goal";
@@ -141,22 +142,66 @@ export function RoundDashboard({
 	const cupRoundName = (round: number) =>
 		cup ? tcup(cupRoundKey(cup.cup, round)) : "";
 	const cupName = cup ? tl(cupKeyOf(cup.cup)) : "";
-	// The draw window of the round, opened on demand ("See the draw" next to the match button).
-	const [drawRound, setDrawRound] = useState<number | null>(null);
+	// The draw window of a round, opened on demand ("See the draw" next to the match button): the
+	// round of this cup position, or the upcoming round drawn one league step before it.
+	const [draw, setDraw] = useState<{
+		cup: CupId;
+		round: number;
+		matches: CupMatchView[];
+	} | null>(null);
+	const cupRoundMatches =
+		cupRound === null
+			? undefined
+			: cup?.rounds.find((r) => r.round === cupRound)?.matches;
 	const watchDraw =
-		cup && cupRound !== null && cup.fixtures.length > 0 ? (
+		cup &&
+		cupRound !== null &&
+		cup.fixtures.length > 0 &&
+		cupRoundMatches &&
+		cupRoundMatches.length > 0 ? (
 			<Button
-				onClick={() => setDrawRound(cupRound)}
+				onClick={() =>
+					setDraw({ cup: cup.cup, round: cupRound, matches: cupRoundMatches })
+				}
 				type="button"
 				variant="secondary"
 			>
 				{tcup("draw.watch")}
 			</Button>
 		) : null;
-	const drawMatches =
-		drawRound === null
-			? undefined
-			: cup?.rounds.find((r) => r.round === drawRound)?.matches;
+	/** The cup round after the user's next league match, shown only outside cup and play-off positions. */
+	const upcoming =
+		screen.upcomingCup && cupRound === null && !playoffs
+			? screen.upcomingCup
+			: null;
+	const watchUpcomingDraw =
+		upcoming && upcoming.matches.length > 0 ? (
+			<Button
+				onClick={() =>
+					setDraw({
+						cup: upcoming.cup,
+						round: upcoming.round,
+						matches: upcoming.matches,
+					})
+				}
+				type="button"
+				variant="secondary"
+			>
+				{tcup("draw.watch")}
+			</Button>
+		) : null;
+	const upcomingText = (u: NonNullable<typeof upcoming>) => {
+		if (u.matches.length === 0) return tcup("upcomingDrawPending");
+		const own = u.ownFixture;
+		if (!own) return tcup("upcomingNoOwnMatch");
+		const league = leagueShortKeyOf(own.opponentLeagueApiId);
+		return tcup("fixture", {
+			opponent: own.opponent,
+			league: league ? tshort(league) : "none",
+			venue: own.neutral ? "neutral" : own.home ? "home" : "away",
+			date: formatDate(own.kickoffAt),
+		});
+	};
 	const tabs = screen.tabs.map((x) => {
 		const key = leagueKeyOf(x.leagueApiId);
 		return {
@@ -504,6 +549,7 @@ export function RoundDashboard({
 												: t("playMatch")}
 									</Link>
 									{watchDraw}
+									{watchUpcomingDraw}
 								</div>
 							</>
 						) : cupRound !== null ? (
@@ -533,18 +579,19 @@ export function RoundDashboard({
 						) : (
 							<p>{t("seasonFinished")}</p>
 						)}
-						{screen.upcomingCup && cupRound === null && !playoffs ? (
-							<p className="text-muted-foreground mt-2 text-sm">
-								{tcup("upcoming", {
-									cup: tl(cupKeyOf(screen.upcomingCup.cup)),
-									round: tcup(
-										cupRoundKey(
-											screen.upcomingCup.cup,
-											screen.upcomingCup.round,
-										),
-									),
-								})}
-							</p>
+						{upcoming ? (
+							<div className="text-muted-foreground mt-2 text-sm">
+								<p>
+									{tcup("upcoming", {
+										cup: tl(cupKeyOf(upcoming.cup)),
+										round: tcup(cupRoundKey(upcoming.cup, upcoming.round)),
+									})}
+								</p>
+								<p>{upcomingText(upcoming)}</p>
+								{nextMatch ? null : watchUpcomingDraw ? (
+									<div className="mt-2">{watchUpcomingDraw}</div>
+								) : null}
+							</div>
 						) : null}
 					</Panel>
 				)}
@@ -588,12 +635,12 @@ export function RoundDashboard({
 					tabs={rightTabs}
 				/>
 			</div>
-			{cup && drawRound !== null && drawMatches && drawMatches.length > 0 ? (
+			{draw && draw.matches.length > 0 ? (
 				<CupDrawLive
-					cup={cup.cup}
-					matches={drawMatches}
-					onClose={() => setDrawRound(null)}
-					round={drawRound}
+					cup={draw.cup}
+					matches={draw.matches}
+					onClose={() => setDraw(null)}
+					round={draw.round}
 					userClubId={userClubId}
 				/>
 			) : null}

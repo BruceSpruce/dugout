@@ -420,7 +420,9 @@
 			"fixtures": "Matches: {round}",
 			"previous": "Previous round: {round}",
 			"winner": "Winner: {club}",
-			"upcoming": "After this round: {cup} — {round}. Draw after the round.",
+			"upcoming": "After this round: {cup} — {round}.",
+			"upcomingDrawPending": "Draw after the round.",
+			"upcomingNoOwnMatch": "Your club does not play in this cup round.",
 			"draw": {
 				"title": "{cup} draw: {round}",
 				"skip": "Skip",

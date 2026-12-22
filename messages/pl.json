@@ -420,7 +420,9 @@
 			"fixtures": "Mecze: {round}",
 			"previous": "Poprzednia runda: {round}",
 			"winner": "Zdobywca: {club}",
-			"upcoming": "Po tej kolejce: {cup} — {round}. Losowanie po kolejce.",
+			"upcoming": "Po tej kolejce: {cup} — {round}.",
+			"upcomingDrawPending": "Losowanie po kolejce.",
+			"upcomingNoOwnMatch": "Twój klub nie gra w tej rundzie pucharu.",
 			"draw": {
 				"title": "Losowanie: {cup} — {round}",
 				"skip": "Pomiń",
