@@ -195,6 +195,81 @@ describe("simulateWorld afterMatches", () => {
 	});
 });
 
+describe("simulateWorld beforeSeason", () => {
+	const input = world();
+	const opts = {
+		seasons: 2,
+		runSeed: 7,
+		develop: true,
+		engine: "analytic" as const,
+	};
+	const plain = simulateWorld(input, opts);
+
+	it("gets the new composition from season 2 and changes nothing by itself", () => {
+		const seen: number[] = [];
+		const nextLeagues: Record<number, number[]>[] = [];
+		const same = simulateWorld(input, {
+			...opts,
+			seasons: 3,
+			onSeason: (s) => nextLeagues.push(s.nextLeagues),
+			beforeSeason: ({ season, leagues, squads }) => {
+				seen.push(season);
+				expect(
+					Object.fromEntries(leagues.map((l) => [l.leagueApiId, l.clubIds])),
+				).toEqual(nextLeagues[season - 2]);
+				expect(leagues.map((l) => l.tier)).toEqual([1, 2, 3, 4, 5, 5]);
+				return squads;
+			},
+		});
+		expect(seen).toEqual([2, 3]);
+		expect(same.seasons.slice(0, 2)).toEqual(plain.seasons);
+	});
+
+	it("plays and develops a moved player at his new club, his changes reach the shadow", () => {
+		const moved = input.squads.get(1)?.[0]?.playerId ?? 0;
+		const values: number[] = [];
+		const run = simulateWorld(input, {
+			...opts,
+			beforeSeason: ({ squads }) => {
+				const player = squads.get(1)?.find((p) => p.playerId === moved);
+				if (!player) throw new Error("no player");
+				return new Map(squads)
+					.set(1, squads.get(1)?.filter((p) => p !== player) ?? [])
+					.set(140, [...(squads.get(140) ?? []), { ...player, clubId: 140 }]);
+			},
+			afterMatches: ({ season, squads }) => {
+				const p = squads
+					.get(season === 1 ? 1 : 140)
+					?.find((x) => x.playerId === moved);
+				values.push(p?.values.finishing ?? Number.NaN);
+				if (season === 1) return squads;
+				// A gain earned at the new club.
+				return new Map(
+					[...squads].map(([clubId, squad]) => [
+						clubId,
+						squad.map((x) =>
+							x.playerId === moved
+								? { ...x, values: { ...x.values, finishing: 99.9 } }
+								: x,
+						),
+					]),
+				);
+			},
+		});
+		expect(values.every(Number.isFinite)).toBe(true);
+		const ids = [...run.squads.values()].flat().map((p) => p.playerId);
+		expect(ids.filter((id) => id === moved)).toHaveLength(1);
+		expect(ids).toHaveLength(new Set(ids).size);
+		const after = run.squads.get(140)?.find((p) => p.playerId === moved);
+		expect(after?.clubId).toBe(140);
+		expect(after?.values.finishing).toBeGreaterThan(90);
+		// Both worlds got the gain although the shadow keeps him at his old club.
+		expect(
+			Math.abs((run.coachInfo?.rank ?? 0) - (run.coachInfo?.zero ?? 0)),
+		).toBeLessThan(0.5);
+	});
+});
+
 describe("buildDevelopmentReport", () => {
 	it("prints a PASS/FAIL line and the gate summary", () => {
 		const report = buildDevelopmentReport(world(), {

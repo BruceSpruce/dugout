@@ -13,9 +13,19 @@ import { bestElevenFor, DEFAULT_TACTIC, type FormationId } from "./tactics";
 export const STREAM_TRANSFERS = 22;
 
 /**
- * Parameters of the transfer market. Prices are in stakes (B x w of a match of the tier). aiChance
- * is a starting value, tuned with the transfers report (about 0.5 transfers per AI coach and
- * season); the rest follows FR-032.
+ * Parameters of the transfer market. Prices are in stakes (B x w of a match of the tier). The rules
+ * and limits follow FR-032; its price factor 0.5 was tuned to 0.3 with `npm run transfers:report`,
+ * as were the AI fields. Rerun the report after any change here.
+ * Measured 2026-12-23 (10 seasons, 15 runs, default squad source, seeds 1 / 2 / 3, all gates PASS):
+ * - AI coaches: 0.42 / 0.41 / 0.42 transfers per coach and season (gate 0.35-0.65, aim 0.5); median
+ *   coach points of B after season 10 are 55-63% of A in tier 1 and 62-76% in tiers 2-4 (gate
+ *   >= 50%); lowest balance after paying 0.60; squads 21-60 players.
+ * - Immediate relegations of promoted clubs rise: 35.0 / 35.1 / 34.8% in A, 44.9 / 41.4 / 43.3% in B
+ *   (gate +-10 pp, so the margin is thin; 5 runs are too few to judge it).
+ * - Transfers fall from about 0.77 per coach in season 2 to 0.13 in season 10: squads age and nobody
+ *   young enters the world.
+ * - With the factor 0.5 the median of tier 1 falls to 42-45% of A (seed 1, 5 runs) at 0.4 transfers;
+ *   with sellerValuePerPoint 0.9 (= the buyer's) there are only 0.23, whatever aiChance is.
  *
  * Meaning of the fields:
  * - pricePerPoint: stakes per overall point above the floor, before the age factor.
@@ -24,7 +34,9 @@ export const STREAM_TRANSFERS = 22;
  * - floorPercentile: percentile of the overall of the best elevens of a tier that is its floor.
  * - limits: purchases per club and window, and separately sales.
  * - aiReserveStakes: an AI coach keeps this many stakes after paying.
- * - valuePerPoint: stakes one overall point of a starter is worth to an AI coach.
+ * - valuePerPoint: stakes one overall point of a starter is worth to an AI coach who buys.
+ * - sellerValuePerPoint: stakes an AI coach wants for one overall point his eleven loses; near what
+ *   the market pays (sellerShare x pricePerPoint), or hardly any starter is ever for sale.
  * - aiMinGain: lowest gain over the weakest starter of the position an AI coach buys for.
  * - aiMaxAge: oldest player an AI coach buys.
  * - aiShortlist: the purchase is drawn among this many best candidates.
@@ -32,17 +44,18 @@ export const STREAM_TRANSFERS = 22;
  * - squad: size and per-position bounds after a move.
  */
 export const TRANSFERS = {
-	pricePerPoint: 0.5,
+	pricePerPoint: 0.3,
 	minPrice: 0.5,
 	sellerShare: 0.95,
 	floorPercentile: 0.1,
 	limits: { summer: 3, winter: 1 },
 	aiReserveStakes: 3,
 	valuePerPoint: 0.9,
+	sellerValuePerPoint: 0.35,
 	aiMinGain: 2,
 	aiMaxAge: 31,
 	aiShortlist: 5,
-	aiChance: { summer: 0.3, winter: 0.2 },
+	aiChance: { summer: 0.4, winter: 0.4 },
 	squad: {
 		min: 20,
 		max: 60,
@@ -344,7 +357,10 @@ function shortlist(
 			const drop = from.starters.has(playerId)
 				? Math.max(0, overall - (from.bestReserve[position] ?? 0))
 				: 0;
-			if (income < drop * TRANSFERS.valuePerPoint * bonusStake(seller.tier)) {
+			if (
+				income <
+				drop * TRANSFERS.sellerValuePerPoint * bonusStake(seller.tier)
+			) {
 				continue;
 			}
 			const candidate = { seller, player, price, income, age, surplus };

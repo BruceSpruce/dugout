@@ -158,7 +158,7 @@ describe("transfer prices", () => {
 						floors: FLOORS,
 					});
 					expect(price).toBeCloseTo(
-						0.5 * (60 - FLOORS[high]) * ageFactor(age) * bonusStake(high),
+						0.3 * (60 - FLOORS[high]) * ageFactor(age) * bonusStake(high),
 						9,
 					);
 				}
@@ -172,9 +172,9 @@ describe("transfer prices", () => {
 				sellerTier: 2,
 				floors: FLOORS,
 			});
-		// 0.5 x (54 - 44) x factor x 200
-		expect([at(20), at(27), at(31), at(33), at(36)]).toEqual([
-			1200, 1000, 750, 500, 300,
+		// 0.3 x (54 - 44) x factor x 200
+		expect([20, 27, 31, 33, 36].map((age) => Math.round(at(age)))).toEqual([
+			720, 600, 450, 300, 180,
 		]);
 	});
 
@@ -205,7 +205,7 @@ describe("transfer prices", () => {
 	});
 
 	it("pays 95% of the value in the seller's league", () => {
-		// 0.95 x 0.5 x (60 - 28.5) x 20, buyer from tier 1 or 3
+		// 0.95 x 0.3 x (60 - 28.5) x 20, buyer from tier 1 or 3
 		for (const buyerTier of [3, 4]) {
 			expect(
 				transferIncome({
@@ -215,7 +215,7 @@ describe("transfer prices", () => {
 					sellerTier: 3,
 					floors: FLOORS,
 				}),
-			).toBeCloseTo(299.25, 9);
+			).toBeCloseTo(179.55, 9);
 		}
 	});
 

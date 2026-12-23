@@ -157,6 +157,15 @@ export type WorldPlayed = {
 	squads: Map<number, PlayerAttributes[]>;
 };
 
+/** The world before the matches of a season: its composition and squads (the transfer hook). */
+export type WorldBeforeSeason = {
+	/** Season number, 2 or later. */
+	season: number;
+	leagues: { leagueApiId: CareerLeagueId; tier: number; clubIds: number[] }[];
+	/** The squads after the last development (do not mutate). */
+	squads: Map<number, PlayerAttributes[]>;
+};
+
 const withValues = (
 	p: PlayerAttributes,
 	values: PlayerAttributes["values"],
@@ -170,7 +179,8 @@ const mean = (xs: number[]) =>
 	xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0;
 
 /**
- * Adds to `target` the attribute changes `after` made to `before` (players whose object differs),
+ * Adds to `target` the attribute changes `after` made to `before` (players whose object differs,
+ * found by id, so also those who changed clubs; `target` keeps its own grouping by club),
  * clamped to 99.9 on the 0.1 grid; players of `target` that did not change stay the same object.
  */
 function carryChanges(
@@ -237,9 +247,18 @@ export function simulateWorld(
 		 * Called after the matches of every season and before its development, with the leagues'
 		 * results and per-match kickoff ratings (collected only when set; no rng); returns the
 		 * squads after the hook's changes (a new map; players it leaves alone keep their object).
-		 * The attribute changes go to the shadow world of variant B too.
+		 * The attribute changes go to the shadow world of variant B too; moves between clubs do not
+		 * (it develops everybody with coach 0 and only its mean over all players is read).
 		 */
 		afterMatches?: (played: WorldPlayed) => Map<number, PlayerAttributes[]>;
+		/**
+		 * Called before the matches of every season from the second on, with the leagues after the
+		 * promotions and relegations (no rng); returns the squads to play it with, under the rules of
+		 * `afterMatches`.
+		 */
+		beforeSeason?: (
+			world: WorldBeforeSeason,
+		) => Map<number, PlayerAttributes[]>;
 	},
 ): WorldRun {
 	const coachMax = opts.coachMax ?? DEVELOPMENT_MODEL.coachMax;
@@ -260,6 +279,19 @@ export function simulateWorld(
 	const seasons: Map<number, TierSeason>[] = [];
 
 	for (let s = 1; s <= opts.seasons; s++) {
+		if (opts.beforeSeason && s > 1) {
+			const after = opts.beforeSeason({
+				season: s,
+				leagues: input.leagues.map((l) => ({
+					leagueApiId: l.leagueApiId,
+					tier: l.tier,
+					clubIds: [...(composition.get(l.leagueApiId) ?? [])],
+				})),
+				squads,
+			});
+			if (shadow) shadow = carryChanges(shadow, squads, after);
+			squads = after;
+		}
 		const ratings = new Map<number, { apps: number; sum: number }>();
 		const onAppearance = opts.develop
 			? (playerId: number, _clubId: number, rating: number | null) => {

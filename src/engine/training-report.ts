@@ -10,6 +10,8 @@
 // matches); sessions are decided per league step on the running balance, their gains are applied at
 // the end of the season (before the development, not during it), injuries are only counted on fresh
 // states (an undercount); cup, play-off and season bonuses are left out.
+// The transfers report (transfers-report.ts) reuses the replay with `transfers`: the AI coaches also
+// trade in both windows on the same balances (simulateTrainingRun).
 // The pure engine part is one function per run and variant (a plain, serialisable result) and one
 // that summarises and gates; running the independent runs in parallel is the caller's business.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
@@ -20,7 +22,7 @@ import {
 	type PlayerAttributes,
 } from "./attributes";
 import { coachRatingOffset } from "./coach-effect";
-import { median } from "./coach-market";
+import { type CoachWindow, median } from "./coach-market";
 import { type PointsMatch, pointsOfWrite, seedPoints } from "./coach-points";
 import {
 	DEFAULT_FIRST_YEAR,
@@ -41,10 +43,22 @@ import {
 	sessionPrice,
 	type TrainingStates,
 } from "./paid-training";
+import { ageAt } from "./player-development";
 import { createRng, type Rng } from "./rng";
 import type { SeasonEngine } from "./season";
 import { bestElevenFor, DEFAULT_TACTIC, teamRatings } from "./tactics";
-import { stepOfRound, WORLD_STEPS } from "./world-calendar";
+import {
+	leagueFloors,
+	type PlannedTransfer,
+	planTransferWindow,
+	STREAM_TRANSFERS,
+	TRANSFERS,
+} from "./transfers";
+import {
+	stepOfRound,
+	WINTER_WINDOW_AFTER_LEAGUE_STEP,
+	WORLD_STEPS,
+} from "./world-calendar";
 
 /**
  * Gate: AI sessions per employed coach and season, tiers 1-4 together, within this range. It was
@@ -111,6 +125,31 @@ export type TrackedClub = {
 	seasons: TrackedSeason[];
 };
 
+/** Transfers of the clubs of one tier in one window; a transfer counts for the buyer's tier. */
+export type TierTransfers = {
+	season: number;
+	window: CoachWindow;
+	tier: number;
+	/** Purchases of the tier's clubs. */
+	count: number;
+	/** Points its clubs paid for them. */
+	spent: number;
+	/** Points its clubs got for their sales. */
+	earned: number;
+	/** Purchases by the way the player goes: from a lower, the same or a higher tier. */
+	upTier: number;
+	sameTier: number;
+	downTier: number;
+};
+
+/** Squad sizes over the clubs, at the start and after every window. */
+export type SquadSizes = {
+	min: number;
+	max: number;
+	/** Clubs that a window took out of the bounds of TRANSFERS.squad, or further out of them. */
+	outOfBounds: number;
+};
+
 /** One run of one variant: plain data only. */
 export type TrainingRun = {
 	variant: TrainingVariant;
@@ -120,8 +159,11 @@ export type TrainingRun = {
 	/** [season index][tier] training of the AI coaches. */
 	training: TierTraining[][];
 	tracked: TrackedClub[];
-	/** Lowest balance right after paying a session; Infinity = no session. */
+	/** Lowest balance right after paying a session or a transfer; Infinity = nothing paid. */
 	minBalanceAfterPay: number;
+	/** A row per window and tier; empty without transfers. */
+	transfers: TierTransfers[];
+	squadSizes: SquadSizes;
 };
 
 const mean = (xs: number[]) =>
@@ -172,12 +214,95 @@ function firstDrawZero(rng: Rng): Rng {
 	};
 }
 
+type Squads = Map<number, PlayerAttributes[]>;
+type SessionGains = Map<number, { attribute: AttributeId; tenths: number }[]>;
+
+/**
+ * The squads after the moves (in their order; the player goes to the end of the new squad). Throws
+ * when a player is not in the squad he leaves. Clubs without a move keep their array.
+ */
+export function applyTransfers(
+	squads: Squads,
+	moves: readonly Pick<
+		PlannedTransfer,
+		"playerId" | "fromClubId" | "toClubId"
+	>[],
+): Squads {
+	const out = new Map(squads);
+	for (const { playerId, fromClubId, toClubId } of moves) {
+		const from = out.get(fromClubId) ?? [];
+		const player = from.find((p) => p.playerId === playerId);
+		if (!player) {
+			throw new Error(
+				`training-report: player ${playerId} is not in club ${fromClubId}`,
+			);
+		}
+		out.set(
+			fromClubId,
+			from.filter((p) => p !== player),
+		);
+		out.set(toClubId, [
+			...(out.get(toClubId) ?? []),
+			{ ...player, clubId: toClubId },
+		]);
+	}
+	return out;
+}
+
+/** The squads with the session gains of a season, by player wherever he plays; clamped to 99.9. */
+export function applyGains(squads: Squads, gains: SessionGains): Squads {
+	if (gains.size === 0) return squads;
+	return new Map(
+		[...squads].map(([clubId, squad]) => [
+			clubId,
+			squad.map((p) => {
+				const list = gains.get(p.playerId);
+				if (!list) return p;
+				const values = { ...p.values };
+				for (const g of list) {
+					values[g.attribute] = Math.min(
+						99.9,
+						Math.round(values[g.attribute] * 10 + g.tenths) / 10,
+					);
+				}
+				return {
+					...p,
+					...aggregateAttributes(values, p.position),
+					values,
+				};
+			}),
+		]),
+	);
+}
+
+/** Whether a window left the squad outside the bounds without the squad being so before it. */
+function brokeBounds(
+	before: readonly PlayerAttributes[],
+	after: readonly PlayerAttributes[],
+): boolean {
+	const { min, max, positions } = TRANSFERS.squad;
+	const below = (floor: number, was: number, is: number) =>
+		is < floor && is < was;
+	if (below(min, before.length, after.length)) return true;
+	if (after.length > max && after.length > before.length) return true;
+	return Object.entries(positions).some(([position, floor]) => {
+		const count = (squad: readonly PlayerAttributes[]) =>
+			squad.filter((p) => p.position === position).length;
+		return below(floor, count(before), count(after));
+	});
+}
+
 type SquadMetrics = { attack: number; defense: number; overall: number };
 
 /**
  * One run of one variant: the world for `seasons` seasons with development; every season's
  * matches are replayed into the coach points per league step, and in B the AI coaches (and the
  * always-training clubs) buy sessions before the matches of a step.
+ * With `transfers` nobody trains always (in either variant) and in B the AI coaches also trade: in
+ * the summer window before every season from the second on, and in the winter window on the running
+ * balances in the server's order (matches of the step, training for the next step, transfers). A
+ * player bought in the winter trains with his new club at once but plays for it only from the next
+ * season (the matches of the season are already played when the points are replayed).
  */
 export function simulateTrainingRun(
 	input: DevelopmentReportInput,
@@ -185,13 +310,23 @@ export function simulateTrainingRun(
 		seasons: number;
 		runSeed: number;
 		variant: TrainingVariant;
+		transfers?: boolean;
 		firstYear?: number;
 		engine?: SeasonEngine;
+		/** Called with the squads after every summer window and after the matches of every season. */
+		onSquads?: (
+			season: number,
+			at: "summer" | "end",
+			squads: Map<number, PlayerAttributes[]>,
+		) => void;
 	},
 ): TrainingRun {
 	const withTraining = opts.variant === "B";
+	const withTransfers = withTraining && opts.transfers === true;
 	const tactics = input.tactics ?? new Map();
-	const tracked = trackedClubs(input);
+	const tracked = opts.transfers
+		? new Map<number, number>()
+		: trackedClubs(input);
 	const models = new Map(
 		input.leagues.map((l) => [l.leagueApiId as number, l.model ?? MATCH_MODEL]),
 	);
@@ -212,6 +347,109 @@ export function simulateTrainingRun(
 	);
 	let fixtureId = 0;
 	let minBalance = Number.POSITIVE_INFINITY;
+
+	const transfers: TierTransfers[] = [];
+	const sizes = [...input.squads.values()].map((squad) => squad.length);
+	const squadSizes: SquadSizes = {
+		min: Math.min(...sizes),
+		max: Math.max(...sizes),
+		outOfBounds: 0,
+	};
+	const formations = new Map(
+		[...input.squads.keys()].map((clubId) => [
+			clubId,
+			(tactics.get(clubId) ?? DEFAULT_TACTIC).formation,
+		]),
+	);
+
+	/** Plays a transfer window on the balances of the replay; the squads after it. */
+	const runWindow = (
+		season: number,
+		window: CoachWindow,
+		tierOf: ReadonlyMap<number, number>,
+		squads: Squads,
+	): Squads => {
+		const byTier = new Map<number, Squads>();
+		const ages = new Map<number, number | null>();
+		const year = (opts.firstYear ?? DEFAULT_FIRST_YEAR) + season - 1;
+		for (const [clubId, tier] of tierOf) {
+			const squad = squads.get(clubId) ?? [];
+			const clubs = byTier.get(tier) ?? new Map();
+			byTier.set(tier, clubs.set(clubId, squad));
+			for (const p of squad) {
+				ages.set(
+					p.playerId,
+					ageAt(input.birthDates.get(p.playerId) ?? null, year),
+				);
+			}
+		}
+		const moves = planTransferWindow(
+			{
+				window,
+				clubs: [...tierOf].map(([clubId, tier]) => ({
+					clubId,
+					coachId: clubId,
+					tier,
+					points: points.get(clubId) ?? 0,
+					formation: formations.get(clubId) ?? DEFAULT_TACTIC.formation,
+				})),
+				squads,
+				ages,
+				injuredIds: new Set(),
+				floors: leagueFloors(byTier, formations),
+			},
+			createRng(
+				deriveSeed(
+					opts.runSeed,
+					STREAM_TRANSFERS,
+					season,
+					window === "summer" ? 1 : 2,
+				),
+			),
+		);
+		const rows = new Map<number, TierTransfers>(
+			tiers.map((tier) => [
+				tier,
+				{
+					season,
+					window,
+					tier,
+					count: 0,
+					spent: 0,
+					earned: 0,
+					upTier: 0,
+					sameTier: 0,
+					downTier: 0,
+				},
+			]),
+		);
+		for (const m of moves) {
+			const balance = (points.get(m.toClubId) ?? 0) - m.price;
+			points.set(m.toClubId, balance);
+			minBalance = Math.min(minBalance, balance);
+			points.set(m.fromClubId, (points.get(m.fromClubId) ?? 0) + m.income);
+			const bought = rows.get(m.buyerTier);
+			if (bought) {
+				bought.count++;
+				bought.spent += m.price;
+				if (m.buyerTier < m.sellerTier) bought.upTier++;
+				else if (m.buyerTier === m.sellerTier) bought.sameTier++;
+				else bought.downTier++;
+			}
+			const sold = rows.get(m.sellerTier);
+			if (sold) sold.earned += m.income;
+		}
+		transfers.push(...rows.values());
+		const after = applyTransfers(squads, moves);
+		for (const [clubId, squad] of after) {
+			squadSizes.min = Math.min(squadSizes.min, squad.length);
+			squadSizes.max = Math.max(squadSizes.max, squad.length);
+			if (brokeBounds(squads.get(clubId) ?? [], squad)) {
+				squadSizes.outOfBounds++;
+			}
+		}
+		return after;
+	};
 
 	const recordSquads = (squads: Map<number, PlayerAttributes[]>) => {
 		for (const [clubId, list] of trackedMetrics) {
@@ -235,6 +473,8 @@ export function simulateTrainingRun(
 		>[0],
 	) => {
 		const { season, leagues, squads } = played;
+		// The squads of the running step: the winter window changes them.
+		let current = squads;
 		// The squads of the previous season after its development.
 		if (season > 1) recordSquads(squads);
 		const tierOf = new Map<number, number>();
@@ -282,16 +522,13 @@ export function simulateTrainingRun(
 				{ sessions: 0, spent: 0, injuries: 0 },
 			]),
 		);
-		const gains = new Map<
-			number,
-			{ attribute: AttributeId; tenths: number }[]
-		>();
+		const gains: SessionGains = new Map();
 		for (let step = 1; step <= WORLD_STEPS; step++) {
 			if (withTraining) {
 				for (const [clubId, tier] of tierOf) {
 					const balance = points.get(clubId) ?? 0;
 					const used = stats.get(clubId)?.sessions ?? 0;
-					const squad = squads.get(clubId) ?? [];
+					const squad = current.get(clubId) ?? [];
 					const rng = createRng(
 						deriveSeed(opts.runSeed, STREAM_TRAINING, season, step, clubId),
 					);
@@ -336,6 +573,9 @@ export function simulateTrainingRun(
 						gains.set(g.playerId, list);
 					}
 				}
+			}
+			if (withTransfers && step === WINTER_WINDOW_AFTER_LEAGUE_STEP + 1) {
+				current = runWindow(season, "winter", tierOf, current);
 			}
 			const matches = byStep.get(step) ?? [];
 			if (matches.length === 0) continue;
@@ -382,28 +622,9 @@ export function simulateTrainingRun(
 			});
 		}
 
-		if (gains.size === 0) return squads;
-		return new Map(
-			[...squads].map(([clubId, squad]) => [
-				clubId,
-				squad.map((p) => {
-					const list = gains.get(p.playerId);
-					if (!list) return p;
-					const values = { ...p.values };
-					for (const g of list) {
-						values[g.attribute] = Math.min(
-							99.9,
-							Math.round(values[g.attribute] * 10 + g.tenths) / 10,
-						);
-					}
-					return {
-						...p,
-						...aggregateAttributes(values, p.position),
-						values,
-					};
-				}),
-			]),
-		);
+		const after = applyGains(current, gains);
+		opts.onSquads?.(season, "end", after);
+		return after;
 	};
 
 	const run = simulateWorld(input, {
@@ -413,6 +634,18 @@ export function simulateTrainingRun(
 		...(opts.firstYear !== undefined ? { firstYear: opts.firstYear } : {}),
 		...(opts.engine ? { engine: opts.engine } : {}),
 		afterMatches,
+		...(withTransfers
+			? {
+					beforeSeason: ({ season, leagues, squads }) => {
+						const tierOf = new Map(
+							leagues.flatMap((l) => l.clubIds.map((c) => [c, l.tier])),
+						);
+						const after = runWindow(season, "summer", tierOf, squads);
+						opts.onSquads?.(season, "summer", after);
+						return after;
+					},
+				}
+			: {}),
 	});
 	recordSquads(run.squads);
 
@@ -440,6 +673,8 @@ export function simulateTrainingRun(
 			}),
 		})),
 		minBalanceAfterPay: minBalance,
+		transfers,
+		squadSizes,
 	};
 }
 
