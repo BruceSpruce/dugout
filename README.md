@@ -12,12 +12,14 @@ The game is available in English and Polish, in a light or dark theme (switches 
 | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | ![Round screen: board objective, next match and the League Two table](docs/screenshots/round.png)        | ![Squad screen: training focus and a paid team session with its result](docs/screenshots/squad.png)          |
 | Round: board objective, next match, tables of every league                                               | Squad: training focus, paid training, formation and lineup                                                   |
-| ![Job offer for a coach without a club](docs/screenshots/offers.png)                                     | ![League Cup screen: your matches and every round](docs/screenshots/cup.png)                                 |
-| Job offers after a coach window                                                                          | League Cup: your matches and all rounds                                                                      |
+| ![Job offer for a coach without a club](docs/screenshots/offers.png)                                     | ![FA Cup screen: your match won on penalties and every tie of the round](docs/screenshots/cup.png)           |
+| Job offers after a coach window                                                                          | Cups: your matches and all rounds                                                                            |
 | ![Manager ranking across all leagues, with the player's coach highlighted](docs/screenshots/ranking.png) | ![Coach dashboard: ranking points, best place, coach effect and board objective](docs/screenshots/coach.png) |
 | Manager ranking of all four leagues and the pool                                                         | Coach dashboard: points, ranking, objective and records                                                      |
-| ![Player dashboard: age, position, overall, fitness, form and attributes](docs/screenshots/player.png)   | ![Club dashboard: coach, strength, table position and results and fixtures](docs/screenshots/club.png)       |
-| Player dashboard: status and attributes                                                                  | Club dashboard: strength, position, results and fixtures                                                     |
+| ![Player dashboard: age, position, overall, fitness, form and attributes](docs/screenshots/player.png)   | ![Club dashboard: coach, strength, table position and the league table](docs/screenshots/club.png)           |
+| Player dashboard: status and attributes                                                                  | Club dashboard: strength, league table, squad, fixtures                                                      |
+| ![Cup draw window: seeded and unseeded pots and the pairs drawn so far](docs/screenshots/draw.png)       | ![Cup records: the biggest upsets of the career](docs/screenshots/records.png)                               |
+| Cup draw: pots and pairs, one ball per click                                                             | Cup records: biggest upsets and furthest runs                                                                |
 
 ## Features
 
@@ -29,12 +31,14 @@ The game is available in English and Polish, in a light or dark theme (switches 
 - Manager ranking: coach points weighted by the level of the league, with bonuses for the League Cup, the FA Cup and for top-5 scorers of your squad.
 - Board objective for every season, with a review at the end.
 - Promotions and relegations between all tiers, including the pool, with play-offs in the Championship, League One and League Two; the next seasons follow.
-- League Cup: 92 clubs of tiers 1-4, seven single-match rounds between league matchdays, a live draw and its own screen.
+- League Cup: 92 clubs of tiers 1-4, seven single-match rounds between league matchdays.
 - FA Cup: the 92 clubs of tiers 1-4 and 32 of the pool clubs, nine single-match rounds (qualifying round, rounds 1-5, quarter-final, semi-final, final) between league matchdays, extra time and penalties in every round, neutral semi-final and final, so a small club can knock out a big one. Both cups share the cup screen, one tab each.
+- Cup draw: every round is drawn a league matchday ahead; open the draw window, watch the clubs leave the pots ball by ball or draw to the end.
+- Cup records: the biggest upsets and the furthest run of every league tier, also on the coach dashboard.
 - Coach market: in a summer and a winter window coaches of tiers 1-4 are sacked and hired, you included. You can get up to 3 job offers from clubs with a vacancy; play waits until you accept one or decline them all. If you are sacked, the world plays on while you are unemployed (next round, or skip to the window) and the next window brings 1-3 offers that fit your ranking.
 - Inbox with messages about cup draws, coach windows, the season end and other events.
 - Player development once per season (age, ratings, the club coach) and a training focus you choose.
-- Paid training: spend coach points on a team session of an area (a small chance for every player, with an injury risk) or on one player (a bigger chance, no injury), at most once per league matchday and 15 times per season, and see the result at once. The points you pay lower your ranking; AI coaches pay the same prices.
+- Paid training: spend coach points on a team session of an area (a small chance for every player, with an injury risk) or on one player (a bigger chance, no injury), at most once per league matchday and 15 times per season, and see the result at once; attributes improved this season are green on the squad screen. The points you pay lower your ranking; AI coaches pay the same prices.
 - Season summary and history of all seasons.
 
 ### Matches
@@ -47,7 +51,7 @@ The game is available in English and Polish, in a light or dark theme (switches 
 
 - League tables with form, home/away, over/under, half-time/full-time, scorers and average ratings; click a column to sort, long lists are paged to fit the screen.
 - Club name pronunciation: 🔈 buttons next to the club names (English and, where the system has a voice, the club's own language, e.g. ES for Spanish); the Welsh clubs' Welsh names are bundled recordings (CY) that work without a system voice; hide the buttons with the small speaker icon above the table.
-- Dashboards for every coach, club and player.
+- Dashboards for every coach, club and player; the club dashboard has the league table and the full squad with sortable parameters.
 
 ### Data
 
@@ -85,7 +89,7 @@ npm run db:migrate
 npm run open:load                 # idempotent; refreshes club data (needed when coming from 0.1.0)
 ```
 
-Unreleased (FA Cup): no migration, but the season now has FA Cup rounds (66 positions instead of 57), so careers created before this version do not continue; start a new career.
+From 0.3.1 to 0.4.0: `db:migrate` replaces one index. The season now has FA Cup rounds (66 positions instead of 57), so careers created before this version do not continue; start a new career.
 
 From 0.3.0 to 0.3.1: no migration; careers keep working and get the new paid training prices and the season limit at once.
 

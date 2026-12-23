@@ -25,9 +25,16 @@ The world around your coach stops standing still: cups between league matchdays,
 
 - Paid training limited to 15 sessions per season, each session dearer and stronger ([#73](https://github.com/BruceSpruce/dugout/issues/73)).
 
+### Done (v0.4.0)
+
+- **FA Cup** with league clubs and the non-league pool, in the same calendar (the main part of [#64](https://github.com/BruceSpruce/dugout/issues/64)).
+- Cup draw window with pots ([#80](https://github.com/BruceSpruce/dugout/issues/80)), drawn a league matchday ahead ([#82](https://github.com/BruceSpruce/dugout/issues/82)).
+- Cup records and coach achievements ([#78](https://github.com/BruceSpruce/dugout/issues/78)).
+- Club dashboard with the league table and full squad ([#83](https://github.com/BruceSpruce/dugout/issues/83)); trained attributes in green ([#85](https://github.com/BruceSpruce/dugout/issues/85)).
+
 ### Next
 
-- **FA Cup** with league clubs and the non-league pool, in the same calendar; Community Shield ([#64](https://github.com/BruceSpruce/dugout/issues/64)).
+- Community Shield ([#64](https://github.com/BruceSpruce/dugout/issues/64)).
 - **Player transfers** between clubs, for AI clubs and yours ([#68](https://github.com/BruceSpruce/dugout/issues/68)); waiting for a decision on the mechanics without finances, possibly with coach points as the currency ([#62](https://github.com/BruceSpruce/dugout/issues/62)).
 
 ## Earlier milestones

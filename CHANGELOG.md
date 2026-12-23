@@ -6,19 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
 ### Added
 
 - FA Cup (#64): the 92 clubs of tiers 1-4 and 32 of the 48 non-league pool clubs, nine single-match rounds (qualifying round, rounds 1-5, quarter-final, semi-final, final) between league matchdays, an open draw every round, extra time and penalties in every round, the semi-final and the final on a neutral pitch. Cup matches count in the manager ranking like League Cup matches; the winner's coach gets 4 stakes of his tier (a coach who wins both cups gets both bonuses).
 - The cup screen has a tab per cup (League Cup | FA Cup); the round screen, match screen, live draw, inbox, season summary, coach achievements and the club and player dashboards name the right cup. Pool clubs get a league badge in cup ties.
+- Cup records (#78): a screen with the biggest upsets (a club of a lower league knocks out a club of a higher one) and the furthest cup run of every league tier; the coach dashboard shows the coach's own cup upsets and best cup runs.
+- Club dashboard: the current league table with the club highlighted, and the squad with every player parameter in sortable tabs (#83).
+- Squad screen: attributes improved by paid training in the current season are green in the squad table and the attributes window, with the gain in a tooltip (#85).
+- Club and coach names on the round screen link to their dashboards.
 
 ### Changed
 
 - The cup draw opens on demand ("See the draw" next to the match button and on the cup screen) in a window with the pots (seeded and unseeded in League Cup rounds 1-2, one pot otherwise): draw one ball per click or draw to the end; every drawn club leaves its pot (#80).
+- A cup round is drawn one league matchday earlier, so you know your cup opponent before the last league match before the tie (#82).
 - The season has 66 positions: 46 league matchdays, 7 League Cup and 9 FA Cup rounds, the play-offs at 63-65.
+
+### Fixed
+
+- An injured player in the saved lineup leaves it instead of blocking the lineup in a loop.
+- The inbox message about a cup draw waits until the draw is shown.
 
 ### Upgrading
 
-- No migration, but careers created before this version do not continue (the calendar changed); start a new career.
+- Run `npm run db:migrate`: one migration replaces an index on the fixtures table (no data changes).
+- Careers created before this version do not continue (the calendar changed); start a new career.
 
 ## [0.3.1] - 2026-12-20
 
@@ -105,7 +118,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A penalty shootout without takers no longer throws an error (#19).
 - Player development: the coach offset is ranked within the league (#24).
 
-[Unreleased]: https://github.com/BruceSpruce/dugout/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/BruceSpruce/dugout/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/BruceSpruce/dugout/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/BruceSpruce/dugout/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/BruceSpruce/dugout/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/BruceSpruce/dugout/compare/v0.1.0...v0.2.0
