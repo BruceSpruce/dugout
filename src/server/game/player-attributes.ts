@@ -65,8 +65,8 @@ export async function loadSquadSources(
 
 /**
  * One club per player of the career's world (worldSquads over every squad row of the squad source
- * competitions: minutes and minute-weighted rating of that competition season, its tier); the same
- * in every season of the game. Throws with the club's name when a world club keeps fewer than 11
+ * competitions: minutes and minute-weighted rating of that competition season, its tier): the club
+ * he starts the career at (start swaps and transfers move the stored rows later). Throws with the club's name when a world club keeps fewer than 11
  * players.
  */
 export async function loadWorldClubOf(

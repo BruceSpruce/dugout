@@ -278,8 +278,8 @@ export async function loadPlayerStates(
 }
 
 /**
- * The human's club squad from the career's stored attributes (loadGameSquads: the players the
- * world gave the club in season 1, so it stays complete after a promotion or relegation). Null
+ * The human's club squad from the career's stored attributes (loadGameSquads: the players
+ * at the club now, whatever its league, so it stays complete after a promotion or relegation). Null
  * when the game does not exist or the club has no stored players; AppError
  * `careerAttributesMissing` when the game has no stored attributes, `unemployed` while the human
  * has no club.

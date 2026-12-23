@@ -220,8 +220,8 @@ export async function loadTotalRounds(
 
 /**
  * Squad of every club of the career's world with its attributes on the career-wide scale, as
- * stored when the career was created (loadGameSquads: one club per player, overall descending);
- * the same in every season of the game. AppError `careerAttributesMissing` without stored rows.
+ * stored now (loadGameSquads: one club per player, overall descending); transfer windows move
+ * players and the season end develops them. AppError `careerAttributesMissing` without stored rows.
  */
 export async function loadWorldSquads(
 	db: DbOrTx,

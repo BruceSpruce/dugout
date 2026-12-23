@@ -1,5 +1,5 @@
 // "Start season N+1": from a finished season (position CALENDAR.SEASON_END_POSITION) the leagues after promotion
-// and relegation, their competitions and schedules of the game, the summer coach window, fresh
+// and relegation, their competitions and schedules of the game, the summer coach and transfer windows, fresh
 // fitness and card counts and the coaches' goals, in one transaction guarded by the game's
 // position. newSeasonPlans is pure; the rest is the DB layer.
 
@@ -24,6 +24,7 @@ import {
 	loadLeagueTemplates,
 	loadSeasonOutcome,
 } from "./load-transition";
+import { runTransferWindow } from "./transfers";
 import {
 	leagueSourceKey,
 	playoffResultsOf,
@@ -67,6 +68,8 @@ export type SeasonStart = {
 	fixtures: number;
 	/** The summer coach window. */
 	coachWindow: WindowResult;
+	/** Players who changed club in the summer transfer window. */
+	transfers: number;
 };
 
 /**
@@ -131,6 +134,10 @@ export async function startSeasonInTx(
 			},
 		});
 	}
+	// The transfers of the same window: with the coaches it left, before the goals (the expected
+	// places must see the new squads). Injuries carry over to the new season, so the stored states
+	// are the ones it starts with.
+	const transfers = await runTransferWindow(tx, gameId, next, "summer", 1);
 	// The promotions and relegations belong to the finished season.
 	await insertMessage(tx, gameId, {
 		kind: "worldMoves",
@@ -188,6 +195,7 @@ export async function startSeasonInTx(
 		seasonNo: next,
 		fixtures: plans.reduce((n, p) => n + p.matches.length, 0),
 		coachWindow,
+		transfers: transfers.length,
 	};
 }
 

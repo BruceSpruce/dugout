@@ -22,6 +22,7 @@ import {
 	shapeDevelopment,
 	sumTenths,
 	toTenths,
+	transferSpends,
 } from "./development";
 
 const POSITIONS: Position[] = [
@@ -341,6 +342,29 @@ describe("developmentCoachOffsets", () => {
 				startPoints: new Map(),
 			}),
 		).toBeUndefined();
+	});
+});
+
+describe("transferSpends", () => {
+	const sale = {
+		buyerCoachId: 1,
+		sellerCoachId: 2,
+		price: 10,
+		income: 9.5,
+		position: 2,
+	};
+
+	it("the buyer spends the price, the seller a negative amount, at the position paid", () => {
+		expect(transferSpends([sale])).toEqual([
+			{ coachId: 1, step: 2, amount: 10 },
+			{ coachId: 2, step: 2, amount: -9.5 },
+		]);
+	});
+
+	it("a sale without income leaves only the buyer's spend", () => {
+		expect(transferSpends([{ ...sale, income: 0 }])).toEqual([
+			{ coachId: 1, step: 2, amount: 10 },
+		]);
 	});
 });
 

@@ -910,6 +910,19 @@ describe("seasonSquadResults with spends (paid training)", () => {
 		}
 	});
 
+	it("a negative spend (a player sold) adds points from its step on", () => {
+		const got = seasonSquadResults({
+			rows,
+			startPoints,
+			tiers,
+			spends: [{ coachId: 10, step: 3, amount: -100 }],
+		});
+		expect(got.get(10)).toBeCloseTo(
+			squadPart(a1, 500, 300) + squadPart(a3, 625, 275),
+			12,
+		);
+	});
+
 	it("a spend changes the Elo part only from its step on", () => {
 		const base = seasonSquadResults({ rows, startPoints, tiers });
 		// Paid at step 2 (before the matches of position 2): step 1 is untouched, step 3 sees -100.

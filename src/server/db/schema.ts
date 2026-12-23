@@ -330,7 +330,8 @@ export const gameCoach = createTable(
 		formation: text().notNull(),
 		// Coach points: always seed_points + the sum of the coach's game_coach_match deltas + his
 		// season bonuses (game_coach_season) - the cost of his training sessions
-		// (game_training_session), never below zero.
+		// (game_training_session) - the price of the players he bought + the income from the players
+		// he sold (game_transfer), never below zero.
 		points: doublePrecision().notNull().default(0),
 		// Start points by the club's position (0 for the human).
 		seedPoints: doublePrecision("seed_points").notNull().default(0),
@@ -449,6 +450,74 @@ export const gameTrainingSession = createTable(
 			sql`(${t.kind} = 'individual') = (${t.playerId} is not null)`,
 		),
 		check("game_training_session_cost_ck", sql`${t.cost} > 0`),
+	],
+);
+
+// Ledger of the transfers between clubs (src/engine/transfers.ts): append-only, in the order the
+// window made them (seq). Every sum of the coach points subtracts the price from the buyer and adds
+// the income to the seller; the player's new club is already in game_player_attributes.
+export const gameTransfer = createTable(
+	"game_transfer",
+	{
+		gameId: integer("game_id")
+			.notNull()
+			.references(() => game.id, { onDelete: "cascade" }),
+		// The season the window belongs to (summer: the one that starts).
+		seasonNo: integer("season_no").notNull(),
+		window: text().$type<"summer" | "winter">().notNull(),
+		seq: integer().notNull(),
+		// CALENDAR position from which the move holds: paid BEFORE its matches (1 in summer).
+		position: integer().notNull(),
+		playerId: integer("player_id")
+			.notNull()
+			.references(() => player.id),
+		fromClubId: integer("from_club_id")
+			.notNull()
+			.references(() => club.id),
+		toClubId: integer("to_club_id")
+			.notNull()
+			.references(() => club.id),
+		sellerCoachId: integer("seller_coach_id")
+			.notNull()
+			.references(() => gameCoach.id, { onDelete: "cascade" }),
+		buyerCoachId: integer("buyer_coach_id")
+			.notNull()
+			.references(() => gameCoach.id, { onDelete: "cascade" }),
+		// Points the buyer paid.
+		price: doublePrecision().notNull(),
+		// Points the seller got (0 below the floor of his league); the rest of the price is gone.
+		income: doublePrecision().notNull(),
+		// The facts the price follows from, as they were in the window (float8: exactly the
+		// engine's numbers, so the price can be recomputed). The floors cannot be found later.
+		overall: doublePrecision().notNull(),
+		// Full years in the season; null = birth date unknown.
+		age: smallint(),
+		buyerTier: smallint("buyer_tier").notNull(),
+		sellerTier: smallint("seller_tier").notNull(),
+		buyerFloor: doublePrecision("buyer_floor").notNull(),
+		sellerFloor: doublePrecision("seller_floor").notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.gameId, t.seasonNo, t.window, t.seq] }),
+		// A player moves at most once per window.
+		unique("game_transfer_once_uq").on(
+			t.gameId,
+			t.seasonNo,
+			t.window,
+			t.playerId,
+		),
+		index("game_transfer_buyer_idx").on(t.buyerCoachId),
+		index("game_transfer_seller_idx").on(t.sellerCoachId),
+		index("game_transfer_player_idx").on(t.playerId),
+		index("game_transfer_game_from_club_idx").on(t.gameId, t.fromClubId),
+		index("game_transfer_game_to_club_idx").on(t.gameId, t.toClubId),
+		check("game_transfer_window_ck", sql`${t.window} in ('summer', 'winter')`),
+		check("game_transfer_clubs_ck", sql`${t.fromClubId} <> ${t.toClubId}`),
+		check("game_transfer_price_ck", sql`${t.price} > 0`),
+		check(
+			"game_transfer_income_ck",
+			sql`${t.income} >= 0 and ${t.income} <= ${t.price}`,
+		),
 	],
 );
 
@@ -663,7 +732,7 @@ export const gameStartSwap = createTable(
 );
 
 // Inbox of a game (src/server/game/inbox-model.ts): one row per message, written by the step that
-// causes it (cup draw, coach window, season end, world moves). `position` is the CALENDAR position
+// causes it (cup draw, coach window, transfers, season end, world moves). `position` is the CALENDAR position
 // at which it arrived; `key` is unique per game and season, so a replayed write adds nothing.
 // `params` holds only ids and numbers (never text), the screen renders the message in the language
 // of the reader. `read_at` null = unread.
@@ -692,7 +761,7 @@ export const gameMessage = createTable(
 			.where(sql`${t.readAt} is null`),
 		check(
 			"game_message_kind_ck",
-			sql`${t.kind} in ('cupDraw', 'coachWindow', 'seasonEnd', 'worldMoves', 'coachOffers')`,
+			sql`${t.kind} in ('cupDraw', 'coachWindow', 'seasonEnd', 'worldMoves', 'coachOffers', 'transfers')`,
 		),
 	],
 );
@@ -806,8 +875,9 @@ export const gamePlayerState = createTable(
 
 // The 18 attributes and hidden class of every player of a career's world, written when the career is
 // created (src/server/game/player-attributes.ts); the game reads squads from here. 1-99.9, one
-// decimal. club_id = the player's one club of the world, the same in every season of the game; only
-// the start swaps (dugout_game_start_swap) may change it, before step 1 of season 1.
+// decimal. club_id = the player's current club (one at a time): changed by the start swaps
+// (dugout_game_start_swap, before step 1 of season 1) and by the transfer windows
+// (dugout_game_transfer).
 export const gamePlayerAttributes = createTable(
 	"game_player_attributes",
 	{

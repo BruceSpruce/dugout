@@ -117,7 +117,7 @@ export function squadExpected(input: {
  * start of the season per coach (missing = 0), `tiers` = tier of the coach's league. The points
  * before a step are the start points plus the deltas of the earlier steps (floored at 0), as in
  * pointsOfWrite. A row without its opponent row is skipped; a coach without league rows gets 0
- * when he has a start-points entry. Optional `spends` (paid training) are subtracted from the
+ * when he has a start-points entry. Optional `spends` (paid training and transfers) are subtracted from the
  * coach's points before the matches of the first step >= the spend's `step`.
  */
 export function seasonSquadResults(input: {
@@ -158,7 +158,10 @@ export function seasonSquadResultsByClub(input: {
 	);
 }
 
-/** Points a coach paid (paid training) before the matches of position `step`. */
+/**
+ * Points a coach paid (paid training, a player bought) before the matches of position `step`; a
+ * negative amount is income (a player sold).
+ */
 export type PointsSpend = { coachId: number; step: number; amount: number };
 
 type SquadResultRow = {

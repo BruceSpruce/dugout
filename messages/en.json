@@ -1199,6 +1199,10 @@
 			"title": "Job offers ({window})",
 			"body": "{count, plural, one {# offer awaits} other {# offers await}} your decision"
 		},
+		"transfers": {
+			"title": "Transfers ({window})",
+			"body": "{count, plural, one {# player changed clubs} other {# players changed clubs}}"
+		},
 		"seasonEnd": {
 			"title": "Season {season} over",
 			"body": "{club} ({tier}), place {place, number}",

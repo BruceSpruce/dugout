@@ -4,7 +4,7 @@
 // and the run is recorded in dugout_game_player_development. `developPlayers` and the row helpers
 // are pure; developWorld is thin SQL around them.
 
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import {
 	ATTRIBUTE_IDS,
@@ -32,9 +32,10 @@ import { seasonYearOf } from "~/import/world/england";
 import {
 	gamePlayerAttributes,
 	gamePlayerDevelopment,
+	gameTransfer,
 } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
-import { loadSeats } from "./coach-ranking";
+import { loadSeats, transferSums } from "./coach-ranking";
 import { loadHumanSeasonClubs } from "./load-season";
 import { loadGameSquads } from "./player-attributes";
 import { focusShares, loadTrainingSteps } from "./training";
@@ -156,7 +157,8 @@ export type CoachMatchRow = {
  * league (coachDevelopmentOffsets). `seats` = the employed coaches (loadSeats), which name the
  * clubs and their leagues. Undefined in a career without start points (`seeded` false), as the
  * match effect; a club that plays in none of the season's leagues gets no entry (0). `spends` = the
- * paid training sessions of the season, taken off the points from their step on.
+ * paid training sessions and transfers of the season (loadSeasonSpends), taken off the points from
+ * their step on.
  */
 export function developmentCoachOffsets(input: {
 	seats: {
@@ -205,7 +207,7 @@ export function developmentCoachOffsets(input: {
 /**
  * Points of every coach of the game at the start of `seasonNo`: greatest(0, seed_points + the
  * match deltas and the board, cup trophy and top-scorer bonuses of the earlier seasons - the cost of
- * their paid training sessions), as loadPointSums at that moment.
+ * their paid training sessions + the net of their transfers), as loadPointSums at that moment.
  */
 export async function loadSeasonStartPoints(
 	db: DbOrTx,
@@ -215,7 +217,7 @@ export async function loadSeasonStartPoints(
 	const rows = await db.execute<{ coach_id: number; points: number }>(
 		sql`select h.id as coach_id,
 				greatest(0, h.seed_points + coalesce(m.delta, 0) + coalesce(b.delta, 0)
-					- coalesce(t.cost, 0))::float8 as points
+					- coalesce(t.cost, 0) + coalesce(x.delta, 0))::float8 as points
 			from dugout_game_coach h
 			left join (
 				select coach_id, sum(delta) as delta from dugout_game_coach_match
@@ -233,6 +235,8 @@ export async function loadSeasonStartPoints(
 				where game_id = ${gameId} and season_no < ${seasonNo}
 				group by coach_id
 			) t on t.coach_id = h.id
+			left join ${transferSums(gameId, sql`and season_no < ${seasonNo}`)} x
+				on x.coach_id = h.id
 			where h.game_id = ${gameId}`,
 	);
 	return new Map(rows.map((r) => [Number(r.coach_id), Number(r.points)]));
@@ -270,7 +274,29 @@ export async function loadSeasonCoachMatches(
 	}));
 }
 
-/** Points paid for training sessions in `seasonNo`, at the positions they were paid at. */
+/** A transfer as the point replay reads it. */
+export type TransferPoints = {
+	buyerCoachId: number;
+	sellerCoachId: number;
+	price: number;
+	income: number;
+	/** Paid before the matches of this position. */
+	position: number;
+};
+
+/** The spends of transfers: the buyer's price and, as a negative amount, the seller's income. */
+export const transferSpends = (transfers: TransferPoints[]): PointsSpend[] =>
+	transfers.flatMap((t) => [
+		{ coachId: t.buyerCoachId, step: t.position, amount: t.price },
+		...(t.income === 0
+			? []
+			: [{ coachId: t.sellerCoachId, step: t.position, amount: -t.income }]),
+	]);
+
+/**
+ * Points paid for training sessions and players in `seasonNo` (income of sold players negative), at
+ * the positions they were paid at.
+ */
 export async function loadSeasonSpends(
 	db: DbOrTx,
 	gameId: number,
@@ -284,11 +310,25 @@ export async function loadSeasonSpends(
 		sql`select coach_id, step, cost from dugout_game_training_session
 			where game_id = ${gameId} and season_no = ${seasonNo}`,
 	);
-	return rows.map((r) => ({
-		coachId: Number(r.coach_id),
-		step: Number(r.step),
-		amount: Number(r.cost),
-	}));
+	const x = gameTransfer;
+	const transfers = await db
+		.select({
+			buyerCoachId: x.buyerCoachId,
+			sellerCoachId: x.sellerCoachId,
+			price: x.price,
+			income: x.income,
+			position: x.position,
+		})
+		.from(x)
+		.where(and(eq(x.gameId, gameId), eq(x.seasonNo, seasonNo)));
+	return [
+		...rows.map((r) => ({
+			coachId: Number(r.coach_id),
+			step: Number(r.step),
+			amount: Number(r.cost),
+		})),
+		...transferSpends(transfers),
+	];
 }
 
 /** Postgres array literal of numbers (ids or values on the 0.1 grid). */
@@ -343,6 +383,20 @@ export async function writeAttributeValues(
 	}
 }
 
+/** Birth date (null = unknown) of every player of the game's world. */
+export async function loadBirthDates(
+	db: DbOrTx,
+	gameId: number,
+): Promise<Map<number, string | null>> {
+	const rows = await db.execute<{ id: number; birth_date: string | null }>(
+		sql`select p.id, p.birth_date::text as birth_date
+			from dugout_game_player_attributes a
+			join dugout_player p on p.id = a.player_id
+			where a.game_id = ${gameId}`,
+	);
+	return new Map(rows.map((b) => [Number(b.id), b.birth_date]));
+}
+
 /**
  * Develops every player of the game at the end of `seasonNo` and records it; returns the number of
  * players. Run once, in the transaction of the write that moves the game to CALENDAR.SEASON_END_POSITION, after
@@ -357,12 +411,6 @@ export async function developWorld(
 	const squads = await loadGameSquads(tx, gameId);
 	const players = [...squads.values()].flat();
 
-	const births = await tx.execute<{ id: number; birth_date: string | null }>(
-		sql`select p.id, p.birth_date::text as birth_date
-			from dugout_game_player_attributes a
-			join dugout_player p on p.id = a.player_id
-			where a.game_id = ${gameId}`,
-	);
 	const ratings = await tx.execute<{
 		player_id: number;
 		apps: number;
@@ -384,7 +432,7 @@ export async function developWorld(
 		gameId,
 		seasonNo,
 		players,
-		birthDates: new Map(births.map((b) => [Number(b.id), b.birth_date])),
+		birthDates: await loadBirthDates(tx, gameId),
 		ratings: new Map(
 			ratings.map((r) => [
 				Number(r.player_id),

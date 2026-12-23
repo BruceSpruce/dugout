@@ -43,6 +43,7 @@ import {
 } from "./match-flow";
 import { loadStartGuard, runAiTraining } from "./paid-training";
 import { stampTrainingSteps } from "./training";
+import { runTransferWindow } from "./transfers";
 
 /**
  * Starts the round: loads the world input, plays the background steps up to the user's match
@@ -93,6 +94,8 @@ export type FinishSummary = {
 	states: number;
 	/** The winter coach window, when this write ran it. */
 	coachWindow: WindowResult | null;
+	/** Players who changed club in the winter transfer window (0 when this write ran none). */
+	transfers: number;
 };
 
 /**
@@ -145,8 +148,8 @@ async function writeSeasonEndMessage(
  * locks in one order (live -> game). With the lock held, `offersPending` while the human's offers
  * of a window wait for his decision (checked before this write's own window can add offers). Then the step (writeRoundFinish keeps its own position guard
  * as a second line), the training focus of its league steps, the coach points, the paid training of
- * the AI coaches, the winter coach window when the write leaves its position, and with the move to
- * CALENDAR.SEASON_END_POSITION the development of the world.
+ * the AI coaches, the winter coach window and then the transfer window when the write leaves their
+ * position, and with the move to CALENDAR.SEASON_END_POSITION the development of the world.
  */
 async function writeStep(
 	tx: DbOrTx,
@@ -180,6 +183,17 @@ async function writeStep(
 			},
 		});
 	}
+	// The transfers of the same window, with the coaches and balances it left.
+	const transfers =
+		coachWindow === null
+			? []
+			: await runTransferWindow(
+					tx,
+					gameId,
+					finish.from.seasonNo,
+					"winter",
+					finish.next.round,
+				);
 	if (finish.next.round === CALENDAR.SEASON_END_POSITION) {
 		await writeSeasonEndMessage(tx, gameId, finish.from.seasonNo);
 		await developWorld(tx, gameId, finish.from.seasonNo);
@@ -190,6 +204,7 @@ async function writeStep(
 		results: finish.results.length,
 		states: finish.states.length,
 		coachWindow,
+		transfers: transfers.length,
 	};
 }
 

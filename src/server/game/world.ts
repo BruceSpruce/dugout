@@ -1,5 +1,5 @@
 // Career world builder (pure): which version of each world league a new career plays, the coaching
-// seats of every club of the world, the random League Two club, the one club of each player and the
+// seats of every club of the world, the random League Two club, the club each player starts at and the
 // start ranking of the coaches. The DB layer is in load-career.ts, coach-ranking.ts and the game
 // router.
 
@@ -251,7 +251,8 @@ const keeps = (a: WorldSquadEntry, b: WorldSquadEntry): boolean => {
 /**
  * One club of the world per player (the `pickGameClub` rule widened to the world): most minutes,
  * on a tie the higher rating (null lowest), then the higher level (lower `tier`), then the lower
- * club id. Returns club id per player id; the player leaves the squads of his other clubs. Throws
+ * club id. This is the start of a career: start swaps and transfers move players later. Returns
+ * club id per player id; the player leaves the squads of his other clubs. Throws
  * AppError `worldSquadTooSmall` (club name, players, min) when a club (every club of `clubs`, else every club of `entries`) keeps
  * fewer than MIN_SQUAD_SIZE players, so an AI lineup cannot fail in the middle of a step.
  */

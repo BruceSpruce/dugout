@@ -17,7 +17,8 @@ export type InboxKind =
 	| "coachWindow"
 	| "seasonEnd"
 	| "worldMoves"
-	| "coachOffers";
+	| "coachOffers"
+	| "transfers";
 
 export type CoachWindow = "summer" | "winter";
 
@@ -46,7 +47,8 @@ export type InboxMessage =
 			};
 	  }
 	| { kind: "worldMoves"; params: { promoted: number; relegated: number } }
-	| { kind: "coachOffers"; params: { window: CoachWindow; count: number } };
+	| { kind: "coachOffers"; params: { window: CoachWindow; count: number } }
+	| { kind: "transfers"; params: { window: CoachWindow; count: number } };
 
 export type InboxMessageParams = InboxMessage["params"];
 
@@ -83,6 +85,9 @@ const PARAMS_SCHEMAS = {
 	coachOffers: z
 		.object({ window: z.enum(["summer", "winter"]), count: int.min(1).max(3) })
 		.strict(),
+	transfers: z
+		.object({ window: z.enum(["summer", "winter"]), count: int.min(1) })
+		.strict(),
 } as const;
 
 /** Unique per game and season in the database. */
@@ -98,6 +103,8 @@ export function messageKey(message: InboxMessage): string {
 			return "worldMoves";
 		case "coachOffers":
 			return `coachOffers:${message.params.window}`;
+		case "transfers":
+			return `transfers:${message.params.window}`;
 	}
 }
 
@@ -115,6 +122,8 @@ export function messageHref(
 			return `/game/${gameId}/sezon/${message.seasonNo}`;
 		case "coachOffers":
 			return `/game/${gameId}`;
+		case "transfers":
+			return `/game/${gameId}/transfery?okno=${message.seasonNo}-${message.params.window}`;
 	}
 }
 

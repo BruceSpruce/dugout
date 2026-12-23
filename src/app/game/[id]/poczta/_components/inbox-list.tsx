@@ -131,6 +131,12 @@ export function InboxList({
 				lines: [t("coachOffers.body", { count: p.count })],
 			};
 		}
+		if (m.kind === "transfers" && "count" in p) {
+			return {
+				title: t("transfers.title", { window: t(`window.${p.window}`) }),
+				lines: [t("transfers.body", { count: p.count })],
+			};
+		}
 		if (m.kind === "coachWindow" && "sacked" in p) {
 			return {
 				title: t("coachWindow.title", { window: t(`window.${p.window}`) }),
