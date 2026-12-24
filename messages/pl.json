@@ -240,7 +240,8 @@
 		"status": {
 			"starter": "skład",
 			"bench": "ławka"
-		}
+		},
+		"wantsAway": "chce odejść"
 	},
 	"attributes": {
 		"trainedGain": "Płatne treningi w tym sezonie: +{gain}",
@@ -1237,6 +1238,60 @@
 			"to": "Do klubu",
 			"price": "Cena",
 			"income": "Przychód"
+		},
+		"open": {
+			"title": "Okno transferowe otwarte",
+			"left": "Zostało: zakupy {purchases} z {purchasesMax}, sprzedaże {sales} z {salesMax}.",
+			"balance": "Punkty trenera: {points}",
+			"requests": "{n, plural, one {# piłkarz chce odejść} few {# piłkarze chcą odejść} many {# piłkarzy chce odejść} other {# piłkarza chce odejść}}",
+			"closes": "Okno zamknie się z następnym meczem.",
+			"go": "Przejdź do transferów",
+			"goRequests": "Zdecyduj o odejściach",
+			"confirm": "Ten mecz zamknie okno transferowe.",
+			"goOn": "Zagraj mimo to",
+			"cancel": "Anuluj"
+		},
+		"tabs": {
+			"requests": "Chcą odejść",
+			"buy": "Kup",
+			"sell": "Sprzedaj",
+			"history": "Historia"
+		},
+		"market": {
+			"allPositions": "Wszystkie pozycje",
+			"league": "Liga",
+			"affordable": "Stać mnie",
+			"weakest": "Twój najsłabszy podstawowy na tej pozycji: {overall}.",
+			"gain": "Różnica",
+			"gainHint": "Overall względem Twojego najsłabszego podstawowego na tej pozycji",
+			"club": "Klub",
+			"buy": "Kup",
+			"sell": "Sprzedaj",
+			"tooExpensive": "Masz za mało punktów trenera",
+			"wantsAway": "chce odejść",
+			"starter": "podstawowy",
+			"interested": "Chętne kluby",
+			"offers": "Oferty",
+			"hide": "Zwiń",
+			"noPurchases": "Nie masz już zakupów w tym oknie.",
+			"noSales": "Nie masz już sprzedaży w tym oknie.",
+			"noPlayers": "Brak piłkarzy dla tych filtrów.",
+			"buyQuestion": "Kupić: {player} za {points}?",
+			"sellQuestion": "Sprzedać: {player} do klubu {club} za {points}?",
+			"balanceAfter": "Zostanie Ci {points}.",
+			"confirm": "Potwierdź",
+			"cancel": "Anuluj"
+		},
+		"requests": {
+			"first": "Najpierw zdecyduj o piłkarzach, którzy chcą odejść.",
+			"about": "{position} · wiek {age} · overall {overall}",
+			"cost": "Zatrzymanie kosztuje {points} punktów trenera.",
+			"choice": "Możesz go zatrzymać albo sprzedać do jednego z chętnych klubów.",
+			"noPoints": "Masz za mało punktów trenera, żeby go zatrzymać. Musisz go sprzedać.",
+			"keep": "Zatrzymaj za {points}",
+			"keepQuestion": "Zatrzymać: {player} za {points}?",
+			"clubs": "Chętne kluby",
+			"waiting": "Czekają na swoją kolej"
 		}
 	},
 	"inbox": {

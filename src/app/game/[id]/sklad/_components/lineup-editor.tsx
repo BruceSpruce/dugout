@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
 import { useMemo, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
@@ -204,6 +205,7 @@ export function LineupEditor({
 	squad,
 	saved,
 	proposal,
+	wantsAway,
 }: {
 	gameId: number;
 	/** Shift of attack and defence by the coach's points (rating points, unrounded). */
@@ -211,6 +213,8 @@ export function LineupEditor({
 	squad: SquadPlayer[];
 	saved: Lineup | null;
 	proposal: Lineup;
+	/** Own players whose request to leave waits for a decision. */
+	wantsAway: number[];
 }) {
 	const initial = saved ?? proposal;
 	const initialFormation: FormationId = isFormation(initial.formation)
@@ -671,6 +675,15 @@ export function LineupEditor({
 											>
 												{p.name}
 											</button>
+											{wantsAway.includes(p.playerId) ? (
+												<Link
+													className="border-warning text-foreground ml-1.5 rounded-full border px-1.5 text-xs font-semibold whitespace-nowrap hover:underline"
+													href={`/game/${gameId}/transfery`}
+													onClick={(e) => e.stopPropagation()}
+												>
+													{tLineup("wantsAway")}
+												</Link>
+											) : null}
 										</td>
 										<td className="py-1 pr-2 text-right tabular-nums">
 											{p.seasonMinutes}

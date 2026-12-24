@@ -240,7 +240,8 @@
 		"status": {
 			"starter": "starting XI",
 			"bench": "bench"
-		}
+		},
+		"wantsAway": "wants to leave"
 	},
 	"attributes": {
 		"trainedGain": "Paid training this season: +{gain}",
@@ -1237,6 +1238,60 @@
 			"to": "To",
 			"price": "Price",
 			"income": "Income"
+		},
+		"open": {
+			"title": "Transfer window open",
+			"left": "Left: {purchases} of {purchasesMax} purchases, {sales} of {salesMax} sales.",
+			"balance": "Coach points: {points}",
+			"requests": "{n, plural, one {# player wants to leave} other {# players want to leave}}",
+			"closes": "The window closes with your next match.",
+			"go": "Go to transfers",
+			"goRequests": "Decide who leaves",
+			"confirm": "This match closes the transfer window.",
+			"goOn": "Play anyway",
+			"cancel": "Cancel"
+		},
+		"tabs": {
+			"requests": "Want to leave",
+			"buy": "Buy",
+			"sell": "Sell",
+			"history": "History"
+		},
+		"market": {
+			"allPositions": "All positions",
+			"league": "League",
+			"affordable": "I can afford",
+			"weakest": "Your weakest starter in this position: {overall}.",
+			"gain": "Difference",
+			"gainHint": "Overall compared with your weakest starter in this position",
+			"club": "Club",
+			"buy": "Buy",
+			"sell": "Sell",
+			"tooExpensive": "You do not have enough coach points",
+			"wantsAway": "wants to leave",
+			"starter": "starter",
+			"interested": "Interested clubs",
+			"offers": "Offers",
+			"hide": "Hide",
+			"noPurchases": "You have no purchases left in this window.",
+			"noSales": "You have no sales left in this window.",
+			"noPlayers": "No players match these filters.",
+			"buyQuestion": "Buy {player} for {points}?",
+			"sellQuestion": "Sell {player} to {club} for {points}?",
+			"balanceAfter": "You will have {points} left.",
+			"confirm": "Confirm",
+			"cancel": "Cancel"
+		},
+		"requests": {
+			"first": "Decide first about the players who want to leave.",
+			"about": "{position} · age {age} · overall {overall}",
+			"cost": "Keeping the player costs {points} coach points.",
+			"choice": "You can keep the player or sell to one of the interested clubs.",
+			"noPoints": "You do not have enough coach points to keep the player. You have to sell.",
+			"keep": "Keep for {points}",
+			"keepQuestion": "Keep {player} for {points}?",
+			"clubs": "Interested clubs",
+			"waiting": "Waiting for their turn"
 		}
 	},
 	"inbox": {

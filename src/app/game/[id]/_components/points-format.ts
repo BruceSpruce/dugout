@@ -32,3 +32,8 @@ export function deltaClass(delta: number): string {
 /** A points total at the shown precision (one decimal at most), never "-0". */
 export const roundPoints = (points: number): number =>
 	Math.round(points * 10) / 10 + 0;
+
+/** Prices and incomes run from hundredths of a point (the pool) to thousands: fewer decimals for larger ones. */
+export const amountFormat = (v: number) => ({
+	maximumFractionDigits: v >= 10 ? 1 : v >= 1 ? 2 : 3,
+});

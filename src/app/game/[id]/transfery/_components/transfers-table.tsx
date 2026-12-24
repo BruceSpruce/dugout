@@ -8,6 +8,8 @@ import { Pagination } from "~/components/ui/pagination";
 import { SortHeader } from "~/components/ui/sort-header";
 import { useTable } from "~/components/ui/use-table";
 import type { TransferRow } from "~/server/game/transfer-history";
+import { amountFormat } from "../../_components/points-format";
+import { POSITION_RANK } from "../../_components/position-rank";
 
 export type TransferColumn =
 	| "player"
@@ -22,18 +24,6 @@ export type TransferColumn =
 	| "to"
 	| "price"
 	| "income";
-
-const POSITION_RANK: Record<TransferRow["position"], number> = {
-	Goalkeeper: 0,
-	Defender: 1,
-	Midfielder: 2,
-	Attacker: 3,
-};
-
-/** Amounts run from hundredths of a point (the pool) to thousands: fewer decimals for larger ones. */
-const amountFormat = (v: number) => ({
-	maximumFractionDigits: v >= 10 ? 1 : v >= 1 ? 2 : 3,
-});
 
 const windowRank = (r: TransferRow) =>
 	r.seasonNo * 2 + (r.window === "winter" ? 1 : 0);

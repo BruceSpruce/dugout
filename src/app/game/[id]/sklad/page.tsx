@@ -37,6 +37,8 @@ export default async function LineupPage({
 
 	const training = await api.game.training({ gameId });
 	const paid = await api.game.paidTraining({ gameId });
+	// Cheap while the window is closed; requests exist only in an open one.
+	const market = await api.game.transferMarket({ gameId });
 	const t = await getTranslations("lineup");
 	const tc = await getTranslations("common");
 
@@ -54,6 +56,7 @@ export default async function LineupPage({
 				proposal={data.proposal}
 				saved={data.saved}
 				squad={data.squad}
+				wantsAway={market.requests.map((r) => r.player.playerId)}
 			/>
 		</PageShell>
 	);

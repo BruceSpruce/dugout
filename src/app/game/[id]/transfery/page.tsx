@@ -5,6 +5,7 @@ import { getTranslations } from "next-intl/server";
 import { buttonClass } from "~/components/ui/button";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { Panel } from "~/components/ui/panel";
+import { errorText } from "~/i18n/error-text";
 import {
 	pickTier,
 	pickWindow,
@@ -13,6 +14,7 @@ import {
 	windowKey,
 } from "~/server/game/transfer-history";
 import { api } from "~/trpc/server";
+import { TransferMarket } from "./_components/transfer-market";
 import { TransfersTable } from "./_components/transfers-table";
 
 export const dynamic = "force-dynamic";
@@ -47,7 +49,11 @@ export default async function TransfersPage({
 		if (e instanceof TRPCError && e.code === "NOT_FOUND") notFound();
 		throw e;
 	}
+	const market = await api.game.transferMarket({ gameId });
+	const tradable =
+		market.block === null || market.block === "transferRequestsPending";
 	const t = await getTranslations("transfers");
+	const te = await getTranslations();
 	const tc = await getTranslations("common");
 	const tr = await getTranslations("ranking.tier");
 
@@ -71,6 +77,65 @@ export default async function TransfersPage({
 		</Link>
 	);
 
+	const past =
+		current === null ? (
+			<p className="text-muted-foreground w-full max-w-4xl">{t("empty")}</p>
+		) : (
+			<section className="flex w-full max-w-4xl flex-col gap-3">
+				<nav aria-label={t("windowsLabel")} className="flex flex-wrap gap-1.5">
+					{data.windows.map((w) =>
+						choice(
+							windowKey(w),
+							t(`title.${w.window}`, { season: w.seasonNo }),
+							w === current,
+							windowKey(w),
+							tier,
+						),
+					)}
+				</nav>
+				<nav aria-label={t("leaguesLabel")} className="flex flex-wrap gap-1.5">
+					{choice(
+						"all",
+						t("allLeagues"),
+						tier === null,
+						windowKey(current),
+						null,
+					)}
+					{TRANSFER_TIERS.map((n) =>
+						choice(
+							String(n),
+							tr(String(n) as "1"),
+							tier === n,
+							windowKey(current),
+							n,
+						),
+					)}
+				</nav>
+				<Panel padding="lg">
+					{rows.length === 0 ? (
+						<p className="text-muted-foreground">{t("emptyLeague")}</p>
+					) : (
+						<TransfersTable
+							columns={[
+								"player",
+								"position",
+								"age",
+								"overall",
+								"from",
+								"to",
+								"price",
+								"income",
+							]}
+							gameId={gameId}
+							// A new list starts unsorted on its first page.
+							key={`${windowKey(current)}-${tier}`}
+							rows={rows}
+						/>
+					)}
+				</Panel>
+			</section>
+		);
+
 	return (
 		<PageShell className="flex min-h-screen flex-col items-center gap-8 px-4 py-10">
 			<div className="w-full max-w-4xl">
@@ -78,68 +143,23 @@ export default async function TransfersPage({
 				<h1 className="mt-2 text-3xl font-extrabold">{t("menu")}</h1>
 				<p className="text-muted-foreground text-sm">{t("note")}</p>
 			</div>
-			{current === null ? (
-				<p className="text-muted-foreground w-full max-w-4xl">{t("empty")}</p>
+			{market.window !== null && tradable ? (
+				<TransferMarket
+					gameId={gameId}
+					history={past}
+					startWithHistory={okno !== undefined || liga !== undefined}
+					view={market}
+				/>
 			) : (
-				<section className="flex w-full max-w-4xl flex-col gap-3">
-					<nav
-						aria-label={t("windowsLabel")}
-						className="flex flex-wrap gap-1.5"
-					>
-						{data.windows.map((w) =>
-							choice(
-								windowKey(w),
-								t(`title.${w.window}`, { season: w.seasonNo }),
-								w === current,
-								windowKey(w),
-								tier,
-							),
-						)}
-					</nav>
-					<nav
-						aria-label={t("leaguesLabel")}
-						className="flex flex-wrap gap-1.5"
-					>
-						{choice(
-							"all",
-							t("allLeagues"),
-							tier === null,
-							windowKey(current),
-							null,
-						)}
-						{TRANSFER_TIERS.map((n) =>
-							choice(
-								String(n),
-								tr(String(n) as "1"),
-								tier === n,
-								windowKey(current),
-								n,
-							),
-						)}
-					</nav>
-					<Panel padding="lg">
-						{rows.length === 0 ? (
-							<p className="text-muted-foreground">{t("emptyLeague")}</p>
-						) : (
-							<TransfersTable
-								columns={[
-									"player",
-									"position",
-									"age",
-									"overall",
-									"from",
-									"to",
-									"price",
-									"income",
-								]}
-								gameId={gameId}
-								// A new list starts unsorted on its first page.
-								key={`${windowKey(current)}-${tier}`}
-								rows={rows}
-							/>
-						)}
-					</Panel>
-				</section>
+				<>
+					{/* An open window the user cannot trade in yet: say why. */}
+					{market.window !== null && market.block !== null ? (
+						<p className="w-full max-w-4xl font-semibold">
+							{errorText(te, { code: market.block })}
+						</p>
+					) : null}
+					{past}
+				</>
 			)}
 		</PageShell>
 	);

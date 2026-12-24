@@ -24,6 +24,7 @@ import {
 	effectFormat,
 } from "../../_components/points-format";
 import { ratingClass } from "../../_components/rating";
+import { TransferStartGate } from "../../_components/transfer-window";
 import { EXIT_TICK_TIMEOUT_MS, leaveMatch, waitUntilIdle } from "./leave";
 import { barShares, bestRating } from "./rating";
 import { revealedEvents, shootoutReveal } from "./shootout";
@@ -703,6 +704,8 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 			publish(await start.mutateAsync({ gameId }));
 		} catch (e) {
 			setError({ cause: e, fallback: "startFailed" });
+			// Players may have asked to leave since the screen was read: show the way to them.
+			void day.refetch();
 		}
 	};
 
@@ -821,14 +824,25 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 						: tm("title")}
 				</h1>
 				<p>{tm("noMatch")}</p>
-				<Button
-					disabled={start.isPending}
-					onClick={() => void onStart()}
+				{/* Disabled until the transfer window is known: starting would close it. */}
+				<TransferStartGate
+					disabled={start.isPending || day.isFetching}
+					gameId={gameId}
+					label={tm("startMatch")}
+					open={screen?.transferWindow ?? null}
 					size="sm"
-					type="button"
 				>
-					{tm("startMatch")}
-				</Button>
+					{(label) => (
+						<Button
+							disabled={start.isPending || day.isFetching}
+							onClick={() => void onStart()}
+							size="sm"
+							type="button"
+						>
+							{label}
+						</Button>
+					)}
+				</TransferStartGate>
 				{day.error ? (
 					<p className="text-danger">{errorText(t, day.error)}</p>
 				) : (

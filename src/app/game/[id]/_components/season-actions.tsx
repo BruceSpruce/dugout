@@ -12,7 +12,9 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { type ErrorKey, errorText } from "~/i18n/error-text";
+import type { OpenWindowView } from "~/server/game/user-transfers";
 import { api } from "~/trpc/react";
+import { TransferStartGate } from "./transfer-window";
 
 function OnceButton({
 	label,
@@ -76,22 +78,36 @@ export function PlayStageButton({
 	seasonNo,
 	step,
 	cup = false,
+	transferWindow,
 }: {
 	gameId: number;
 	seasonNo: number;
 	step: number;
 	/** A cup round (League Cup or FA Cup): the button says so. */
 	cup?: boolean;
+	/** Playing the stage closes an open transfer window, so it asks first. */
+	transferWindow: OpenWindowView | null;
 }) {
 	const t = useTranslations("round");
 	const play = api.match.playStage.useMutation();
+	const position = `${seasonNo}-${step}`;
 	return (
-		<OnceButton
-			fallback="playStageFailed"
+		<TransferStartGate
+			gameId={gameId}
+			// A new position asks again.
+			key={position}
 			label={cup ? t("cup.playRound") : t("playoffs.playStage")}
-			resetKey={`${seasonNo}-${step}`}
-			send={() => play.mutateAsync({ gameId, seasonNo, step })}
-		/>
+			open={transferWindow}
+		>
+			{(label) => (
+				<OnceButton
+					fallback="playStageFailed"
+					label={label}
+					resetKey={position}
+					send={() => play.mutateAsync({ gameId, seasonNo, step })}
+				/>
+			)}
+		</TransferStartGate>
 	);
 }
 

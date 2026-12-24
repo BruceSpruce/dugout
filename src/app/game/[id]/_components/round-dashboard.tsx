@@ -38,6 +38,8 @@ import { RankingStrip } from "./ranking-strip";
 import { RoundResults } from "./round-results";
 import { PlayStageButton, StartSeasonButton } from "./season-actions";
 import { SeasonOverview } from "./season-overview";
+import { TransferWindowPanel } from "./transfer-window";
+import { startGate } from "./transfer-window-state";
 import { UnemployedPanel } from "./unemployed-panel";
 
 type RoundScreenData = RouterOutputs["game"]["roundScreen"];
@@ -485,6 +487,14 @@ export function RoundDashboard({
 
 				{screen.goal ? <BoardGoal goal={screen.goal} /> : null}
 
+				{screen.transferWindow ? (
+					<TransferWindowPanel
+						gameId={gameId}
+						open={screen.transferWindow}
+						seasonNo={screen.seasonNo}
+					/>
+				) : null}
+
 				{screen.employment.pendingOffers > 0 ? (
 					<CoachOffers gameId={gameId} />
 				) : atSeasonEnd ? (
@@ -548,13 +558,25 @@ export function RoundDashboard({
 							<>
 								<p>{nextMatchText(nextMatch)}</p>
 								<div className="mt-2 flex flex-wrap items-center gap-2">
-									<Link className={buttonClass()} href={`/game/${gameId}/mecz`}>
-										{live
-											? t("backToMatch")
-											: playoffs || cupRound !== null
-												? t("playoffs.toMatch")
-												: t("playMatch")}
-									</Link>
+									{!live && startGate(screen.transferWindow) === "requests" ? (
+										<Link
+											className={buttonClass()}
+											href={`/game/${gameId}/transfery`}
+										>
+											{ttr("open.goRequests")}
+										</Link>
+									) : (
+										<Link
+											className={buttonClass()}
+											href={`/game/${gameId}/mecz`}
+										>
+											{live
+												? t("backToMatch")
+												: playoffs || cupRound !== null
+													? t("playoffs.toMatch")
+													: t("playMatch")}
+										</Link>
+									)}
 									{watchDraw}
 									{watchUpcomingDraw}
 								</div>
@@ -570,6 +592,7 @@ export function RoundDashboard({
 										gameId={gameId}
 										seasonNo={screen.seasonNo}
 										step={screen.step}
+										transferWindow={screen.transferWindow}
 									/>
 									{watchDraw}
 								</div>
@@ -581,6 +604,7 @@ export function RoundDashboard({
 									gameId={gameId}
 									seasonNo={screen.seasonNo}
 									step={screen.step}
+									transferWindow={screen.transferWindow}
 								/>
 							</>
 						) : (
