@@ -1069,6 +1069,7 @@
 			"roundValue": "Kolejka {round}",
 			"cupRoundValue": "{cup}, {round}",
 			"venue": "Miejsce",
+			"club": "Klub",
 			"opponent": "Rywal",
 			"score": "Wynik",
 			"minutes": "Min",

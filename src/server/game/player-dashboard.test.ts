@@ -175,6 +175,17 @@ describe("lastMatches", () => {
 		expect(out[9]).toMatchObject({ seasonNo: 1, step: 41 });
 	});
 
+	it("names the club he played for in each match", () => {
+		const out = lastMatches([
+			match({ step: 30, clubId: 7, clubName: "New" }),
+			match({ step: 20, clubId: 5, clubName: "Old" }),
+		]);
+		expect(out.map((m) => [m.clubId, m.clubName])).toEqual([
+			[7, "New"],
+			[5, "Old"],
+		]);
+	});
+
 	it("takes the score from the away side", () => {
 		const [m] = lastMatches([
 			match({

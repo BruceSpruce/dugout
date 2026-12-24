@@ -169,6 +169,9 @@ export type LastMatch = {
 	/** The cup of a cup match; null outside the cups. */
 	cup: CupId | null;
 	round: number;
+	/** The club he played for: not always his current one. */
+	clubId: number;
+	clubName: string;
 	opponentClubId: number;
 	opponentName: string;
 	home: boolean;
@@ -211,6 +214,8 @@ export function lastMatches(
 				stage: m.stage,
 				cup: m.cup,
 				round: m.round,
+				clubId: m.clubId,
+				clubName: m.clubName,
 				opponentClubId: m.opponentClubId,
 				opponentName: m.opponentName,
 				home: m.home,

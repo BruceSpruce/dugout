@@ -380,3 +380,89 @@ describe("planTransferWindow", () => {
 		expect(plan(shuffled)).toEqual(moves);
 	});
 });
+
+describe("the choice of an AI coach", () => {
+	const BUYER = 1;
+	const SELLER = 2;
+
+	/**
+	 * Two clubs of tier 4 (floor 26.2): a rich buyer whose players are all `level`, and a seller
+	 * without points whose `attackers` are the only players better than that.
+	 */
+	function market(
+		level: number,
+		attackers: number[],
+		buyerSize = 27,
+	): TransferInput {
+		let nextId = 1;
+		const squadOf = (clubId: number, value: number, own?: number[]) =>
+			SHAPE.flatMap(([position, n]) =>
+				position === "Attacker" && own
+					? own.map((v) => player(nextId++, clubId, position, v))
+					: Array.from({ length: n }, () =>
+							player(nextId++, clubId, position, value),
+						),
+			);
+		const buyer = squadOf(BUYER, level);
+		while (buyer.length < buyerSize) {
+			buyer.push(player(nextId++, BUYER, "Defender", 1));
+		}
+		const squads = new Map([
+			[BUYER, buyer],
+			[SELLER, squadOf(SELLER, 10, attackers)],
+		]);
+		return {
+			window: "summer",
+			clubs: [BUYER, SELLER].map((clubId) => ({
+				clubId,
+				coachId: clubId + 1000,
+				tier: 4,
+				points: clubId === BUYER ? 1e6 : 0,
+				formation: "4-4-2",
+			})),
+			squads,
+			ages: new Map(
+				[...squads.values()].flat().map((p) => [p.playerId, 27] as const),
+			),
+			injuredIds: new Set(),
+			floors: FLOORS,
+		};
+	}
+	const bought = (input: TransferInput, rng: Rng = eager) =>
+		planTransferWindow(input, rng).map((m) => m.overall);
+
+	it("sells a starter only when the income covers what the eleven loses", () => {
+		expect(bought(market(40, [60, 38, 38, 38, 38, 38]))).toEqual([60]);
+		expect(bought(market(40, [60, 30, 30, 30, 30, 30]))).toEqual([]);
+	});
+
+	it("buys only from the least gain up", () => {
+		expect(bought(market(26, [27.5, 26.9, 26.9, 26.9, 26.9]))).toEqual([27.5]);
+		expect(bought(market(26, [26.9, 26.5, 26.5, 26.5, 26.5]))).toEqual([]);
+	});
+
+	it("does not pay more than the gain is worth", () => {
+		// Gain 10 x 0.9 stakes against a price of 0.3 x 33.8.
+		expect(bought(market(50, [60, 58, 58, 58, 58]))).toEqual([]);
+	});
+
+	it("stops at the largest squad", () => {
+		const attackers = [60, 59, 58, 57, 56, 55];
+		expect(bought(market(40, attackers, 60))).toEqual([]);
+		expect(bought(market(40, attackers, 59))).toHaveLength(1);
+	});
+
+	it("draws among the best candidates of the shortlist only", () => {
+		// Worst first: every better one has to push another off the list.
+		const attackers = [54, 55, 56, 57, 58, 59, 60];
+		// Draws: order of the clubs, the seller's look, the buyer's look, the pick, no more looks.
+		const picking = (pick: number): Rng => {
+			const draws = [0, 0, 0, pick];
+			return () => draws.shift() ?? 0.999;
+		};
+		expect(bought(market(40, attackers), picking(0))).toEqual([60]);
+		expect(bought(market(40, attackers), picking(0.999))).toEqual([
+			60 - (TRANSFERS.aiShortlist - 1),
+		]);
+	});
+});

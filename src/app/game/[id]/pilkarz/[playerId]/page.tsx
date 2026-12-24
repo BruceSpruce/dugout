@@ -71,6 +71,8 @@ export default async function PlayerDashboardPage({
 	const ttr = await getTranslations("transfers");
 	const { header, status, attributes, season, lastMatches, seasons } = data;
 	const { transfers } = data;
+	// The club column only when a listed match was played for another club than today's.
+	const movedLately = lastMatches.some((m) => m.clubId !== header.club.clubId);
 
 	const num = (v: number, digits: number) =>
 		format.number(v, {
@@ -317,6 +319,9 @@ export default async function PlayerDashboardPage({
 								<tr>
 									<th className={thRight}>{t("last.season")}</th>
 									<th className={th}>{t("last.round")}</th>
+									{movedLately ? (
+										<th className={th}>{t("last.club")}</th>
+									) : null}
 									<th className={th}>{t("last.opponent")}</th>
 									<th className={th}>{t("last.venue")}</th>
 									<th className={thRight}>{t("last.score")}</th>
@@ -371,6 +376,9 @@ export default async function PlayerDashboardPage({
 															})
 														: t("last.roundValue", { round: m.round })}
 											</td>
+											{movedLately ? (
+												<td className={td}>{clubLink(m.clubId, m.clubName)}</td>
+											) : null}
 											<td className={td}>
 												{clubLink(m.opponentClubId, m.opponentName)}
 											</td>

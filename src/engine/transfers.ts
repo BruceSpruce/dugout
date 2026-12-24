@@ -16,12 +16,12 @@ export const STREAM_TRANSFERS = 22;
  * Parameters of the transfer market. Prices are in stakes (B x w of a match of the tier). The rules
  * and limits follow FR-032; its price factor 0.5 was tuned to 0.3 with `npm run transfers:report`,
  * as were the AI fields. Rerun the report after any change here.
- * Measured 2026-12-23 (10 seasons, 15 runs, default squad source, seeds 1 / 2 / 3, all gates PASS):
- * - AI coaches: 0.42 / 0.41 / 0.42 transfers per coach and season (gate 0.35-0.65, aim 0.5); median
- *   coach points of B after season 10 are 55-63% of A in tier 1 and 62-76% in tiers 2-4 (gate
- *   >= 50%); lowest balance after paying 0.60; squads 21-60 players.
- * - Immediate relegations of promoted clubs rise: 35.0 / 35.1 / 34.8% in A, 44.9 / 41.4 / 43.3% in B
- *   (gate +-10 pp, so the margin is thin; 5 runs are too few to judge it).
+ * Measured 2026-12-24 (10 seasons, 15 runs, default squad source, seeds 1-8):
+ * - AI coaches: 0.42-0.44 transfers per coach and season (gate 0.35-0.65, aim 0.5); median coach
+ *   points of B after season 10 are 54-65% of A in tier 1 and 57-78% in tiers 2-4 (gate >= 50%).
+ * - Immediate relegations of promoted clubs rise by 8.8 pp on average (from about 34 to 43%), 6.9 to
+ *   10.1 pp by seed. The gate is +-10 pp, so it is thin: seeds 1-7 PASS, seed 8 FAILs (32.8 / 42.9%).
+ *   No other value of the AI fields did better.
  * - Transfers fall from about 0.77 per coach in season 2 to 0.13 in season 10: squads age and nobody
  *   young enters the world.
  * - With the factor 0.5 the median of tier 1 falls to 42-45% of A (seed 1, 5 runs) at 0.4 transfers;
@@ -52,7 +52,7 @@ export const TRANSFERS = {
 	aiReserveStakes: 3,
 	valuePerPoint: 0.9,
 	sellerValuePerPoint: 0.35,
-	aiMinGain: 2,
+	aiMinGain: 1,
 	aiMaxAge: 31,
 	aiShortlist: 5,
 	aiChance: { summer: 0.4, winter: 0.4 },

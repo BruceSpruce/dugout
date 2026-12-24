@@ -1069,6 +1069,7 @@
 			"roundValue": "Round {round}",
 			"cupRoundValue": "{cup}, {round}",
 			"venue": "Venue",
+			"club": "Club",
 			"opponent": "Opponent",
 			"score": "Score",
 			"minutes": "Min",

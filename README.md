@@ -106,7 +106,7 @@ The "Data" screen (`/dane`, linked from the home page) downloads the real 2024/2
 
 From the terminal, `npm run import:season -- --league 39 --season 2024` does the same for one league (it needs `API_FOOTBALL_KEY` in `.env`). It stops with exit code 2 when the daily quota runs out; run it again the next day. Run it before `open:load`, so `open:load` links those clubs.
 
-Downloaded squads concern new careers only, and only after the league passes calibration; otherwise new careers keep the generated squads. Squads already used by a career are never changed.
+Downloaded squads concern new careers only, and only after the league passes calibration; otherwise new careers keep the generated squads. A download never changes the squads of a running career.
 
 The key is stored as plain text in the local database (`dugout_data_source`), so it is also in every `pg_dump` of it. The app does not use `API_FOOTBALL_KEY` from `.env`; the daily timer and the import commands still do. Without a click the app makes no network requests to API-Football.
 
@@ -139,7 +139,7 @@ You can also run it by hand: `npm run daily:fetch`. It uses the key from `.env` 
 | `npm run development:report`                              | Multi-season world run with and without player development         |
 | `npm run market:report`                                   | Multi-season world run with the coach windows (sackings)           |
 | `npm run training:report`                                 | Multi-season world run with and without paid training (balance)    |
-| `npm run transfers:report`                                | Multi-season world run with and without transfers (balance)        |
+| `npm run transfers:report`                                | Seasons with and without paid training and transfers (balance)     |
 | `npm run live:calibration -- --league 39 --season 2024`   | Live matches with AI on both sides compared with real statistics   |
 | `npm run career:smoke [-- --sack-human]`                  | Create a career, play it through and check consistency             |
 | `npm run db:generate` then `npm run db:migrate`           | Schema changes (SQL migrations in `drizzle/`)                      |

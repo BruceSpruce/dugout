@@ -15,7 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Coach points in the manager ranking also count the transfers: minus the price of the players bought, plus the income from the players sold.
-- A player who changed clubs during a season is listed once among the scorers and in the ratings, with his latest club; the top-scorer bonus goes to the coach of that club.
+- A player who changed clubs during a season is listed once: among the scorers with the club of his latest goal, in the ratings with the club of his latest match. The top-scorer bonus goes to the coach who led the club of the latest goal for the whole season.
 
 ### Upgrading
 
