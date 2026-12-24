@@ -443,7 +443,8 @@ describe("assemblePlayerDashboard", () => {
 		);
 		expect(d.header).toMatchObject({
 			fullName: null,
-			age: null,
+			// Assumed birth date: 27 in season 1 (birthDateOrAssumed).
+			age: 28,
 			nationality: "Atlantis",
 			nationalityCode: null,
 		});

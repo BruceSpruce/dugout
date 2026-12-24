@@ -11,6 +11,7 @@ import {
 	type Position,
 } from "~/engine/attributes";
 import { clubStrength } from "~/engine/club-strength";
+import { birthDateOrAssumed } from "~/engine/generations";
 import { ageAt } from "~/engine/player-development";
 import {
 	beforeRound,
@@ -74,7 +75,7 @@ export type SquadPlayerRow = {
 	ratedApps: number;
 	/** Mean of the non-null ratings in tenths; null without one. */
 	avgTenths: number | null;
-	/** Age in the game's season (ageAt); null without a birth date. */
+	/** Age in the game's season (ageAt); an unknown birth date is assumed (birthDateOrAssumed). */
 	age: number | null;
 	nationality: string | null;
 	/** ISO code of the nationality (nationalityCode); null when unknown. */
@@ -121,7 +122,7 @@ export function squadPlayer(
 	const { birthDate, ...rest } = base;
 	return {
 		...rest,
-		age: ageAt(birthDate, seasonYearOf(seasonNo)),
+		age: ageAt(birthDateOrAssumed(birthDate), seasonYearOf(seasonNo)),
 		nationalityCode: nationalityCode(base.nationality),
 		overall: attributes.overall,
 		attack: attributes.attack,
@@ -593,7 +594,7 @@ async function loadClubAppearances(
 }
 
 /**
- * Current squad of the club (every player with stored attributes) with the numbers of the season,
+ * Current squad of the club (every active player with stored attributes) with the numbers of the season,
  * and the appearances of everybody for the club. The attributes come from `attributes` of
  * buildSquad (the game's squads, already loaded for the strengths), the states from one query.
  */
@@ -614,7 +615,8 @@ async function loadSquadData(
 			sql`select a.player_id, p.name, a.position, p.birth_date::text as birth_date, p.nationality
 				from dugout_game_player_attributes a
 				join dugout_player p on p.id = a.player_id
-				where a.game_id = ${gameId} and a.club_id = ${clubId}`,
+				where a.game_id = ${gameId} and a.club_id = ${clubId}
+					and a.retired_season is null`,
 		),
 		loadClubAppearances(db, gameId, clubId, seasonNo),
 	]);

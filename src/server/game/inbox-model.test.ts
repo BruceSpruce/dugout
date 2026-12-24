@@ -37,6 +37,16 @@ const transfers: InboxMessage = {
 	kind: "transfers",
 	params: { window: "winter", count: 41 },
 };
+const generations: InboxMessage = {
+	kind: "generations",
+	params: {
+		clubId: 5,
+		joined: [11, 12],
+		retired: [3],
+		worldJoined: 300,
+		worldRetired: 95,
+	},
+};
 
 describe("messageKey", () => {
 	it("is unique per kind and discriminator", () => {
@@ -50,6 +60,7 @@ describe("messageKey", () => {
 		expect(messageKey(offers)).toBe("coachOffers:summer");
 		// One per window whatever the count, so a replayed write adds nothing.
 		expect(messageKey(transfers)).toBe("transfers:winter");
+		expect(messageKey(generations)).toBe("generations");
 	});
 });
 
@@ -65,12 +76,27 @@ describe("messageHref", () => {
 		expect(messageHref(7, { ...transfers, seasonNo: 2 })).toBe(
 			"/game/7/transfery?okno=2-winter",
 		);
+		expect(messageHref(7, { ...generations, seasonNo: 2 })).toBe(
+			"/game/7/klub/5",
+		);
+		expect(
+			messageHref(7, {
+				kind: "generations",
+				params: {
+					...generations.params,
+					clubId: null,
+					joined: [],
+					retired: [],
+				},
+				seasonNo: 2,
+			}),
+		).toBe("/game/7");
 	});
 });
 
 describe("parseParams", () => {
 	it("accepts valid params of all kinds", () => {
-		for (const m of [cup, window, end, world, offers, transfers]) {
+		for (const m of [cup, window, end, world, offers, transfers, generations]) {
 			expect(parseParams(m.kind, m.params)).toEqual(m.params);
 		}
 	});
@@ -137,6 +163,15 @@ describe("parseParams", () => {
 			{ window: "summer", count: 1, extra: 1 },
 		]) {
 			expect(parseParams("transfers", bad)).toBeNull();
+		}
+		for (const bad of [
+			{ ...generations.params, joined: ["x"] },
+			{ ...generations.params, worldJoined: -1 },
+			{ ...generations.params, extra: 1 },
+			// Without a club there is nobody to name.
+			{ ...generations.params, clubId: null },
+		]) {
+			expect(parseParams("generations", bad)).toBeNull();
 		}
 		expect(parseParams("toString", {})).toBeNull();
 	});

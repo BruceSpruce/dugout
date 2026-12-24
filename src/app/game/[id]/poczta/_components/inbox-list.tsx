@@ -143,7 +143,7 @@ export function InboxList({
 				lines: [t("coachWindow.body", { sacked: p.sacked, hired: p.hired })],
 			};
 		}
-		if (m.kind === "seasonEnd" && "clubId" in p) {
+		if (m.kind === "seasonEnd" && "tier" in p) {
 			const club = m.clubNames[p.clubId] ?? String(p.clubId);
 			const tier =
 				p.tier >= 1 && p.tier <= 5

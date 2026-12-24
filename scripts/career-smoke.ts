@@ -42,7 +42,12 @@
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { ATTRIBUTE_IDS } from "../src/engine/attributes";
+import {
+	ATTRIBUTE_IDS,
+	aggregateAttributes,
+	type PlayerAttributes,
+	type PlayerAttributeValues,
+} from "../src/engine/attributes";
 import {
 	bonusStake,
 	cupBonus,
@@ -147,6 +152,7 @@ import {
 	compareWorldAttributes,
 	computeWorldAttributes,
 	loadGameSquads,
+	loadStoredPlayers,
 } from "../src/server/game/player-attributes";
 import { loadPlayerDashboard } from "../src/server/game/player-dashboard";
 import { filterRankingByTier, NO_CLUB_TIER } from "../src/server/game/ranking";
@@ -1926,8 +1932,8 @@ async function countAppearances(db: DbOrTx, gameId: number): Promise<number> {
 
 /**
  * Digest of the game's attributes, development history and paid training ledger (a repeat must not
- * change it). The players' clubs are left out: a summer window changes them (see playerClubs,
- * transferDigest).
+ * change it). What a summer changes is left out: the players' clubs (see playerClubs,
+ * transferDigest), the academy players who joined in it and the season of a retirement.
  */
 async function developmentDigest(db: DbOrTx, gameId: number): Promise<string> {
 	const [r] = await db.execute<{
@@ -1937,8 +1943,11 @@ async function developmentDigest(db: DbOrTx, gameId: number): Promise<string> {
 		training: string;
 	}>(
 		sql`select
-				(select md5(string_agg((to_jsonb(a) - 'club_id')::text, '|' order by a.player_id))
-					from dugout_game_player_attributes a where a.game_id = ${gameId}) as attrs,
+				(select md5(string_agg((to_jsonb(a) - 'club_id' - 'retired_season')::text, '|'
+						order by a.player_id))
+					from dugout_game_player_attributes a where a.game_id = ${gameId} and not exists (
+						select 1 from dugout_game_generation g where g.game_id = a.game_id
+							and g.player_id = a.player_id and g.kind = 'joined')) as attrs,
 				(select md5(string_agg(d::text, '|' order by d.season_no, d.player_id))
 					from dugout_game_player_development d where d.game_id = ${gameId}) as history,
 				(select count(*) from dugout_game_player_development d where d.game_id = ${gameId})::int as n,
@@ -2785,6 +2794,9 @@ const TRANSFER_RULES = {
 	/** Stakes per overall point above the floor, and the lowest price in stakes. */
 	perPoint: 0.3,
 	minStakes: 0.5,
+	/** Share of what a player up to this age still misses to his potential that counts in the price. */
+	potentialShare: 0.5,
+	potentialMaxAge: 23,
 	/** Share of the value the seller gets. */
 	sellerShare: 0.95,
 	/** Purchases, and separately sales, of a club in a window. */
@@ -2811,6 +2823,7 @@ type TransferLedgerRow = {
 	price: number;
 	income: number;
 	overall: number;
+	potential: number | null;
 	age: number | null;
 	buyer_tier: number;
 	seller_tier: number;
@@ -2822,13 +2835,13 @@ type TransferLedgerRow = {
 const loadTransferLedger = (db: DbOrTx, gameId: number) =>
 	db.execute<TransferLedgerRow>(
 		sql`select season_no, "window" as window, seq, position, player_id, from_club_id, to_club_id,
-				seller_coach_id, buyer_coach_id, price, income, overall, age, buyer_tier, seller_tier,
-				buyer_floor, seller_floor
+				seller_coach_id, buyer_coach_id, price, income, overall, potential, age, buyer_tier,
+				seller_tier, buyer_floor, seller_floor
 			from dugout_game_transfer where game_id = ${gameId}
 			order by season_no, position, seq`,
 	);
 
-/** Price and income of a ledger row, from its overall, age, tiers and floors alone. */
+/** Price and income of a ledger row, from its overall, potential, age, tiers and floors alone. */
 function transferTerms(t: TransferLedgerRow): {
 	price: number;
 	income: number;
@@ -2838,15 +2851,20 @@ function transferTerms(t: TransferLedgerRow): {
 	const age = t.age ?? 27;
 	const factor =
 		age < 24 ? 1.2 : age < 30 ? 1 : age < 32 ? 0.75 : age < 34 ? 0.5 : 0.3;
+	const missing =
+		t.potential !== null && age <= R.potentialMaxAge
+			? Math.max(0, t.potential - t.overall)
+			: 0;
+	const overall = t.overall + R.potentialShare * missing;
 	const worth = (tier: number, floor: number) =>
 		(R.stake[tier] ?? Number.NaN) *
-		Math.max(R.minStakes, R.perPoint * factor * (t.overall - floor));
+		Math.max(R.minStakes, R.perPoint * factor * (overall - floor));
 	const price =
 		t.buyer_tier < t.seller_tier
 			? worth(t.buyer_tier, t.buyer_floor)
 			: worth(t.seller_tier, t.seller_floor);
 	const income =
-		t.overall > t.seller_floor
+		overall > t.seller_floor
 			? R.sellerShare * Math.min(price, worth(t.seller_tier, t.seller_floor))
 			: 0;
 	return { price, income };
@@ -2861,6 +2879,45 @@ async function playerClubs(
 		sql`select player_id, club_id from dugout_game_player_attributes where game_id = ${gameId}`,
 	);
 	return new Map(rows.map((r) => [r.player_id, r.club_id]));
+}
+
+/**
+ * The academy players of the ledger as they joined: club, start values (integer tenths) and, from the
+ * stored row, position.
+ */
+async function loadJoiners(
+	db: DbOrTx,
+	gameId: number,
+): Promise<PlayerAttributes[]> {
+	const rows = await db.execute<{
+		player_id: number;
+		name: string;
+		club_id: number;
+		position: PlayerAttributes["position"];
+		start_values: Record<string, number>;
+	}>(
+		sql`select g.player_id, p.name, g.club_id, a.position, g.start_values
+			from dugout_game_generation g
+			join dugout_player p on p.id = g.player_id
+			join dugout_game_player_attributes a on a.game_id = g.game_id
+				and a.player_id = g.player_id
+			where g.game_id = ${gameId} and g.kind = 'joined'`,
+	);
+	return rows.map((r) => {
+		const values = Object.fromEntries(
+			Object.entries(r.start_values).map(([id, tenths]) => [id, tenths / 10]),
+		) as PlayerAttributeValues;
+		return {
+			playerId: r.player_id,
+			name: r.name,
+			clubId: r.club_id,
+			position: r.position,
+			minutes: 0,
+			...aggregateAttributes(values, r.position),
+			values,
+			heightCm: null,
+		};
+	});
 }
 
 /**
@@ -2883,7 +2940,8 @@ function applyTransfers(
  * The transfer window that has just run (before the human decides on his offers and before anything
  * else changes the world): the number of moves it reported = its ledger rows, at its position; the
  * buyer and the seller are the AI coaches who hold the two clubs, never the human; overall, age and
- * tiers of the rows = the player's stored overall, his full years on 1 July and the season's leagues;
+ * tiers of the rows = the player's stored overall, his full years on 1 July (an unknown birth date
+ * counts as 1997-07-01) and the season's leagues;
  * one floor per tier; nobody injured or too old moved; every player is at his new club; squads
  * within the bounds (a sale leaves the least number, a purchase the most); every buyer still has the
  * reserve, so no balance fell below zero.
@@ -2930,7 +2988,8 @@ async function checkTransferWindow(
 		age: number | null;
 	}>(
 		sql`select a.player_id, a.club_id, coalesce(st.injured_for, 0)::int as injured_for,
-				extract(year from age(make_date(${year}::int, 7, 1), p.birth_date))::int as age
+				extract(year from age(make_date(${year}::int, 7, 1),
+					coalesce(p.birth_date, date '1997-07-01')))::int as age
 			from dugout_game_transfer x
 			join dugout_game_player_attributes a on a.game_id = x.game_id and a.player_id = x.player_id
 			join dugout_player p on p.id = x.player_id
@@ -3013,7 +3072,7 @@ async function checkTransferWindow(
 
 /**
  * The transfer ledger of the whole run: at least one move when a window ran; every price and income
- * = the rules for the row's own overall, age, tiers and floors (transferTerms); no coach of the
+ * = the rules for the row's own overall, potential, age, tiers and floors (transferTerms); no coach of the
  * ledger is the human (by coach id: he may take over a club that traded in the same window); at
  * most the window's limit of purchases and of sales per club; every moved player is at the club of
  * his last move. The transfers screen lists the same windows and rows, newest window first.
@@ -4218,7 +4277,8 @@ async function checkClubDashboards(
 			top: number;
 		}>(
 			sql`select (select count(*) from dugout_game_player_attributes
-						where game_id = ${gameId} and club_id = ${row.clubId})::int as n,
+						where game_id = ${gameId} and club_id = ${row.clubId}
+							and retired_season is null)::int as n,
 					(select count(*) from dugout_game_player_match m
 						join dugout_game_player_attributes a on a.game_id = m.game_id
 							and a.player_id = m.player_id and a.club_id = m.club_id
@@ -4237,7 +4297,7 @@ async function checkClubDashboards(
 		check(
 			d.squad.length === sq?.n &&
 				d.squad.reduce((n, p) => n + p.apps, 0) === sq?.apps,
-			`${who}: squad ${d.squad.length} = ${sq?.n ?? "?"} attribute rows, appearances ${d.squad.reduce((n, p) => n + p.apps, 0)} = ${sq?.apps ?? "?"} player-match rows (${sq?.left_apps ?? "?"} more of players who left)`,
+			`${who}: squad ${d.squad.length} = ${sq?.n ?? "?"} attribute rows of active players, appearances ${d.squad.reduce((n, p) => n + p.apps, 0)} = ${sq?.apps ?? "?"} player-match rows (${sq?.left_apps ?? "?"} more of players who left)`,
 		);
 		check(
 			(d.leaders.scorers[0]?.value ?? 0) === sq?.top,
@@ -5316,7 +5376,7 @@ async function main(): Promise<number> {
 				(x) => x.coachId === humanCoachId,
 			);
 			console.log(
-				`startSeason (with the summer coach window): ${started.ms.toFixed(0)} ms, ${started.q} queries, ${started.value.fixtures} fixtures of season ${started.value.seasonNo}; at risk: loss run ${summer.atRisk.losses}, cup upset ${summer.atRisk.cupUpset}, relegated ${summer.atRisk.relegated}; sacked ${summer.sacked.length} (${summer.sacked.map((x) => x.reason).join(", ") || "-"}), hired ${summer.hires.length} (${summer.hires.map((h) => h.source).join(", ") || "-"})`,
+				`startSeason (with the summer coach window): ${started.ms.toFixed(0)} ms, ${started.q} queries, ${started.value.fixtures} fixtures of season ${started.value.seasonNo}; retired ${started.value.retired}, joined ${started.value.joined}; at risk: loss run ${summer.atRisk.losses}, cup upset ${summer.atRisk.cupUpset}, relegated ${summer.atRisk.relegated}; sacked ${summer.sacked.length} (${summer.sacked.map((x) => x.reason).join(", ") || "-"}), hired ${summer.hires.length} (${summer.hires.map((h) => h.source).join(", ") || "-"})`,
 			);
 			transferWindows.push(
 				await checkTransferWindow(
@@ -5370,10 +5430,13 @@ async function main(): Promise<number> {
 				restarted === developed,
 				`startSeason and its repeat leave the development alone: ${restarted}`,
 			);
-			// The clubs left out of that digest: changed by the summer rows of the ledger only.
+			// The clubs left out of that digest: changed by the summer rows of the ledgers only (the
+			// academy players join first and may move in the same window).
 			const summerMoves = (await loadTransferLedger(db, id)).filter(
 				(t) => t.season_no === 2 && t.window === "summer",
 			);
+			const joiners = await loadJoiners(db, id);
+			for (const p of joiners) clubsBefore.set(p.playerId, p.clubId);
 			const broken = applyTransfers(clubsBefore, summerMoves);
 			const clubsAfter = await playerClubs(db, id);
 			const strayed = [...clubsAfter].filter(
@@ -5381,7 +5444,7 @@ async function main(): Promise<number> {
 			).length;
 			check(
 				broken === 0 && strayed === 0 && clubsAfter.size === clubsBefore.size,
-				`startSeason moved players by the ledger only: ${summerMoves.length} transfers (${broken} not from the player's club), ${strayed} of ${clubsAfter.size} players at another club than before + ledger`,
+				`startSeason moved players by the ledgers only: ${joiners.length} academy players, ${summerMoves.length} transfers (${broken} not from the player's club), ${strayed} of ${clubsAfter.size} players at another club than before + ledger`,
 			);
 			await checkGoals(db, check, id, 2, seatsAtGoals);
 			const [tired] = await db.execute<{ n: number }>(
@@ -5439,7 +5502,8 @@ async function main(): Promise<number> {
 			`world clubs with >= ${MIN_SQUAD_SIZE} players: ${worldClubs.size - short.length}/${worldClubs.size}${short.length > 0 ? ` (short: ${short.join(", ")})` : ""}`,
 		);
 		// Attributes stored at the creation = recomputed now from the season stats.
-		const stored = [...(await loadGameSquads(db, id)).values()].flat();
+		// With the retired players, who keep their rows.
+		const stored = await loadStoredPlayers(db, id);
 		const recomputed = await computeWorldAttributes(db, id);
 		// Start swaps changed the clubs of the picked players: apply them to the recomputed world.
 		const picks = await db
@@ -5457,6 +5521,9 @@ async function main(): Promise<number> {
 				inc.clubId = outClub;
 			}
 		}
+		// The academy players with the values they joined with.
+		const joiners = await loadJoiners(db, id);
+		recomputed.push(...joiners);
 		// Then the transfers, in order: each player must be at the club he leaves.
 		const transfers = await loadTransferLedger(db, id);
 		const clubsNow = new Map(recomputed.map((p) => [p.playerId, p.clubId]));
@@ -5474,7 +5541,7 @@ async function main(): Promise<number> {
 				cmp.onlyStored === 0 &&
 				cmp.onlyComputed === 0 &&
 				cmp.differing === 0,
-			`stored attributes and clubs = recomputed + start swaps + transfers + development deltas + training gains (${changes.deltas.size} players changed, ${changes.gains} gains in ${changes.sessions} paid sessions): ${stored.length} stored, ${recomputed.length} recomputed, ${cmp.onlyStored} only stored, ${cmp.onlyComputed} only recomputed, ${cmp.differing} differ${cmp.example ? ` (${cmp.example})` : ""}`,
+			`stored attributes and clubs = recomputed + start swaps + ${joiners.length} academy players + transfers + development deltas + training gains (${changes.deltas.size} players changed, ${changes.gains} gains in ${changes.sessions} paid sessions): ${stored.length} stored, ${recomputed.length} recomputed, ${cmp.onlyStored} only stored, ${cmp.onlyComputed} only recomputed, ${cmp.differing} differ${cmp.example ? ` (${cmp.example})` : ""}`,
 		);
 		const [states] = await db.execute<{ n: number }>(
 			sql`select count(*)::int as n from dugout_game_player_state where game_id = ${id}`,
@@ -5668,15 +5735,20 @@ async function main(): Promise<number> {
 		}
 		if (!keep) {
 			// One delete cascades to the game's competitions, fixtures, results, states and attributes.
-			await db.delete(schema.game).where(eq(schema.game.id, id));
+			const deleted = await timed(() =>
+				db.delete(schema.game).where(eq(schema.game.id, id)),
+			);
 			gameId = null;
+			console.log(`career deleted in ${deleted.ms.toFixed(0)} ms`);
 			const [left] = await db.execute<{ n: number }>(
 				sql`select ((select count(*) from dugout_competition_season where game_id = ${id})
 						+ (select count(*) from dugout_fixture where source_key like ${`game:${id}:%`})
 						+ (select count(*) from dugout_game_result where game_id = ${id})
 						+ (select count(*) from dugout_game_player_attributes where game_id = ${id})
 						+ (select count(*) from dugout_game_training_session where game_id = ${id})
-						+ (select count(*) from dugout_game_transfer where game_id = ${id}))::int as n`,
+						+ (select count(*) from dugout_game_transfer where game_id = ${id})
+						+ (select count(*) from dugout_game_generation where game_id = ${id})
+						+ (select count(*) from dugout_player where game_id = ${id}))::int as n`,
 			);
 			check(
 				left?.n === 0,

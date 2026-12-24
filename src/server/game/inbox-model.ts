@@ -18,7 +18,8 @@ export type InboxKind =
 	| "seasonEnd"
 	| "worldMoves"
 	| "coachOffers"
-	| "transfers";
+	| "transfers"
+	| "generations";
 
 export type CoachWindow = "summer" | "winter";
 
@@ -48,7 +49,19 @@ export type InboxMessage =
 	  }
 	| { kind: "worldMoves"; params: { promoted: number; relegated: number } }
 	| { kind: "coachOffers"; params: { window: CoachWindow; count: number } }
-	| { kind: "transfers"; params: { window: CoachWindow; count: number } };
+	| { kind: "transfers"; params: { window: CoachWindow; count: number } }
+	| {
+			kind: "generations";
+			params: {
+				/** The user's club before the coach window; null = unemployed, both lists empty. */
+				clubId: number | null;
+				/** Player ids of that club's academy players and retirements. */
+				joined: number[];
+				retired: number[];
+				worldJoined: number;
+				worldRetired: number;
+			};
+	  };
 
 export type InboxMessageParams = InboxMessage["params"];
 
@@ -88,6 +101,18 @@ const PARAMS_SCHEMAS = {
 	transfers: z
 		.object({ window: z.enum(["summer", "winter"]), count: int.min(1) })
 		.strict(),
+	generations: z
+		.object({
+			clubId: int.nullable(),
+			joined: z.array(int),
+			retired: z.array(int),
+			worldJoined: count,
+			worldRetired: count,
+		})
+		.strict()
+		.refine(
+			(p) => p.clubId !== null || (p.joined.length === 0 && !p.retired.length),
+		),
 } as const;
 
 /** Unique per game and season in the database. */
@@ -105,6 +130,8 @@ export function messageKey(message: InboxMessage): string {
 			return `coachOffers:${message.params.window}`;
 		case "transfers":
 			return `transfers:${message.params.window}`;
+		case "generations":
+			return "generations";
 	}
 }
 
@@ -124,6 +151,10 @@ export function messageHref(
 			return `/game/${gameId}`;
 		case "transfers":
 			return `/game/${gameId}/transfery?okno=${message.seasonNo}-${message.params.window}`;
+		case "generations":
+			return message.params.clubId === null
+				? `/game/${gameId}`
+				: `/game/${gameId}/klub/${message.params.clubId}`;
 	}
 }
 

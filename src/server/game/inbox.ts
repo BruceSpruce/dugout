@@ -4,7 +4,7 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { CUP_DRAW_LEAD } from "~/engine/world-calendar";
-import { club, gameMessage } from "~/server/db/schema";
+import { club, gameMessage, player } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
 import { loadRevealPosition } from "./cup";
 import {
@@ -81,16 +81,39 @@ export type InboxItem = {
 	params: InboxMessageParams;
 	readAt: Date | null;
 	href: string;
-	/** Names of the clubs in `params` by id (cup opponent, the club of the season end). */
+	/** Names of the clubs in `params` by id (cup opponent, the club of the season end or the generations). */
 	clubNames: Record<number, string>;
+	/** Names of the players in `params` by id (generations). */
+	playerNames: Record<number, string>;
 };
 
 function clubIdsOf(kind: InboxKind, params: InboxMessageParams): number[] {
 	if (kind === "cupDraw" && "opponentClubId" in params) {
 		return params.opponentClubId === null ? [] : [params.opponentClubId];
 	}
-	if (kind === "seasonEnd" && "clubId" in params) return [params.clubId];
+	if ((kind === "seasonEnd" || kind === "generations") && "clubId" in params) {
+		return params.clubId === null ? [] : [params.clubId];
+	}
 	return [];
+}
+
+function playerIdsOf(kind: InboxKind, params: InboxMessageParams): number[] {
+	return kind === "generations" && "retired" in params
+		? [...params.joined, ...params.retired]
+		: [];
+}
+
+/** The entries of `names` for the given ids (an unknown id is left out). */
+function namesOf(
+	names: ReadonlyMap<number, string>,
+	ids: number[],
+): Record<number, string> {
+	return Object.fromEntries(
+		ids.flatMap((id) => {
+			const name = names.get(id);
+			return name === undefined ? [] : [[id, name]];
+		}),
+	);
 }
 
 /** Messages of the game, newest first; rows whose params do not parse are skipped. */
@@ -110,25 +133,31 @@ export async function loadInbox(
 	const ids = [
 		...new Set(parsed.flatMap((x) => clubIdsOf(x.row.kind, x.params))),
 	];
-	const names: Record<number, string> = {};
-	if (ids.length > 0) {
-		const clubs = await db
-			.select({ id: club.id, name: club.name })
-			.from(club)
-			.where(inArray(club.id, ids));
-		for (const c of clubs) names[c.id] = c.name;
-	}
+	const clubs =
+		ids.length === 0
+			? []
+			: await db
+					.select({ id: club.id, name: club.name })
+					.from(club)
+					.where(inArray(club.id, ids));
+	const clubNames = new Map(clubs.map((c) => [c.id, c.name]));
+	const playerIds = [
+		...new Set(parsed.flatMap((x) => playerIdsOf(x.row.kind, x.params))),
+	];
+	const players =
+		playerIds.length === 0
+			? []
+			: await db
+					.select({ id: player.id, name: player.name })
+					.from(player)
+					.where(inArray(player.id, playerIds));
+	const playerNames = new Map(players.map((p) => [p.id, p.name]));
 	return parsed.map(({ row, params }) => {
 		const message = {
 			kind: row.kind,
 			params,
 			seasonNo: row.seasonNo,
 		} as InboxMessage & { seasonNo: number };
-		const clubNames: Record<number, string> = {};
-		for (const cid of clubIdsOf(row.kind, params)) {
-			const name = names[cid];
-			if (name !== undefined) clubNames[cid] = name;
-		}
 		return {
 			id: row.id,
 			seasonNo: row.seasonNo,
@@ -137,7 +166,8 @@ export async function loadInbox(
 			params,
 			readAt: row.readAt,
 			href: messageHref(gameId, message),
-			clubNames,
+			clubNames: namesOf(clubNames, clubIdsOf(row.kind, params)),
+			playerNames: namesOf(playerNames, playerIdsOf(row.kind, params)),
 		};
 	});
 }

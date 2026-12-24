@@ -1,9 +1,10 @@
 // Attributes of a career's world (dugout_game_player_attributes): computed once when the career is
 // created (snapshotWorldAttributes: squad sources of season 1, one club per player, each source at
 // its tier) and read back by the game (loadGameSquads), the aggregates rebuilt by
-// aggregateAttributes. `playerFromRow` / `attributeRow` are pure; the rest is thin SQL.
+// aggregateAttributes. `playerFromRow` / `attributeRow` / `withPotentials` are pure; the rest is
+// thin SQL.
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 
 import {
 	ATTRIBUTE_IDS,
@@ -14,7 +15,16 @@ import {
 	type Position,
 	round1,
 } from "~/engine/attributes";
+import {
+	birthDateOrAssumed,
+	drawPotential,
+	STREAM_POTENTIAL,
+} from "~/engine/generations";
+import { deriveSeed } from "~/engine/live-match";
+import { ageAt } from "~/engine/player-development";
+import { createRng } from "~/engine/rng";
 import { computeTierAttributes } from "~/engine/tier-strength";
+import { seasonYearOf } from "~/import/world/england";
 import { AppError } from "~/server/app-error";
 import { gamePlayerAttributes, player } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
@@ -31,7 +41,7 @@ export const STORED_VALUE_IDS = [...ATTRIBUTE_IDS, "class"] as const;
 
 type StoredValueId = (typeof STORED_VALUE_IDS)[number];
 
-/** Rows per insert statement (24 columns: ~12k parameters, far below the 65k limit). */
+/** Rows per insert statement (26 columns: ~13k parameters, far below the 65k limit). */
 const INSERT_CHUNK = 500;
 
 /** The competitions the squads of a game come from (squadSourcesOf over its season 1). */
@@ -161,6 +171,7 @@ export function attributeRow(
 		clubId: p.clubId,
 		position: p.position,
 		minutes: p.minutes,
+		potential: p.potential ?? null,
 		...p.values,
 	};
 	return row;
@@ -174,6 +185,7 @@ export type StoredAttributesRow = {
 	position: Position;
 	minutes: number;
 	heightCm: number | null;
+	potential?: number | null;
 } & Record<StoredValueId, number>;
 
 /**
@@ -194,7 +206,33 @@ export function playerFromRow(row: StoredAttributesRow): PlayerAttributes {
 		...aggregateAttributes(values, row.position),
 		values,
 		heightCm: row.heightCm,
+		potential:
+			row.potential == null ? row.potential : round1(Number(row.potential)),
 	};
+}
+
+/**
+ * The players with a potential for each who has none yet (drawPotential at his age in `seasonNo`),
+ * each from his own stream, so the draw does not depend on the order.
+ */
+export function withPotentials(input: {
+	gameId: number;
+	seasonNo: number;
+	players: readonly PlayerAttributes[];
+	/** Birth date per player id; missing or null = unknown (birthDateOrAssumed). */
+	birthDates: ReadonlyMap<number, string | null>;
+}): (PlayerAttributes & { potential: number })[] {
+	const { gameId, seasonNo, birthDates } = input;
+	const year = seasonYearOf(seasonNo);
+	return input.players.map((p) => {
+		if (p.potential != null) return { ...p, potential: p.potential };
+		const born = birthDateOrAssumed(birthDates.get(p.playerId) ?? null);
+		const potential = drawPotential(
+			{ overall: p.overall, age: ageAt(born, year), position: p.position },
+			createRng(deriveSeed(gameId, STREAM_POTENTIAL, seasonNo, p.playerId)),
+		);
+		return { ...p, potential };
+	});
 }
 
 /** Squad order: overall descending, then player id. */
@@ -202,14 +240,25 @@ export const bySquadOrder = (a: PlayerAttributes, b: PlayerAttributes) =>
 	b.overall - a.overall || a.playerId - b.playerId;
 
 /**
- * Computes the world's attributes (computeWorldAttributes) and stores them for the game, in
- * chunks; returns the number of rows written. Run once, in the career's creating transaction.
+ * Computes the world's attributes (computeWorldAttributes) with the players' potentials
+ * (withPotentials of season 1) and stores them for the game, in chunks; returns the number of rows
+ * written. Run once, in the career's creating transaction.
  */
 export async function snapshotWorldAttributes(
 	tx: DbOrTx,
 	gameId: number,
 ): Promise<number> {
-	const players = await computeWorldAttributes(tx, gameId);
+	const world = await computeWorldAttributes(tx, gameId);
+	const births = await tx.execute<{ id: number; birth_date: string | null }>(
+		sql`select id, birth_date::text as birth_date from dugout_player
+			where id = any(${`{${world.map((p) => p.playerId).join(",")}}`}::int[])`,
+	);
+	const players = withPotentials({
+		gameId,
+		seasonNo: 1,
+		players: world,
+		birthDates: new Map(births.map((b) => [Number(b.id), b.birth_date])),
+	});
 	const rows = players.map((p) => attributeRow(gameId, p));
 	for (let i = 0; i < rows.length; i += INSERT_CHUNK) {
 		await tx
@@ -219,17 +268,11 @@ export async function snapshotWorldAttributes(
 	return rows.length;
 }
 
-/**
- * Squads of a game from its stored attributes, by club (of one club with `clubId`, of the listed
- * clubs with a `clubId` list), each in bySquadOrder. AppError `careerAttributesMissing` when the game has no stored attributes (a
- * career created before they were stored); an unknown club just has no squad.
- */
-export async function loadGameSquads(
+/** Stored players of a game matching `where` (drizzle condition on gamePlayerAttributes). */
+async function selectStored(
 	db: DbOrTx,
-	gameId: number,
-	clubId?: number | number[],
-): Promise<Map<number, PlayerAttributes[]>> {
-	if (Array.isArray(clubId) && clubId.length === 0) return new Map();
+	where: SQL | undefined,
+): Promise<PlayerAttributes[]> {
 	const t = gamePlayerAttributes;
 	const valueColumns = Object.fromEntries(
 		STORED_VALUE_IDS.map((id) => [id, t[id]]),
@@ -242,21 +285,47 @@ export async function loadGameSquads(
 			position: t.position,
 			minutes: t.minutes,
 			heightCm: player.heightCm,
+			potential: t.potential,
 			...valueColumns,
 		})
 		.from(t)
 		.innerJoin(player, eq(player.id, t.playerId))
-		.where(
+		.where(where);
+	return rows.map(playerFromRow);
+}
+
+/** Every stored player of a game, the retired included (career:smoke). */
+export const loadStoredPlayers = (
+	db: DbOrTx,
+	gameId: number,
+): Promise<PlayerAttributes[]> =>
+	selectStored(db, eq(gamePlayerAttributes.gameId, gameId));
+
+/**
+ * Squads of a game from its stored attributes, by club (of one club with `clubId`, of the listed
+ * clubs with a `clubId` list), each in bySquadOrder, without the retired players. AppError `careerAttributesMissing` when the game has no stored attributes (a
+ * career created before they were stored); an unknown club just has no squad.
+ */
+export async function loadGameSquads(
+	db: DbOrTx,
+	gameId: number,
+	clubId?: number | number[],
+): Promise<Map<number, PlayerAttributes[]>> {
+	if (Array.isArray(clubId) && clubId.length === 0) return new Map();
+	const t = gamePlayerAttributes;
+	const players = await selectStored(
+		db,
+		and(
+			eq(t.gameId, gameId),
+			isNull(t.retiredSeason),
 			clubId === undefined
-				? eq(t.gameId, gameId)
-				: and(
-						eq(t.gameId, gameId),
-						Array.isArray(clubId)
-							? inArray(t.clubId, clubId)
-							: eq(t.clubId, clubId),
-					),
-		);
-	if (rows.length === 0) {
+				? undefined
+				: Array.isArray(clubId)
+					? inArray(t.clubId, clubId)
+					: eq(t.clubId, clubId),
+		),
+	);
+	if (players.length === 0) {
 		const any =
 			clubId === undefined
 				? []
@@ -270,8 +339,7 @@ export async function loadGameSquads(
 		}
 	}
 	const squads = new Map<number, PlayerAttributes[]>();
-	for (const r of rows) {
-		const p = playerFromRow(r);
+	for (const p of players) {
 		const list = squads.get(p.clubId);
 		if (list) list.push(p);
 		else squads.set(p.clubId, [p]);

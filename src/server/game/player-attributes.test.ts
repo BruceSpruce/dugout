@@ -10,6 +10,7 @@ import {
 	playerFromRow,
 	STORED_VALUE_IDS,
 	type StoredAttributesRow,
+	withPotentials,
 } from "./player-attributes";
 
 const POSITIONS: Position[] = [
@@ -97,6 +98,47 @@ describe("attributeRow / playerFromRow", () => {
 			}
 		},
 	);
+});
+
+describe("potential", () => {
+	const [p] = computeTierAttributes(input, 1);
+	if (!p) throw new Error("no player");
+
+	it("is stored and read back on the 0.1 grid, null when unknown", () => {
+		expect(attributeRow(7, p).potential).toBeNull();
+		expect(attributeRow(7, { ...p, potential: 61.3 }).potential).toBe(61.3);
+		const read = (potential: number | null) =>
+			playerFromRow({ ...readBack(p), potential }).potential;
+		expect(read(Math.fround(61.3))).toBe(61.3);
+		expect(read(null)).toBeNull();
+	});
+
+	const players = computeTierAttributes(input, 2);
+	const birthDates = new Map(
+		players.map((x, i) => [x.playerId, i % 2 === 0 ? "2005-01-01" : null]),
+	);
+	const draw = (list: typeof players, seasonNo = 1) =>
+		new Map(
+			withPotentials({ gameId: 7, seasonNo, players: list, birthDates }).map(
+				(x) => [x.playerId, x.potential],
+			),
+		);
+
+	it("is drawn for the young, equals the overall of the others and ignores the order", () => {
+		const drawn = draw(players);
+		for (const [i, x] of players.entries()) {
+			const potential = drawn.get(x.playerId) ?? 0;
+			if (i % 2 === 0) expect(potential).toBeGreaterThan(x.overall);
+			else expect(potential).toBe(x.overall);
+		}
+		expect(draw([...players].reverse())).toEqual(new Map([...drawn].reverse()));
+		expect(draw(players, 2)).not.toEqual(drawn);
+	});
+
+	it("keeps a known potential", () => {
+		const known = players.map((x) => ({ ...x, potential: 12.3 }));
+		expect(new Set(draw(known).values())).toEqual(new Set([12.3]));
+	});
 });
 
 describe("compareWorldAttributes", () => {

@@ -84,20 +84,32 @@ export const club = createTable("club", {
 	logoUrl: text("logo_url"),
 });
 
-export const player = createTable("player", {
-	id: integer().primaryKey().generatedByDefaultAsIdentity(),
-	// Null for generated players (see sourceKey).
-	apiId: integer("api_id").unique(),
-	// "gen:<clubKey>:<season>:<nr>" key of generated players; null for API players.
-	sourceKey: text("source_key").unique(),
-	firstName: text("first_name"),
-	lastName: text("last_name"),
-	name: text().notNull(),
-	birthDate: date("birth_date", { mode: "string" }),
-	nationality: text(),
-	heightCm: integer("height_cm"),
-	weightKg: integer("weight_kg"),
-});
+export const player = createTable(
+	"player",
+	{
+		id: integer().primaryKey().generatedByDefaultAsIdentity(),
+		// Null for generated players (see sourceKey).
+		apiId: integer("api_id").unique(),
+		// "gen:<clubKey>:<season>:<nr>" key of generated players, "academy:<game>:<season>:<club>:<nr>"
+		// of the academy players of a career; null for API players.
+		sourceKey: text("source_key").unique(),
+		firstName: text("first_name"),
+		lastName: text("last_name"),
+		name: text().notNull(),
+		birthDate: date("birth_date", { mode: "string" }),
+		nationality: text(),
+		heightCm: integer("height_cm"),
+		weightKg: integer("weight_kg"),
+		// Null = an imported or generated player, shared by all careers. Set = an academy player of one
+		// game (src/server/game/generations.ts), deleted with it: he never gets squad_member or
+		// player_season_stats rows, and every per-game table that references a player needs its own
+		// game_id cascade, or the game cannot be deleted.
+		gameId: integer("game_id").references(() => game.id, {
+			onDelete: "cascade",
+		}),
+	},
+	(t) => [index("player_game_idx").on(t.gameId)],
+);
 
 // One generated coach per club (his favourite formation drives AI clubs).
 export const coach = createTable("coach", {
@@ -193,6 +205,7 @@ export const squadMember = createTable(
 		unique("squad_member_uq").on(t.competitionSeasonId, t.playerId),
 		// Squad of one club in one season.
 		index("squad_member_club_season_idx").on(t.clubId, t.competitionSeasonId),
+		index("squad_member_player_idx").on(t.playerId),
 	],
 );
 
@@ -490,6 +503,8 @@ export const gameTransfer = createTable(
 		// The facts the price follows from, as they were in the window (float8: exactly the
 		// engine's numbers, so the price can be recomputed). The floors cannot be found later.
 		overall: doublePrecision().notNull(),
+		// Counts in the price of a prospect (marketOverall); null = not known then.
+		potential: doublePrecision(),
 		// Full years in the season; null = birth date unknown.
 		age: smallint(),
 		buyerTier: smallint("buyer_tier").notNull(),
@@ -732,7 +747,7 @@ export const gameStartSwap = createTable(
 );
 
 // Inbox of a game (src/server/game/inbox-model.ts): one row per message, written by the step that
-// causes it (cup draw, coach window, transfers, season end, world moves). `position` is the CALENDAR position
+// causes it (cup draw, coach window, transfers, generations, season end, world moves). `position` is the CALENDAR position
 // at which it arrived; `key` is unique per game and season, so a replayed write adds nothing.
 // `params` holds only ids and numbers (never text), the screen renders the message in the language
 // of the reader. `read_at` null = unread.
@@ -761,7 +776,7 @@ export const gameMessage = createTable(
 			.where(sql`${t.readAt} is null`),
 		check(
 			"game_message_kind_ck",
-			sql`${t.kind} in ('cupDraw', 'coachWindow', 'seasonEnd', 'worldMoves', 'coachOffers', 'transfers')`,
+			sql`${t.kind} in ('cupDraw', 'coachWindow', 'seasonEnd', 'worldMoves', 'coachOffers', 'transfers', 'generations')`,
 		),
 	],
 );
@@ -834,6 +849,8 @@ export const gameGoal = createTable(
 			t.seq,
 		),
 		index("game_goal_fixture_idx").on(t.fixtureId),
+		index("game_goal_player_idx").on(t.playerId),
+		index("game_goal_assist_player_idx").on(t.assistPlayerId),
 	],
 );
 
@@ -877,7 +894,8 @@ export const gamePlayerState = createTable(
 // created (src/server/game/player-attributes.ts); the game reads squads from here. 1-99.9, one
 // decimal. club_id = the player's current club (one at a time): changed by the start swaps
 // (dugout_game_start_swap, before step 1 of season 1) and by the transfer windows
-// (dugout_game_transfer).
+// (dugout_game_transfer). A retired player keeps his row (names, positions, history) with the club he
+// left, but is in no squad.
 export const gamePlayerAttributes = createTable(
 	"game_player_attributes",
 	{
@@ -912,10 +930,16 @@ export const gamePlayerAttributes = createTable(
 		discipline: real().notNull(),
 		injuryProneness: real("injury_proneness").notNull(),
 		class: real().notNull(),
+		// Overall the growth by age aims at (src/engine/generations.ts), one decimal; never sent to the
+		// client. Null = a career older than the potentials, until its next season end.
+		potential: real(),
+		// First season he is no longer in; null = active.
+		retiredSeason: integer("retired_season"),
 	},
 	(t) => [
 		primaryKey({ columns: [t.gameId, t.playerId] }),
 		index("game_player_attributes_game_club_idx").on(t.gameId, t.clubId),
+		index("game_player_attributes_player_idx").on(t.playerId),
 	],
 );
 
@@ -954,6 +978,50 @@ export const gamePlayerDevelopment = createTable(
 			t.gameId,
 			t.seasonNo,
 			t.clubId,
+		),
+		index("game_player_development_player_idx").on(t.playerId),
+	],
+);
+
+// Ledger of the generations (src/server/game/generations.ts): one row per academy player who joined
+// and per player who retired in the summer before `season_no`.
+export const gameGeneration = createTable(
+	"game_generation",
+	{
+		gameId: integer("game_id")
+			.notNull()
+			.references(() => game.id, { onDelete: "cascade" }),
+		// The season that started.
+		seasonNo: integer("season_no").notNull(),
+		playerId: integer("player_id")
+			.notNull()
+			.references(() => player.id),
+		// The club he joined, or the one he left.
+		clubId: integer("club_id")
+			.notNull()
+			.references(() => club.id),
+		kind: text().$type<"joined" | "retired">().notNull(),
+		// Full years on <season year>-07-01.
+		age: smallint().notNull(),
+		overall: doublePrecision().notNull(),
+		// Joined only.
+		potential: doublePrecision(),
+		// Joined only: the 18 attributes and class he started with, in integer tenths.
+		startValues:
+			jsonb("start_values").$type<Record<AttributeId | "class", number>>(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.gameId, t.playerId, t.kind] }),
+		index("game_generation_game_season_club_idx").on(
+			t.gameId,
+			t.seasonNo,
+			t.clubId,
+		),
+		index("game_generation_player_idx").on(t.playerId),
+		check("game_generation_kind_ck", sql`${t.kind} in ('joined', 'retired')`),
+		check(
+			"game_generation_start_ck",
+			sql`(${t.kind} = 'joined') = (${t.startValues} is not null)`,
 		),
 	],
 );
@@ -1024,6 +1092,7 @@ export const gamePlayerMatch = createTable(
 			t.clubId,
 		),
 		index("game_player_match_game_player_idx").on(t.gameId, t.playerId),
+		index("game_player_match_player_idx").on(t.playerId),
 	],
 );
 

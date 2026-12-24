@@ -6,6 +6,7 @@ import { computeTierAttributes } from "~/engine/tier-strength";
 import {
 	clubBases,
 	generateCoach,
+	generatePerson,
 	generateSquad,
 	SQUAD_MODEL,
 } from "./generate";
@@ -182,4 +183,20 @@ describe("generated strength follows the table", () => {
 			expect(rho).toBeGreaterThanOrEqual(0.8);
 		});
 	}
+});
+
+describe("generatePerson", () => {
+	it("gives the same person for a key, mostly of the club's country", () => {
+		const people = Array.from({ length: 300 }, (_, i) =>
+			generatePerson(`academy:1:2:3:${i}`, "England"),
+		);
+		expect(generatePerson("academy:1:2:3:0", "England")).toEqual(people[0]);
+		for (const p of people) {
+			expect(p.name).toBe(`${p.firstName.charAt(0)}. ${p.lastName}`);
+			expect(NAME_POOLS[p.nationality].last).toContain(p.lastName);
+		}
+		const home = people.filter((p) => p.nationality === "England").length;
+		expect(home).toBeGreaterThan(150);
+		expect(home).toBeLessThan(300);
+	});
 });

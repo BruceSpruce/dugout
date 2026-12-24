@@ -123,6 +123,36 @@ describe("developPlayers", () => {
 		expect(byId.get(107)?.history.coachOffset).toBe(-1);
 	});
 
+	it("grows a player with a potential towards it", () => {
+		const develop = (potential: number | null) =>
+			developPlayers({
+				...base,
+				players: players.map((p) => ({ ...p, potential })),
+			}).find((d) => d.playerId === 100)?.history.overallAfter ?? 0;
+		expect(develop(99)).toBeGreaterThan(develop(1));
+		expect(develop(null)).toBe(byId.get(100)?.history.overallAfter);
+	});
+
+	it("draws a player of the game by his seed key, the others by their id", () => {
+		const again = developPlayers({ ...base, seedKeys: new Map([[103, 555]]) });
+		for (const d of again) {
+			const before = byId.get(d.playerId)?.values;
+			if (d.playerId === 103) expect(d.values).not.toEqual(before);
+			else expect(d.values).toEqual(before);
+		}
+		// Another id with the same key and club: the same development.
+		const renumbered = developPlayers({
+			...base,
+			players: players.map((p) =>
+				p.playerId === 103 ? { ...p, playerId: 9103 } : p,
+			),
+			seedKeys: new Map([[9103, 555]]),
+		});
+		expect(renumbered.find((d) => d.playerId === 9103)?.values).toEqual(
+			again.find((d) => d.playerId === 103)?.values,
+		);
+	});
+
 	it("equals developPlayer with the derived seed; only the human club trains", () => {
 		for (const p of players) {
 			const rng = createRng(

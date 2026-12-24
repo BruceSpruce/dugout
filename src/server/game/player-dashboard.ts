@@ -11,6 +11,7 @@ import {
 	type AttributeId,
 	type Position,
 } from "~/engine/attributes";
+import { birthDateOrAssumed } from "~/engine/generations";
 import { ageAt } from "~/engine/player-development";
 import {
 	beforeRound,
@@ -296,7 +297,9 @@ export function seasonHistory(
 						name: league.competitionName,
 					}
 				: null,
-			age: dev?.age ?? ageAt(birthDate, seasonYearOf(seasonNo)),
+			age:
+				dev?.age ??
+				ageAt(birthDateOrAssumed(birthDate), seasonYearOf(seasonNo)),
 			apps: rows.length,
 			minutes: rows.reduce((a, m) => a + m.minutes, 0),
 			goals: sumOrNull(rows.map((m) => m.goals)),
@@ -398,7 +401,10 @@ export function assemblePlayerDashboard(
 			playerId: player.playerId,
 			name: player.name,
 			fullName: full !== "" && full !== player.name ? full : null,
-			age: ageAt(player.birthDate, seasonYearOf(rows.seasonNo)),
+			age: ageAt(
+				birthDateOrAssumed(player.birthDate),
+				seasonYearOf(rows.seasonNo),
+			),
 			position: stored.position,
 			nationality: player.nationality,
 			nationalityCode: nationalityCode(player.nationality),

@@ -43,7 +43,12 @@ import {
 } from "~/server/game/cup";
 import { buildCupRecords, loadCupTies } from "~/server/game/cup-records";
 import { buildCupScreen, cupTabs, nearestCup } from "~/server/game/cup-screen";
-import { loadDevelopment, seasonYearOf } from "~/server/game/development";
+import {
+	loadBirthDates,
+	loadDevelopment,
+	seasonYearOf,
+} from "~/server/game/development";
+import { withPotentialStars } from "~/server/game/generations";
 import {
 	countUnread,
 	loadInbox,
@@ -756,19 +761,26 @@ export const gameRouter = createTRPCRouter({
 				.select({ seasonNo: game.seasonNo })
 				.from(game)
 				.where(eq(game.id, input.gameId));
+			const seasonNo = seasonRow?.seasonNo ?? 1;
 			// Training gains of the current season per player (tenths), for the squad table.
 			const trainingGains = await loadSeasonTrainingGains(
 				ctx.db,
 				input.gameId,
-				seasonRow?.seasonNo ?? 1,
+				seasonNo,
 				data.squad.map((p) => p.playerId),
+			);
+			const birthDates = await loadBirthDates(
+				ctx.db,
+				input.gameId,
+				data.game.clubId,
 			);
 			return {
 				// Base attributes plus `status` (kickoff fitness, injury / ban matches, availability).
 				// `values` carries the 18 attributes only: the class stays hidden from the client.
+				// The raw potential stays on the server too: only its stars leave it.
 				// Import `minutes` are replaced by the minutes played in the career.
 				squad: withCareerMinutes(
-					[...round.withStatus]
+					withPotentialStars(round.withStatus, birthDates, seasonNo)
 						.sort(
 							(a, b) =>
 								(order.get(a.playerId) ?? 0) - (order.get(b.playerId) ?? 0),

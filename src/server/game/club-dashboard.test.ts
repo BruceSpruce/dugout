@@ -604,14 +604,14 @@ describe("squadPlayer", () => {
 		expect(banned.fitness).toBeLessThanOrEqual(100);
 	});
 
-	it("keeps nulls for an unknown birth date and nationality", () => {
+	it("assumes the age of an unknown birth date, keeps null for the nationality", () => {
 		const p = squadPlayer(
 			baseOf({ birthDate: null, nationality: null }),
 			storedAttributes(),
 			undefined,
 			1,
 		);
-		expect(p.age).toBeNull();
+		expect(p.age).toBe(27);
 		expect(p.nationalityCode).toBeNull();
 	});
 });

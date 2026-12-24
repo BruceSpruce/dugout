@@ -17,6 +17,7 @@ import {
 	type PointsSpend,
 	seasonSquadResultsByClub,
 } from "~/engine/coach-points";
+import { birthDateOrAssumed } from "~/engine/generations";
 import { deriveSeed } from "~/engine/live-match";
 import {
 	ageAt,
@@ -26,7 +27,7 @@ import {
 	STREAM_DEVELOPMENT,
 	type TrainingFocus,
 } from "~/engine/player-development";
-import { createRng } from "~/engine/rng";
+import { createRng, hashString } from "~/engine/rng";
 import { CALENDAR } from "~/engine/world-calendar";
 import { seasonYearOf } from "~/import/world/england";
 import {
@@ -37,7 +38,7 @@ import {
 import type { DbOrTx } from "~/server/db/types";
 import { loadSeats, transferSums } from "./coach-ranking";
 import { loadHumanSeasonClubs } from "./load-season";
-import { loadGameSquads } from "./player-attributes";
+import { loadGameSquads, withPotentials } from "./player-attributes";
 import { focusShares, loadTrainingSteps } from "./training";
 
 export { seasonYearOf };
@@ -73,6 +74,8 @@ export type DevelopWorldInput = {
 	players: PlayerAttributes[];
 	/** Birth date per player id; missing or null = unknown. */
 	birthDates: Map<number, string | null>;
+	/** Seed keys that replace the player id (loadSeedKeys); missing = the id. */
+	seedKeys?: ReadonlyMap<number, number>;
 	/** Rated appearances and average rating (tenths) of the season per player id; missing = none. */
 	ratings: Map<number, SeasonRating>;
 	/**
@@ -101,7 +104,12 @@ export function developPlayers(input: DevelopWorldInput): DevelopedPlayer[] {
 		const avgTenths = rating?.avgTenths ?? null;
 		const coachOffset = input.coachOffsets?.get(p.clubId) ?? 0;
 		const rng = createRng(
-			deriveSeed(input.gameId, STREAM_DEVELOPMENT, input.seasonNo, p.playerId),
+			deriveSeed(
+				input.gameId,
+				STREAM_DEVELOPMENT,
+				input.seasonNo,
+				input.seedKeys?.get(p.playerId) ?? p.playerId,
+			),
 		);
 		const result = developPlayer(
 			{
@@ -113,6 +121,8 @@ export function developPlayers(input: DevelopWorldInput): DevelopedPlayer[] {
 				coachOffset,
 				focusShares:
 					p.clubId === input.humanClubId ? input.humanShares : { balanced: 1 },
+				potential: p.potential,
+				overall: p.overall,
 			},
 			rng,
 		);
@@ -383,22 +393,75 @@ export async function writeAttributeValues(
 	}
 }
 
-/** Birth date (null = unknown) of every player of the game's world. */
+/**
+ * Birth date for the ages of every player of the game's world, or of the active squad of `clubId`
+ * (birthDateOrAssumed: an unknown one is assumed, so never show it as a date).
+ */
 export async function loadBirthDates(
 	db: DbOrTx,
 	gameId: number,
-): Promise<Map<number, string | null>> {
+	clubId?: number,
+): Promise<Map<number, string>> {
 	const rows = await db.execute<{ id: number; birth_date: string | null }>(
 		sql`select p.id, p.birth_date::text as birth_date
 			from dugout_game_player_attributes a
 			join dugout_player p on p.id = a.player_id
-			where a.game_id = ${gameId}`,
+			where a.game_id = ${gameId}${
+				clubId === undefined
+					? sql``
+					: sql` and a.club_id = ${clubId} and a.retired_season is null`
+			}`,
 	);
-	return new Map(rows.map((b) => [Number(b.id), b.birth_date]));
+	return new Map(
+		rows.map((b) => [Number(b.id), birthDateOrAssumed(b.birth_date)]),
+	);
 }
 
 /**
- * Develops every player of the game at the end of `seasonNo` and records it; returns the number of
+ * Seed keys of the players the game owns (its academy players) for the draws keyed by player: the
+ * hash of the source key, as their ids differ when the same summer is played again. Everybody else
+ * keeps his id.
+ */
+export async function loadSeedKeys(
+	db: DbOrTx,
+	gameId: number,
+): Promise<Map<number, number>> {
+	const rows = await db.execute<{ id: number; source_key: string | null }>(
+		sql`select id, source_key from dugout_player where game_id = ${gameId}`,
+	);
+	return new Map(
+		rows.flatMap((r) =>
+			r.source_key === null ? [] : [[Number(r.id), hashString(r.source_key)]],
+		),
+	);
+}
+
+/** Draws and stores the potential of the players without one; returns all players with theirs. */
+async function fillPotentials(
+	tx: DbOrTx,
+	input: Parameters<typeof withPotentials>[0],
+): Promise<PlayerAttributes[]> {
+	const players = withPotentials(input);
+	const missing = new Set(
+		input.players.flatMap((p) => (p.potential == null ? [p.playerId] : [])),
+	);
+	if (missing.size > 0) {
+		const drawn = players.filter((p) => missing.has(p.playerId));
+		await tx.execute(
+			sql`update dugout_game_player_attributes a set potential = v.potential
+				from unnest(
+					${pgArray(drawn.map((p) => p.playerId))}::int[],
+					${pgArray(drawn.map((p) => p.potential))}::real[]
+				) as v(player_id, potential)
+				where a.game_id = ${input.gameId} and a.player_id = v.player_id`,
+		);
+	}
+	return players;
+}
+
+/**
+ * Develops every active player of the game at the end of `seasonNo` and records it, after drawing
+ * the potentials that are missing (careers older than the potentials); returns the number of
  * players. Run once, in the transaction of the write that moves the game to CALENDAR.SEASON_END_POSITION, after
  * the coach points (the position guard of writeRoundFinish makes a repeat roll back; the history's
  * primary key rejects a second run of the same season).
@@ -409,7 +472,13 @@ export async function developWorld(
 	seasonNo: number,
 ): Promise<number> {
 	const squads = await loadGameSquads(tx, gameId);
-	const players = [...squads.values()].flat();
+	const birthDates = await loadBirthDates(tx, gameId);
+	const players = await fillPotentials(tx, {
+		gameId,
+		seasonNo,
+		players: [...squads.values()].flat(),
+		birthDates,
+	});
 
 	const ratings = await tx.execute<{
 		player_id: number;
@@ -432,7 +501,8 @@ export async function developWorld(
 		gameId,
 		seasonNo,
 		players,
-		birthDates: await loadBirthDates(tx, gameId),
+		birthDates,
+		seedKeys: await loadSeedKeys(tx, gameId),
 		ratings: new Map(
 			ratings.map((r) => [
 				Number(r.player_id),

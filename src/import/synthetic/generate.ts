@@ -653,6 +653,24 @@ export function generateSquad(
 	});
 }
 
+// ---------- academy players ----------
+
+/** Nationality and name of a player created during a career; deterministic from his source key. */
+export function generatePerson(
+	sourceKey: string,
+	country: Country,
+): Pick<GeneratedPlayer, "firstName" | "lastName" | "name" | "nationality"> {
+	const rng = createRng(hashSeed(`person|${sourceKey}`));
+	const nationality = pickNationality(rng, country);
+	const { firstName, lastName } = pickName(rng, nationality);
+	return {
+		firstName,
+		lastName,
+		name: `${firstName.charAt(0)}. ${lastName}`,
+		nationality,
+	};
+}
+
 // ---------- coach ----------
 
 export function generateCoach(input: {

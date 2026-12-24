@@ -1,6 +1,6 @@
 // "Start season N+1": from a finished season (position CALENDAR.SEASON_END_POSITION) the leagues after promotion
-// and relegation, their competitions and schedules of the game, the summer coach and transfer windows, fresh
-// fitness and card counts and the coaches' goals, in one transaction guarded by the game's
+// and relegation, their competitions and schedules of the game, the retirements and academy players
+// (generations.ts), the summer coach and transfer windows, fresh fitness and card counts and the coaches' goals, in one transaction guarded by the game's
 // position. newSeasonPlans is pure; the rest is the DB layer.
 
 import { sql } from "drizzle-orm";
@@ -16,6 +16,7 @@ import type { DbOrTx } from "~/server/db/types";
 import { assignSeasonGoals, loadSeasonMinutes } from "./coach-goals";
 import { runCoachWindow, type WindowResult } from "./coach-market";
 import { assertNoPendingOffers } from "./coach-offers";
+import { runGenerations } from "./generations";
 import { insertMessage } from "./inbox";
 import { loadWorldSquads } from "./load-career";
 import {
@@ -66,6 +67,9 @@ export type SeasonStart = {
 	seasonNo: number;
 	/** League fixtures created for it. */
 	fixtures: number;
+	/** Players who ended their careers and academy players who joined, all clubs together. */
+	retired: number;
+	joined: number;
 	/** The summer coach window. */
 	coachWindow: WindowResult;
 	/** Players who changed club in the summer transfer window. */
@@ -114,6 +118,9 @@ export async function startSeasonInTx(
 		await loadLeagueTemplates(tx, gameId),
 		plans,
 	);
+	// Before the windows: they see the squads of the new season, and the message goes to the human of
+	// the club he led until now.
+	const generations = await runGenerations(tx, gameId, next);
 	// The summer coach window: after promotion and relegation (the new season's competitions
 	// exist), before the goals, so the hired coaches get the new season's rows.
 	const coachWindow = await runCoachWindow(tx, gameId, next, "summer", {
@@ -194,6 +201,7 @@ export async function startSeasonInTx(
 	return {
 		seasonNo: next,
 		fixtures: plans.reduce((n, p) => n + p.matches.length, 0),
+		...generations,
 		coachWindow,
 		transfers: transfers.length,
 	};
