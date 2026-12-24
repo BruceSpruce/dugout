@@ -31,6 +31,8 @@ export type ReportSide = {
 	transfers: boolean;
 	/** Whether players retire and join from the academies. */
 	generations: boolean;
+	/** Whether one club per tier 1-4 trades as an active user (simulateTrainingRun `trader`). */
+	trader?: boolean;
 };
 type Task = ReportSide & {
 	seasons: number;

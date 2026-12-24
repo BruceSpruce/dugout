@@ -14,13 +14,26 @@ import { PAID_TRAINING } from "./paid-training";
 import { CAREER_LEAGUE_SIZES, type CareerLeagueId } from "./season-transition";
 import {
 	AI_SESSIONS_RANGE,
+	applyTransfers,
 	buildTrainingReport,
+	limitBreachesOf,
 	runSeedOf,
 	simulateTrainingRun,
 	summarizeTrainingReport,
 	type TrainingRun,
 	trackedClubs,
+	tradeActively,
 } from "./training-report";
+import {
+	leagueFloors,
+	type PlannedTransfer,
+	planTransferWindow,
+	progressOf,
+	requestSeeds,
+	TRANSFERS,
+	type TransferClub,
+	type TransferInput,
+} from "./transfers";
 
 const LEAGUES: [CareerLeagueId, number][] = [
 	[39, 1],
@@ -143,6 +156,137 @@ describe("simulateTrainingRun", () => {
 				a.tracked[i]?.seasons[0]?.points ?? 0,
 			);
 		}
+	});
+});
+
+describe("tradeActively", () => {
+	/** The world with squads doubled in size, so that everybody can sell. */
+	const squads = new Map(
+		[...input.squads].map(([clubId, squad]) => [
+			clubId,
+			squad.flatMap((p) => [p, { ...p, playerId: p.playerId + 100_000 }]),
+		]),
+	);
+	const seats = input.leagues.flatMap((l) =>
+		l.clubs.map(
+			(c): TransferClub => ({
+				clubId: c.clubId,
+				coachId: c.clubId,
+				tier: l.tier,
+				points: 20_000 / 5 ** l.tier,
+				formation: "4-3-3",
+			}),
+		),
+	);
+	const seedOf = requestSeeds(3, { seasonNo: 5, window: "summer" });
+	/** The user holds the club in the middle of tier 2; `wantsAway` are places in his squad. */
+	const open = (points: number, wantsAway: number[] = [], aiFirst = false) => {
+		const club = seats.find((c) => c.clubId === 32) as TransferClub;
+		const own = squads.get(32) ?? [];
+		const clubs = seats.filter((c) => c !== club);
+		const byTier = new Map(
+			[1, 2, 3, 4, 5].map((tier) => [
+				tier,
+				new Map(
+					seats
+						.filter((c) => c.tier === tier)
+						.map((c) => [c.clubId, squads.get(c.clubId) ?? []] as const),
+				),
+			]),
+		);
+		const start: TransferInput = {
+			window: "summer",
+			clubs,
+			squads,
+			ages: new Map(
+				[...squads.values()].flat().map((p) => [p.playerId, 27] as const),
+			),
+			injuredIds: new Set(),
+			floors: leagueFloors(byTier, new Map()),
+			wantsAway: new Set(wantsAway.map((i) => own[i]?.playerId ?? 0)),
+			progress: progressOf([]),
+		};
+		const before = structuredClone(start);
+		const moves = aiFirst ? planTransferWindow(start, () => 0) : [];
+		const input = {
+			...start,
+			squads: applyTransfers(squads, moves),
+			progress: progressOf(moves),
+		};
+		const result = tradeActively(
+			{ input, moves, exemptIds: new Set() },
+			{ ...club, points },
+			seedOf,
+		);
+		expect(start).toEqual(before);
+		return result;
+	};
+	const ownMoves = (moves: PlannedTransfer[]) => ({
+		bought: moves.filter((m) => m.toClubId === 32),
+		sold: moves.filter((m) => m.fromClubId === 32),
+	});
+
+	it("buys and sells within the balance and the limits", () => {
+		const { open: after, points, minBalance } = open(3000);
+		const { bought, sold } = ownMoves(after.moves);
+		expect(bought.length).toBeGreaterThan(0);
+		expect(sold.length).toBeGreaterThan(0);
+		expect(after.moves).toHaveLength(bought.length + sold.length);
+		expect(limitBreachesOf("summer", after.moves, after.exemptIds)).toBe(0);
+		expect(minBalance).toBeGreaterThanOrEqual(0);
+		const sum = (xs: number[]) => xs.reduce((n, x) => n + x, 0);
+		expect(points).toBeCloseTo(
+			3000 - sum(bought.map((m) => m.price)) + sum(sold.map((m) => m.income)),
+			6,
+		);
+		for (const m of after.moves) {
+			const squad = after.input.squads.get(m.toClubId) ?? [];
+			expect(squad.filter((p) => p.playerId === m.playerId)).toHaveLength(1);
+			const other = m.toClubId === 32 ? m.fromClubId : m.toClubId;
+			const now = after.input.clubs.find((c) => c.clubId === other)?.points;
+			expect(now).not.toBe(seats.find((c) => c.clubId === other)?.points);
+		}
+	});
+
+	it("buys nothing without points", () => {
+		expect(ownMoves(open(0).open.moves).bought).toEqual([]);
+	});
+
+	it("keeps a player who asks to leave when it can pay, else sells him past the limit", () => {
+		const rich = open(3000, [0, 2, 7]);
+		expect(rich.kept).toBeGreaterThan(0);
+		expect(rich.keepCost).toBeGreaterThan(0);
+		expect(rich.open.exemptIds.size).toBe(0);
+
+		const poor = open(0, [0, 2, 7]);
+		expect(poor.open.exemptIds.size).toBeGreaterThan(0);
+		const { sold } = ownMoves(poor.open.moves);
+		expect(sold.filter((m) => m.onRequest).map((m) => m.playerId)).toEqual([
+			...poor.open.exemptIds,
+		]);
+		expect(sold.filter((m) => !m.onRequest)).toHaveLength(
+			TRANSFERS.limits.summer,
+		);
+		expect(
+			limitBreachesOf("summer", poor.open.moves, poor.open.exemptIds),
+		).toBe(0);
+		expect(
+			limitBreachesOf("summer", poor.open.moves, new Set()),
+		).toBeGreaterThan(0);
+	});
+
+	it("goes on from the AI window: its players and limits are used up", () => {
+		const fresh = open(3000).open;
+		const { moves, exemptIds, input: after } = open(3000, [], true).open;
+		const own = (m: PlannedTransfer) =>
+			m.toClubId === 32 || m.fromClubId === 32;
+		const first = moves.findIndex(own);
+		expect(first).toBeGreaterThan(0);
+		expect(moves.slice(first).every(own)).toBe(true);
+		expect(moves.slice(first)).not.toEqual(fresh.moves);
+		expect(new Set(moves.map((m) => m.playerId)).size).toBe(moves.length);
+		expect(limitBreachesOf("summer", moves, exemptIds)).toBe(0);
+		expect(after.progress).toEqual(progressOf(moves));
 	});
 });
 

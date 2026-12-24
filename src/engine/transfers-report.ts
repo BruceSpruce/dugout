@@ -7,6 +7,8 @@
 // The runs are simulateTrainingRun with `transfers`, so its proxies hold: points without cups,
 // play-offs and season bonuses, a coach stays with his club, nobody is injured in a window, and a
 // player bought in the winter plays for his new club only from the next season.
+// summarizeTraderReport compares B with B plus the active traders (`trader`): one club per tier 1-4
+// that trades as a user who uses every window would.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
 import { median } from "./coach-market";
@@ -21,6 +23,8 @@ import {
 	simulateTrainingRun,
 	summarizeTrainingReport,
 	type TierTransfers,
+	TRACKED_OVERALL_MARGIN,
+	type TraderSeason,
 	type TrainingReportOptions,
 	type TrainingRun,
 	type TrainingTierSummary,
@@ -64,7 +68,18 @@ export type TransfersReport = {
 
 const f = (v: number | null, d = 1) => (v === null ? "—" : v.toFixed(d));
 const verdict = (ok: boolean) => (ok ? "PASS" : "FAIL");
+const signed = (v: number, d = 2) => `${v >= 0 ? "+" : ""}${v.toFixed(d)}`;
 const sum = (xs: number[]) => xs.reduce((s, x) => s + x, 0);
+const mean = (xs: number[]) => (xs.length ? sum(xs) / xs.length : 0);
+
+/** The output line of the requests to leave and the transfers they forced, all tiers and runs. */
+export function requestsLine(runs: readonly TrainingRun[]): string {
+	const rows = runs.flatMap((r) => r.transfers);
+	const total = (pick: (t: TierTransfers) => number) => sum(rows.map(pick));
+	const count = total((t) => t.count);
+	const forced = total((t) => t.onRequest);
+	return `prośby o odejście (wszystkie poziomy, suma przebiegów): ${total((t) => t.asked)}; transfery na prośbę piłkarza, bez zgody klubu: ${forced} z ${count}${count > 0 ? ` (${f((forced / count) * 100)}%)` : ""}`;
+}
 
 /**
  * Purchases per AI coach and season of the clubs of `tiers`, over the seasons from-to; null = no
@@ -213,6 +228,7 @@ export function summarizeTransfersReport(
 		...seasonRows,
 		`transfery na trenera AI i sezon (poziomy 1–4, od sezonu 2): ${f(transfersPerCoach, 2)}, dopuszczalne ${min}–${max} → ${verdict(countOk)}`,
 		`kierunek zawodników (wszystkie poziomy): w górę ${total((t) => t.upTier)}, ten sam poziom ${total((t) => t.sameTier)}, w dół ${total((t) => t.downTier)}`,
+		requestsLine(runsB),
 		`natychmiastowe spadki beniaminków (poziomy razem): A ${f(immediate.a)}%, B ${f(immediate.b)}%, dopuszczalne ±${IMMEDIATE_RELEGATION_MARGIN_PP} pp → ${verdict(immediate.ok)}`,
 		`najniższe saldo po opłaceniu sesji lub transferu: ${f(Number.isFinite(minBalance) ? minBalance : null, 2)} → ${verdict(balanceOk)}`,
 		`kadry: ${squadSizes.min}–${squadSizes.max} zawodników, granice ${p.squad.min}–${p.squad.max} i minimum na pozycję, wyjścia poza granice ${squadSizes.outOfBounds} → ${verdict(squadsOk)}`,
@@ -226,6 +242,160 @@ export function summarizeTransfersReport(
 		transfersPerCoach,
 		minBalanceAfterPay: minBalance,
 		immediate,
+		squadSizes,
+	};
+}
+
+export type TraderTierSummary = {
+	startTier: number;
+	/** Per season of the active trader. */
+	bought: number;
+	sold: number;
+	soldOnRequest: number;
+	kept: number;
+	lapsed: number;
+	spent: number;
+	keepCost: number;
+	earned: number;
+	/** The same club after the last season, as an AI club (A) and as the trader (B). */
+	tierA: number;
+	tierB: number;
+	pointsA: number;
+	pointsB: number;
+	elevenA: number;
+	elevenB: number;
+	overallA: number;
+	overallB: number;
+};
+
+export type TraderReport = {
+	lines: string[];
+	exitCode: number;
+	failed: string[];
+	tiers: TraderTierSummary[];
+	/** Squad overall of the traders after the last season, B - A, mean of the tiers; null = none. */
+	overallChange: number | null;
+	minBalanceAfterPay: number;
+	limitBreaches: number;
+	squadSizes: { min: number; max: number; outOfBounds: number };
+};
+
+/**
+ * Summary and gates of the active traders: runs of the AI world (A) and of the same world with the
+ * traders (B; same seeds, same order). Gates (exit 1 on FAIL), all on B: no balance below zero after
+ * paying; no window takes a squad out of the bounds of TRANSFERS.squad; no club above the limits of a
+ * window; squad overall of the traders after the last season (mean of the tiers) at most that of the
+ * same clubs in A + TRACKED_OVERALL_MARGIN.
+ */
+export function summarizeTraderReport(
+	runsA: TrainingRun[],
+	runsB: TrainingRun[],
+	opts: { seasons: number; runs: number; seed: number; ms: number },
+): TraderReport {
+	const { seasons } = opts;
+	const failed: string[] = [];
+	const seasonsOf = (runs: TrainingRun[], tier: number): TraderSeason[][] =>
+		runs.flatMap((r) =>
+			r.traders.filter((t) => t.startTier === tier).map((t) => t.seasons),
+		);
+	const startTiers = [
+		...new Set(runsB.flatMap((r) => r.traders.map((t) => t.startTier))),
+	].sort((a, b) => a - b);
+	const after = (
+		runs: TrainingRun[],
+		tier: number,
+		pick: (s: TraderSeason) => number,
+		season = seasons,
+	) =>
+		mean(
+			seasonsOf(runs, tier).flatMap((list) => {
+				const row = list[season - 1];
+				return row ? [pick(row)] : [];
+			}),
+		);
+	const tiers = startTiers.map((startTier): TraderTierSummary => {
+		const own = seasonsOf(runsB, startTier).flat();
+		const per = (pick: (s: TraderSeason) => number) => mean(own.map(pick));
+		return {
+			startTier,
+			bought: per((s) => s.bought),
+			sold: per((s) => s.sold),
+			soldOnRequest: per((s) => s.soldOnRequest),
+			kept: per((s) => s.kept),
+			lapsed: per((s) => s.lapsed),
+			spent: per((s) => s.spent),
+			keepCost: per((s) => s.keepCost),
+			earned: per((s) => s.earned),
+			tierA: after(runsA, startTier, (s) => s.tier),
+			tierB: after(runsB, startTier, (s) => s.tier),
+			pointsA: after(runsA, startTier, (s) => s.points),
+			pointsB: after(runsB, startTier, (s) => s.points),
+			elevenA: after(runsA, startTier, (s) => s.eleven),
+			elevenB: after(runsB, startTier, (s) => s.eleven),
+			overallA: after(runsA, startTier, (s) => s.overall),
+			overallB: after(runsB, startTier, (s) => s.overall),
+		};
+	});
+	const tierRows = tiers.map(
+		(t) =>
+			`${String(t.startTier).padStart(4)} ${f(t.bought, 2).padStart(6)} ${f(t.sold, 2).padStart(6)} ${`${f(t.soldOnRequest, 2)}/${f(t.kept, 2)}/${f(t.lapsed, 2)}`.padStart(15)} ${f(t.spent).padStart(8)} ${f(t.keepCost).padStart(8)} ${f(t.earned).padStart(8)} ${`${f(t.tierA)}/${f(t.tierB)}`.padStart(8)} ${f(t.pointsA, 0).padStart(7)} ${f(t.pointsB, 0).padStart(7)} ${f(t.elevenA).padStart(7)} ${f(t.elevenB).padStart(7)} ${signed(t.elevenB - t.elevenA).padStart(7)} ${f(t.overallA).padStart(6)} ${f(t.overallB).padStart(6)} ${signed(t.overallB - t.overallA).padStart(7)}`,
+	);
+	const change = (pick: (s: TraderSeason) => number, season: number) =>
+		mean(
+			startTiers.map(
+				(tier) =>
+					after(runsB, tier, pick, season) - after(runsA, tier, pick, season),
+			),
+		);
+	const seasonRows = Array.from({ length: seasons }, (_, i) => {
+		const s = i + 1;
+		return `${String(s).padStart(4)} ${signed(change((x) => x.eleven, s)).padStart(7)} ${signed(change((x) => x.overall, s)).padStart(7)}`;
+	});
+
+	const overallChange =
+		tiers.length > 0 ? mean(tiers.map((t) => t.overallB - t.overallA)) : null;
+	const overallOk =
+		overallChange !== null && overallChange <= TRACKED_OVERALL_MARGIN;
+	if (!overallOk) failed.push("ucieczka siły");
+	const minBalance = Math.min(...runsB.map((r) => r.minBalanceAfterPay));
+	const balanceOk = minBalance >= 0;
+	if (!balanceOk) failed.push("saldo poniżej zera");
+	const limitBreaches = sum(runsB.map((r) => r.limitBreaches));
+	const limitsOk = limitBreaches === 0;
+	if (!limitsOk) failed.push("limity okna");
+	const squadSizes = {
+		min: Math.min(...runsB.map((r) => r.squadSizes.min)),
+		max: Math.max(...runsB.map((r) => r.squadSizes.max)),
+		outOfBounds: sum(runsB.map((r) => r.squadSizes.outOfBounds)),
+	};
+	const squadsOk = squadSizes.outOfBounds === 0;
+	if (!squadsOk) failed.push("wielkość kadr");
+
+	const { limits, squad, requests } = TRANSFERS;
+	const lines = [
+		`aktywny gracz na rynku: sezonów ${seasons}, przebiegów ${opts.runs}, seed ${opts.seed}, ${Math.round(opts.ms)} ms; A = świat z transferami AI, B = ten sam świat, w którym jeden klub na poziom 1–4 (środek ligi wg siły) handluje jak gracz w każdym oknie`,
+		`parametry: limit lato ${limits.summer} / zima ${limits.winter}, prośby o odejście po ponad ${requests.minSeasons} sezonach z szansą ${requests.chance}, zatrzymanie za ${requests.keepShare.min}–${requests.keepShare.max} wartości rynkowej`,
+		"zasady gracza: zatrzymuje proszącego, gdy go stać, inaczej sprzedaje; kupuje największy zysk (punkty minus cena) do zera na koncie; sprzedaje rezerwowych za najlepszy wpływ; trenuje jak trener AI; pozostałe proxy jak transfers:report",
+		`poz. ${"kupna".padStart(6)} ${"sprz.".padStart(6)} ${"prośby s/z/w".padStart(15)} ${"wydano".padStart(8)} ${"zatrzym.".padStart(8)} ${"zarob.".padStart(8)} ${"liga A/B".padStart(8)} ${"pkt A".padStart(7)} ${"pkt B".padStart(7)} ${"jeden.A".padStart(7)} ${"jeden.B".padStart(7)} ${"Δ".padStart(7)} ${"ovr A".padStart(6)} ${"ovr B".padStart(6)} ${"Δ".padStart(7)}`,
+		...tierRows,
+		"(poziom startowy klubu; kupna do zarobiono: na sezon w B; prośby: sprzedani na prośbę / zatrzymani / wygasłe; liga, punkty, jedenastka i overall kadry po ostatnim sezonie, średnia przebiegów)",
+		`sez. ${"Δ jed.".padStart(7)} ${"Δ ovr".padStart(7)}  (średnia poziomów, B − A)`,
+		...seasonRows,
+		requestsLine(runsB),
+		`overall kadry graczy po sezonie ${seasons} (średnia poziomów): ${overallChange === null ? "—" : signed(overallChange)}, najwyżej +${TRACKED_OVERALL_MARGIN} → ${verdict(overallOk)}`,
+		`najniższe saldo po zapłacie: ${f(Number.isFinite(minBalance) ? minBalance : null, 2)} → ${verdict(balanceOk)}`,
+		`transfery ponad limit okna: ${limitBreaches} → ${verdict(limitsOk)}`,
+		`kadry: ${squadSizes.min}–${squadSizes.max} zawodników, granice ${squad.min}–${squad.max} i minimum na pozycję, wyjścia poza granice ${squadSizes.outOfBounds} → ${verdict(squadsOk)}`,
+		failed.length === 0 ? "→ PASS" : `→ FAIL (${failed.join(", ")})`,
+	];
+	return {
+		lines,
+		exitCode: failed.length === 0 ? 0 : 1,
+		failed,
+		tiers,
+		overallChange,
+		minBalanceAfterPay: minBalance,
+		limitBreaches,
 		squadSizes,
 	};
 }

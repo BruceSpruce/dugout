@@ -248,6 +248,7 @@ describe("summarizeGenerationsReport", () => {
 		expect(report.failed).toEqual([]);
 		expect(report.exitCode).toBe(0);
 		expect(report.lines.at(-1)).toBe("→ PASS");
+		expect(report.lines.join("\n")).toContain("prośby o odejście");
 		expect(report.transfersPerCoach).toBeCloseTo(0.5, 9);
 		expect(report.tiers.map((t) => t.tier)).toEqual([1, 2, 3, 4, 5]);
 	});

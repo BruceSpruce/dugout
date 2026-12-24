@@ -17,11 +17,15 @@ import {
 	runSeedOf,
 	simulateTrainingRun,
 	summarizeTrainingReport,
+	TRACKED_OVERALL_MARGIN,
 	type TrainingRun,
+	trackedClubs,
 } from "./training-report";
 import { TRANSFERS } from "./transfers";
 import {
 	buildTransfersReport,
+	requestsLine,
+	summarizeTraderReport,
 	summarizeTransfersReport,
 	TRANSFERS_PER_COACH_RANGE,
 } from "./transfers-report";
@@ -328,6 +332,106 @@ describe("summarizeTransfersReport", () => {
 		fails((r) => {
 			for (const s of r.seasons.flat()) s.promotedRelegated = s.promoted;
 		}, "natychmiastowe spadki");
+	});
+});
+
+describe("requests to leave in the runs", () => {
+	/** Five seasons: the first requests can come in the winter of season 4. */
+	const long = (trader: boolean) =>
+		simulateTrainingRun(input, {
+			seasons: 5,
+			engine: "analytic",
+			firstYear: 2024,
+			runSeed: 11,
+			variant: "B",
+			transfers: true,
+			generations: true,
+			trader,
+		});
+	const plain = long(false);
+	const traded = long(true);
+	const meta = { seasons: 5, runs: 1, seed: 11, ms: 0 };
+
+	it("start in the winter of season 4 and force some transfers", () => {
+		const asked = plain.transfers.filter((t) => t.asked > 0);
+		expect(new Set(asked.map((t) => `${t.season} ${t.window}`))).toEqual(
+			new Set(["4 winter", "5 summer", "5 winter"]),
+		);
+		const sum = (pick: (t: (typeof asked)[number]) => number) =>
+			plain.transfers.reduce((n, t) => n + pick(t), 0);
+		expect(sum((t) => t.onRequest)).toBeGreaterThan(0);
+		expect(sum((t) => t.onRequest)).toBeLessThan(sum((t) => t.count));
+		expect(requestsLine([plain])).toContain(`: ${sum((t) => t.asked)};`);
+		expect(requestsLine([plain])).toContain(
+			`${sum((t) => t.onRequest)} z ${sum((t) => t.count)}`,
+		);
+	});
+
+	it("follows the same clubs with and without the active trader", () => {
+		for (const r of [plain, traded]) {
+			expect(
+				new Map(r.traders.map((t) => [t.clubId, t.startTier] as const)),
+			).toEqual(trackedClubs(input));
+			for (const t of r.traders) {
+				expect(t.seasons).toHaveLength(5);
+				expect(t.seasons.every((s) => s.overall > 0 && s.eleven > 0)).toBe(
+					true,
+				);
+			}
+			expect(r.limitBreaches).toBe(0);
+			expect(r.squadSizes.outOfBounds).toBe(0);
+			expect(r.minBalanceAfterPay).toBeGreaterThanOrEqual(0);
+		}
+		const bought = (r: TrainingRun) =>
+			r.traders
+				.flatMap((t) => t.seasons)
+				.reduce((n, s) => n + s.bought + s.sold, 0);
+		expect(bought(traded)).toBeGreaterThan(bought(plain));
+		// An AI club never pays to keep a player.
+		const kept = plain.traders.flatMap((t) => t.seasons.map((s) => s.keepCost));
+		expect(kept.every((x) => x === 0)).toBe(true);
+	});
+
+	it("gates the traders: strength, balance, limits and squads", () => {
+		const report = summarizeTraderReport([plain], [traded], meta);
+		expect(report.tiers.map((t) => t.startTier)).toEqual([1, 2, 3, 4]);
+		expect(report.lines.at(-1)).toMatch(/^→ (PASS|FAIL)/);
+		const level = (r: TrainingRun, change: number) => {
+			const copy = structuredClone(r);
+			for (const t of copy.traders) {
+				for (const s of t.seasons) s.overall = 50 + change;
+			}
+			return copy;
+		};
+		const failed = (
+			change: number,
+			mutate: (r: TrainingRun) => void = () => {},
+		) => {
+			const b = level(traded, change);
+			mutate(b);
+			return summarizeTraderReport([level(plain, 0)], [b], meta);
+		};
+		const calm = failed(TRACKED_OVERALL_MARGIN - 0.1);
+		expect(calm.failed).toEqual([]);
+		expect(calm.exitCode).toBe(0);
+		expect(failed(TRACKED_OVERALL_MARGIN + 0.1).failed).toEqual([
+			"ucieczka siły",
+		]);
+		const broken = failed(0, (r) => {
+			r.minBalanceAfterPay = -0.5;
+			r.limitBreaches = 1;
+			r.squadSizes.outOfBounds = 1;
+		});
+		expect(broken.failed).toEqual([
+			"saldo poniżej zera",
+			"limity okna",
+			"wielkość kadr",
+		]);
+		expect(broken.exitCode).toBe(1);
+		// Without a followed club there is nothing to gate.
+		const none = structuredClone(traded);
+		none.traders = [];
+		expect(summarizeTraderReport([plain], [none], meta).exitCode).toBe(1);
 	});
 });
 

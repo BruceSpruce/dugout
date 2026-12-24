@@ -1,23 +1,40 @@
 import { describe, expect, it } from "vitest";
 import { flatValues } from "./__fixtures__/attribute-values";
+import pinnedMoves from "./__fixtures__/transfer-moves-pin.json";
 import type { PlayerAttributes, Position } from "./attributes";
 import { bonusStake } from "./board-goal";
 import { createRng, type Rng } from "./rng";
 import { bestElevenFor } from "./tactics";
 import {
 	ageFactor,
+	arrivalsOf,
+	attracts,
+	buyersFor,
+	CAREER_START,
+	type ClubSquad,
 	canJoin,
 	canLeave,
+	keepShare,
 	leagueFloors,
+	leaveRequests,
+	marketFor,
 	marketOverall,
+	marketValue,
 	type PlannedTransfer,
 	planTransferWindow,
+	progressOf,
+	requestSeeds,
+	STREAM_TRANSFER_REQUEST,
 	STREAM_TRANSFERS,
+	seasonsAtClub,
 	TRANSFERS,
 	type TransferClub,
 	type TransferInput,
 	transferIncome,
 	transferPrice,
+	type WindowTime,
+	wantsAwayOf,
+	wantsToLeave,
 } from "./transfers";
 
 const TIERS = [1, 2, 3, 4, 5];
@@ -93,6 +110,31 @@ function world(
 		ages,
 		injuredIds: new Set(),
 		floors: FLOORS,
+	};
+}
+
+/** `world` with potentials for the young, injured players and other formations. */
+function variedWorld(seed: number, window: "summer" | "winter"): TransferInput {
+	const base = world(seed, { window });
+	const formations = ["4-4-2", "4-3-3", "3-5-2"] as const;
+	return {
+		...base,
+		clubs: base.clubs.map((c, i) => ({
+			...c,
+			formation: formations[i % formations.length] ?? "4-4-2",
+		})),
+		squads: new Map(
+			[...base.squads].map(([clubId, squad]) => [
+				clubId,
+				squad.map((p) => ({
+					...p,
+					potential: p.overall + (p.playerId % 7) * 4 - 4,
+				})),
+			]),
+		),
+		injuredIds: new Set(
+			[...base.ages.keys()].filter((playerId) => playerId % 11 === 0),
+		),
 	};
 }
 
@@ -431,6 +473,34 @@ describe("planTransferWindow", () => {
 	});
 });
 
+describe("the plan without requests to leave", () => {
+	it("has moves in every pinned window", () => {
+		for (const window of ["summer", "winter"] as const) {
+			const counts = Object.values(pinnedMoves[window]).map((m) => m.length);
+			expect(counts).toHaveLength(4);
+			expect(Math.min(...counts)).toBeGreaterThan(0);
+		}
+	});
+
+	// Rows of the pin: player, from, to, price, income; written by the code before the requests.
+	it("returns the pinned moves", () => {
+		for (const window of ["summer", "winter"] as const) {
+			for (const [seed, moves] of Object.entries(pinnedMoves[window])) {
+				const planned = plan(variedWorld(Number(seed), window), Number(seed));
+				expect(
+					planned.map((m) => [
+						m.playerId,
+						m.fromClubId,
+						m.toClubId,
+						Number(m.price.toFixed(6)),
+						Number(m.income.toFixed(6)),
+					]),
+				).toEqual(moves);
+			}
+		}
+	});
+});
+
 describe("the choice of an AI coach", () => {
 	const BUYER = 1;
 	const SELLER = 2;
@@ -560,5 +630,463 @@ describe("the choice of an AI coach", () => {
 		expect(bought(market(40, attackers), picking(0.999))).toEqual([
 			60 - (TRANSFERS.aiShortlist - 1),
 		]);
+	});
+});
+
+const at = (seasonNo: number, window: WindowTime["window"]): WindowTime => ({
+	seasonNo,
+	window,
+});
+
+describe("requests to leave", () => {
+	it("has its own rng stream", () => {
+		expect(STREAM_TRANSFER_REQUEST).toBe(26);
+	});
+
+	it("counts the seasons at the club, the winter as a half", () => {
+		expect(seasonsAtClub(CAREER_START, at(1, "winter"))).toBe(0.5);
+		expect(seasonsAtClub(CAREER_START, at(4, "summer"))).toBe(3);
+		expect(seasonsAtClub(CAREER_START, at(4, "winter"))).toBe(3.5);
+		expect(seasonsAtClub(at(2, "winter"), at(5, "summer"))).toBe(2.5);
+		expect(seasonsAtClub(at(2, "winter"), at(5, "winter"))).toBe(3);
+	});
+
+	/** Whether some seed makes a player with this stay ask. */
+	const everAsks = (seasons: number, injured = false) =>
+		Array.from({ length: 200 }, (_, i) =>
+			wantsToLeave({ seasons, injured }, i),
+		).some(Boolean);
+
+	it("starts after more than three seasons and spares the injured", () => {
+		expect([2.5, 3, 3.5, 10].map((s) => everAsks(s))).toEqual([
+			false,
+			false,
+			true,
+			true,
+		]);
+		expect(everAsks(10, true)).toBe(false);
+	});
+
+	it("asks with a chance of 10% and draws the share evenly from 15 to 40%", () => {
+		const seedOf = requestSeeds(5, at(4, "winter"));
+		const ids = Array.from({ length: 40_000 }, (_, i) => i);
+		const asking = ids.filter((id) =>
+			wantsToLeave({ seasons: 4, injured: false }, seedOf(id)),
+		);
+		expect(asking.length / ids.length).toBeCloseTo(0.1, 2);
+		// The share of those who ask, not of everybody: the first draw must not bend the second.
+		const shares = asking.map((id) => keepShare(seedOf(id)));
+		expect(Math.min(...shares)).toBeGreaterThanOrEqual(0.15);
+		expect(Math.min(...shares)).toBeLessThan(0.16);
+		expect(Math.max(...shares)).toBeLessThanOrEqual(0.4);
+		expect(Math.max(...shares)).toBeGreaterThan(0.39);
+		const mean = shares.reduce((n, x) => n + x, 0) / shares.length;
+		expect(mean).toBeCloseTo(0.275, 2);
+	});
+
+	it("draws apart per season, window and key", () => {
+		const seeds = [
+			requestSeeds(5, at(4, "summer"))(1),
+			requestSeeds(5, at(4, "winter"))(1),
+			requestSeeds(5, at(5, "summer"))(1),
+			requestSeeds(6, at(4, "summer"))(1),
+			requestSeeds(5, at(4, "summer"))(2),
+		];
+		expect(new Set(seeds).size).toBe(5);
+		expect(requestSeeds(5, at(4, "summer"), () => 2)(1)).toBe(seeds[4]);
+	});
+
+	it("takes the latest arrival of the ledger rows in any order", () => {
+		const rows = [
+			{ playerId: 1, ...at(2, "winter") },
+			{ playerId: 1, ...at(3, "summer") },
+			{ playerId: 1, ...at(2, "summer") },
+			{ playerId: 2, ...at(1, "winter") },
+		];
+		const expected = new Map([
+			[1, at(3, "summer")],
+			[2, at(1, "winter")],
+		]);
+		expect(arrivalsOf(rows)).toEqual(expected);
+		expect(arrivalsOf([...rows].reverse())).toEqual(expected);
+	});
+
+	it("finds the players of a window: long enough at the club and not injured", () => {
+		const { squads, injuredIds } = variedWorld(1, "winter");
+		const all = [...squads.values()].flat().map((p) => p.playerId);
+		const arrivals = new Map(
+			all.filter((id) => id % 2 === 0).map((id) => [id, at(2, "summer")]),
+		);
+		const asking = (now: WindowTime) =>
+			wantsAwayOf({
+				now,
+				squads,
+				arrivals,
+				injuredIds,
+				seedOf: requestSeeds(3, now),
+			});
+		expect(asking(at(4, "summer")).size).toBe(0);
+		const winter = asking(at(4, "winter"));
+		expect(winter.size).toBeGreaterThan(0);
+		for (const id of winter) {
+			expect(id % 2).toBe(1);
+			expect(injuredIds.has(id)).toBe(false);
+		}
+		expect([...asking(at(5, "winter"))].some((id) => id % 2 === 0)).toBe(true);
+	});
+
+	it("values a player in the league of his club", () => {
+		const terms = { overall: 60, potential: null, age: 27 };
+		expect(marketValue(terms, 3, FLOORS)).toBeCloseTo(0.3 * 31.5 * 20, 9);
+		expect(marketValue({ ...terms, overall: 10 }, 3, FLOORS)).toBe(10);
+	});
+});
+
+const squadOf = (clubId: number, overall: number, firstId: number) => {
+	let id = firstId;
+	return SHAPE.flatMap(([position, n]) =>
+		Array.from({ length: n }, () => player(id++, clubId, position, overall)),
+	);
+};
+
+describe("attracts", () => {
+	const club = (tier: number, overall: number, own = 0): ClubSquad => ({
+		tier,
+		formation: "4-4-2",
+		squad: [
+			...squadOf(tier, overall, 1000 * tier + overall),
+			...(own > 0 ? [star(own)] : []),
+		],
+	});
+	const star = (overall: number) => player(1, 9, "Attacker", overall);
+
+	it("a club of a higher league, however weak", () => {
+		expect(attracts(club(2, 10), club(3, 50, 60), star(60))).toBe(true);
+	});
+
+	it("in the same league a stronger best eleven, not an equal one", () => {
+		const seller = club(3, 50, 50.5);
+		expect(attracts(club(3, 51), seller, star(50.5))).toBe(true);
+		expect(attracts(club(3, 40), seller, star(50.5))).toBe(false);
+		expect(attracts(club(3, 50), club(3, 50), star(40))).toBe(false);
+	});
+
+	it("a starting place only for a player without one", () => {
+		const reserve = club(3, 50, 45);
+		const starter = club(3, 50, 55);
+		for (const tier of [3, 4]) {
+			expect(attracts(club(tier, 44), reserve, star(45))).toBe(true);
+			expect(attracts(club(tier, 46), reserve, star(45))).toBe(false);
+			expect(attracts(club(tier, 44), starter, star(55))).toBe(false);
+		}
+	});
+});
+
+describe("the market with requests", () => {
+	const SELLER = 1;
+	const BUYER = 2;
+	const STAR = 5000;
+
+	/**
+	 * A seller of `sellerTier` with one attacker far better than the rest, so that no income covers
+	 * his loss, and a rich buyer whose eleven is worse than that attacker.
+	 */
+	function duel(
+		sellerTier: number,
+		buyerTier: number,
+		options: { star?: number; sellers?: number; buyers?: number } = {},
+	): TransferInput {
+		const sellers = squadOf(SELLER, options.sellers ?? 10, 1).slice(0, -1);
+		const squads = new Map([
+			[
+				SELLER,
+				[...sellers, player(STAR, SELLER, "Attacker", options.star ?? 60)],
+			],
+			[BUYER, squadOf(BUYER, options.buyers ?? 45, 1001)],
+		]);
+		return {
+			window: "winter",
+			clubs: [
+				[SELLER, sellerTier],
+				[BUYER, buyerTier],
+			].map(([clubId, tier]) => ({
+				clubId: clubId as number,
+				coachId: (clubId as number) + 1000,
+				tier: tier as number,
+				points: clubId === BUYER ? 1e6 : 0,
+				formation: "4-4-2",
+			})),
+			squads,
+			ages: new Map(
+				[...squads.values()].flat().map((p) => [p.playerId, 27] as const),
+			),
+			injuredIds: new Set(),
+			floors: FLOORS,
+		};
+	}
+	const asking = (input: TransferInput): TransferInput => ({
+		...input,
+		wantsAway: new Set([STAR]),
+	});
+	/** The input without the club `clubId`, and that club as the user's. */
+	const asUser = (input: TransferInput, clubId: number) => ({
+		input: {
+			...input,
+			clubs: input.clubs.filter((c) => c.clubId !== clubId),
+		},
+		user: input.clubs.find((c) => c.clubId === clubId) as TransferClub,
+	});
+
+	it("waives the AI seller's refusal of a player who asks to leave", () => {
+		const input = duel(4, 3);
+		expect(planTransferWindow(input, eager)).toEqual([]);
+		const terms = { overall: 60, age: 27, buyerTier: 3, sellerTier: 4 };
+		expect(planTransferWindow(asking(input), eager)).toEqual([
+			expect.objectContaining({
+				playerId: STAR,
+				price: transferPrice({ ...terms, floors: FLOORS }),
+				income: transferIncome({ ...terms, floors: FLOORS }),
+				onRequest: true,
+			}),
+		]);
+	});
+
+	it("waives the refusal of a player without an income too", () => {
+		// 28 is below the floor of tier 3; he is a reserve and would start for the buyer.
+		const input = duel(3, 4, { star: 28, buyers: 20, sellers: 40 });
+		expect(planTransferWindow(input, eager)).toEqual([]);
+		expect(planTransferWindow(asking(input), eager)).toMatchObject([
+			{ playerId: STAR, income: 0, onRequest: true },
+		]);
+	});
+
+	it("does not waive it for a club that does not attract him", () => {
+		// A starter: neither a lower league nor a weaker eleven of his own.
+		const lower = duel(3, 4, { star: 29, buyers: 20 });
+		expect(planTransferWindow(asking(lower), eager)).toEqual([]);
+		const weaker = duel(3, 3, { sellers: 35, buyers: 34, star: 90 });
+		expect(planTransferWindow(weaker, eager)).toEqual([]);
+		expect(planTransferWindow(asking(weaker), eager)).toEqual([]);
+		const stronger = duel(3, 3, { sellers: 35, buyers: 41, star: 90 });
+		expect(planTransferWindow(stronger, eager)).toEqual([]);
+		expect(planTransferWindow(asking(stronger), eager)[0]).toMatchObject({
+			playerId: STAR,
+			onRequest: true,
+		});
+	});
+
+	it("keeps the squad bounds, the limits and the buyer's own conditions", () => {
+		const input = asking(duel(4, 3));
+		const plan = (change: Partial<TransferInput>) =>
+			planTransferWindow({ ...input, ...change }, eager);
+		const own = input.squads.get(SELLER) as PlayerAttributes[];
+		const attackers = own.filter((p) => p.position === "Attacker").slice(-3);
+		const others = own.filter((p) => p.position !== "Attacker");
+		const squads = new Map(input.squads).set(SELLER, [...others, ...attackers]);
+		expect(plan({ squads })).toEqual([]);
+		expect(plan({ injuredIds: new Set([STAR]) })).toEqual([]);
+		expect(plan({ ages: new Map(input.ages).set(STAR, 32) })).toEqual([]);
+		const progress = (moves: Parameters<typeof progressOf>[0]) =>
+			plan({ progress: progressOf(moves) });
+		const move = { playerId: 9000, fromClubId: 90, toClubId: 91 };
+		expect(progress([move])).toHaveLength(1);
+		expect(progress([{ ...move, fromClubId: SELLER }])).toEqual([]);
+		expect(progress([{ ...move, toClubId: BUYER }])).toEqual([]);
+		expect(progress([{ ...move, playerId: STAR }])).toEqual([]);
+	});
+
+	it("does not mark a sale the seller agreed to", () => {
+		const input = asking(duel(4, 3, { sellers: 55 }));
+		const moves = planTransferWindow(input, eager);
+		expect(moves.map((m) => m.playerId)).toContain(STAR);
+		expect(moves.some((m) => "onRequest" in m)).toBe(false);
+	});
+
+	it("moves nobody out of the rules in a whole world of requests", () => {
+		let waived = 0;
+		for (const window of ["summer", "winter"] as const) {
+			for (let seed = 1; seed <= 4; seed++) {
+				const varied = variedWorld(seed, window);
+				// Some players far better than their squads: their clubs would not sell them.
+				const isStar = (id: number) => id % 17 === 0;
+				const squads = new Map(
+					[...varied.squads].map(([clubId, squad]) => [
+						clubId,
+						squad.map((p) =>
+							isStar(p.playerId)
+								? player(p.playerId, clubId, p.position, p.overall + 30)
+								: p,
+						),
+					]),
+				);
+				const input = { ...varied, squads };
+				const wantsAway = new Set([...input.ages.keys()].filter(isStar));
+				const moves = plan({ ...input, wantsAway }, seed);
+				replay(input, moves);
+				const limit = TRANSFERS.limits[window];
+				expect(countBy(moves, "toClubId")).toBeLessThanOrEqual(limit);
+				expect(countBy(moves, "fromClubId")).toBeLessThanOrEqual(limit);
+				for (const m of moves) {
+					if (!m.onRequest) continue;
+					waived++;
+					expect(wantsAway.has(m.playerId)).toBe(true);
+				}
+			}
+		}
+		expect(waived).toBeGreaterThan(0);
+	});
+
+	it("offers the user what the AI clubs would sell, whatever his balance", () => {
+		const plain = asUser(duel(4, 3), BUYER);
+		const offered = (input: TransferInput) =>
+			marketFor(input, { ...plain.user, points: 0 }).map((o) => o.playerId);
+		expect(offered(plain.input)).not.toContain(STAR);
+		const offers = marketFor(asking(plain.input), plain.user);
+		const star = offers.find((o) => o.playerId === STAR);
+		expect(star).toMatchObject({
+			fromClubId: SELLER,
+			toClubId: BUYER,
+			buyerCoachId: BUYER + 1000,
+			wantsAway: true,
+			onRequest: true,
+		});
+		expect(offered(asking(plain.input))).toContain(STAR);
+	});
+
+	it("agrees with the AI window about every seller", () => {
+		const input = variedWorld(3, "summer");
+		const wantsAway = new Set(
+			[...input.ages.keys()].filter((id) => id % 9 === 0),
+		);
+		const { input: ai, user } = asUser({ ...input, wantsAway }, 203);
+		const offers = new Map(
+			marketFor(ai, user).map((o) => [o.playerId, o] as const),
+		);
+		const rich = { ...user, points: 1e6 };
+		// The rich coach as an AI buyer picks only players the market offers, on the same terms.
+		const moves = planTransferWindow(
+			{ ...ai, clubs: [...ai.clubs, rich] },
+			createRng(1),
+		);
+		const first = planTransferWindow(
+			{ ...ai, clubs: [...ai.clubs.map((c) => ({ ...c, points: 0 })), rich] },
+			eager,
+		);
+		expect(moves.length).toBeGreaterThan(0);
+		expect(first.length).toBeGreaterThan(0);
+		const [move] = first;
+		const offer = offers.get(move?.playerId as number);
+		expect(offer).toMatchObject({ ...move });
+	});
+
+	it("closes the user's market at his limit or a full squad", () => {
+		const { input, user } = asUser(asking(duel(4, 3)), BUYER);
+		const move = { playerId: 9000, fromClubId: 90, toClubId: BUYER };
+		const progress = progressOf([move]);
+		expect(marketFor(input, user)).not.toEqual([]);
+		expect(marketFor({ ...input, progress }, user)).toEqual([]);
+		const full = new Map(input.squads).set(BUYER, [
+			...squadOf(BUYER, 45, 1001),
+			...squadOf(BUYER, 1, 2001),
+			...squadOf(BUYER, 1, 3001).slice(0, 6),
+		]);
+		expect(marketFor({ ...input, squads: full }, user)).toEqual([]);
+	});
+
+	it("refuses the user's club among the AI clubs", () => {
+		const input = duel(4, 3);
+		const user = input.clubs[0] as TransferClub;
+		expect(() => marketFor(input, user)).toThrow("is an AI club");
+	});
+
+	it("finds the AI clubs that would buy, also a player with an income of 0", () => {
+		const { input, user } = asUser(duel(4, 3), SELLER);
+		const buyers = (playerId: number, change: Partial<TransferInput> = {}) =>
+			buyersFor({ ...input, ...change }, user, playerId, { onRequest: false });
+		expect(buyers(STAR)).toMatchObject([
+			{ fromClubId: SELLER, toClubId: BUYER, sellerCoachId: SELLER + 1000 },
+		]);
+		expect(buyers(STAR)[0]).not.toHaveProperty("onRequest");
+		// Not better than the buyer's starters, and a player of another club.
+		expect(buyers(1)).toEqual([]);
+		expect(buyers(1001)).toEqual([]);
+		// The buyer keeps his reserve.
+		const [club] = input.clubs as [TransferClub];
+		const price = buyers(STAR)[0]?.price as number;
+		const reserve = TRANSFERS.aiReserveStakes * bonusStake(3);
+		const withPoints = (points: number) =>
+			buyers(STAR, { clubs: [{ ...club, points }] });
+		expect(withPoints(price + reserve)).toHaveLength(1);
+		expect(withPoints(price + reserve - 0.01)).toEqual([]);
+
+		const cheap = asUser(
+			duel(3, 4, { star: 28, buyers: 20, sellers: 40 }),
+			SELLER,
+		);
+		expect(
+			buyersFor(cheap.input, cheap.user, STAR, { onRequest: false }),
+		).toMatchObject([{ income: 0 }]);
+	});
+
+	it("on request sells past the user's limit, only to a club that attracts", () => {
+		const sold = [{ playerId: 9000, fromClubId: SELLER, toClubId: 91 }];
+		const buyers = (
+			{ input, user }: ReturnType<typeof asUser>,
+			onRequest: boolean,
+			exempt?: ReadonlySet<number>,
+		) =>
+			buyersFor({ ...input, progress: progressOf(sold, exempt) }, user, STAR, {
+				onRequest,
+			});
+		const up = asUser(duel(4, 3), SELLER);
+		expect(buyers(up, false)).toEqual([]);
+		expect(buyers(up, true)).toMatchObject([{ onRequest: true }]);
+		// An earlier sale on request leaves the limit untouched.
+		expect(buyers(up, false, new Set([9000]))).toHaveLength(1);
+		const down = asUser(duel(3, 4, { star: 29, buyers: 20 }), SELLER);
+		expect(buyers(down, false, new Set([9000]))).toHaveLength(1);
+		expect(buyers(down, true)).toEqual([]);
+	});
+
+	it("lists the requests by market value with the cost to keep the player", () => {
+		const base = duel(4, 3);
+		const own = base.squads.get(SELLER) as PlayerAttributes[];
+		const [first, second] = own.filter((p) => p.position === "Attacker");
+		const ids = [first?.playerId as number, second?.playerId as number];
+		// Two equal ones, better than the buyer's starters, and one nobody wants.
+		const squads = new Map(base.squads).set(
+			SELLER,
+			own.map((p) =>
+				ids.includes(p.playerId)
+					? player(p.playerId, SELLER, p.position, 55)
+					: p,
+			),
+		);
+		const wantsAway = new Set([...ids, STAR, 1, 1001]);
+		const { input, user } = asUser({ ...base, squads, wantsAway }, SELLER);
+		const seedOf = requestSeeds(7, at(5, "winter"));
+		const requests = leaveRequests(input, user, seedOf);
+		expect(requests.map((r) => r.playerId)).toEqual([
+			STAR,
+			...ids.sort((a, b) => a - b),
+		]);
+		for (const r of requests) {
+			const overall = r.playerId === STAR ? 60 : 55;
+			expect(r.marketValue).toBe(marketValue({ overall, age: 27 }, 4, FLOORS));
+			expect(r.share).toBe(keepShare(seedOf(r.playerId)));
+			expect(r.cost).toBe(r.share * r.marketValue);
+		}
+		// His own sales limit does not hide a request, a buyer at his limit does.
+		const listedAfter = (fromClubId: number, toClubId: number) =>
+			leaveRequests(
+				{
+					...input,
+					progress: progressOf([{ playerId: 9000, fromClubId, toClubId }]),
+				},
+				user,
+				seedOf,
+			);
+		expect(listedAfter(SELLER, 91)).toEqual(requests);
+		expect(listedAfter(90, BUYER)).toEqual([]);
 	});
 });

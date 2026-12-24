@@ -25,6 +25,7 @@ import {
 } from "./training-report";
 import { TRANSFERS } from "./transfers";
 import {
+	requestsLine,
 	TRANSFERS_PER_COACH_RANGE,
 	transfersPerCoachOf,
 } from "./transfers-report";
@@ -248,6 +249,7 @@ export function summarizeGenerationsReport(
 		`(B; ost. = średnia sezonów ${lastFrom}–${seasons}, bramka siły ±${LEVEL_MARGIN} od sezonu 1, wieku ${ELEVEN_AGE_RANGE.min}–${ELEVEN_AGE_RANGE.max}; rozrz. = odchylenie zmiany między przebiegami; std = rozrzut punktów ligi, bramka B ≤ ${POINTS_STD_MAX} albo ≤ A + ${POINTS_STD_MARGIN}; odeszło i doszło na klub i lato; gwiazdki = piłkarze do ${g.prospectMaxAge} lat na klub w ostatnim sezonie)`,
 		`transfery na trenera AI i sezon (poziomy 1–4, od sezonu 2): ${f(transfersPerCoach, 3)}, dopuszczalne ${min}–${max} → ${verdict(countOk)}`,
 		`transfery w sezonach ${lastFrom}–${seasons}: ${f(transfersPerCoachLast, 3)}, co najmniej ${min} → ${verdict(aliveOk)}`,
+		requestsLine(runsB),
 		`natychmiastowe spadki beniaminków (poziomy razem): A ${f(a)}%, B ${f(b)}%, najwyżej A + ${GENERATIONS_RELEGATION_MARGIN_PP} pp → ${verdict(immOk)}`,
 		`najniższe saldo po opłaceniu sesji lub transferu: ${f(Number.isFinite(minBalance) ? minBalance : null, 2)} → ${verdict(balanceOk)}`,
 		`kadry: ${squadSizes.min}–${squadSizes.max} zawodników, granice ${TRANSFERS.squad.min}–${TRANSFERS.squad.max} i minimum na pozycję, wyjścia poza granice ${squadSizes.outOfBounds} → ${verdict(squadsOk)}`,
