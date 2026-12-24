@@ -36,9 +36,10 @@ The game is available in English and Polish, in a light or dark theme (switches 
 - Cup draw: every round is drawn a league matchday ahead; open the draw window, watch the clubs leave the pots ball by ball or draw to the end.
 - Cup records: the biggest upsets and the furthest run of every league tier, also on the coach dashboard.
 - Coach market: in a summer and a winter window coaches of tiers 1-4 are sacked and hired, you included. You can get up to 3 job offers from clubs with a vacancy; play waits until you accept one or decline them all. If you are sacked, the world plays on while you are unemployed (next round, or skip to the window) and the next window brings 1-3 offers that fit your ranking.
-- Transfers: in the same two windows AI clubs buy and sell players for coach points. The price follows the player's overall, his age and the level of the league. The transfers screen lists every window by league, and the club and player dashboards show the moves. Your own club does not trade yet.
-- Inbox with messages about cup draws, coach windows, transfers, the season end and other events.
-- Player development once per season (age, ratings, the club coach) and a training focus you choose.
+- Transfers: in the same two windows AI clubs buy and sell players for coach points. The price follows the player's overall, his age, the potential of a youngster and the level of the league. The transfers screen lists every window by league, and the club and player dashboards show the moves. Your own club does not trade yet.
+- Generations: every summer old players retire (from 33, at the latest at 40) and each club gets 1-3 academy players aged 16-18, your club too. Players up to 23 show their potential as 1-5 stars; the higher it is, the faster they grow. The club dashboard lists the academy players and retirements of the season.
+- Inbox with messages about cup draws, coach windows, transfers, academy players and retirements, the season end and other events.
+- Player development once per season (age, potential, ratings, the club coach) and a training focus you choose.
 - Paid training: spend coach points on a team session of an area (a small chance for every player, with an injury risk) or on one player (a bigger chance, no injury), at most once per league matchday and 15 times per season, and see the result at once; attributes improved this season are green on the squad screen. The points you pay lower your ranking; AI coaches pay the same prices.
 - Season summary and history of all seasons.
 

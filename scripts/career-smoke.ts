@@ -22,7 +22,10 @@
 // smoke expects; checkTraining verifies the ledger. Transfers of the AI clubs: right after each
 // window (before the human's decision) checkTransferWindow compares its ledger rows with the world
 // it left, at the end checkTransferLedger recomputes prices, incomes, limits and clubs with the
-// rules written here (TRANSFER_RULES). Deletes the career at the end unless --keep.
+// rules written here (TRANSFER_RULES). Generations: the summer's retirements and academy players
+// against GENERATION_RULES (checkGenerations), nobody retired in a later squad, lineup or match
+// (checkRetired), no raw potential in any answer of the career API (checkPayloads). Deletes the
+// career at the end unless --keep.
 //
 // Run:   npm run career:smoke -- [--steps 65] [--season2-steps 3] [--club <club id>] [--seed 1] [--sack-human] [--keep]
 // Needs: DATABASE_URL in .env and a loaded career world (4 leagues + pool).
@@ -42,6 +45,7 @@
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
+import superjson from "superjson";
 import {
 	ATTRIBUTE_IDS,
 	aggregateAttributes,
@@ -92,6 +96,7 @@ import {
 import { nationalityCode } from "../src/i18n/nationality";
 import type { Db } from "../src/import/api-football/load";
 import { careerTierOf } from "../src/import/world/england";
+import { appRouter, createCaller } from "../src/server/api/root";
 import {
 	AppError,
 	type AppErrorCode,
@@ -820,7 +825,8 @@ async function checkFaCup(
  * for the (season, window) pairs with coach moves (counts as in the moves), one seasonEnd per
  * finished season when the user's season row is evaluated, transfers exactly for the windows with
  * ledger rows (count as in the ledger), one worldMoves per started transition with the promotions
- * and relegations of the rules; every params passes parseParams, the key is the one of its kind and
+ * and relegations of the rules, one generations message per summer with the ledger rows of the club
+ * the user held when the season before ended; every params passes parseParams, the key is the one of its kind and
  * params, keys are unique per season, nothing is read.
  */
 async function checkInbox(
@@ -1102,6 +1108,59 @@ async function checkInbox(
 					moveParams?.promoted === promoted &&
 					moveParams?.relegated === relegated)),
 		`${label} inbox: worldMoves messages ${moves.length} (expected ${started ? 1 : 0}), promoted ${moveParams?.promoted ?? "-"}/${promoted}, relegated ${moveParams?.relegated ?? "-"}/${relegated}`,
+	);
+	// generations: one per summer, at the first position of the season it opens; the lists are the
+	// ledger rows of the user's club before the coach window (none while unemployed), with names.
+	const summers = await db.execute<{
+		season_no: number;
+		club_id: number | null;
+		joined: number[] | null;
+		retired: number[] | null;
+		world_joined: number;
+		world_retired: number;
+	}>(
+		sql`select g.season_no, h.club_id,
+				array_agg(g.player_id order by g.player_id)
+					filter (where g.kind = 'joined' and g.club_id = h.club_id) as joined,
+				array_agg(g.player_id order by g.player_id)
+					filter (where g.kind = 'retired' and g.club_id = h.club_id) as retired,
+				count(*) filter (where g.kind = 'joined')::int as world_joined,
+				count(*) filter (where g.kind = 'retired')::int as world_retired
+			from dugout_game_generation g
+			left join lateral (
+				select s.club_id from dugout_game_coach_spell s
+				join dugout_game_coach c on c.id = s.coach_id and c.is_human
+				where s.game_id = g.game_id
+					and (s.from_season, s.from_position) < (g.season_no, 1)
+					and (s.to_season is null or (s.to_season, s.to_position) >= (g.season_no, 1))
+			) h on true
+			where g.game_id = ${gameId}
+			group by g.season_no, h.club_id`,
+	);
+	const generations = shown.flatMap((m) =>
+		m.kind === "generations" && "worldJoined" in m.params
+			? [{ ...m, params: m.params }]
+			: [],
+	);
+	const ids = (xs: readonly number[] | null) =>
+		[...(xs ?? [])].sort((a, b) => a - b).join();
+	check(
+		summers.length === (started ? 1 : 0) &&
+			generations.length === summers.length &&
+			summers.every((s) =>
+				generations.some(
+					({ seasonNo, position, params: p, playerNames }) =>
+						seasonNo === s.season_no &&
+						position === 1 &&
+						p.clubId === s.club_id &&
+						ids(p.joined) === ids(s.joined) &&
+						ids(p.retired) === ids(s.retired) &&
+						p.worldJoined === s.world_joined &&
+						p.worldRetired === s.world_retired &&
+						[...p.joined, ...p.retired].every((id) => playerNames[id]),
+				),
+			),
+		`${label} inbox: generations messages ${generations.length} = summers ${summers.length} (expected ${started ? 1 : 0})${summers.map((s) => `; s${s.season_no}: club ${s.club_id ?? "none"} +${s.joined?.length ?? 0}/-${s.retired?.length ?? 0}, world +${s.world_joined}/-${s.world_retired}`).join("")}`,
 	);
 }
 
@@ -3234,6 +3293,407 @@ async function checkTransferDashboards(
 	}
 }
 
+/**
+ * The rules of the generations (FR-042) as this script checks them, written out on purpose instead of
+ * read from src/engine/generations.ts: a change of the rules must be made here too. The squad bounds
+ * are those of TRANSFER_RULES.
+ */
+const GENERATION_RULES = {
+	/** Academy players of a club in a summer, unless its squad is at a bound; tier 5 is the pool. */
+	perLeagueClub: [2, 3],
+	perPoolClub: [1, 2],
+	poolTier: 5,
+	joinAges: [16, 18],
+	/** Nobody younger retires; nobody of `latestAge` plays on. */
+	retireFromAge: 33,
+	latestAge: 40,
+	/** Longest deletion of a career with its own players, ms. */
+	deleteMs: 10_000,
+} as const;
+
+/**
+ * The summer before season `seasonNo`, right after startSeason (before the human's decision): the
+ * ledger has the reported counts, and its rows are exactly the players the game owns and the
+ * players retired this season, with their club, age, overall and potential; ages of joiners and
+ * retirements within GENERATION_RULES and nobody active at the latest age; every club of the world
+ * got a number of players that the rules or the squad bounds explain; squads within the bounds after
+ * the intake and after the transfers. The clubs before the window come from the ledger of transfers
+ * (a player moves at most once in a window). `savedLineup` are the players of the user's lineup saved
+ * before the summer: the lineup is gone when one of them retired (or `sacked`), else unchanged.
+ */
+async function checkGenerations(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	seasonNo: number,
+	reported: { retired: number; joined: number },
+	savedLineup: number[] | null,
+	sacked: boolean,
+) {
+	const R = GENERATION_RULES;
+	const label = `season ${seasonNo} generations`;
+	const year = seasonYearOf(seasonNo);
+	const rows = await db.execute<{
+		player_id: number;
+		position: PlayerAttributes["position"];
+		/** Club before and after the transfer window. */
+		club_before: number;
+		club_id: number;
+		retired_season: number | null;
+		potential: number | null;
+		owned: boolean;
+		age: number;
+	}>(
+		sql`select a.player_id, a.position, coalesce(x.from_club_id, a.club_id) as club_before,
+				a.club_id, a.retired_season, round(a.potential::numeric, 1)::float8 as potential,
+				(p.game_id is not null) as owned,
+				extract(year from age(make_date(${year}::int, 7, 1),
+					coalesce(p.birth_date, date '1997-07-01')))::int as age
+			from dugout_game_player_attributes a
+			join dugout_player p on p.id = a.player_id
+			left join dugout_game_transfer x on x.game_id = a.game_id and x.player_id = a.player_id
+				and x.season_no = ${seasonNo} and x."window" = 'summer'
+			where a.game_id = ${gameId}`,
+	);
+	const playerOf = new Map(rows.map((r) => [r.player_id, r]));
+	const ledger = await db.execute<{
+		season_no: number;
+		player_id: number;
+		club_id: number;
+		kind: "joined" | "retired";
+		age: number;
+		overall: number;
+		potential: number | null;
+	}>(
+		sql`select season_no, player_id, club_id, kind, age, overall, potential
+			from dugout_game_generation where game_id = ${gameId}`,
+	);
+	const joined = ledger.filter((g) => g.kind === "joined");
+	const retired = ledger.filter((g) => g.kind === "retired");
+	const [owned] = await db.execute<{ n: number }>(
+		sql`select count(*)::int as n from dugout_player where game_id = ${gameId}`,
+	);
+	const retiredRows = rows.filter((r) => r.retired_season !== null);
+	check(
+		joined.length > 0 &&
+			retired.length > 0 &&
+			joined.length === reported.joined &&
+			retired.length === reported.retired &&
+			ledger.every((g) => g.season_no === seasonNo) &&
+			joined.length === owned?.n &&
+			joined.every((g) => playerOf.get(g.player_id)?.owned) &&
+			retired.length === retiredRows.length &&
+			retired.every(
+				(g) => playerOf.get(g.player_id)?.retired_season === seasonNo,
+			),
+		`${label}: ${joined.length} joined = ${reported.joined} reported = ${owned?.n ?? "?"} players of the game, ${retired.length} retired = ${reported.retired} reported = ${retiredRows.length} with a retired season`,
+	);
+	const starts = new Map(
+		(await loadJoiners(db, gameId)).map((p) => [p.playerId, p.overall]),
+	);
+	const stored = new Map(
+		(await loadStoredPlayers(db, gameId)).map((p) => [p.playerId, p.overall]),
+	);
+	const wrongFacts = ledger.filter((g) => {
+		const now = playerOf.get(g.player_id);
+		if (now?.club_before !== g.club_id || now.age !== g.age) return true;
+		if (stored.get(g.player_id) !== g.overall) return true;
+		return (
+			g.kind === "joined" &&
+			(starts.get(g.player_id) !== g.overall ||
+				g.potential === null ||
+				now.potential !== g.potential ||
+				g.potential < g.overall)
+		);
+	});
+	check(
+		wrongFacts.length === 0,
+		`${label}: ${wrongFacts.length} ledger rows with a club, age, overall or potential other than the player's${wrongFacts[0] ? ` (player ${wrongFacts[0].player_id}, ${wrongFacts[0].kind})` : ""}`,
+	);
+	const range = (xs: number[]) =>
+		xs.length === 0 ? "-" : `${Math.min(...xs)}-${Math.max(...xs)}`;
+	const joinAges = joined.map((g) => playerOf.get(g.player_id)?.age ?? -1);
+	const retireAges = retired.map((g) => playerOf.get(g.player_id)?.age ?? -1);
+	const active = rows.filter((r) => r.retired_season === null);
+	const tooOld = active.filter((r) => r.age >= R.latestAge).length;
+	check(
+		joinAges.every((a) => a >= R.joinAges[0] && a <= R.joinAges[1]) &&
+			retireAges.every((a) => a >= R.retireFromAge) &&
+			tooOld === 0,
+		`${label}: joined at ${range(joinAges)} (${R.joinAges.join("-")}), retired at ${range(retireAges)} (from ${R.retireFromAge}), ${tooOld} active players aged ${R.latestAge} or more`,
+	);
+
+	// Squads by club: after the retirements, after the intake, after the transfers.
+	type Row = (typeof rows)[number];
+	const squadsOf = (list: Row[], club: (r: Row) => number) => {
+		const out = new Map<number, Row[]>();
+		for (const r of list) {
+			const squad = out.get(club(r));
+			if (squad) squad.push(r);
+			else out.set(club(r), [r]);
+		}
+		return out;
+	};
+	const joinedIds = new Set(joined.map((g) => g.player_id));
+	const staying = squadsOf(
+		active.filter((r) => !joinedIds.has(r.player_id)),
+		(r) => r.club_before,
+	);
+	const afterIntake = squadsOf(active, (r) => r.club_before);
+	const afterWindow = squadsOf(active, (r) => r.club_id);
+	const B = TRANSFER_RULES;
+	const missing = (squad: Row[]) =>
+		Object.entries(B.positions).reduce(
+			(n, [position, min]) =>
+				n +
+				Math.max(0, min - squad.filter((r) => r.position === position).length),
+			0,
+		);
+	const tiers = await loadCupTiers(db, gameId, seasonNo, [1, 2, 3, 4, 5]);
+	let byBounds = 0;
+	const wrongCounts: string[] = [];
+	for (const [clubId, tier] of tiers) {
+		const before = staying.get(clubId) ?? [];
+		const n = (afterIntake.get(clubId)?.length ?? 0) - before.length;
+		const [lo, hi] = tier === R.poolTier ? R.perPoolClub : R.perLeagueClub;
+		const needed = Math.max(missing(before), B.squadMin - before.length);
+		const room = Math.max(0, B.squadMax - before.length);
+		if (n < lo || n > hi) byBounds++;
+		if (
+			n < Math.min(room, Math.max(lo, needed)) ||
+			n > Math.min(room, Math.max(hi, needed))
+		) {
+			wrongCounts.push(`club ${clubId} (tier ${tier}): ${n}`);
+		}
+	}
+	const strangers = [...afterIntake.keys()].filter((c) => !tiers.has(c));
+	check(
+		tiers.size > 0 && wrongCounts.length === 0 && strangers.length === 0,
+		`${label}: academy players of ${tiers.size} clubs within ${R.perLeagueClub.join("-")} (pool ${R.perPoolClub.join("-")}) or explained by the squad bounds (${byBounds} clubs): ${wrongCounts.length} wrong${wrongCounts.length > 0 ? ` (${wrongCounts.slice(0, 5).join(", ")})` : ""}, ${strangers.length} squads outside the world`,
+	);
+	const outside = (squads: Map<number, Row[]>) =>
+		[...tiers.keys()].filter((c) => {
+			const squad = squads.get(c) ?? [];
+			return (
+				squad.length < B.squadMin ||
+				squad.length > B.squadMax ||
+				missing(squad) > 0
+			);
+		}).length;
+	const sizes = [...afterWindow.values()].map((s) => s.length);
+	check(
+		outside(afterIntake) === 0 && outside(afterWindow) === 0,
+		`${label}: squads outside ${B.squadMin}-${B.squadMax} players or below the least number of a position: ${outside(afterIntake)} after the intake, ${outside(afterWindow)} after the transfers (sizes ${range(sizes)})`,
+	);
+
+	if (savedLineup) {
+		const [now] = await db
+			.select()
+			.from(schema.gameLineup)
+			.where(eq(schema.gameLineup.gameId, gameId));
+		const gone = savedLineup.filter(
+			(p) => playerOf.get(p)?.retired_season !== null,
+		).length;
+		check(
+			gone > 0
+				? now === undefined
+				: sacked ||
+						(now !== undefined &&
+							[...now.starters, ...now.bench].join() === savedLineup.join()),
+			`${label}: the user's saved lineup of his ${savedLineup.length} oldest players, ${gone} of them retired: ${now ? "kept" : "deleted"}`,
+		);
+	}
+	await checkRetired(db, check, gameId, label);
+}
+
+/** Nobody who retired is in a squad, state or saved lineup, or has a match, goal, session gain or
+ * development row from his retired season on; nobody played before he joined. */
+async function checkRetired(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	label: string,
+) {
+	const rows = await db.execute<{ player_id: number }>(
+		sql`select player_id from dugout_game_player_attributes
+			where game_id = ${gameId} and retired_season is not null`,
+	);
+	const retired = new Set(rows.map((r) => r.player_id));
+	const inSquads = [...(await loadGameSquads(db, gameId)).values()]
+		.flat()
+		.filter((p) => retired.has(p.playerId)).length;
+	const [lineup] = await db
+		.select()
+		.from(schema.gameLineup)
+		.where(eq(schema.gameLineup.gameId, gameId));
+	const inLineup = lineup
+		? [...lineup.starters, ...lineup.bench].filter((p) => retired.has(p)).length
+		: 0;
+	const [n] = await db.execute<{
+		states: number;
+		matches: number;
+		goals: number;
+		gains: number;
+		developed: number;
+		early: number;
+		checked: number;
+	}>(
+		sql`with r as (
+				select player_id, retired_season from dugout_game_player_attributes
+				where game_id = ${gameId} and retired_season is not null
+			)
+			select
+				(select count(*) from dugout_game_player_state s join r using (player_id)
+					where s.game_id = ${gameId})::int as states,
+				(select count(*) from dugout_game_player_match m join r using (player_id)
+					where m.game_id = ${gameId} and m.season_no >= r.retired_season)::int as matches,
+				(select count(*) from dugout_game_goal g
+					join r on r.player_id in (g.player_id, g.assist_player_id)
+					where g.game_id = ${gameId} and g.season_no >= r.retired_season)::int as goals,
+				(select count(*) from dugout_game_training_session t
+					cross join lateral jsonb_array_elements(t.gains) e
+					join r on r.player_id = (e->>'playerId')::int
+					where t.game_id = ${gameId} and t.season_no >= r.retired_season)::int as gains,
+				(select count(*) from dugout_game_player_development d join r using (player_id)
+					where d.game_id = ${gameId} and d.season_no >= r.retired_season)::int as developed,
+				(select count(*) from dugout_game_player_match m
+					join dugout_game_generation j on j.game_id = m.game_id
+						and j.player_id = m.player_id and j.kind = 'joined'
+					where m.game_id = ${gameId} and m.season_no < j.season_no)::int as early,
+				(select count(*) from dugout_game_player_match m
+					where m.game_id = ${gameId}
+						and m.season_no >= (select min(retired_season) from r))::int as checked`,
+	);
+	check(
+		n !== undefined &&
+			inSquads + inLineup + n.states + n.matches + n.goals + n.gains === 0 &&
+			n.developed === 0 &&
+			n.early === 0,
+		`${label}: of ${retired.size} retired players ${inSquads} in a squad, ${inLineup} in the saved lineup, ${n?.states ?? "?"} with a state; since they retired ${n?.matches ?? "?"} of ${n?.checked ?? "?"} appearances, ${n?.goals ?? "?"} goals, ${n?.gains ?? "?"} training gains, ${n?.developed ?? "?"} development rows; ${n?.early ?? "?"} appearances of academy players before they joined`,
+	);
+}
+
+/**
+ * The query procedures of the API without data of a career. Every other query must be called by
+ * checkPayloads, so a new one fails the check until it is added there (or here).
+ */
+const PAYLOADS_WITHOUT_CAREER = /^(data\.|health$)/;
+
+/** Whether an answer has a `potential` key in the form it is sent (superjson). */
+const leaksPotential = (payload: unknown) =>
+	/"potential"\s*:/.test(superjson.stringify(payload));
+
+/**
+ * What the API sends about the career at the start of a season, through the routers: no answer has a
+ * `potential` key (only stars may leave the server), and the stars are there for somebody. Covers
+ * every query of the routers; match.view needs a live match and is checked in playSteps. The user
+ * must hold a club.
+ */
+async function checkPayloads(
+	db: DbOrTx,
+	api: ReturnType<typeof createCaller>,
+	check: Check,
+	gameId: number,
+	label: string,
+) {
+	const [who] = await db.execute<{
+		coach_id: number;
+		club_id: number;
+		season_no: number;
+	}>(
+		sql`select h.id as coach_id, h.club_id, g.season_no from dugout_game g
+			join dugout_game_coach h on h.game_id = g.id and h.is_human
+			where g.id = ${gameId} and h.club_id is not null`,
+	);
+	const of = await db.execute<{
+		kind: string;
+		player_id: number;
+		club: number;
+	}>(
+		sql`select distinct on (kind) kind, player_id, club_id as club
+			from dugout_game_generation where game_id = ${gameId} order by kind, player_id`,
+	);
+	const joined = of.find((g) => g.kind === "joined");
+	const retired = of.find((g) => g.kind === "retired");
+	if (!who || !joined || !retired) {
+		check(
+			false,
+			`${label} payloads: the user has a club, and somebody joined and retired`,
+		);
+		return;
+	}
+	const g = { gameId };
+	const lineup = await api.game.lineup(g);
+	const starters = lineup.squad.slice(0, 11).map((p) => p.playerId);
+	const tactic = { formation: "4-4-2", style: "balanced" } as const;
+	const calls: Record<string, Promise<unknown>[]> = {
+		"game.worldClubs": [api.game.worldClubs()],
+		"game.list": [api.game.list()],
+		"game.startSwap": [api.game.startSwap(g)],
+		"game.offers": [api.game.offers(g)],
+		"game.roundScreen": [api.game.roundScreen(g)],
+		"game.inbox": [api.game.inbox(g)],
+		"game.inboxUnread": [api.game.inboxUnread(g)],
+		"game.coachWindows": [api.game.coachWindows(g)],
+		"game.transfers": [api.game.transfers(g)],
+		"game.records": [api.game.records(g)],
+		"game.cup": [
+			api.game.cup({ gameId, cup: LEAGUE_CUP_ID }),
+			api.game.cup({ gameId, cup: FA_CUP_ID }),
+		],
+		"game.ranking": [api.game.ranking(g)],
+		"game.coach": [api.game.coach({ gameId, coachId: who.coach_id })],
+		"game.club": [who.club_id, joined.club, retired.club].map((clubId) =>
+			api.game.club({ gameId, clubId }),
+		),
+		"game.player": [
+			joined.player_id,
+			retired.player_id,
+			...lineup.squad
+				.filter((p) => p.potentialStars !== null)
+				.slice(0, 1)
+				.map((p) => p.playerId),
+		].map((playerId) => api.game.player({ gameId, playerId })),
+		"game.season": [api.game.season({ gameId, seasonNo: who.season_no - 1 })],
+		"game.history": [api.game.history(g)],
+		"game.lineup": [Promise.resolve(lineup)],
+		"game.aiLineup": [
+			api.game.aiLineup({ gameId, formation: tactic.formation }),
+		],
+		"game.ratings": [api.game.ratings({ gameId, ...tactic, starters })],
+		"game.development": [
+			api.game.development({ gameId, seasonNo: who.season_no - 1 }),
+		],
+		"game.training": [api.game.training(g)],
+		"game.paidTraining": [api.game.paidTraining(g)],
+		"match.view": [api.match.view(g)],
+	};
+	const leaks: string[] = [];
+	let answers = 0;
+	for (const [name, list] of Object.entries(calls)) {
+		for (const r of await Promise.allSettled(list)) {
+			if (r.status === "rejected") leaks.push(`${name} failed: ${r.reason}`);
+			else {
+				answers++;
+				if (leaksPotential(r.value)) leaks.push(name);
+			}
+		}
+	}
+	const uncalled = Object.entries(appRouter._def.procedures).flatMap(
+		([name, p]) =>
+			(p as { _def: { type: string } })._def.type === "query" &&
+			!PAYLOADS_WITHOUT_CAREER.test(name) &&
+			!(name in calls)
+				? [name]
+				: [],
+	);
+	const stars = lineup.squad.filter((p) => p.potentialStars !== null).length;
+	check(
+		leaks.length === 0 && uncalled.length === 0 && stars > 0,
+		`${label} payloads: ${answers} answers of ${Object.keys(calls).length} queries, ${leaks.length} with a potential key or an error${leaks.length > 0 ? ` (${leaks.join(", ")})` : ""}, ${uncalled.length} queries not checked${uncalled.length > 0 ? ` (${uncalled.join(", ")})` : ""}; stars for ${stars} of ${lineup.squad.length} players of the user's squad`,
+	);
+}
+
 type MoveRow = {
 	season_no: number;
 	window: "summer" | "winter";
@@ -4746,6 +5206,7 @@ async function main(): Promise<number> {
 		schema,
 		logger: { logQuery: () => void queries++ },
 	});
+	const api = createCaller({ db, headers: new Headers() });
 	const rng = rngOf(seed);
 	const stepSeed = () => Math.floor(rng() * 2 ** 31);
 	let gameId: number | null = null;
@@ -4977,6 +5438,8 @@ async function main(): Promise<number> {
 		let exited = false;
 		let cupExited = false;
 		let replayed = false;
+		/** Whether the answer about a live match of season 2 was checked. */
+		let viewChecked = false;
 		let cupReplayed = false;
 		/** Whether a stage without the user's match was written by two concurrent playStage calls. */
 		let parallelStage = false;
@@ -5103,6 +5566,14 @@ async function main(): Promise<number> {
 					const started = await timed(() => startInDb(db, id, stepSeed()));
 					start = started;
 					const row = started.value;
+					if (seasonNo > 1 && !viewChecked) {
+						viewChecked = true;
+						const view = await api.match.view({ gameId: id });
+						check(
+							view !== null && !leaksPotential(view),
+							`season ${seasonNo} payload of the live match (match.view): ${view === null ? "missing" : "loaded"}, ${leaksPotential(view) ? "with" : "without"} a potential key`,
+						);
+					}
 					if (!training.refused.has("matchInProgress")) {
 						await expectRefusal(db, id, training, "matchInProgress", {
 							seasonNo,
@@ -5370,6 +5841,25 @@ async function main(): Promise<number> {
 			await checkRepeatedSeasonEnd(db, check, id, 1, stepSeed());
 			const developed = await developmentDigest(db, id);
 			const clubsBefore = await playerClubs(db, id);
+			// A lineup with the user's oldest players: it must not survive a retirement among them.
+			const clubBefore = await humanClub();
+			let savedLineup: number[] | null = null;
+			if (clubBefore !== null) {
+				const oldest = await db.execute<{ player_id: number }>(
+					sql`select a.player_id from dugout_game_player_attributes a
+						join dugout_player p on p.id = a.player_id
+						where a.game_id = ${id} and a.club_id = ${clubBefore}
+						order by p.birth_date nulls last, a.player_id limit 18`,
+				);
+				savedLineup = oldest.map((r) => r.player_id);
+				await db.insert(schema.gameLineup).values({
+					gameId: id,
+					formation: "4-4-2",
+					style: "balanced",
+					starters: savedLineup.slice(0, 11),
+					bench: savedLineup.slice(11),
+				});
+			}
 			const started = await timed(() => startSeason(db, id));
 			const summer = started.value.coachWindow;
 			market.sackedInSummer = summer.sacked.some(
@@ -5378,6 +5868,19 @@ async function main(): Promise<number> {
 			console.log(
 				`startSeason (with the summer coach window): ${started.ms.toFixed(0)} ms, ${started.q} queries, ${started.value.fixtures} fixtures of season ${started.value.seasonNo}; retired ${started.value.retired}, joined ${started.value.joined}; at risk: loss run ${summer.atRisk.losses}, cup upset ${summer.atRisk.cupUpset}, relegated ${summer.atRisk.relegated}; sacked ${summer.sacked.length} (${summer.sacked.map((x) => x.reason).join(", ") || "-"}), hired ${summer.hires.length} (${summer.hires.map((h) => h.source).join(", ") || "-"})`,
 			);
+			await checkGenerations(
+				db,
+				check,
+				id,
+				2,
+				started.value,
+				savedLineup,
+				market.sackedInSummer,
+			);
+			// The next matches are played with the AI lineup, as in season 1.
+			await db
+				.delete(schema.gameLineup)
+				.where(eq(schema.gameLineup.gameId, id));
 			transferWindows.push(
 				await checkTransferWindow(
 					db,
@@ -5409,6 +5912,26 @@ async function main(): Promise<number> {
 				);
 			}
 			await checkInbox(db, check, id, "season 2 start", 1, true);
+			if (sackHuman) {
+				const [message] = (await loadInbox(db, id)).filter(
+					(m) => m.kind === "generations",
+				);
+				const p =
+					message && "worldJoined" in message.params ? message.params : null;
+				check(
+					clubBefore === null &&
+						p?.clubId === null &&
+						p.joined.length + p.retired.length === 0 &&
+						p.worldJoined === started.value.joined &&
+						p.worldRetired === started.value.retired,
+					`--sack-human: the generations message of an unemployed user has no club (${p?.clubId ?? "none"}) and the world counts ${p?.worldJoined ?? "?"}/${p?.worldRetired ?? "?"} = ${started.value.joined}/${started.value.retired}`,
+				);
+			}
+			if ((await humanClub()) !== null) {
+				await checkPayloads(db, api, check, id, "season 2 start");
+			} else {
+				console.log("skipped the API payloads: the user has no club");
+			}
 			await checkCoachMarket(db, check, id, "season 2 summer");
 			await checkCoachMarketDashboards(db, check, id, "season 2 summer");
 			await checkPoints(db, check, id);
@@ -5474,6 +5997,7 @@ async function main(): Promise<number> {
 			at = await playSteps(2, season2Steps);
 			await checkInbox(db, check, id, "season 2 steps", 1, true);
 			if (season2Steps > 0) await checkSeasonTwoPoints(db, check, id);
+			await checkRetired(db, check, id, "season 2 steps");
 		} else {
 			console.log(
 				`season 1 not finished (step ${at.step}): season 2 not started (--steps ${CALENDAR.PLAYOFF_POSITIONS.final})`,
@@ -5739,7 +6263,10 @@ async function main(): Promise<number> {
 				db.delete(schema.game).where(eq(schema.game.id, id)),
 			);
 			gameId = null;
-			console.log(`career deleted in ${deleted.ms.toFixed(0)} ms`);
+			check(
+				deleted.ms < GENERATION_RULES.deleteMs,
+				`career deleted in ${deleted.ms.toFixed(0)} ms (under ${GENERATION_RULES.deleteMs})`,
+			);
 			const [left] = await db.execute<{ n: number }>(
 				sql`select ((select count(*) from dugout_competition_season where game_id = ${id})
 						+ (select count(*) from dugout_fixture where source_key like ${`game:${id}:%`})
