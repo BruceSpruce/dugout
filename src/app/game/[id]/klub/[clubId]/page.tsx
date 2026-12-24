@@ -11,6 +11,7 @@ import { ClubBadge } from "../../_components/club-badge";
 import { FormStrip } from "../../_components/form-strip";
 import { LeagueTable } from "../../_components/league-table";
 import { ratingClass } from "../../_components/rating";
+import { TransfersTable } from "../../transfery/_components/transfers-table";
 import { ClubSquad } from "./_components/club-squad";
 
 export const dynamic = "force-dynamic";
@@ -67,9 +68,11 @@ export default async function ClubDashboardPage({
 		fixtures,
 		squad,
 		leaders,
+		transfers,
 		seasons,
 		coaches,
 	} = data;
+	const ttr = await getTranslations("transfers");
 	const num = (v: number, digits: number) =>
 		format.number(v, {
 			minimumFractionDigits: digits,
@@ -315,6 +318,38 @@ export default async function ClubDashboardPage({
 					<ClubSquad gameId={gameId} squad={squad} />
 				)}
 			</section>
+
+			{transfers.arrivals.length + transfers.departures.length > 0 ? (
+				<section className="w-full max-w-3xl">
+					<h2 className="mb-2 text-xl font-bold">
+						{ttr("season", { season: header.seasonNo })}
+					</h2>
+					{transfers.arrivals.length > 0 ? (
+						<>
+							<h3 className="text-muted-foreground font-semibold">
+								{ttr("arrivals")}
+							</h3>
+							<TransfersTable
+								columns={["player", "position", "window", "from", "price"]}
+								gameId={gameId}
+								rows={transfers.arrivals}
+							/>
+						</>
+					) : null}
+					{transfers.departures.length > 0 ? (
+						<>
+							<h3 className="text-muted-foreground mt-3 font-semibold">
+								{ttr("departures")}
+							</h3>
+							<TransfersTable
+								columns={["player", "position", "window", "to", "income"]}
+								gameId={gameId}
+								rows={transfers.departures}
+							/>
+						</>
+					) : null}
+				</section>
+			) : null}
 
 			<section className="w-full max-w-3xl">
 				<h2 className="mb-2 text-xl font-bold">{t("leaders.title")}</h2>

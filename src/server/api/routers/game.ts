@@ -117,6 +117,10 @@ import {
 	loadTrainingFocus,
 	saveTrainingFocus,
 } from "~/server/game/training";
+import {
+	groupTransferWindows,
+	loadTransfers,
+} from "~/server/game/transfer-history";
 import { transitionSeed } from "~/server/game/transition";
 import { POOL_TIER } from "~/server/game/world";
 
@@ -385,6 +389,21 @@ export const gameRouter = createTRPCRouter({
 		.query(async ({ ctx, input }) => {
 			if (!(await loadCareer(ctx.db, input.gameId))) throw gameNotFound();
 			return { windows: await loadCoachWindows(ctx.db, input.gameId) };
+		}),
+
+	/**
+	 * Every transfer window of the career with a move, newest first. NOT_FOUND `gameNotFound` for an
+	 * unknown game.
+	 */
+	transfers: publicProcedure
+		.input(z.object({ gameId }))
+		.query(async ({ ctx, input }) => {
+			if (!(await loadCareer(ctx.db, input.gameId))) throw gameNotFound();
+			return {
+				windows: groupTransferWindows(
+					await loadTransfers(ctx.db, input.gameId),
+				),
+			};
 		}),
 
 	/** Cup records of the career (upsets, furthest runs per tier). NOT_FOUND `gameNotFound`. */

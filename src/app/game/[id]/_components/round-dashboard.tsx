@@ -74,6 +74,7 @@ export function RoundDashboard({
 	const tc = useTranslations("common");
 	const tcup = useTranslations("round.cup");
 	const tcw = useTranslations("coachWindow");
+	const ttr = useTranslations("transfers");
 	const tsw = useTranslations("startSwap");
 	const to = useTranslations("offers");
 	const tl = useTranslations("career.league");
@@ -408,7 +409,7 @@ export function RoundDashboard({
 								})}
 							</p>
 						</div>
-						<div className="flex gap-2">
+						<div className="flex flex-wrap gap-2">
 							{screen.seasonNo > 1 || atSeasonEnd ? (
 								<Link
 									className={buttonClass("secondary", "sm")}
@@ -451,6 +452,12 @@ export function RoundDashboard({
 								href={`/game/${gameId}/okno`}
 							>
 								{tcw("menu")}
+							</Link>
+							<Link
+								className={buttonClass("secondary", "sm")}
+								href={`/game/${gameId}/transfery`}
+							>
+								{ttr("menu")}
 							</Link>
 							<Link
 								className={buttonClass("secondary", "sm")}

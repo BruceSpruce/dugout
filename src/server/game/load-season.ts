@@ -259,6 +259,46 @@ export async function loadSeasonGoals(
 	}));
 }
 
+/** The appearances of one player for one club in a competition season. */
+export type ClubRatingRow = {
+	playerId: number;
+	playerName: string;
+	clubId: number;
+	/** Appearances with a rating, and the sum of their ratings in tenths. */
+	ratedApps: number;
+	ratingTenthsSum: number;
+	/** The latest appearance for the club: position in the season, then fixture id. */
+	lastStep: number;
+	lastFixtureId: number;
+};
+
+/**
+ * One row per player with a rated match, under the club of his latest match (rated or not): a
+ * player who moved during the season is one row with the ratings of both clubs.
+ */
+export function seasonRatingsOf(rows: readonly ClubRatingRow[]): RatingInput[] {
+	const byPlayer = new Map<number, ClubRatingRow>();
+	for (const r of rows) {
+		const seen = byPlayer.get(r.playerId);
+		if (!seen) {
+			byPlayer.set(r.playerId, { ...r });
+			continue;
+		}
+		seen.ratedApps += r.ratedApps;
+		seen.ratingTenthsSum += r.ratingTenthsSum;
+		if (
+			(r.lastStep - seen.lastStep || r.lastFixtureId - seen.lastFixtureId) > 0
+		) {
+			seen.clubId = r.clubId;
+			seen.lastStep = r.lastStep;
+			seen.lastFixtureId = r.lastFixtureId;
+		}
+	}
+	return [...byPlayer.values()]
+		.filter((r) => r.ratedApps > 0)
+		.map(({ lastStep, lastFixtureId, ...rating }) => rating);
+}
+
 /** Per player of one competition season of the game: rated matches and the sum of their ratings (tenths). */
 export async function loadSeasonRatings(
 	db: Db,
@@ -272,22 +312,29 @@ export async function loadSeasonRatings(
 		club_id: number;
 		rated_apps: number;
 		rating_sum: number;
+		last_step: number;
+		last_fixture_id: number;
 	}>(
 		sql`select pm.player_id, p.name as player_name, pm.club_id,
-				count(*)::int as rated_apps, sum(pm.rating)::int as rating_sum
+				count(pm.rating)::int as rated_apps, coalesce(sum(pm.rating), 0)::int as rating_sum,
+				max(pm.step)::int as last_step,
+				(array_agg(pm.fixture_id order by pm.step desc, pm.fixture_id desc))[1] as last_fixture_id
 			from dugout_game_player_match pm
 			join dugout_fixture f on f.id = pm.fixture_id
 			join dugout_player p on p.id = pm.player_id
 			where pm.game_id = ${gameId} and pm.season_no = ${seasonNo}
 				and f.competition_season_id = ${competitionSeasonId}
-				and pm.rating is not null
 			group by pm.player_id, p.name, pm.club_id`,
 	);
-	return rows.map((r) => ({
-		playerId: r.player_id,
-		playerName: r.player_name,
-		clubId: r.club_id,
-		ratedApps: r.rated_apps,
-		ratingTenthsSum: r.rating_sum,
-	}));
+	return seasonRatingsOf(
+		rows.map((r) => ({
+			playerId: r.player_id,
+			playerName: r.player_name,
+			clubId: r.club_id,
+			ratedApps: r.rated_apps,
+			ratingTenthsSum: r.rating_sum,
+			lastStep: r.last_step,
+			lastFixtureId: r.last_fixture_id,
+		})),
+	);
 }

@@ -25,6 +25,7 @@ import { type ClubLeague, loadClubLeague } from "./dashboard-data";
 import { seasonYearOf } from "./development";
 import { type UnavailableReason, unavailableReason } from "./lineup";
 import { playerFromRow, type StoredAttributesRow } from "./player-attributes";
+import { loadTransfers, type TransferRow } from "./transfer-history";
 
 export const LAST_MATCHES = 10;
 
@@ -83,9 +84,10 @@ export type PlayerDevelopmentRow = {
 	overallAfter: number;
 };
 
-/** The league the player's club played in a season. */
+/** The league a club of the player (now or in an appearance or development row) played in a season. */
 export type SeasonLeagueRow = {
 	seasonNo: number;
+	clubId: number;
 	leagueApiId: number;
 	tier: number;
 	competitionName: string;
@@ -251,7 +253,11 @@ export type PlayerSeasonRow = {
 	overallAfter: number | null;
 };
 
-/** Every season with an appearance or a development row, in season order. */
+/**
+ * Every season with an appearance or a development row, in season order. One row mixes the numbers
+ * of every club of the season; the club shown (and its league) is that of the development row, else
+ * of the last appearance (by step, then fixture id).
+ */
 export function seasonHistory(
 	matches: PlayerMatchRow[],
 	development: PlayerDevelopmentRow[],
@@ -267,12 +273,17 @@ export function seasonHistory(
 	return seasonNos.map((seasonNo) => {
 		const rows = matches.filter((m) => m.seasonNo === seasonNo);
 		const dev = development.find((d) => d.seasonNo === seasonNo);
-		const first = rows[0];
-		const league = leagues.find((l) => l.seasonNo === seasonNo);
+		const last = [...rows].sort(
+			(a, b) => b.step - a.step || b.fixtureId - a.fixtureId,
+		)[0];
+		const clubId = dev?.clubId ?? last?.clubId ?? 0;
+		const league = leagues.find(
+			(l) => l.seasonNo === seasonNo && l.clubId === clubId,
+		);
 		return {
 			seasonNo,
-			clubId: dev?.clubId ?? first?.clubId ?? 0,
-			clubName: dev?.clubName ?? first?.clubName ?? "",
+			clubId,
+			clubName: dev?.clubName ?? last?.clubName ?? "",
 			league: league
 				? {
 						leagueApiId: league.leagueApiId,
@@ -317,6 +328,8 @@ export type PlayerDashboardRows = {
 	matches: PlayerMatchRow[];
 	development: PlayerDevelopmentRow[];
 	leagues: SeasonLeagueRow[];
+	/** His transfers in the game, newest first; missing = none. */
+	transfers?: TransferRow[];
 };
 
 export type PlayerDashboard = {
@@ -362,6 +375,7 @@ export type PlayerDashboard = {
 	season: SeasonStats;
 	lastMatches: LastMatch[];
 	seasons: PlayerSeasonRow[];
+	transfers: TransferRow[];
 };
 
 /** Puts the rows of one player together into the dashboard (pure). */
@@ -418,6 +432,7 @@ export function assemblePlayerDashboard(
 			rows.leagues,
 			player.birthDate,
 		),
+		transfers: rows.transfers ?? [],
 	};
 }
 
@@ -496,7 +511,7 @@ export async function loadPlayerDashboard(
 	);
 	if (!base) return null;
 
-	const [league, states, matchRows, devRows, leagueRows, crest] =
+	const [league, states, matchRows, devRows, leagueRows, crest, transfers] =
 		await Promise.all([
 			loadClubLeague(db, gameId, base.club_id, base.season_no),
 			db.execute<{
@@ -578,22 +593,32 @@ export async function loadPlayerDashboard(
 			),
 			db.execute<{
 				season_no: number;
+				club_id: number;
 				league_api_id: number;
 				tier: number;
 				name: string;
 			}>(
-				sql`select distinct on (gc.season_no) gc.season_no, cs.league_api_id, gc.tier, cs.name
+				sql`with clubs as (
+						select ${base.club_id}::int as club_id
+						union select club_id from dugout_game_player_match
+							where game_id = ${gameId} and player_id = ${playerId}
+						union select club_id from dugout_game_player_development
+							where game_id = ${gameId} and player_id = ${playerId}
+					)
+					select distinct on (gc.season_no, c.club_id) gc.season_no, c.club_id,
+						cs.league_api_id, gc.tier, cs.name
 					from dugout_game_competition gc
 					join dugout_competition_season cs on cs.id = gc.competition_season_id
+					join clubs c on exists (
+						select 1 from dugout_fixture f
+						where f.competition_season_id = gc.competition_season_id
+							and (f.home_club_id = c.club_id or f.away_club_id = c.club_id)
+					)
 					where gc.game_id = ${gameId} and gc.stage = 'league'
-						and exists (
-							select 1 from dugout_fixture f
-							where f.competition_season_id = gc.competition_season_id
-								and (f.home_club_id = ${base.club_id} or f.away_club_id = ${base.club_id})
-						)
-					order by gc.season_no, gc.tier, gc.competition_season_id`,
+					order by gc.season_no, c.club_id, gc.tier, gc.competition_season_id`,
 			),
 			crestDataUri(base.club_id),
+			loadTransfers(db, gameId, { playerId }),
 		]);
 
 	const s = states[0];
@@ -682,9 +707,11 @@ export async function loadPlayerDashboard(
 		})),
 		leagues: leagueRows.map((l) => ({
 			seasonNo: l.season_no,
+			clubId: l.club_id,
 			leagueApiId: l.league_api_id,
 			tier: l.tier,
 			competitionName: l.name,
 		})),
+		transfers,
 	});
 }

@@ -354,6 +354,12 @@ export function buildStandings(input: {
 	};
 }
 
+/** Play order of two fixtures: round, then kickoff, then fixture id. */
+const compareFixtures = (a: StandingsFixture, b: StandingsFixture): number =>
+	a.round - b.round ||
+	(a.kickoffAt?.getTime() ?? 0) - (b.kickoffAt?.getTime() ?? 0) ||
+	a.fixtureId - b.fixtureId;
+
 const share = (r: OverUnderRow): number => (r.played ? r.over / r.played : 0);
 
 type NextMatch = {
@@ -437,7 +443,11 @@ function tableRow(
 	};
 }
 
-/** Goals with a known scorer; goals desc, then name; equal goals share the rank (1, 1, 3). */
+/**
+ * Goals with a known scorer; goals desc, then name; equal goals share the rank (1, 1, 3). The club
+ * is the one of the player's latest goal (by round, then kickoff and fixture id): a player who
+ * moved is listed once, with all his goals.
+ */
 export function topScorers(
 	goals: StandingsGoal[],
 	fixtureById: Map<number, StandingsFixture>,
@@ -446,6 +456,7 @@ export function topScorers(
 		number,
 		{ playerId: number; name: string; clubId: number; goals: number }
 	>();
+	const latestOf = new Map<number, StandingsFixture>();
 	for (const g of goals) {
 		if (g.playerId === null) continue;
 		const f = fixtureById.get(g.fixtureId);
@@ -453,10 +464,15 @@ export function topScorers(
 		const row = byPlayer.get(g.playerId) ?? {
 			playerId: g.playerId,
 			name: g.playerName ?? "",
-			clubId: g.side === "home" ? f.homeClubId : f.awayClubId,
+			clubId: 0,
 			goals: 0,
 		};
 		row.goals += 1;
+		const latest = latestOf.get(g.playerId);
+		if (!latest || compareFixtures(f, latest) >= 0) {
+			latestOf.set(g.playerId, f);
+			row.clubId = g.side === "home" ? f.homeClubId : f.awayClubId;
+		}
 		byPlayer.set(g.playerId, row);
 	}
 	const sorted = [...byPlayer.values()].sort(

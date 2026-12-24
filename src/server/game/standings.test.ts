@@ -389,4 +389,24 @@ describe("buildStandings — scorers", () => {
 			{ rank: 3, playerId: 21, name: "Bergkamp", clubId: B.clubId, goals: 1 },
 		]);
 	});
+
+	it("lists a player with two clubs once, under the club of his latest goal by round", () => {
+		const early = fx(1, A, B);
+		const late = fx(2, C, D);
+		const goals = [
+			goal(late, 10, "home", 11, "Mover"),
+			goal(early, 20, "home", 11, "Mover"),
+			goal(early, 30, "away", 21, "Stayer"),
+		];
+		const s = buildStandings({
+			clubs: CLUBS,
+			fixtures: [early, late],
+			results: [res(early, 1, 1), res(late, 1, 0)],
+			goals,
+		});
+		expect(s.scorers).toEqual([
+			{ rank: 1, playerId: 11, name: "Mover", clubId: C.clubId, goals: 2 },
+			{ rank: 2, playerId: 21, name: "Stayer", clubId: B.clubId, goals: 1 },
+		]);
+	});
 });

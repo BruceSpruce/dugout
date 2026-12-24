@@ -10,6 +10,7 @@ import { api } from "~/trpc/server";
 import { ATTRIBUTE_GROUPS } from "../../_components/attribute-groups";
 import { ClubBadge } from "../../_components/club-badge";
 import { ratingClass } from "../../_components/rating";
+import { TransfersTable } from "../../transfery/_components/transfers-table";
 
 export const dynamic = "force-dynamic";
 
@@ -67,7 +68,9 @@ export default async function PlayerDashboardPage({
 	const tcl = await getTranslations("club.fixtures");
 	const locale = await getLocale();
 	const format = await getFormatter();
+	const ttr = await getTranslations("transfers");
 	const { header, status, attributes, season, lastMatches, seasons } = data;
+	const { transfers } = data;
 
 	const num = (v: number, digits: number) =>
 		format.number(v, {
@@ -463,6 +466,17 @@ export default async function PlayerDashboardPage({
 					</div>
 				)}
 			</section>
+
+			{transfers.length > 0 ? (
+				<section className="w-full max-w-3xl">
+					<h2 className="mb-2 text-xl font-bold">{ttr("menu")}</h2>
+					<TransfersTable
+						columns={["season", "from", "to", "overall", "price", "income"]}
+						gameId={gameId}
+						rows={transfers}
+					/>
+				</section>
+			) : null}
 		</PageShell>
 	);
 }

@@ -435,6 +435,28 @@ describe("assembleClubDashboard", () => {
 		expect(d.fixtures).toHaveLength(1);
 	});
 
+	it("counts a player who left in the leaders but not in the squad", () => {
+		const gone = player("Gone", { goals: 7, assists: 2, apps: 15 });
+		const stays = player("Stays", { goals: 1, apps: 20 });
+		const d = assembleClubDashboard({
+			club: clubRow,
+			table: null,
+			fixtures: [],
+			squad: [stays],
+			appearances: [gone, stays],
+			strengths: [],
+			matches: [],
+			seasons: [],
+		});
+		expect(d.squad.map((p) => p.name)).toEqual(["Stays"]);
+		expect(d.leaders.scorers.map((p) => [p.name, p.value])).toEqual([
+			["Gone", 7],
+			["Stays", 1],
+		]);
+		expect(d.leaders.assisters.map((p) => p.name)).toEqual(["Gone"]);
+		expect(d.transfers).toEqual({ arrivals: [], departures: [] });
+	});
+
 	it("lists the coaches of a club that changed its coach", () => {
 		const d = assembleClubDashboard({
 			club: clubRow,

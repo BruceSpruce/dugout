@@ -240,8 +240,20 @@ describe("lastMatches", () => {
 
 describe("seasonHistory", () => {
 	const leagues = [
-		{ seasonNo: 1, leagueApiId: 41, tier: 3, competitionName: "League One" },
-		{ seasonNo: 2, leagueApiId: 40, tier: 2, competitionName: "Championship" },
+		{
+			seasonNo: 1,
+			clubId: 10,
+			leagueApiId: 41,
+			tier: 3,
+			competitionName: "League One",
+		},
+		{
+			seasonNo: 2,
+			clubId: 10,
+			leagueApiId: 40,
+			tier: 2,
+			competitionName: "Championship",
+		},
 	];
 
 	it("lists seasons with appearances or development, a season without development has no overall", () => {
@@ -274,6 +286,35 @@ describe("seasonHistory", () => {
 			avgRating: null,
 			overallBefore: null,
 			overallAfter: null,
+		});
+	});
+
+	it("shows a player with two clubs under the club of his last match, in one total", () => {
+		const two = [
+			...leagues,
+			{
+				seasonNo: 1,
+				clubId: 30,
+				leagueApiId: 39,
+				tier: 1,
+				competitionName: "Premier League",
+			},
+		];
+		const rows = [
+			match({ step: 40, clubId: 30, clubName: "New FC", goals: 1 }),
+			match({ step: 3, goals: 2 }),
+		];
+		expect(seasonHistory(rows, [], two, null)[0]).toMatchObject({
+			clubId: 30,
+			clubName: "New FC",
+			league: { tier: 1 },
+			apps: 2,
+			goals: 3,
+		});
+		// The club of the development row wins, with its league.
+		expect(seasonHistory(rows, [dev(1)], two, null)[0]).toMatchObject({
+			clubId: 10,
+			league: { tier: 3 },
 		});
 	});
 

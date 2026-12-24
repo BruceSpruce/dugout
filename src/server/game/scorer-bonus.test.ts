@@ -93,6 +93,37 @@ describe("scorerDeltasOf", () => {
 	});
 });
 
+describe("scorer bonus of a player with two clubs", () => {
+	it("goes to the coach of the club of his latest goal", () => {
+		const list = listOf(2, { 101: [1, 4] });
+		list.fixtures.push({
+			fixtureId: 4,
+			round: 2,
+			homeClubId: 3,
+			awayClubId: 5,
+		});
+		list.goals.push({
+			fixtureId: 4,
+			minute: 5,
+			side: "home",
+			playerId: 101,
+			playerName: "P101",
+		});
+		const deltas = scorerDeltasOf(
+			[list],
+			[
+				{ coachId: 10, clubId: 1 },
+				{ coachId: 30, clubId: 3 },
+			],
+		);
+		expect(deltaOf(deltas, 10, 1)).toBe(0);
+		expect(deltaOf(deltas, 30, 3)).toBeCloseTo(50 * matchWeight(2));
+		expect(scorerBonusPlayers([list], 3)).toMatchObject([
+			{ playerId: 101, goals: 5 },
+		]);
+	});
+});
+
 describe("scorerBonusPlayers", () => {
 	const league = listOf(2, {
 		101: [1, 9],

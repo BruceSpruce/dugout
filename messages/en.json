@@ -1171,6 +1171,38 @@
 		"aet": "a.e.t.",
 		"pens": "pens {home}:{away}"
 	},
+	"transfers": {
+		"menu": "Transfers",
+		"season": "Transfers in season {season}",
+		"arrivals": "Arrivals",
+		"departures": "Departures",
+		"note": "Prices and income are in coach points.",
+		"empty": "There have been no transfers yet.",
+		"emptyLeague": "No transfers in this league in this window.",
+		"windowsLabel": "Transfer windows",
+		"leaguesLabel": "Leagues",
+		"allLeagues": "All leagues",
+		"title": {
+			"summer": "Season {season} · summer",
+			"winter": "Season {season} · winter"
+		},
+		"window": {
+			"summer": "Summer",
+			"winter": "Winter"
+		},
+		"col": {
+			"player": "Player",
+			"position": "Position",
+			"age": "Age",
+			"overall": "Overall",
+			"window": "Window",
+			"season": "Window",
+			"from": "From",
+			"to": "To",
+			"price": "Price",
+			"income": "Income"
+		}
+	},
 	"inbox": {
 		"title": "Inbox",
 		"empty": "Your inbox is empty.",

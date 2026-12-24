@@ -1171,6 +1171,38 @@
 		"aet": "po dogr.",
 		"pens": "karne {home}:{away}"
 	},
+	"transfers": {
+		"menu": "Transfery",
+		"season": "Transfery w sezonie {season}",
+		"arrivals": "Przyszli",
+		"departures": "Odeszli",
+		"note": "Ceny i przychody w punktach trenera.",
+		"empty": "Nie było jeszcze żadnych transferów.",
+		"emptyLeague": "W tym oknie nie było transferów w tej lidze.",
+		"windowsLabel": "Okna transferowe",
+		"leaguesLabel": "Ligi",
+		"allLeagues": "Wszystkie ligi",
+		"title": {
+			"summer": "Sezon {season} · lato",
+			"winter": "Sezon {season} · zima"
+		},
+		"window": {
+			"summer": "Lato",
+			"winter": "Zima"
+		},
+		"col": {
+			"player": "Piłkarz",
+			"position": "Pozycja",
+			"age": "Wiek",
+			"overall": "Overall",
+			"window": "Okno",
+			"season": "Okno",
+			"from": "Z klubu",
+			"to": "Do klubu",
+			"price": "Cena",
+			"income": "Przychód"
+		}
+	},
 	"inbox": {
 		"title": "Poczta",
 		"empty": "Skrzynka jest pusta.",
