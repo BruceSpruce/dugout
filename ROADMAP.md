@@ -38,6 +38,7 @@ The world around your coach stops standing still: cups between league matchdays,
 
 ### Next
 
+- **Generations of players**: ageing, youth academies, promising youngsters from lower leagues and retirement ([#86](https://github.com/BruceSpruce/dugout/issues/86)).
 - Community Shield ([#64](https://github.com/BruceSpruce/dugout/issues/64)).
 - **Player transfers for your club**: buy and sell at the same prices as the AI coaches ([#68](https://github.com/BruceSpruce/dugout/issues/68)).
 
