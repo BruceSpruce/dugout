@@ -33,6 +33,17 @@ const MATURE_AGE = DEVELOPMENT_MODEL.youngMaxAge + 1;
 
 /**
  * Parameters of the generations; ages are full years on 1 July of the season that starts (ageAt).
+ * academy.potential and the talents were tuned with `npm run generations:report`; rerun it and
+ * `npm run transfers:report` after any change here.
+ * Measured 2026-12-24 (20 seasons, 15 runs, default squad source; potentials tuned on seeds 1-3,
+ * checked on 4-6; mean over the six seeds, their range in brackets), all six PASS:
+ * - Best elevens of tiers 1-5 in seasons 16-20 against season 1 (gate +-4): +2.5 (2.3 to 2.6),
+ *   -0.7 (-0.9 to -0.5), +0.1 (-0.1 to 0.3), -2.1 (-2.2 to -1.9), +0.2 (0.0 to 0.3); about 0.5
+ *   between the runs of a seed.
+ * - Their mean age 27.4-28.5 (gate 24-29), from 25-26 in season 1; without generations over 40.
+ * - Transfers per AI coach and season 0.40 (0.393 to 0.402), in seasons 16-20 0.40 (0.396 to 0.414;
+ *   gate >= 0.35 for both).
+ * - Immediate relegations of promoted clubs -0.3 pp against no generations (-2.8 to +0.8, gate +3).
  *
  * Meaning of the fields:
  * - prospectMaxAge: last age with stars and growth towards the potential.
@@ -42,9 +53,11 @@ const MATURE_AGE = DEVELOPMENT_MODEL.youngMaxAge + 1;
  *   symmetrically at prospectMaxGain, so the mean stays that of DEVELOPMENT_MODEL.youngRange.
  * - academy.ages: uniform.
  * - academy.perClub: players a summer, uniform; tiers 1-4 and the pool.
- * - academy.potential: by tier, N(mean, sd) but never below min. The overall of the players aged
- *   24-29 is skewed, with a floor: min is its p10, mean its median, sd (p90 - median) / 1.28.
- *   Measured 2026-12-24 in a career's season 1 (p10 / median / p90): 20.4 / 38.9 / 69.0,
+ * - academy.potential: by tier, N(mean, sd) but never below min, the p10 of the players aged 24-29.
+ *   With their median as the mean and sd (p90 - median) / 1.28 the best elevens rose by 6 to 11 in
+ *   20 seasons (growth passes the potential). The narrow spread below tier 1 also keeps the points
+ *   in tier 1: its coaches pay most for players from lower leagues, whose sellers get little.
+ *   Overall of the 24-29 year olds measured 2026-12-24 in a career's season 1 (p10 / median / p90): 20.4 / 38.9 / 69.0,
  *   14.6 / 38.7 / 64.5, 10.0 / 29.0 / 53.1, 8.8 / 25.9 / 47.8, 7.6 / 12.0 / 37.5.
  * - academy.talentChance, talent: a talent of any tier draws from N(talent.mean, talent.sd) instead.
  * - academy.maxPotential: highest potential; the measured p99 of tier 1 is 86, and above about 90
@@ -68,14 +81,14 @@ export const GENERATIONS = {
 		ages: [16, 18] as Range,
 		perClub: { league: [2, 3] as Range, pool: [1, 2] as Range },
 		potential: {
-			1: { mean: 39, sd: 23.5, min: 20 },
-			2: { mean: 39, sd: 20, min: 14.5 },
-			3: { mean: 29, sd: 19, min: 10 },
-			4: { mean: 26, sd: 17, min: 9 },
-			5: { mean: 12, sd: 20, min: 7.5 },
+			1: { mean: 52.5, sd: 9, min: 20 },
+			2: { mean: 40, sd: 8, min: 14.5 },
+			3: { mean: 27, sd: 7.5, min: 10 },
+			4: { mean: 28, sd: 7.5, min: 9 },
+			5: { mean: 14, sd: 10, min: 7.5 },
 		} as Record<number, { mean: number; sd: number; min: number }>,
-		talentChance: 0.02,
-		talent: { mean: 72, sd: 8 },
+		talentChance: 0.01,
+		talent: { mean: 68, sd: 6 },
 		maxPotential: 90,
 		gapShare: [0.6, 1] as Range,
 		maxGapOfPotential: 0.35,

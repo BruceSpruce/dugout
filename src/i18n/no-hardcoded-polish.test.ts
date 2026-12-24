@@ -24,6 +24,7 @@ const EXCLUDED_FILES = new Set([
 	"src/engine/coach-market-report.ts",
 	"src/engine/training-report.ts",
 	"src/engine/transfers-report.ts",
+	"src/engine/generations-report.ts",
 ]);
 
 const SOURCE = /\.(ts|tsx)$/;

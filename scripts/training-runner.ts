@@ -1,6 +1,6 @@
-// Shared runner of the reports built on simulateTrainingRun (training:report, transfers:report): the
-// options, the world from the database (read-only), the runs of both variants in child processes and
-// the output. A worker is the calling script started again (process.argv[1]) with WORKER_FLAG, so a
+// Shared runner of the reports built on simulateTrainingRun (training:report, transfers:report,
+// generations:report): the options, the world from the database (read-only), the runs of both sides
+// in child processes and the output. A worker is the calling script started again (process.argv[1]) with WORKER_FLAG, so a
 // CLI only calls runReportCli.
 
 import { type ChildProcess, fork } from "node:child_process";
@@ -23,11 +23,18 @@ import { loadWorldInput } from "../src/server/engine-input/world-input";
 
 const WORKER_FLAG = "--training-worker";
 
-type Task = {
+/** One side of the comparison: what its runs simulate. */
+export type ReportSide = {
+	/** B: with the AI coaches' paid training. */
+	variant: TrainingVariant;
+	/** Whether the runs trade players (simulateTrainingRun `transfers`). */
+	transfers: boolean;
+	/** Whether players retire and join from the academies. */
+	generations: boolean;
+};
+type Task = ReportSide & {
 	seasons: number;
 	runSeed: number;
-	variant: TrainingVariant;
-	transfers: boolean;
 };
 type ToWorker =
 	| { type: "input"; input: DevelopmentReportInput }
@@ -40,10 +47,12 @@ type FromWorker =
 export type ReportCli = {
 	/** The npm script, for the usage and error texts. */
 	name: string;
-	/** Runs of each variant without --runs. */
+	/** Seasons of a run without --seasons. */
+	defaultSeasons: number;
+	/** Runs of each side without --runs. */
 	defaultRuns: number;
-	/** Whether the runs trade players (simulateTrainingRun `transfers`). */
-	transfers: boolean;
+	/** The two sides, A and B of the report. */
+	sides: readonly [ReportSide, ReportSide];
 	summarize: (
 		runsA: TrainingRun[],
 		runsB: TrainingRun[],
@@ -150,7 +159,7 @@ async function main(cli: ReportCli): Promise<number> {
 		console.error("Missing DATABASE_URL (add it to .env).");
 		return 1;
 	}
-	const seasons = Number(arg("seasons", "10"));
+	const seasons = Number(arg("seasons", String(cli.defaultSeasons)));
 	const runs = Number(arg("runs", String(cli.defaultRuns)));
 	const seed = Number(arg("seed", "1"));
 	const source = arg("source");
@@ -174,7 +183,7 @@ async function main(cli: ReportCli): Promise<number> {
 		workers < 1
 	) {
 		console.error(
-			`Usage: npm run ${cli.name} -- [--seasons 10] [--runs ${cli.defaultRuns}] [--seed 1] [--source generated|api] [--workers N]`,
+			`Usage: npm run ${cli.name} -- [--seasons ${cli.defaultSeasons}] [--runs ${cli.defaultRuns}] [--seed 1] [--source generated|api] [--workers N]`,
 		);
 		return 1;
 	}
@@ -196,13 +205,8 @@ async function main(cli: ReportCli): Promise<number> {
 	const t0 = performance.now();
 	const tasks: Task[] = [];
 	for (let r = 1; r <= runs; r++) {
-		for (const variant of ["A", "B"] as const) {
-			tasks.push({
-				seasons,
-				runSeed: runSeedOf(seed, r),
-				variant,
-				transfers: cli.transfers,
-			});
+		for (const side of cli.sides) {
+			tasks.push({ ...side, seasons, runSeed: runSeedOf(seed, r) });
 		}
 	}
 	const results =

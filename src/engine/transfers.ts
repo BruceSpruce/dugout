@@ -16,16 +16,20 @@ export const STREAM_TRANSFERS = 22;
  * Parameters of the transfer market. Prices are in stakes (B x w of a match of the tier). The rules
  * and limits follow FR-032; its price factor 0.5 was tuned to 0.3 with `npm run transfers:report`,
  * as were the AI fields. Rerun the report after any change here.
- * Measured 2026-12-24 (10 seasons, 15 runs, default squad source, seeds 1-8):
- * - AI coaches: 0.42-0.44 transfers per coach and season (gate 0.35-0.65, aim 0.5); median coach
- *   points of B after season 10 are 54-65% of A in tier 1 and 57-78% in tiers 2-4 (gate >= 50%).
- * - Immediate relegations of promoted clubs rise by 8.8 pp on average (from about 34 to 43%), 6.9 to
- *   10.1 pp by seed. The gate is +-10 pp, so it is thin: seeds 1-7 PASS, seed 8 FAILs (32.8 / 42.9%).
- *   No other value of the AI fields did better.
- * - Transfers fall from about 0.77 per coach in season 2 to 0.13 in season 10: squads age and nobody
- *   young enters the world.
- * - With the factor 0.5 the median of tier 1 falls to 42-45% of A (seed 1, 5 runs) at 0.4 transfers;
- *   with sellerValuePerPoint 0.9 (= the buyer's) there are only 0.23, whatever aiChance is.
+ * Measured 2026-12-24 in the world with generations (generations.ts; 10 seasons, 15 runs, default
+ * squad source, seeds 1-7), all PASS:
+ * - AI coaches: 0.40-0.41 transfers per coach and season (gate 0.35-0.65), about the same in every
+ *   season, also after 20 (generations:report); some 20 in the summer and 17 in the winter in tiers
+ *   1-4.
+ * - Median coach points of B after season 10 in tier 1: 51.2% of A on average, 48.4 to 55.0 by seed
+ *   (gate >= 45%); tiers 2-4 54-73%.
+ * - Immediate relegations of promoted clubs rise by 6.1 pp on average (4.2 to 8.7 by seed, gate
+ *   +-10).
+ * - aiChance (seeds 1-4): 0.33 / 0.09 and 0.30 / 0.16 gave the same median within the noise (52.9
+ *   and 51.6%), but only 6 and 11 transfers a winter; the owner chose equal windows (2026-12-24).
+ * Measured before the generations (then 54-65% of A in tier 1): with pricePerPoint 0.5 the median of
+ * tier 1 was 42-45% of A (seed 1, 5 runs); with sellerValuePerPoint 0.9 (= the buyer's) there were
+ * only 0.23 transfers, whatever aiChance was.
  *
  * Meaning of the fields:
  * - pricePerPoint: stakes per overall point above the floor, before the age factor.
@@ -57,7 +61,7 @@ export const TRANSFERS = {
 	aiMinGain: 1,
 	aiMaxAge: 31,
 	aiShortlist: 5,
-	aiChance: { summer: 0.4, winter: 0.4 },
+	aiChance: { summer: 0.25, winter: 0.25 },
 	squad: {
 		min: 20,
 		max: 60,

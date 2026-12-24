@@ -110,7 +110,7 @@ export type WorldRun = {
 	/**
 	 * Variant B only: mean overall of all players after the last season with the rank offsets of
 	 * the coaches (`rank`, the squads of B) and, on the same season ratings, with coach offset 0 for
-	 * every club (`zero`, informational).
+	 * every club (`zero`, informational); null also without the shadow world.
 	 */
 	coachInfo: { rank: number; zero: number } | null;
 };
@@ -157,13 +157,15 @@ export type WorldPlayed = {
 	squads: Map<number, PlayerAttributes[]>;
 };
 
-/** The world before the matches of a season: its composition and squads (the transfer hook). */
+/** The world before the matches of a season: its composition and squads (the summer hook). */
 export type WorldBeforeSeason = {
 	/** Season number, 2 or later. */
 	season: number;
 	leagues: { leagueApiId: CareerLeagueId; tier: number; clubIds: number[] }[];
 	/** The squads after the last development (do not mutate). */
 	squads: Map<number, PlayerAttributes[]>;
+	/** Rated appearances in the finished season by player id (league matches; missing: 0). */
+	ratedApps: ReadonlyMap<number, number>;
 };
 
 const withValues = (
@@ -241,6 +243,11 @@ export function simulateWorld(
 		engine?: SeasonEngine;
 		/** Offset of the best / worst coach of a league; default DEVELOPMENT_MODEL.coachMax. */
 		coachMax?: number;
+		/**
+		 * False: no shadow world (coachInfo null). It follows the players of the start by id, so a run
+		 * whose hooks add or remove players has to switch it off. Default true.
+		 */
+		shadow?: boolean;
 		/** Called after every season (after transitionWorld); uses no rng. */
 		onSeason?: (season: WorldSeason) => void;
 		/**
@@ -253,8 +260,10 @@ export function simulateWorld(
 		afterMatches?: (played: WorldPlayed) => Map<number, PlayerAttributes[]>;
 		/**
 		 * Called before the matches of every season from the second on, with the leagues after the
-		 * promotions and relegations (no rng); returns the squads to play it with, under the rules of
-		 * `afterMatches`.
+		 * promotions and relegations and the rated appearances of the finished season (variant B; no
+		 * rng); returns the squads to play it with, under the rules of `afterMatches`. With `shadow`
+		 * false it may also add and remove players; it then adds the birth dates of the new ones to
+		 * `input.birthDates`, which is read again after every season.
 		 */
 		beforeSeason?: (
 			world: WorldBeforeSeason,
@@ -274,9 +283,12 @@ export function simulateWorld(
 	);
 	let squads = new Map(input.squads);
 	// Shadow world of variant B: the same development with coach 0 (no effect on the matches).
-	let shadow = opts.develop ? new Map(input.squads) : null;
+	let shadow =
+		opts.develop && opts.shadow !== false ? new Map(input.squads) : null;
 	let promotedInto = new Map<number, number>();
 	const seasons: Map<number, TierSeason>[] = [];
+	// Ratings of the season being played; until the next one starts, of the finished one.
+	let ratings = new Map<number, { apps: number; sum: number }>();
 
 	for (let s = 1; s <= opts.seasons; s++) {
 		if (opts.beforeSeason && s > 1) {
@@ -288,11 +300,12 @@ export function simulateWorld(
 					clubIds: [...(composition.get(l.leagueApiId) ?? [])],
 				})),
 				squads,
+				ratedApps: new Map([...ratings].map(([id, r]) => [id, r.apps])),
 			});
 			if (shadow) shadow = carryChanges(shadow, squads, after);
 			squads = after;
 		}
-		const ratings = new Map<number, { apps: number; sum: number }>();
+		ratings = new Map();
 		const onAppearance = opts.develop
 			? (playerId: number, _clubId: number, rating: number | null) => {
 					if (rating === null) return;
@@ -439,7 +452,7 @@ export function simulateWorld(
 			squads = after;
 		}
 
-		if (opts.develop && shadow) {
+		if (opts.develop) {
 			const year = firstYear + s - 1;
 			const offsets = coachDevelopmentOffsets(coachSeats, coachMax);
 			const developSquads = (
@@ -460,6 +473,8 @@ export function simulateWorld(
 									avgRating: r ? r.sum / r.apps : null,
 									coachOffset: coachOffsetOf(clubId),
 									focusShares: { balanced: 1 },
+									potential: p.potential ?? null,
+									overall: p.overall,
 								},
 								createRng(
 									deriveSeed(opts.runSeed, STREAM_DEVELOPMENT, s, p.playerId),
@@ -470,7 +485,7 @@ export function simulateWorld(
 					]),
 				);
 			squads = developSquads(squads, (clubId) => offsets.get(clubId) ?? 0);
-			shadow = developSquads(shadow, () => 0);
+			if (shadow) shadow = developSquads(shadow, () => 0);
 		}
 
 		const transition = transitionWorld({

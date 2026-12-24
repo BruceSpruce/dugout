@@ -1,5 +1,6 @@
 // Transfer market balance report (read-only): the career world over several seasons without paid
-// training and transfers (A) and with both, by the AI coaches (B; src/engine/transfers-report.ts);
+// training and transfers (A) and with both, by the AI coaches (B; src/engine/transfers-report.ts),
+// both with the generations of players (retirements, academies);
 // prints per tier the transfers, prices, directions, coach points, squad strength and points spread,
 // and gates the prices and the number of transfers.
 //
@@ -14,8 +15,12 @@ import { runReportCli } from "./training-runner";
 
 runReportCli({
 	name: "transfers:report",
+	defaultSeasons: 10,
 	// 5 runs are too noisy for the immediate relegations (3 pp between seeds).
 	defaultRuns: 15,
-	transfers: true,
+	sides: [
+		{ variant: "A", transfers: true, generations: true },
+		{ variant: "B", transfers: true, generations: true },
+	],
 	summarize: summarizeTransfersReport,
 });

@@ -206,19 +206,19 @@ describe("academyIntake", () => {
 		}
 	});
 
-	it("has the potential of the tier's 24-29 year olds", () => {
-		// p10 / median / p90 measured in a career (GENERATIONS.academy.potential).
-		const measured = [
-			[20.4, 38.9, 69.0],
-			[14.6, 38.7, 64.5],
-			[10.0, 29.0, 53.1],
-			[8.8, 25.9, 47.8],
-			[7.6, 12.0, 37.5],
+	it("has the tuned potential of the tier", () => {
+		// p10 / median / p90 of GENERATIONS.academy.potential: mean -+ 1.28 sd, not below min.
+		const expected = [
+			[41, 52.5, 64],
+			[29.8, 40, 50.2],
+			[17.4, 27, 36.6],
+			[18.4, 28, 37.6],
+			[7.5, 14, 26.8],
 		];
 		for (const tier of TIERS) {
 			const potentials = many(tier, 3000).map((p) => p.potential);
 			for (const [i, q] of [0.1, 0.5, 0.9].entries()) {
-				const target = measured[tier - 1]?.[i] as number;
+				const target = expected[tier - 1]?.[i] as number;
 				expect(Math.abs(quantile(potentials, q) - target)).toBeLessThan(3.5);
 			}
 			expect(Math.max(...potentials)).toBeLessThanOrEqual(90);

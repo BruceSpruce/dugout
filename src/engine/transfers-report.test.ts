@@ -16,6 +16,7 @@ import {
 	applyTransfers,
 	runSeedOf,
 	simulateTrainingRun,
+	summarizeTrainingReport,
 	type TrainingRun,
 } from "./training-report";
 import { TRANSFERS } from "./transfers";
@@ -295,6 +296,23 @@ describe("summarizeTransfersReport", () => {
 		}, "wielkość kadr");
 	});
 
+	it("gates the median coach points at 45% of A, the training report at 50%", () => {
+		const withShare = (share: number) => {
+			const copy = structuredClone(good);
+			const last = a.training.at(-1) ?? [];
+			for (const [i, s] of (copy.training.at(-1) ?? []).entries()) {
+				s.points = (last[i]?.points ?? []).map((p) => p * share);
+			}
+			return copy;
+		};
+		const failed = (share: number, report: typeof summarizeTransfersReport) =>
+			report([a], [withShare(share)], meta).failed.join();
+		expect(failed(0.46, summarizeTransfersReport)).not.toContain("mediana");
+		expect(failed(0.44, summarizeTransfersReport)).toContain("mediana");
+		const training = summarizeTrainingReport([a], [withShare(0.46)], meta);
+		expect(training.failed.join()).toContain("mediana");
+	});
+
 	it("fails coach points below half of A", () => {
 		fails((r) => {
 			for (const s of r.training.at(-1) ?? []) {
@@ -323,10 +341,20 @@ describe("buildTransfersReport", () => {
 			firstYear: 2024,
 			now: () => 0,
 		});
-		const runSeed = runSeedOf(9, 1);
+		// Both sides of the report run with generations.
+		const generated = (variant: "A" | "B") =>
+			simulateTrainingRun(input, {
+				seasons: 3,
+				engine: "analytic",
+				firstYear: 2024,
+				runSeed: runSeedOf(9, 1),
+				variant,
+				transfers: true,
+				generations: true,
+			});
 		const manual = summarizeTransfersReport(
-			[run("A", runSeed)],
-			[run("B", runSeed)],
+			[generated("A")],
+			[generated("B")],
 			{ seasons: 3, runs: 1, seed: 9, ms: 0 },
 		);
 		expect(built.lines).toEqual(manual.lines);

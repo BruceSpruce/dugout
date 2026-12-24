@@ -11,7 +11,8 @@
 // the end of the season (before the development, not during it), injuries are only counted on fresh
 // states (an undercount); cup, play-off and season bonuses are left out.
 // The transfers report (transfers-report.ts) reuses the replay with `transfers`: the AI coaches also
-// trade in both windows on the same balances (simulateTrainingRun).
+// trade in both windows on the same balances (simulateTrainingRun). With `generations` (both the
+// transfers and the generations report) old players retire and academy players join every summer.
 // The pure engine part is one function per run and variant (a plain, serialisable result) and one
 // that summarises and gates; running the independent runs in parallel is the caller's business.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
@@ -32,6 +33,14 @@ import {
 	POINTS_STD_MAX,
 	simulateWorld,
 } from "./development-report";
+import {
+	birthDateOrAssumed,
+	drawPotential,
+	GENERATIONS,
+	planGenerations,
+	potentialStars,
+	STREAM_POTENTIAL,
+} from "./generations";
 import { deriveSeed } from "./live-match";
 import { MATCH_MODEL } from "./match";
 import {
@@ -43,7 +52,7 @@ import {
 	sessionPrice,
 	type TrainingStates,
 } from "./paid-training";
-import { ageAt } from "./player-development";
+import { ageAt, DEVELOPMENT_MODEL } from "./player-development";
 import { createRng, type Rng } from "./rng";
 import type { SeasonEngine } from "./season";
 import { bestElevenFor, DEFAULT_TACTIC, teamRatings } from "./tactics";
@@ -140,13 +149,39 @@ export type TierTransfers = {
 	upTier: number;
 	sameTier: number;
 	downTier: number;
+	/** The same three for the players up to GENERATIONS.prospectMaxAge. */
+	youngUp: number;
+	youngSame: number;
+	youngDown: number;
 };
 
-/** Squad sizes over the clubs, at the start and after every window. */
+/** Squads of one tier as they start a season (after the summer). */
+export type TierSquads = {
+	tier: number;
+	/** Mean overall and age over the best elevens of its clubs. */
+	elevenOverall: number;
+	elevenAge: number;
+	/** Players up to GENERATIONS.prospectMaxAge with a potential, by stars (1-5). */
+	stars: number[];
+};
+
+/** Retired and joined players of the clubs of one tier in the summer before `season`. */
+export type TierGenerations = {
+	season: number;
+	tier: number;
+	clubs: number;
+	retired: number;
+	joined: number;
+};
+
+/** Squad sizes over the clubs, at the start, after every generations step and every window. */
 export type SquadSizes = {
 	min: number;
 	max: number;
-	/** Clubs that a window took out of the bounds of TRANSFERS.squad, or further out of them. */
+	/**
+	 * Clubs that a window or a generations step took out of the bounds of TRANSFERS.squad, or further
+	 * out of them.
+	 */
 	outOfBounds: number;
 };
 
@@ -164,6 +199,10 @@ export type TrainingRun = {
 	/** A row per window and tier; empty without transfers. */
 	transfers: TierTransfers[];
 	squadSizes: SquadSizes;
+	/** [season index][tier] squads at the start of the season. */
+	squads: TierSquads[][];
+	/** A row per summer and tier; empty without generations. */
+	generations: TierGenerations[];
 };
 
 const mean = (xs: number[]) =>
@@ -275,7 +314,10 @@ export function applyGains(squads: Squads, gains: SessionGains): Squads {
 	);
 }
 
-/** Whether a window left the squad outside the bounds without the squad being so before it. */
+/**
+ * Whether a window or a generations step left the squad outside the bounds without the squad being
+ * so before it.
+ */
 function brokeBounds(
 	before: readonly PlayerAttributes[],
 	after: readonly PlayerAttributes[],
@@ -292,6 +334,38 @@ function brokeBounds(
 	});
 }
 
+const isProspect = (age: number | null) =>
+	age !== null && age <= GENERATIONS.prospectMaxAge;
+
+/**
+ * The world with a potential for every player and with known birth dates (birthDateOrAssumed), in
+ * new maps: the run adds the academy players to them.
+ */
+function withPotentials(
+	input: DevelopmentReportInput,
+	year: number,
+	runSeed: number,
+): DevelopmentReportInput {
+	const birthDates = new Map(input.birthDates);
+	const squads: Squads = new Map();
+	for (const [clubId, squad] of input.squads) {
+		squads.set(
+			clubId,
+			squad.map((p) => {
+				const born = birthDateOrAssumed(birthDates.get(p.playerId) ?? null);
+				birthDates.set(p.playerId, born);
+				const { overall, position, playerId } = p;
+				const potential = drawPotential(
+					{ overall, position, age: ageAt(born, year) },
+					createRng(deriveSeed(runSeed, STREAM_POTENTIAL, 1, playerId)),
+				);
+				return { ...p, potential };
+			}),
+		);
+	}
+	return { ...input, squads, birthDates };
+}
+
 type SquadMetrics = { attack: number; defense: number; overall: number };
 
 /**
@@ -303,6 +377,9 @@ type SquadMetrics = { attack: number; defense: number; overall: number };
  * balances in the server's order (matches of the step, training for the next step, transfers). A
  * player bought in the winter trains with his new club at once but plays for it only from the next
  * season (the matches of the season are already played when the points are replayed).
+ * With `generations` (either variant) the players of the start get a potential, and every summer from
+ * the second season on planGenerations retires players and adds the academy ones before the transfer
+ * window; the matches of the last season still to miss are not simulated (nobody is injured).
  */
 export function simulateTrainingRun(
 	input: DevelopmentReportInput,
@@ -311,9 +388,13 @@ export function simulateTrainingRun(
 		runSeed: number;
 		variant: TrainingVariant;
 		transfers?: boolean;
+		generations?: boolean;
 		firstYear?: number;
 		engine?: SeasonEngine;
-		/** Called with the squads after every summer window and after the matches of every season. */
+		/**
+		 * Called with the squads after every summer (generations, transfers) and after the matches of
+		 * every season.
+		 */
 		onSquads?: (
 			season: number,
 			at: "summer" | "end",
@@ -321,6 +402,13 @@ export function simulateTrainingRun(
 		) => void;
 	},
 ): TrainingRun {
+	const withGenerations = opts.generations === true;
+	const yearOf = (season: number) =>
+		(opts.firstYear ?? DEFAULT_FIRST_YEAR) + season - 1;
+	/** The world of the run: with generations its own squads and birth dates, which grow. */
+	const world = withGenerations
+		? withPotentials(input, yearOf(1), opts.runSeed)
+		: input;
 	const withTraining = opts.variant === "B";
 	const withTransfers = withTraining && opts.transfers === true;
 	const tactics = input.tactics ?? new Map();
@@ -349,6 +437,12 @@ export function simulateTrainingRun(
 	let minBalance = Number.POSITIVE_INFINITY;
 
 	const transfers: TierTransfers[] = [];
+	const squadRows: TierSquads[][] = [];
+	const generations: TierGenerations[] = [];
+	let lastPlayerId = 0;
+	for (const squad of input.squads.values()) {
+		for (const p of squad) lastPlayerId = Math.max(lastPlayerId, p.playerId);
+	}
 	const sizes = [...input.squads.values()].map((squad) => squad.length);
 	const squadSizes: SquadSizes = {
 		min: Math.min(...sizes),
@@ -362,6 +456,120 @@ export function simulateTrainingRun(
 		]),
 	);
 
+	const measureSizes = (before: Squads, after: Squads) => {
+		for (const [clubId, squad] of after) {
+			squadSizes.min = Math.min(squadSizes.min, squad.length);
+			squadSizes.max = Math.max(squadSizes.max, squad.length);
+			if (brokeBounds(before.get(clubId) ?? [], squad)) {
+				squadSizes.outOfBounds++;
+			}
+		}
+	};
+	const agesOf = (squads: Squads, season: number) => {
+		const ages = new Map<number, number | null>();
+		for (const squad of squads.values()) {
+			for (const p of squad) {
+				ages.set(
+					p.playerId,
+					ageAt(world.birthDates.get(p.playerId) ?? null, yearOf(season)),
+				);
+			}
+		}
+		return ages;
+	};
+
+	/** The summer of the generations before `season`: the squads without the retired, with the new. */
+	const runSummer = (
+		season: number,
+		tierOf: ReadonlyMap<number, number>,
+		squads: Squads,
+		ratedApps: ReadonlyMap<number, number>,
+	): Squads => {
+		const { retired, joined } = planGenerations({
+			clubs: [...tierOf].map(([clubId, tier]) => ({ clubId, tier })),
+			squads,
+			ages: agesOf(squads, season),
+			ratedApps,
+			injuredFor: new Map(),
+			seasonYear: yearOf(season),
+			seedOf: (stream, id) => deriveSeed(opts.runSeed, stream, season, id),
+		});
+		const rows = new Map<number, TierGenerations>(
+			tiers.map((tier) => [
+				tier,
+				{ season, tier, clubs: 0, retired: 0, joined: 0 },
+			]),
+		);
+		const rowOf = (clubId: number) => rows.get(tierOf.get(clubId) ?? 0);
+		for (const clubId of tierOf.keys()) {
+			const row = rowOf(clubId);
+			if (row) row.clubs++;
+		}
+		const gone = new Set(retired.map((p) => p.playerId));
+		for (const p of retired) {
+			const row = rowOf(p.clubId);
+			if (row) row.retired++;
+		}
+		const after: Squads = new Map(
+			[...squads].map(([clubId, squad]) => [
+				clubId,
+				squad.filter((p) => !gone.has(p.playerId)),
+			]),
+		);
+		for (const { no: _no, age: _age, birthDate, ...player } of joined) {
+			const playerId = ++lastPlayerId;
+			world.birthDates.set(playerId, birthDate);
+			after
+				.get(player.clubId)
+				?.push({ ...player, playerId, name: `#${playerId}` });
+			const row = rowOf(player.clubId);
+			if (row) row.joined++;
+		}
+		generations.push(...rows.values());
+		measureSizes(squads, after);
+		return after;
+	};
+
+	/** Best elevens and stars per tier of the squads a season is played with. */
+	const recordTiers = (
+		season: number,
+		tierOf: ReadonlyMap<number, number>,
+		squads: Squads,
+	) => {
+		const ages = agesOf(squads, season);
+		squadRows.push(
+			tiers.map((tier) => {
+				const overalls: number[] = [];
+				const elevenAges: number[] = [];
+				const stars = [0, 0, 0, 0, 0];
+				for (const [clubId, t] of tierOf) {
+					if (t !== tier) continue;
+					const squad = squads.get(clubId) ?? [];
+					const formation = formations.get(clubId) ?? DEFAULT_TACTIC.formation;
+					for (const { player } of bestElevenFor([...squad], formation)) {
+						if (!player) continue;
+						overalls.push(player.overall);
+						elevenAges.push(
+							ages.get(player.playerId) ?? DEVELOPMENT_MODEL.unknownAge,
+						);
+					}
+					for (const { playerId, potential, overall } of squad) {
+						const age = ages.get(playerId) ?? null;
+						if (potential == null || !isProspect(age)) continue;
+						const i = potentialStars(potential, overall) - 1;
+						stars[i] = (stars[i] ?? 0) + 1;
+					}
+				}
+				return {
+					tier,
+					elevenOverall: mean(overalls),
+					elevenAge: mean(elevenAges),
+					stars,
+				};
+			}),
+		);
+	};
+
 	/** Plays a transfer window on the balances of the replay; the squads after it. */
 	const runWindow = (
 		season: number,
@@ -370,18 +578,9 @@ export function simulateTrainingRun(
 		squads: Squads,
 	): Squads => {
 		const byTier = new Map<number, Squads>();
-		const ages = new Map<number, number | null>();
-		const year = (opts.firstYear ?? DEFAULT_FIRST_YEAR) + season - 1;
 		for (const [clubId, tier] of tierOf) {
-			const squad = squads.get(clubId) ?? [];
 			const clubs = byTier.get(tier) ?? new Map();
-			byTier.set(tier, clubs.set(clubId, squad));
-			for (const p of squad) {
-				ages.set(
-					p.playerId,
-					ageAt(input.birthDates.get(p.playerId) ?? null, year),
-				);
-			}
+			byTier.set(tier, clubs.set(clubId, squads.get(clubId) ?? []));
 		}
 		const moves = planTransferWindow(
 			{
@@ -394,7 +593,7 @@ export function simulateTrainingRun(
 					formation: formations.get(clubId) ?? DEFAULT_TACTIC.formation,
 				})),
 				squads,
-				ages,
+				ages: agesOf(squads, season),
 				injuredIds: new Set(),
 				floors: leagueFloors(byTier, formations),
 			},
@@ -420,6 +619,9 @@ export function simulateTrainingRun(
 					upTier: 0,
 					sameTier: 0,
 					downTier: 0,
+					youngUp: 0,
+					youngSame: 0,
+					youngDown: 0,
 				},
 			]),
 		);
@@ -432,22 +634,24 @@ export function simulateTrainingRun(
 			if (bought) {
 				bought.count++;
 				bought.spent += m.price;
-				if (m.buyerTier < m.sellerTier) bought.upTier++;
-				else if (m.buyerTier === m.sellerTier) bought.sameTier++;
-				else bought.downTier++;
+				const young = isProspect(m.age) ? 1 : 0;
+				if (m.buyerTier < m.sellerTier) {
+					bought.upTier++;
+					bought.youngUp += young;
+				} else if (m.buyerTier === m.sellerTier) {
+					bought.sameTier++;
+					bought.youngSame += young;
+				} else {
+					bought.downTier++;
+					bought.youngDown += young;
+				}
 			}
 			const sold = rows.get(m.sellerTier);
 			if (sold) sold.earned += m.income;
 		}
 		transfers.push(...rows.values());
 		const after = applyTransfers(squads, moves);
-		for (const [clubId, squad] of after) {
-			squadSizes.min = Math.min(squadSizes.min, squad.length);
-			squadSizes.max = Math.max(squadSizes.max, squad.length);
-			if (brokeBounds(squads.get(clubId) ?? [], squad)) {
-				squadSizes.outOfBounds++;
-			}
-		}
+		measureSizes(squads, after);
 		return after;
 	};
 
@@ -479,6 +683,7 @@ export function simulateTrainingRun(
 		if (season > 1) recordSquads(squads);
 		const tierOf = new Map<number, number>();
 		for (const l of leagues) for (const c of l.clubIds) tierOf.set(c, l.tier);
+		recordTiers(season, tierOf, squads);
 		if (season === 1) {
 			for (const l of leagues) {
 				const ranked = [...l.clubIds].sort(
@@ -627,20 +832,27 @@ export function simulateTrainingRun(
 		return after;
 	};
 
-	const run = simulateWorld(input, {
+	const run = simulateWorld(world, {
 		seasons: opts.seasons,
 		runSeed: opts.runSeed,
 		develop: true,
 		...(opts.firstYear !== undefined ? { firstYear: opts.firstYear } : {}),
 		...(opts.engine ? { engine: opts.engine } : {}),
+		...(withGenerations ? { shadow: false } : {}),
 		afterMatches,
-		...(withTransfers
+		...(withTransfers || withGenerations
 			? {
-					beforeSeason: ({ season, leagues, squads }) => {
+					beforeSeason: ({ season, leagues, squads, ratedApps }) => {
 						const tierOf = new Map(
 							leagues.flatMap((l) => l.clubIds.map((c) => [c, l.tier])),
 						);
-						const after = runWindow(season, "summer", tierOf, squads);
+						let after = squads;
+						if (withGenerations) {
+							after = runSummer(season, tierOf, after, ratedApps);
+						}
+						if (withTransfers) {
+							after = runWindow(season, "summer", tierOf, after);
+						}
 						opts.onSquads?.(season, "summer", after);
 						return after;
 					},
@@ -675,6 +887,8 @@ export function simulateTrainingRun(
 		minBalanceAfterPay: minBalance,
 		transfers,
 		squadSizes,
+		squads: squadRows,
+		generations,
 	};
 }
 
@@ -760,9 +974,16 @@ const signed = (v: number, d = 2) => `${v >= 0 ? "+" : ""}${v.toFixed(d)}`;
 export function summarizeTrainingReport(
 	runsA: TrainingRun[],
 	runsB: TrainingRun[],
-	opts: { seasons: number; runs: number; seed: number; ms: number },
+	opts: {
+		seasons: number;
+		runs: number;
+		seed: number;
+		ms: number;
+		/** Median gate of a report with its own; default MEDIAN_POINTS_MIN_SHARE. */
+		medianMinShare?: number;
+	},
 ): TrainingReport {
-	const { seasons } = opts;
+	const { seasons, medianMinShare = MEDIAN_POINTS_MIN_SHARE } = opts;
 	const last = seasons - 1;
 	const tiers = [
 		...new Set(
@@ -807,7 +1028,7 @@ export function summarizeTrainingReport(
 		immB = [(immB[0] ?? 0) + nb, (immB[1] ?? 0) + db];
 		const stdOk = stdB <= POINTS_STD_MAX || stdB <= stdA + POINTS_STD_MARGIN;
 		const overallOk = ovrB <= ovrA + OVERALL_MARGIN;
-		const medianOk = tier <= 4 ? medB >= MEDIAN_POINTS_MIN_SHARE * medA : null;
+		const medianOk = tier <= 4 ? medB >= medianMinShare * medA : null;
 		if (!stdOk) failed.push(`std pkt poziom ${tier}`);
 		if (!overallOk) failed.push(`overall poziom ${tier}`);
 		if (medianOk === false) failed.push(`mediana punktów poziom ${tier}`);

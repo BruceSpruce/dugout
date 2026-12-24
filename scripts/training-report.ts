@@ -15,7 +15,11 @@ import { runReportCli } from "./training-runner";
 
 runReportCli({
 	name: "training:report",
+	defaultSeasons: 10,
 	defaultRuns: 5,
-	transfers: false,
+	sides: [
+		{ variant: "A", transfers: false, generations: false },
+		{ variant: "B", transfers: false, generations: false },
+	],
 	summarize: summarizeTrainingReport,
 });
