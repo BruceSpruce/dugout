@@ -22,7 +22,11 @@
 // smoke expects; checkTraining verifies the ledger. Transfers of the AI clubs: right after each
 // window (before the human's decision) checkTransferWindow compares its ledger rows with the world
 // it left, at the end checkTransferLedger recomputes prices, incomes, limits and clubs with the
-// rules written here (TRANSFER_RULES). Generations: the summer's retirements and academy players
+// rules written here (TRANSFER_RULES). The user's transfers: after the AI rows are checked and his
+// offers decided he trades in every open window (tradeHuman: a sale, a purchase, refusals), outside
+// one he gets the expected refusal; in one window his whole squad is forced to ask to leave (test
+// hook forceLeaveRequests, never passed by the routers): the start is refused, one player is kept,
+// one sold, all are settled (checkLeaveRequests, checkArrivals). Generations: the summer's retirements and academy players
 // against GENERATION_RULES (checkGenerations), nobody retired in a later squad, lineup or match
 // (checkRetired), no raw potential in any answer of the career API (checkPayloads). Deletes the
 // career at the end unless --keep.
@@ -60,6 +64,7 @@ import {
 	type GoalOutcome,
 	goalFor,
 } from "../src/engine/board-goal";
+import type { CoachWindow } from "../src/engine/coach-market";
 import {
 	COACH_POINTS,
 	PLAYOFF_WEIGHT_FACTOR,
@@ -83,6 +88,7 @@ import {
 	type CareerLeagueId,
 } from "../src/engine/season-transition";
 import { START_SWAPS } from "../src/engine/start-swap";
+import { bestElevenFor } from "../src/engine/tactics";
 import {
 	CALENDAR,
 	type CupId,
@@ -104,6 +110,7 @@ import {
 } from "../src/server/app-error";
 import * as schema from "../src/server/db/schema";
 import type { DbOrTx } from "../src/server/db/types";
+import { coachTactic } from "../src/server/engine-input/coaches";
 import { loadClubDashboard } from "../src/server/game/club-dashboard";
 import { loadCoachDashboard } from "../src/server/game/coach-dashboard";
 import { loadPlayerGoal } from "../src/server/game/coach-goals";
@@ -184,7 +191,14 @@ import {
 	groupTransferWindows,
 	loadTransfers,
 } from "../src/server/game/transfer-history";
+import { loadArrivals, type TransferHooks } from "../src/server/game/transfers";
 import { finalTables, transitionSeed } from "../src/server/game/transition";
+import {
+	buyPlayerInTx,
+	keepPlayerInTx,
+	loadOpenWindow,
+	sellPlayerInTx,
+} from "../src/server/game/user-transfers";
 
 const USAGE =
 	"Usage: npm run career:smoke -- [--steps 1..65] [--season2-steps 3] [--club <club id>] [--seed 1] [--sack-human] [--keep]";
@@ -824,7 +838,7 @@ async function checkFaCup(
  * user's opponent of that round, userIn false when he has no fixture there), coachWindow exactly
  * for the (season, window) pairs with coach moves (counts as in the moves), one seasonEnd per
  * finished season when the user's season row is evaluated, transfers exactly for the windows with
- * ledger rows (count as in the ledger), one worldMoves per started transition with the promotions
+ * ledger rows between AI coaches (count as in the ledger; the user's own trades send none), one worldMoves per started transition with the promotions
  * and relegations of the rules, one generations message per summer with the ledger rows of the club
  * the user held when the season before ended; every params passes parseParams, the key is the one of its kind and
  * params, keys are unique per season, nothing is read.
@@ -1047,7 +1061,8 @@ async function checkInbox(
 			),
 		`${label} inbox: coachOffers messages ${offerMessages.length} = windows with offers ${offered.length} (${offered.map((o) => `s${o.season_no} ${o.window} ${o.n}`).join(", ") || "-"})`,
 	);
-	// transfers: one per (season, window) with moves of players, its count = the ledger rows.
+	// transfers: one per (season, window) with moves of players, its count = the
+	// ledger rows between AI coaches.
 	const traded = await db.execute<{
 		season_no: number;
 		window: string;
@@ -1055,7 +1070,10 @@ async function checkInbox(
 		n: number;
 	}>(
 		sql`select season_no, "window" as window, min(position)::int as position, count(*)::int as n
-			from dugout_game_transfer where game_id = ${gameId}
+			from dugout_game_transfer x
+			where game_id = ${gameId} and not exists (
+				select 1 from dugout_game_coach h
+				where h.id in (x.buyer_coach_id, x.seller_coach_id) and h.is_human)
 			group by season_no, "window"`,
 	);
 	const transferMessages = parsed.filter((r) => r.kind === "transfers");
@@ -1072,7 +1090,7 @@ async function checkInbox(
 					);
 				}),
 			),
-		`${label} inbox: transfers messages ${transferMessages.length} = windows with transfers ${traded.length} (${traded.map((t) => `s${t.season_no} ${t.window} ${t.n}`).join(", ") || "-"})`,
+		`${label} inbox: transfers messages ${transferMessages.length} = windows with transfers of AI clubs ${traded.length} (${traded.map((t) => `s${t.season_no} ${t.window} ${t.n}`).join(", ") || "-"})`,
 	);
 	// seasonEnd: one per finished season with an evaluated row of the user.
 	const [evaluated] = await db.execute<{ n: number }>(
@@ -1730,21 +1748,30 @@ async function checkGoals(
 
 /**
  * SQL of the net points of a coach's transfers (`coach` = an SQL column with his id): income of the
- * players he sold minus the price of those he bought, over the ledger rows `x` that fit `where`.
+ * players he sold minus the price of those he bought minus what he paid to keep players who asked to
+ * leave, over the rows `x` (season_no, position) that fit `where`.
  */
 const transferNet = (
 	gameId: number,
 	coach: ReturnType<typeof sql>,
 	where: ReturnType<typeof sql> = sql``,
 ) =>
-	sql`coalesce((select sum(case when x.buyer_coach_id = ${coach} then -x.price else x.income end)
-		from dugout_game_transfer x
-		where x.game_id = ${gameId} and ${coach} in (x.buyer_coach_id, x.seller_coach_id) ${where}), 0)`;
+	sql`coalesce((select sum(x.delta) from (
+			select buyer_coach_id as coach_id, season_no, position, -price as delta
+			from dugout_game_transfer where game_id = ${gameId}
+			union all
+			select seller_coach_id, season_no, position, income
+			from dugout_game_transfer where game_id = ${gameId}
+			union all
+			select coach_id, season_no, position, -cost
+			from dugout_game_leave_request where game_id = ${gameId} and decision = 'kept'
+		) x
+		where x.coach_id = ${coach} ${where}), 0)`;
 
 /**
  * Every seat's points = seed_points + the ledger + the bonuses (goal, move and League Cup trophy) -
  * the cost of the paid training sessions - the price of the players bought + the income from the
- * players sold (to a float's rounding), that sum
+ * players sold - the cost of the players kept (to a float's rounding), that sum
  * not below zero beyond the same rounding, and no stored points below zero.
  */
 async function checkPoints(db: DbOrTx, check: Check, gameId: number) {
@@ -1781,7 +1808,7 @@ async function checkPoints(db: DbOrTx, check: Check, gameId: number) {
 	);
 	check(
 		sums !== undefined && sums.seats > 0 && sums.wrong === 0,
-		`points = seed_points + sum of deltas + bonuses (goal, move, cup, scorer) - paid training + net of the transfers: ${sums?.wrong ?? "?"} wrong of ${sums?.seats ?? 0} seats`,
+		`points = seed_points + sum of deltas + bonuses (goal, move, cup, scorer) - paid training + net of the transfers and paid requests: ${sums?.wrong ?? "?"} wrong of ${sums?.seats ?? 0} seats`,
 	);
 	check(
 		sums?.below === 0,
@@ -2867,6 +2894,12 @@ const TRANSFER_RULES = {
 	squadMin: 20,
 	squadMax: 60,
 	positions: { Goalkeeper: 2, Defender: 6, Midfielder: 6, Attacker: 3 },
+	/** The floor of a tier: this share of the overalls of its clubs' best elevens is below it. */
+	floorShare: 0.1,
+	/** What keeping a player who asks to leave costs, as a share of his value in the user's league. */
+	keepShare: [0.15, 0.4],
+	/** Nobody asks to leave before this season (more than 3 seasons at the club), unless forced. */
+	requestsFromSeason: 4,
 } as const;
 
 type TransferLedgerRow = {
@@ -2901,7 +2934,18 @@ const loadTransferLedger = (db: DbOrTx, gameId: number) =>
 	);
 
 /** Price and income of a ledger row, from its overall, potential, age, tiers and floors alone. */
-function transferTerms(t: TransferLedgerRow): {
+function transferTerms(
+	t: Pick<
+		TransferLedgerRow,
+		| "overall"
+		| "potential"
+		| "age"
+		| "buyer_tier"
+		| "seller_tier"
+		| "buyer_floor"
+		| "seller_floor"
+	>,
+): {
 	price: number;
 	income: number;
 } {
@@ -3129,11 +3173,856 @@ async function checkTransferWindow(
 	return text;
 }
 
+/** What the user did in the transfer windows of the run (tradeHuman), checked by checkTransferLedger
+ * and checkLeaveRequests. */
+type UserTradeLog = {
+	/** `season/position` of the window open last (as the smoke saw it run). */
+	openAt: string | null;
+	/** Every transfer of the user, and of those the sales on a player's request (windowPlayer). */
+	moves: Set<string>;
+	requestSales: Set<string>;
+	/** Players kept for a price (windowPlayer). */
+	keeps: Set<string>;
+	bought: number;
+	sold: number;
+	onRequest: number;
+	kept: number;
+	/** Windows with forced requests in which he held a club. */
+	forcedWindows: number;
+	/** Windows he could trade in. */
+	tradedWindows: number;
+	/** Saved lineups dropped with a sold player, and left alone by a sale of somebody else. */
+	lineupsDropped: number;
+	lineupsLeft: number;
+	refused: Map<AppErrorCode, number>;
+	/** Outcomes other than expected. */
+	wrong: string[];
+	/** Refusals tried outside a window: the three trades in turn. */
+	probes: number;
+	/** One line per window. */
+	windows: string[];
+};
+
+const newTradeLog = (): UserTradeLog => ({
+	openAt: null,
+	moves: new Set(),
+	requestSales: new Set(),
+	keeps: new Set(),
+	bought: 0,
+	sold: 0,
+	onRequest: 0,
+	kept: 0,
+	forcedWindows: 0,
+	tradedWindows: 0,
+	lineupsDropped: 0,
+	lineupsLeft: 0,
+	refused: new Map(),
+	wrong: [],
+	probes: 0,
+	windows: [],
+});
+
+const windowPlayer = (r: {
+	season_no: number;
+	window: string;
+	player_id: number;
+}) => `${r.season_no}/${r.window}/${r.player_id}`;
+
+/** One of the user's three trades, as he sends it. */
+type UserTrade =
+	| { kind: "buy"; playerId: number; price: number }
+	| { kind: "sell"; playerId: number; clubId: number; income: number }
+	| { kind: "keep"; playerId: number; cost: number };
+
+/** Makes a trade in its own transaction; the error code, or null when it was made. */
+async function tryTrade(
+	db: Db,
+	gameId: number,
+	at: GamePosition,
+	{ kind: _, ...choice }: UserTrade,
+): Promise<AppErrorCode | null> {
+	try {
+		await db.transaction(async (tx) => {
+			if ("price" in choice) await buyPlayerInTx(tx, gameId, at, choice);
+			else if ("income" in choice) {
+				await sellPlayerInTx(tx, gameId, at, choice);
+			} else await keepPlayerInTx(tx, gameId, at, choice);
+		});
+		return null;
+	} catch (e) {
+		if (!(e instanceof AppError)) throw e;
+		return e.code;
+	}
+}
+
+/** A trade that must be refused with `code`. */
+async function expectTradeRefusal(
+	db: Db,
+	gameId: number,
+	log: UserTradeLog,
+	code: AppErrorCode,
+	at: GamePosition,
+	trade: UserTrade,
+) {
+	const got = await tryTrade(db, gameId, at, trade);
+	if (got === code) log.refused.set(code, (log.refused.get(code) ?? 0) + 1);
+	else {
+		log.wrong.push(
+			`season ${at.seasonNo} position ${at.round} ${trade.kind}: ${got ?? "made"} instead of ${code}`,
+		);
+	}
+}
+
+/** The user cannot trade at all: one of the three trades (in turn) must be refused with `code`. */
+async function expectBlocked(
+	db: Db,
+	gameId: number,
+	log: UserTradeLog,
+	code: AppErrorCode,
+	at: GamePosition,
+) {
+	const trades: UserTrade[] = [
+		{ kind: "buy", playerId: 1, price: 0 },
+		{ kind: "sell", playerId: 1, clubId: 1, income: 0 },
+		{ kind: "keep", playerId: 1, cost: 0 },
+	];
+	const trade = trades[log.probes++ % trades.length] as UserTrade;
+	await expectTradeRefusal(db, gameId, log, code, at, trade);
+}
+
+type LeaveRequestRow = {
+	season_no: number;
+	window: CoachWindow;
+	player_id: number;
+	position: number;
+	coach_id: number;
+	club_id: number;
+	market_value: number;
+	share: number;
+	cost: number;
+	decision: "kept" | "sold" | "lapsed" | null;
+};
+
+const loadLeaveRequests = (db: DbOrTx, gameId: number) =>
+	db.execute<LeaveRequestRow>(
+		sql`select season_no, "window" as window, player_id, position, coach_id, club_id, market_value,
+				share, cost, decision
+			from dugout_game_leave_request where game_id = ${gameId}
+			order by season_no, position, market_value desc, player_id`,
+	);
+
+const near = (a: number, b: number) =>
+	Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+
+/**
+ * The world a trade of the user is judged by, read and worked out here with the rules of
+ * TRANSFER_RULES: squads, tiers, coaches by club, ages, injuries, the floors of the tiers (the best
+ * elevens as they are now) and the moves of the window so far.
+ */
+async function loadTradeWorld(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+	window: CoachWindow,
+) {
+	const R = TRANSFER_RULES;
+	const squads = await loadGameSquads(db, gameId);
+	const tiers = await loadCupTiers(db, gameId, seasonNo, [1, 2, 3, 4, 5]);
+	const coaches = await db.execute<{
+		id: number;
+		club_id: number;
+		is_human: boolean;
+		points: number;
+		formation: string;
+	}>(
+		sql`select id, club_id, is_human, points, formation from dugout_game_coach
+			where game_id = ${gameId} and club_id is not null`,
+	);
+	const coachOf = new Map(
+		coaches.map((c) => [c.club_id, { ...c, points: Number(c.points) }]),
+	);
+	const human = [...coachOf.values()].find((c) => c.is_human);
+	const facts = await db.execute<{
+		player_id: number;
+		age: number;
+		injured: boolean;
+	}>(
+		sql`select a.player_id, coalesce(st.injured_for, 0) > 0 as injured,
+				extract(year from age(make_date(${seasonYearOf(seasonNo)}::int, 7, 1),
+					coalesce(p.birth_date, date '1997-07-01')))::int as age
+			from dugout_game_player_attributes a
+			join dugout_player p on p.id = a.player_id
+			left join dugout_game_player_state st on st.game_id = a.game_id
+				and st.player_id = a.player_id
+			where a.game_id = ${gameId}`,
+	);
+	const overalls = new Map<number, number[]>();
+	for (const [clubId, tier] of tiers) {
+		const { formation } = coachTactic(coachOf.get(clubId)?.formation ?? "");
+		const list = overalls.get(tier) ?? [];
+		overalls.set(tier, list);
+		for (const { player } of bestElevenFor(
+			[...(squads.get(clubId) ?? [])],
+			formation,
+		)) {
+			if (player) list.push(player.overall);
+		}
+	}
+	const floors = new Map(
+		[...overalls].map(([tier, list]) => {
+			const sorted = list.sort((a, b) => a - b);
+			return [
+				tier,
+				sorted[Math.floor(sorted.length * R.floorShare)] ?? Number.NaN,
+			];
+		}),
+	);
+	const moves = (await loadTransferLedger(db, gameId)).filter(
+		(t) => t.season_no === seasonNo && t.window === window,
+	);
+	const requests = (await loadLeaveRequests(db, gameId)).filter(
+		(r) => r.season_no === seasonNo && r.window === window,
+	);
+	const askedOut = new Set(
+		requests.filter((r) => r.decision === "sold").map((r) => r.player_id),
+	);
+	const factOf = new Map(facts.map((f) => [f.player_id, f]));
+	const playerOf = new Map(
+		[...squads.values()].flat().map((p) => [p.playerId, p]),
+	);
+	const tierOf = (clubId: number) => tiers.get(clubId) ?? Number.NaN;
+	const floorOf = (tier: number) => floors.get(tier) ?? Number.NaN;
+	return {
+		squads,
+		coachOf,
+		human,
+		moves,
+		requests,
+		playerOf,
+		factOf,
+		tierOf,
+		floorOf,
+		movedIds: new Set(moves.map((t) => t.player_id)),
+		/** Moves of a club that count towards its limits, the AI coach's before the user included. */
+		bought: (clubId: number) =>
+			moves.filter((t) => t.to_club_id === clubId).length,
+		sold: (clubId: number) =>
+			moves.filter(
+				(t) => t.from_club_id === clubId && !askedOut.has(t.player_id),
+			).length,
+		/** Price and income of a move of the player between the tiers of two clubs. */
+		terms: (playerId: number, fromClub: number, toClub: number) => {
+			const player = playerOf.get(playerId);
+			return transferTerms({
+				overall: player?.overall ?? Number.NaN,
+				potential: player?.potential ?? null,
+				age: factOf.get(playerId)?.age ?? null,
+				buyer_tier: tierOf(toClub),
+				seller_tier: tierOf(fromClub),
+				buyer_floor: floorOf(tierOf(toClub)),
+				seller_floor: floorOf(tierOf(fromClub)),
+			});
+		},
+		/** Whether the club keeps the least squad without the player. */
+		canLose: (clubId: number, playerId: number) => {
+			const squad = squads.get(clubId) ?? [];
+			const role = playerOf.get(playerId)?.position;
+			return (
+				role !== undefined &&
+				squad.length > R.squadMin &&
+				squad.filter((p) => p.position === role).length > R.positions[role]
+			);
+		},
+	};
+}
+
+type TradeWorld = Awaited<ReturnType<typeof loadTradeWorld>>;
+type MarketAnswer = Awaited<
+	ReturnType<ReturnType<typeof createCaller>["game"]["transferMarket"]>
+>;
+
+/**
+ * Entries of the market screen that break the rules: a price, income or limit other than the ones
+ * worked out here, a player or club that cannot trade, a missing own player, a request other than
+ * the stored one or out of order.
+ */
+function marketFaults(
+	view: MarketAnswer,
+	w: TradeWorld,
+	window: CoachWindow,
+): string[] {
+	const R = TRANSFER_RULES;
+	const out: string[] = [];
+	const own = w.human;
+	if (!own) return ["the user has no club"];
+	if (view.window !== window) out.push(`window ${view.window}`);
+	if (view.balance !== own.points) out.push(`balance ${view.balance}`);
+	const limit = R.limit[window];
+	const { purchases, sales } = view.trades ?? {};
+	if (purchases?.left !== Math.max(0, limit - w.bought(own.club_id))) {
+		out.push(`purchases left ${purchases?.left}`);
+	}
+	if (sales?.left !== Math.max(0, limit - w.sold(own.club_id))) {
+		out.push(`sales left ${sales?.left}`);
+	}
+	const mobile = (playerId: number) =>
+		!w.movedIds.has(playerId) && w.factOf.get(playerId)?.injured === false;
+	for (const m of view.market) {
+		const seller = w.coachOf.get(m.clubId);
+		if (
+			!seller ||
+			seller.is_human ||
+			w.playerOf.get(m.playerId)?.clubId !== m.clubId ||
+			!mobile(m.playerId) ||
+			w.sold(m.clubId) >= limit ||
+			!w.canLose(m.clubId, m.playerId) ||
+			!near(m.price, w.terms(m.playerId, m.clubId, own.club_id).price)
+		) {
+			out.push(`for sale: player ${m.playerId} of club ${m.clubId}`);
+		}
+	}
+	const buyers = [
+		...view.squad.map((p) => ({ playerId: p.playerId, clubs: p.clubs })),
+		...view.requests.map((r) => ({
+			playerId: r.player.playerId,
+			clubs: r.clubs,
+		})),
+	];
+	for (const { playerId, clubs } of buyers) {
+		for (const c of clubs) {
+			const buyer = w.coachOf.get(c.clubId);
+			const terms = w.terms(playerId, own.club_id, c.clubId);
+			const reserve = R.reserveStakes * (R.stake[c.tier] ?? Number.NaN);
+			if (
+				!buyer ||
+				buyer.is_human ||
+				!mobile(playerId) ||
+				(w.factOf.get(playerId)?.age ?? 99) > R.maxAge ||
+				w.bought(c.clubId) >= limit ||
+				(w.squads.get(c.clubId)?.length ?? 99) >= R.squadMax ||
+				!w.canLose(own.club_id, playerId) ||
+				!(buyer.points - c.price >= reserve - 1e-6) ||
+				!near(c.price, terms.price) ||
+				!near(c.income, terms.income)
+			) {
+				out.push(`buyer ${c.clubId} of player ${playerId}`);
+			}
+		}
+	}
+	const ids = (xs: { playerId: number }[]) =>
+		xs
+			.map((p) => p.playerId)
+			.sort((a, b) => a - b)
+			.join();
+	if (ids(view.squad) !== ids(w.squads.get(own.club_id) ?? [])) {
+		out.push("squad other than the club's");
+	}
+	// In the order they are settled, without those no club can buy any more.
+	const open = w.requests.filter((r) => r.decision === null);
+	const listed = open.filter((r) =>
+		view.requests.some((v) => v.player.playerId === r.player_id),
+	);
+	if (
+		listed.length !== view.requests.length ||
+		view.requests.some((v, i) => {
+			const r = listed[i];
+			return (
+				r?.player_id !== v.player.playerId ||
+				r.cost !== v.cost ||
+				r.market_value !== v.marketValue ||
+				v.affordable !== own.points >= r.cost
+			);
+		})
+	) {
+		out.push("requests other than the stored ones or out of order");
+	}
+	if (leaksPotential(view)) out.push("a potential key");
+	return out;
+}
+
+/**
+ * The user's transfers in the window that is open at `at.round`, after its AI rows were checked and
+ * his offers decided. Unemployed he is refused. Otherwise: the stored requests (`forced`: the whole
+ * squad was made to ask) are his players', at 15-40% of the market value worked out here; while one
+ * waits, the start, a stage, a purchase and the request behind the first are refused; then each is
+ * settled in turn, the first he can pay for kept, another sold, the rest kept while he can pay. After
+ * them one sale and one purchase when the rules allow them, and the refusals of bad terms, a player
+ * nobody trades, a moved position and a used up limit. Each trade is compared with the world before
+ * it: the ledger row, both balances, the player's club, limits, squad bounds and the saved lineup.
+ */
+async function tradeHuman(
+	db: Db,
+	api: ReturnType<typeof createCaller>,
+	check: Check,
+	gameId: number,
+	log: UserTradeLog,
+	forced: boolean,
+	at: { seasonNo: number; window: CoachWindow; round: number; seed: number },
+) {
+	const R = TRANSFER_RULES;
+	const { seasonNo, window, round } = at;
+	const label = `season ${seasonNo} ${window} trades of the user`;
+	const here = { seasonNo, round };
+	log.openAt = `${seasonNo}/${round}`;
+	const wrongBefore = log.wrong.length;
+	const fault = (line: string) => log.wrong.push(`${label}: ${line}`);
+	const marketMs: number[] = [];
+	const tradeMs: number[] = [];
+	const read = async () => {
+		const t0 = performance.now();
+		const view = await api.game.transferMarket({ gameId });
+		marketMs.push(performance.now() - t0);
+		return view;
+	};
+	const world = () => loadTradeWorld(db, gameId, seasonNo, window);
+	const refuse = (code: AppErrorCode, trade: UserTrade, position = here) =>
+		expectTradeRefusal(db, gameId, log, code, position, trade);
+
+	const opened = await world();
+	const own = opened.human;
+	if (!own) {
+		for (let i = 0; i < 3; i++) {
+			await expectBlocked(db, gameId, log, "unemployed", here);
+		}
+		const view = await read();
+		check(
+			view.block === "unemployed" &&
+				view.market.length === 0 &&
+				opened.requests.length === 0 &&
+				log.wrong.length === wrongBefore,
+			`${label}: no club, so every trade is refused (${view.block}), ${opened.requests.length} requests to leave`,
+		);
+		log.windows.push(`s${seasonNo} ${window} unemployed`);
+		return;
+	}
+	log.tradedWindows++;
+	if (forced) log.forcedWindows++;
+	const clubId = own.club_id;
+	const tier = opened.tierOf(clubId);
+
+	// --- the requests as stored ---
+	const badRequests = opened.requests.filter((r) => {
+		const player = opened.playerOf.get(r.player_id);
+		// The value in the user's league is what a club of the same league would pay.
+		const value = opened.terms(r.player_id, clubId, clubId).price;
+		return (
+			player?.clubId !== clubId ||
+			r.club_id !== clubId ||
+			r.coach_id !== own.id ||
+			r.position !== round ||
+			r.decision !== null ||
+			!near(r.market_value, value) ||
+			r.cost < R.keepShare[0] * value - 1e-9 ||
+			r.cost > R.keepShare[1] * value + 1e-9 ||
+			!near(r.cost, r.share * value)
+		);
+	});
+	check(
+		badRequests.length === 0 &&
+			(forced
+				? opened.requests.length > 0
+				: seasonNo >= R.requestsFromSeason || opened.requests.length === 0),
+		`${label}: ${opened.requests.length} requests to leave${forced ? " (the whole squad forced to ask)" : ""} of club ${clubId} (tier ${tier}), costs ${opened.requests.length === 0 ? "-" : `${Math.min(...opened.requests.map((r) => r.cost)).toFixed(2)}-${Math.max(...opened.requests.map((r) => r.cost)).toFixed(2)}, shares ${(100 * Math.min(...opened.requests.map((r) => r.share))).toFixed(0)}-${(100 * Math.max(...opened.requests.map((r) => r.share))).toFixed(0)}%`}; ${badRequests.length} with a player, value or cost other than the rules`,
+	);
+
+	/** Makes a transfer and compares what it left with the world before it. */
+	const transfer = async (
+		trade: Exclude<UserTrade, { kind: "keep" }>,
+		otherClub: number,
+		onRequest: boolean,
+	) => {
+		const before = await world();
+		const buys = trade.kind === "buy";
+		const [from, to] = buys ? [otherClub, clubId] : [clubId, otherClub];
+		const terms = before.terms(trade.playerId, from, to);
+		const who = `${buys ? "purchase" : "sale"} of player ${trade.playerId}`;
+		// A saved lineup with the sold player, every other sale one without him.
+		const holds = !buys && (log.sold + log.onRequest) % 2 === 0;
+		const others = (before.squads.get(clubId) ?? [])
+			.map((p) => p.playerId)
+			.filter((p) => p !== trade.playerId);
+		const lineup = (holds ? [trade.playerId, ...others] : others).slice(0, 18);
+		// He is on the bench in every other lineup that holds him.
+		if (holds && log.lineupsDropped % 2 === 1) lineup.reverse();
+		const saved = {
+			gameId,
+			formation: "4-4-2",
+			style: "balanced",
+			starters: lineup.slice(0, 11),
+			bench: lineup.slice(11),
+		};
+		await db
+			.insert(schema.gameLineup)
+			.values(saved)
+			.onConflictDoUpdate({ target: schema.gameLineup.gameId, set: saved });
+		const t0 = performance.now();
+		const code = await tryTrade(db, gameId, here, trade);
+		tradeMs.push(performance.now() - t0);
+		if (code !== null) return fault(`${who} refused: ${code}`);
+		log.moves.add(`${seasonNo}/${window}/${trade.playerId}`);
+		if (buys) log.bought++;
+		else if (onRequest) {
+			log.onRequest++;
+			log.requestSales.add(`${seasonNo}/${window}/${trade.playerId}`);
+		} else log.sold++;
+		const now = await world();
+		const [left] = await db
+			.select()
+			.from(schema.gameLineup)
+			.where(eq(schema.gameLineup.gameId, gameId));
+		if (holds) log.lineupsDropped++;
+		else if (!buys) log.lineupsLeft++;
+		if ((left === undefined) !== holds) {
+			fault(`${who}: the saved lineup was ${left ? "kept" : "dropped"}`);
+		}
+		const row = now.moves.at(-1);
+		const player = before.playerOf.get(trade.playerId);
+		if (
+			now.moves.length !== before.moves.length + 1 ||
+			row === undefined ||
+			row.player_id !== trade.playerId ||
+			row.seq !== now.moves.length ||
+			row.position !== round ||
+			row.from_club_id !== from ||
+			row.to_club_id !== to ||
+			row.seller_coach_id !== before.coachOf.get(from)?.id ||
+			row.buyer_coach_id !== before.coachOf.get(to)?.id ||
+			row.overall !== player?.overall ||
+			row.potential !== (player?.potential ?? null) ||
+			row.age !== before.factOf.get(trade.playerId)?.age ||
+			row.seller_tier !== before.tierOf(from) ||
+			row.buyer_tier !== before.tierOf(to) ||
+			row.seller_floor !== before.floorOf(row.seller_tier) ||
+			row.buyer_floor !== before.floorOf(row.buyer_tier)
+		) {
+			fault(`${who}: ledger row ${JSON.stringify(row)}`);
+		}
+		if (
+			!row ||
+			!near(row.price, terms.price) ||
+			!near(row.income, terms.income)
+		) {
+			fault(
+				`${who}: price ${row?.price}, income ${row?.income}, by the rules ${terms.price} and ${terms.income}`,
+			);
+		}
+		const pointsOf = (w: TradeWorld, club: number) =>
+			w.coachOf.get(club)?.points ?? Number.NaN;
+		if (
+			!(
+				Math.abs(pointsOf(before, to) - terms.price - pointsOf(now, to)) <= 1e-6
+			) ||
+			!(
+				Math.abs(pointsOf(before, from) + terms.income - pointsOf(now, from)) <=
+				1e-6
+			) ||
+			!(pointsOf(now, to) >= 0)
+		) {
+			fault(
+				`${who}: buyer ${pointsOf(before, to)} -> ${pointsOf(now, to)}, seller ${pointsOf(before, from)} -> ${pointsOf(now, from)}`,
+			);
+		}
+		if (now.playerOf.get(trade.playerId)?.clubId !== to) {
+			fault(`${who}: not at club ${to}`);
+		}
+		const limit = R.limit[window];
+		if (
+			before.movedIds.has(trade.playerId) ||
+			before.factOf.get(trade.playerId)?.injured !== false ||
+			!before.canLose(from, trade.playerId) ||
+			(now.squads.get(to)?.length ?? 99) > R.squadMax ||
+			now.bought(to) > limit ||
+			(!onRequest && now.sold(from) > limit) ||
+			(onRequest && now.sold(from) !== before.sold(from))
+		) {
+			fault(`${who}: against the squad bounds or the limits`);
+		}
+		if (
+			!buys &&
+			pointsOf(now, to) <
+				R.reserveStakes * (R.stake[now.tierOf(to)] ?? 0) - 1e-6
+		) {
+			fault(`${who}: the buyer is below his reserve`);
+		}
+	};
+
+	// --- the requests, one at a time ---
+	const settled = { kept: 0, sold: 0, paid: 0 };
+	let view = await read();
+	const waiting = view.requests.length;
+	while (view.requests.length > 0) {
+		const w = await world();
+		for (const f of marketFaults(view, w, window)) fault(f);
+		const [request, next] = view.requests;
+		const [buyer] = request?.clubs ?? [];
+		if (!request || !buyer) throw new Error("a waiting request without a club");
+		const { playerId } = request.player;
+		if (view.block !== "transferRequestsPending") fault(`block ${view.block}`);
+		if (settled.kept + settled.sold === 0) {
+			const starts: string[] = [];
+			for (const start of [startInDb, playStageInDb]) {
+				try {
+					await start(db, gameId, at.seed);
+					starts.push("no error");
+				} catch (e) {
+					if (!(e instanceof AppError)) throw e;
+					starts.push(e.code);
+				}
+			}
+			const panel = await loadOpenWindow(db, gameId);
+			check(
+				starts.every((c) => c === "transferRequestsPending") &&
+					panel?.requestsLeft === waiting &&
+					panel.block === "transferRequestsPending",
+				`${label}: with ${waiting} requests waiting a round start and a stage give ${starts.join(", ")}; the round screen shows ${panel?.requestsLeft ?? "?"}`,
+			);
+			const [wanted] = view.market;
+			if (wanted)
+				await refuse("transferRequestsPending", { kind: "buy", ...wanted });
+			await refuse("transferTermsChanged", {
+				kind: "keep",
+				playerId,
+				cost: request.cost / 2,
+			});
+		}
+		if (next) {
+			await refuse("transferRequestsPending", {
+				kind: "keep",
+				playerId: next.player.playerId,
+				cost: next.cost,
+			});
+			const [club] = next.clubs;
+			if (club) {
+				await refuse("transferRequestsPending", {
+					kind: "sell",
+					playerId: next.player.playerId,
+					...club,
+				});
+			}
+		}
+		const keep: UserTrade = { kind: "keep", playerId, cost: request.cost };
+		if (!request.affordable) await refuse("transferTooExpensive", keep);
+		if (request.affordable && !(settled.kept > 0 && settled.sold === 0)) {
+			const t0 = performance.now();
+			const code = await tryTrade(db, gameId, here, keep);
+			tradeMs.push(performance.now() - t0);
+			const now = await world();
+			const paid = (w.human?.points ?? 0) - (now.human?.points ?? 0);
+			const row = now.requests.find((r) => r.player_id === playerId);
+			if (
+				code !== null ||
+				row?.decision !== "kept" ||
+				!(Math.abs(paid - request.cost) <= 1e-6) ||
+				!((now.human?.points ?? -1) >= 0) ||
+				now.playerOf.get(playerId)?.clubId !== clubId ||
+				now.moves.length !== w.moves.length
+			) {
+				fault(
+					`keeping player ${playerId} for ${request.cost}: ${code ?? row?.decision}, paid ${paid}`,
+				);
+				break;
+			}
+			log.kept++;
+			log.keeps.add(`${seasonNo}/${window}/${playerId}`);
+			settled.kept++;
+			settled.paid += request.cost;
+		} else {
+			const failed = log.wrong.length;
+			await transfer(
+				{ kind: "sell", playerId, clubId: buyer.clubId, income: buyer.income },
+				buyer.clubId,
+				true,
+			);
+			if (log.wrong.length > failed) break;
+			settled.sold++;
+		}
+		view = await read();
+	}
+	if (forced) {
+		check(
+			settled.kept > 0 && settled.sold > 0 && view.requests.length === 0,
+			`${label}: ${waiting} requests settled: ${settled.kept} kept for ${settled.paid.toFixed(2)} points, ${settled.sold} sold, ${view.requests.length} left waiting`,
+		);
+	}
+
+	// --- one sale and one purchase ---
+	for (const f of marketFaults(view, await world(), window)) fault(f);
+	if (view.block !== null) fault(`block ${view.block} without a request`);
+	const forSale = view.market.length;
+	const wantedOwn = view.squad.filter((p) => p.clubs.length > 0).length;
+	const offers = view.squad
+		.flatMap((p) => p.clubs.slice(0, 1).map((club) => ({ p, club })))
+		.filter(({ club }) => club.income > 0)
+		.sort(
+			(a, b) =>
+				Number(a.p.starter) - Number(b.p.starter) ||
+				b.club.income - a.club.income,
+		);
+	const [sale] = offers;
+	const done: string[] = [];
+	if (sale) {
+		const { playerId } = sale.p;
+		const { clubId: buyer, income } = sale.club;
+		const trade = { kind: "sell", playerId, clubId: buyer, income } as const;
+		await refuse("transferTermsChanged", { ...trade, income: income + 1 });
+		await refuse("transferNotPossible", { ...trade, clubId });
+		await refuse("roundMoved", trade, { ...here, round: round + 1 });
+		await transfer(trade, buyer, false);
+		done.push(`sold ${playerId} for ${income.toFixed(2)}`);
+		view = await read();
+		for (const f of marketFaults(view, await world(), window)) fault(f);
+	}
+	const [dear] = view.market.filter((m) => m.price > view.balance);
+	if (dear) await refuse("transferTooExpensive", { kind: "buy", ...dear });
+	const wanted = view.market.find((m) => m.price <= view.balance);
+	if (wanted) {
+		const { playerId, price } = wanted;
+		const trade = { kind: "buy", playerId, price } as const;
+		await refuse("transferTermsChanged", { ...trade, price: price / 2 });
+		const [mine] = view.squad;
+		if (mine) {
+			await refuse("transferNotPossible", {
+				...trade,
+				playerId: mine.playerId,
+			});
+		}
+		await transfer(trade, wanted.clubId, false);
+		done.push(`bought ${playerId} for ${price.toFixed(2)}`);
+		view = await read();
+		for (const f of marketFaults(view, await world(), window)) fault(f);
+	}
+	const after = await world();
+	if (after.bought(clubId) >= R.limit[window]) {
+		if (view.market.length > 0) fault("players for sale over the limit");
+		await refuse("transferLimit", { kind: "buy", playerId: 1, price: 0 });
+	}
+	if (after.sold(clubId) >= R.limit[window] && sale) {
+		await refuse("transferLimit", {
+			kind: "sell",
+			playerId: view.squad[0]?.playerId ?? 0,
+			clubId: sale.club.clubId,
+			income: 0,
+		});
+	}
+	// The next matches are played with the AI lineup.
+	await db
+		.delete(schema.gameLineup)
+		.where(eq(schema.gameLineup.gameId, gameId));
+	const lowest = Math.min(...[...after.coachOf.values()].map((c) => c.points));
+	const wrong = log.wrong.slice(wrongBefore);
+	check(
+		wrong.length === 0 && lowest >= 0,
+		`${label}: ${done.join(", ") || "no trade the rules allow"}; ${forSale} players for sale, ${wantedOwn} own players with an interested club; balance ${own.points.toFixed(2)} -> ${after.human?.points.toFixed(2) ?? "?"}, lowest of all coaches ${lowest.toFixed(3)}; market read max ${Math.max(...marketMs).toFixed(0)} ms, trade max ${Math.max(0, ...tradeMs).toFixed(0)} ms; ${wrong.length} wrong${wrong.length > 0 ? ` (${wrong.slice(0, 5).join("; ")})` : ""}`,
+	);
+	log.windows.push(
+		`s${seasonNo} ${window} requests ${opened.requests.length} (kept ${settled.kept}, sold ${settled.sold}), ${done.join(", ") || "no other trade"}`,
+	);
+	await checkArrivals(db, check, gameId, `season ${seasonNo} ${window}`);
+}
+
+/**
+ * The requests to leave of the whole run: every decision is the one the user made (`log`), a sold
+ * player has his ledger row from the club in that window, a kept or lapsed one only when the user
+ * sold him afterwards as anybody else, only
+ * void requests of a window still open wait; and every refusal was the expected one, those a run
+ * with a traded window has to see included.
+ */
+async function checkLeaveRequests(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	log: UserTradeLog,
+) {
+	const rows = await loadLeaveRequests(db, gameId);
+	const [now] = await db.execute<{ season_no: number; current_round: number }>(
+		sql`select season_no, current_round from dugout_game where id = ${gameId}`,
+	);
+	const ledger = new Map(
+		(await loadTransferLedger(db, gameId)).map((t) => [windowPlayer(t), t]),
+	);
+	const of = (decision: LeaveRequestRow["decision"]) =>
+		rows.filter((r) => r.decision === decision);
+	const wrong = rows.filter((r) => {
+		const key = windowPlayer(r);
+		const move = ledger.get(key);
+		if ((r.decision === "kept") !== log.keeps.has(key)) return true;
+		if ((r.decision === "sold") !== log.requestSales.has(key)) return true;
+		// Without a decision to sell he moved only when the user sold him as anybody else, later on.
+		if (move === undefined) return r.decision === "sold" || log.moves.has(key);
+		return (
+			!log.moves.has(key) ||
+			move.from_club_id !== r.club_id ||
+			move.seller_coach_id !== r.coach_id
+		);
+	});
+	const stuck = of(null).filter(
+		(r) => r.season_no !== now?.season_no || r.position !== now.current_round,
+	);
+	check(
+		wrong.length === 0 &&
+			stuck.length === 0 &&
+			of("sold").length === log.onRequest &&
+			of("kept").length === log.kept &&
+			(log.forcedWindows === 0 || (log.onRequest > 0 && log.kept > 0)),
+		`requests to leave: ${rows.length} (kept ${of("kept").length} for ${of(
+			"kept",
+		)
+			.reduce((n, r) => n + r.cost, 0)
+			.toFixed(
+				2,
+			)} points, sold ${of("sold").length}, lapsed ${of("lapsed").length}, waiting ${of(null).length}), ${wrong.length} other than the user decided or the ledger, ${stuck.length} left open after their window`,
+	);
+	const mustRefuse: AppErrorCode[] = ["transferWindowClosed"];
+	if (log.tradedWindows > 0) {
+		mustRefuse.push("transferTermsChanged", "transferNotPossible");
+	}
+	if (log.forcedWindows > 0) mustRefuse.push("transferRequestsPending");
+	const missing = mustRefuse.filter((c) => !log.refused.has(c));
+	check(
+		log.wrong.length === 0 &&
+			missing.length === 0 &&
+			(log.tradedWindows === 0 || log.bought + log.sold > 0),
+		`the user's trades: bought ${log.bought}, sold ${log.sold}, on request ${log.onRequest}, kept ${log.kept}; saved lineups dropped with the sold player ${log.lineupsDropped}, left ${log.lineupsLeft}; ${log.wrong.length} other than expected${log.wrong.length > 0 ? ` (${log.wrong.slice(0, 3).join("; ")})` : ""}; refused ${[...log.refused].map(([c, n]) => `${c} ${n}`).join(", ")}${missing.length > 0 ? `; never seen: ${missing.join(", ")}` : ""}`,
+	);
+}
+
+/** Since when players are at their clubs, as the server loads it = the latest ledger row of each. */
+async function checkArrivals(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	label: string,
+) {
+	const loaded = await loadArrivals(db, gameId);
+	// Half seasons: summer 2 x season, winter one more.
+	const rows = await db.execute<{ player_id: number; half: number }>(
+		sql`select player_id, max(half)::int as half from (
+				select player_id, 2 * season_no + ("window" = 'winter')::int as half
+				from dugout_game_transfer where game_id = ${gameId}
+				union all
+				select player_id, 2 * season_no from dugout_game_generation
+				where game_id = ${gameId} and kind = 'joined'
+			) x group by player_id`,
+	);
+	const wrong = rows.filter((r) => {
+		const a = loaded.get(r.player_id);
+		return (
+			a === undefined ||
+			2 * a.seasonNo + (a.window === "winter" ? 1 : 0) !== r.half
+		);
+	}).length;
+	check(
+		wrong === 0 && loaded.size === rows.length,
+		`${label}: arrivals of ${loaded.size} players loaded = ${rows.length} with a transfer or academy row, ${wrong} at another time`,
+	);
+}
+
 /**
  * The transfer ledger of the whole run: at least one move when a window ran; every price and income
- * = the rules for the row's own overall, potential, age, tiers and floors (transferTerms); no coach of the
- * ledger is the human (by coach id: he may take over a club that traded in the same window); at
- * most the window's limit of purchases and of sales per club; every moved player is at the club of
+ * = the rules for the row's own overall, potential, age, tiers and floors (transferTerms); the rows
+ * of the human (by coach id: he may take over a club that traded in the same window) are exactly the
+ * trades of `log`; at most the window's limit of purchases and of sales per club, a sale on a
+ * player's request apart; every moved player is at the club of
  * his last move. The transfers screen lists the same windows and rows, newest window first.
  */
 async function checkTransferLedger(
@@ -3141,6 +4030,7 @@ async function checkTransferLedger(
 	check: Check,
 	gameId: number,
 	windowsRun: number,
+	log: UserTradeLog,
 ) {
 	const rows = await loadTransferLedger(db, gameId);
 	const [human] = await db.execute<{ id: number }>(
@@ -3154,10 +4044,16 @@ async function checkTransferLedger(
 	});
 	const ofHuman = rows.filter(
 		(t) => t.buyer_coach_id === human?.id || t.seller_coach_id === human?.id,
-	).length;
+	);
+	const logged =
+		ofHuman.length === log.moves.size &&
+		ofHuman.every((t) => log.moves.has(windowPlayer(t)));
 	const perClub = new Map<string, number>();
 	for (const t of rows) {
-		for (const key of [`buys ${t.to_club_id}`, `sells ${t.from_club_id}`]) {
+		const sale = log.requestSales.has(windowPlayer(t))
+			? []
+			: [`sells ${t.from_club_id}`];
+		for (const key of [`buys ${t.to_club_id}`, ...sale]) {
 			const k = `${t.window} ${t.season_no} ${key}`;
 			perClub.set(k, (perClub.get(k) ?? 0) + 1);
 		}
@@ -3174,10 +4070,10 @@ async function checkTransferLedger(
 		human !== undefined &&
 			(windowsRun === 0 ? rows.length === 0 : rows.length > 0) &&
 			wrong.length === 0 &&
-			ofHuman === 0 &&
+			logged &&
 			overLimit === 0 &&
 			elsewhere.length === 0,
-		`transfer ledger: ${rows.length} moves of ${last.size} players in ${windowsRun} windows; ${wrong.length} with a price or income other than the rules${example ? ` (season ${example.season_no} ${example.window} ${example.seq}: ${example.price}/${example.income}, expected ${transferTerms(example).price}/${transferTerms(example).income})` : ""}, ${ofHuman} with the human, ${overLimit} clubs over the limit of a window, ${elsewhere.length} players not at the club of their last move`,
+		`transfer ledger: ${rows.length} moves of ${last.size} players in ${windowsRun} windows; ${wrong.length} with a price or income other than the rules${example ? ` (season ${example.season_no} ${example.window} ${example.seq}: ${example.price}/${example.income}, expected ${transferTerms(example).price}/${transferTerms(example).income})` : ""}, ${ofHuman.length} with the human ${logged ? "=" : "other than"} his ${log.moves.size} trades, ${overLimit} clubs over the limit of a window, ${elsewhere.length} players not at the club of their last move`,
 	);
 	const screen = groupTransferWindows(await loadTransfers(db, gameId));
 	const shown = screen.flatMap((w) => w.rows);
@@ -3205,7 +4101,7 @@ async function checkTransferLedger(
 }
 
 /**
- * The dashboards of a moved player, for one move of every window: his own lists all his ledger rows
+ * The dashboards of a moved player, for one move of every window and one of the user's in it: his own lists all his ledger rows
  * and counts the season's appearances of all his clubs; in the season of the move the dashboard of
  * the club he left has him among the departures, that of the club he joined among the arrivals. At
  * the season end his season row has the club he moved to. The move of a player with appearances for
@@ -3228,15 +4124,19 @@ async function checkTransferDashboards(
 		to_club_id: number;
 		clubs: number;
 	}>(
-		sql`select distinct on (x.season_no, x."window") x.season_no, x."window" as window,
+		sql`select distinct on (x.season_no, x."window", h.n > 0) x.season_no, x."window" as window,
 				x.player_id, x.from_club_id, x.to_club_id, n.clubs
 			from dugout_game_transfer x
 			cross join lateral (
 				select count(distinct m.club_id)::int as clubs from dugout_game_player_match m
 				where m.game_id = x.game_id and m.season_no = x.season_no and m.player_id = x.player_id
 			) n
+			cross join lateral (
+				select count(*) as n from dugout_game_coach c
+				where c.id in (x.buyer_coach_id, x.seller_coach_id) and c.is_human
+			) h
 			where x.game_id = ${gameId}
-			order by x.season_no, x."window", n.clubs desc, x.seq`,
+			order by x.season_no, x."window", h.n > 0, n.clubs desc, x.seq`,
 	);
 	const ledger = await loadTransferLedger(db, gameId);
 	for (const m of picked) {
@@ -3636,6 +4536,7 @@ async function checkPayloads(
 		"game.inboxUnread": [api.game.inboxUnread(g)],
 		"game.coachWindows": [api.game.coachWindows(g)],
 		"game.transfers": [api.game.transfers(g)],
+		"game.transferMarket": [api.game.transferMarket(g)],
 		"game.records": [api.game.records(g)],
 		"game.cup": [
 			api.game.cup({ gameId, cup: LEAGUE_CUP_ID }),
@@ -4402,13 +5303,16 @@ const trainingDigest = (gameId: number) =>
 			from dugout_game_training_session t where t.game_id = ${gameId})`;
 
 /**
- * SQL text of the transfers of a game: the number and a digest of the ledger rows and a digest of
- * the club of every player.
+ * SQL text of the transfers of a game: the number and a digest of the ledger rows and of the
+ * requests to leave, and a digest of the club of every player.
  */
 const transferDigest = (gameId: number) =>
 	sql`((select count(*) || ' transfers ' || coalesce(left(md5(string_agg(x::text, '|'
 				order by x.season_no, x."window", x.seq)), 8), '-')
 			from dugout_game_transfer x where x.game_id = ${gameId})
+		|| (select ', ' || count(*) || ' requests ' || coalesce(left(md5(string_agg(r::text, '|'
+				order by r.season_no, r."window", r.player_id)), 8), '-')
+			from dugout_game_leave_request r where r.game_id = ${gameId})
 		|| (select ', clubs ' || left(md5(string_agg(a.player_id || ':' || a.club_id, '|'
 				order by a.player_id)), 8)
 			from dugout_game_player_attributes a where a.game_id = ${gameId}))`;
@@ -5296,6 +6200,27 @@ async function main(): Promise<number> {
 			probed: false,
 			ms: [],
 		};
+		const trades = newTradeLog();
+		/** Players of the user's club (none while he has no club). */
+		const ownPlayers = async (club: number | null) =>
+			(
+				await db.execute<{ player_id: number }>(
+					sql`select player_id from dugout_game_player_attributes
+						where game_id = ${id} and club_id = ${club} and retired_season is null`,
+				)
+			).map((r) => r.player_id);
+		/** Whether the user's next window should have forced requests: until one was kept and one sold. */
+		const forceWanted = () => trades.kept === 0 || trades.onRequest === 0;
+		/**
+		 * Test hook of the window: the whole squad of the user asks to leave (few have a club that wants
+		 * them). His club is no buyer or seller of the AI window, so its transfers stay the ordinary
+		 * ones; not with --sack-human in season 1, whose window gives the squad to an AI coach (then
+		 * the requests are forced at the decision on his offers).
+		 */
+		const forcedRequests = async (seasonNo: number): Promise<TransferHooks> =>
+			!forceWanted() || (sackHuman && seasonNo === 1)
+				? {}
+				: { forceLeaveRequests: await ownPlayers(await humanClub()) };
 		let pendingProbed = false;
 		let repeatProbed = false;
 		/**
@@ -5332,6 +6257,10 @@ async function main(): Promise<number> {
 					seasonNo: at.seasonNo,
 					round: at.step,
 				});
+				await expectBlocked(db, id, trades, "offersPending", {
+					seasonNo: at.seasonNo,
+					round: at.step,
+				});
 			}
 			const firstOffer = pending.offers[0];
 			if (!firstOffer) throw new Error("offers pending but none loaded");
@@ -5339,8 +6268,16 @@ async function main(): Promise<number> {
 			const choice = pending.employed
 				? ({ declineAll: true } as const)
 				: { accept: firstOffer.clubId };
+			// The requests of the club he holds after the decision are stored with it.
+			const force = forceWanted()
+				? {
+						forceLeaveRequests: await ownPlayers(
+							pending.employed ? before : firstOffer.clubId,
+						),
+					}
+				: {};
 			const decided = await timed(() =>
-				db.transaction((tx) => decideOffers(tx, id, choice)),
+				db.transaction((tx) => decideOffers(tx, id, choice, force)),
 			);
 			if (decided.value.acceptedClubId === null) market.declined++;
 			else market.accepted = decided.value.acceptedClubId;
@@ -5466,7 +6403,8 @@ async function main(): Promise<number> {
 			/** Cup draw timing at every position the season stands at (cup-draw-earlier). */
 			const drawTiming = new Map<CupId, CupDrawTiming>();
 			/** Test hook of the step writes: --sack-human sacks him in the season 1 winter window. */
-			const hooks = sackHuman && seasonNo === 1 ? { forceSackHuman: true } : {};
+			const sackHook =
+				sackHuman && seasonNo === 1 ? { forceSackHuman: true } : {};
 			while (played < count && step < CALENDAR.SEASON_END_POSITION) {
 				const playoffRound = CALENDAR.playoffRoundOf(step);
 				const cupAt = CALENDAR.cupAt(step);
@@ -5475,6 +6413,16 @@ async function main(): Promise<number> {
 				const userClub = await humanClub();
 				const idle = userClub === null;
 				await trainHuman(db, id, training, { seasonNo, round: step });
+				if (trades.openAt !== `${seasonNo}/${step}`) {
+					await expectBlocked(
+						db,
+						id,
+						trades,
+						idle ? "unemployed" : "transferWindowClosed",
+						{ seasonNo, round: step },
+					);
+				}
+				const hooks = { ...sackHook, ...(await forcedRequests(seasonNo)) };
 				if (
 					idle &&
 					market.idleSteps >= IDLE_STEPS &&
@@ -5580,6 +6528,15 @@ async function main(): Promise<number> {
 							round: step,
 						});
 					}
+					if (
+						trades.openAt === `${seasonNo}/${step}` ||
+						!trades.refused.has("matchInProgress")
+					) {
+						await expectBlocked(db, id, trades, "matchInProgress", {
+							seasonNo,
+							round: step,
+						});
+					}
 					from = row.background.fromStep;
 					to = row.round;
 					const leave =
@@ -5657,7 +6614,14 @@ async function main(): Promise<number> {
 						),
 					);
 					if (live) await checkRepeatedWindowWrite(db, check, id);
+					const forced = forceWanted() && !(sackHuman && seasonNo === 1);
 					await handleOffers(`season ${seasonNo} winter`);
+					await tradeHuman(db, api, check, id, trades, forced, {
+						seasonNo,
+						window: "winter",
+						round: summary.nextRound,
+						seed: stepSeed(),
+					});
 					if (sackHuman && seasonNo === 1) {
 						const [sacking] = await db.execute<{ n: number }>(
 							sql`select count(*)::int as n from dugout_game_coach_move
@@ -5860,7 +6824,16 @@ async function main(): Promise<number> {
 					bench: savedLineup.slice(11),
 				});
 			}
-			const started = await timed(() => startSeason(db, id));
+			await expectBlocked(
+				db,
+				id,
+				trades,
+				clubBefore === null ? "unemployed" : "transferWindowClosed",
+				{ seasonNo: 1, round: at.step },
+			);
+			const forced = forceWanted();
+			const hooks = await forcedRequests(2);
+			const started = await timed(() => startSeason(db, id, 1, hooks));
 			const summer = started.value.coachWindow;
 			market.sackedInSummer = summer.sacked.some(
 				(x) => x.coachId === humanCoachId,
@@ -5902,6 +6875,12 @@ async function main(): Promise<number> {
 				).map((h) => [h.club_id, h.id]),
 			);
 			await handleOffers("season 2 summer");
+			await tradeHuman(db, api, check, id, trades, forced, {
+				seasonNo: 2,
+				window: "summer",
+				round: 1,
+				seed: stepSeed(),
+			});
 			if (sackHuman) {
 				const club = await humanClub();
 				check(
@@ -6057,7 +7036,9 @@ async function main(): Promise<number> {
 			offChain === 0,
 			`transfers follow the players' clubs from the career start: ${offChain} of ${transfers.length} from a club the player was not at`,
 		);
-		await checkTransferLedger(db, check, id, transferWindows.length);
+		await checkTransferLedger(db, check, id, transferWindows.length, trades);
+		await checkLeaveRequests(db, check, id, trades);
+		await checkArrivals(db, check, id, "end");
 		const changes = await loadAttributeDeltas(db, id);
 		const cmp = compareWorldAttributes(stored, recomputed, changes.deltas);
 		check(
@@ -6274,6 +7255,7 @@ async function main(): Promise<number> {
 						+ (select count(*) from dugout_game_player_attributes where game_id = ${id})
 						+ (select count(*) from dugout_game_training_session where game_id = ${id})
 						+ (select count(*) from dugout_game_transfer where game_id = ${id})
+						+ (select count(*) from dugout_game_leave_request where game_id = ${id})
 						+ (select count(*) from dugout_game_generation where game_id = ${id})
 						+ (select count(*) from dugout_player where game_id = ${id}))::int as n`,
 			);
@@ -6284,6 +7266,9 @@ async function main(): Promise<number> {
 		}
 		console.log(
 			`transfers per window: ${transferWindows.join(", ") || "none"}`,
+		);
+		console.log(
+			`user's transfers: ${trades.windows.join("; ") || "no window"}`,
 		);
 		console.log(
 			`human on the coach market: sacked ${market.sackedAt ?? (market.sackedInSummer ? "season 2 summer" : "never")}; unemployed positions ${market.idleSteps} idle + ${market.skipped} skipped; offers ${market.offers.length === 0 ? "none" : market.offers.join("; ")}; accepted ${market.accepted ?? "-"}, declined ${market.declined}`,

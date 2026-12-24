@@ -35,12 +35,12 @@ The world around your coach stops standing still: cups between league matchdays,
 ### Done (not released yet)
 
 - **Transfers between AI clubs** in the summer and the winter window, paid with coach points, with a transfers screen (the first part of [#68](https://github.com/BruceSpruce/dugout/issues/68) and [#62](https://github.com/BruceSpruce/dugout/issues/62)).
+- **Player transfers for your club**: buy and sell at the same prices as the AI coaches while the window is open, and settle the requests of players who want to leave ([#68](https://github.com/BruceSpruce/dugout/issues/68), [#62](https://github.com/BruceSpruce/dugout/issues/62)).
 
 ### Next
 
 - **Generations of players**: ageing, youth academies, promising youngsters from lower leagues and retirement ([#86](https://github.com/BruceSpruce/dugout/issues/86)).
 - Community Shield ([#64](https://github.com/BruceSpruce/dugout/issues/64)).
-- **Player transfers for your club**: buy and sell at the same prices as the AI coaches ([#68](https://github.com/BruceSpruce/dugout/issues/68)).
 
 ## Earlier milestones
 

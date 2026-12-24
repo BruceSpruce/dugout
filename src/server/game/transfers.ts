@@ -175,8 +175,8 @@ export async function loadWindowProgress(
 	return progressOf(moves, new Set(sold.map((r) => r.player_id)));
 }
 
-/** Since when the players with a ledger row are at their clubs (arrivalsOf). */
-async function loadArrivals(
+/** Since when the players with a ledger row are at their clubs (arrivalsOf); exported for career:smoke. */
+export async function loadArrivals(
 	db: DbOrTx,
 	gameId: number,
 ): Promise<Map<number, WindowTime>> {
