@@ -72,6 +72,7 @@ import {
 	type RequestSeeds,
 	requestSeeds,
 	STREAM_TRANSFERS,
+	spendableOf,
 	TRANSFERS,
 	type TransferClub,
 	type TransferInput,
@@ -414,7 +415,7 @@ export type OpenWindow = {
 /**
  * The active trader: settles the requests to leave (keeps the player when the balance covers the
  * cost, else sells him for the best income), then buys the player with the largest surplus
- * (purchaseSurplus) while it is positive, down to a zero balance and up to the limit, then sells
+ * (purchaseSurplus) while it is positive, down to the reserve and up to the limit, then sells
  * the players outside his best eleven for the best income up to the limit. Changes nothing it is
  * given.
  */
@@ -487,7 +488,7 @@ export function tradeActively(
 		let best: PlannedTransfer | null = null;
 		let bestSurplus = 0;
 		for (const offer of marketFor(open.input, user)) {
-			if (offer.price > user.points) continue;
+			if (offer.price > spendableOf(user)) continue;
 			const position = open.input.squads
 				.get(offer.fromClubId)
 				?.find((p) => p.playerId === offer.playerId)?.position;

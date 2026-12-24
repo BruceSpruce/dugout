@@ -163,7 +163,7 @@ function replay(input: TransferInput, moves: PlannedTransfer[]) {
 		to.push(p);
 		const left = (points.get(m.toClubId) as number) - m.price;
 		expect(left).toBeGreaterThanOrEqual(
-			TRANSFERS.aiReserveStakes * bonusStake(m.buyerTier) - 1e-9,
+			TRANSFERS.reserveStakes * bonusStake(m.buyerTier) - 1e-9,
 		);
 		points.set(m.toClubId, left);
 		points.set(m.fromClubId, (points.get(m.fromClubId) as number) + m.income);
@@ -428,7 +428,7 @@ describe("planTransferWindow", () => {
 			...input,
 			clubs: input.clubs.map((c) => ({
 				...c,
-				points: TRANSFERS.aiReserveStakes * bonusStake(c.tier),
+				points: TRANSFERS.reserveStakes * bonusStake(c.tier),
 			})),
 		};
 		// Income of a sale may be spent, the reserve may not.
@@ -1013,7 +1013,7 @@ describe("the market with requests", () => {
 		// The buyer keeps his reserve.
 		const [club] = input.clubs as [TransferClub];
 		const price = buyers(STAR)[0]?.price as number;
-		const reserve = TRANSFERS.aiReserveStakes * bonusStake(3);
+		const reserve = TRANSFERS.reserveStakes * bonusStake(3);
 		const withPoints = (points: number) =>
 			buyers(STAR, { clubs: [{ ...club, points }] });
 		expect(withPoints(price + reserve)).toHaveLength(1);

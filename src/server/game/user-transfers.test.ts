@@ -11,6 +11,7 @@ import {
 	buyersFor,
 	marketFor,
 	progressOf,
+	purchaseReserve,
 	TRANSFERS,
 	type TransferClub,
 	type TransferInput,
@@ -207,7 +208,10 @@ describe("decidePurchase", () => {
 		const full = Array.from({ length: TRANSFERS.squad.max }, (_, i) =>
 			player(9000 + i, 1, "Midfielder", 50),
 		);
-		const poor = { ...user, points: purchase.price - 0.001 };
+		const poor = {
+			...user,
+			points: purchase.price + purchaseReserve(user.tier) - 0.001,
+		};
 		const codeOf = (s: TradeState, c = purchase) => {
 			const d = decidePurchase(s, c);
 			return d.ok ? null : d.code;
@@ -234,8 +238,12 @@ describe("decidePurchase", () => {
 		expect(codeOf(state({ user: poor }))).toBe("transferTooExpensive");
 	});
 
-	it("takes a balance equal to the price, and a price sent through JSON", () => {
-		const exact = { ...user, points: purchase.price };
+	it("takes a balance of the price and the reserve, and a price sent through JSON", () => {
+		const exact = {
+			...user,
+			// 1e-9: the sum of two doubles does not subtract back exactly.
+			points: purchase.price + purchaseReserve(user.tier) + 1e-9,
+		};
 		const sent = superjson.parse<typeof purchase>(
 			superjson.stringify(purchase),
 		);

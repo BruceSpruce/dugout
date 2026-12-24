@@ -29,6 +29,7 @@ import {
 	type PlannedTransfer,
 	planTransferWindow,
 	progressOf,
+	purchaseReserve,
 	requestSeeds,
 	TRANSFERS,
 	type TransferClub,
@@ -246,6 +247,17 @@ describe("tradeActively", () => {
 			const now = after.input.clubs.find((c) => c.clubId === other)?.points;
 			expect(now).not.toBe(seats.find((c) => c.clubId === other)?.points);
 		}
+	});
+
+	it("keeps the reserve after every purchase, whatever the balance", () => {
+		const reserve = purchaseReserve(2);
+		let bought = 0;
+		for (let points = reserve; points <= 2000; points += 97) {
+			const { open: after, minBalance } = open(points);
+			bought += ownMoves(after.moves).bought.length;
+			expect(minBalance).toBeGreaterThanOrEqual(reserve - 1e-6);
+		}
+		expect(bought).toBeGreaterThan(0);
 	});
 
 	it("buys nothing without points", () => {

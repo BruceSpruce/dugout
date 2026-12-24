@@ -33,8 +33,9 @@ export const STREAM_TRANSFER_REQUEST = 26;
  *   and 51.6%), but only 6 and 11 transfers a winter; the owner chose equal windows (2026-12-24).
  * Measured 2026-12-24 with the requests to leave (seeds 1-3), all PASS: 0.39-0.40 transfers per AI
  * coach and season; median coach points of tier 1 45.4-50.0% of A (gate >= 45%: little room left);
- * immediate relegations +3.4 to +4.6 pp. The club that trades actively (--trader) gains 3.3-3.6
- * overall over its squad (gate <= +5) and far more in its best eleven, which no gate limits.
+ * immediate relegations +3.4 to +4.6 pp. The club that trades actively (--trader) and keeps the
+ * reserve gains 0.6-1.0 overall over its squad (gate <= +5) and 4.7-5.5 in its best eleven, which no
+ * gate limits; spending down to zero it gained 3.3-3.6 and 11.0-11.1.
  * Measured before the generations (then 54-65% of A in tier 1): with pricePerPoint 0.5 the median of
  * tier 1 was 42-45% of A (seed 1, 5 runs); with sellerValuePerPoint 0.9 (= the buyer's) there were
  * only 0.23 transfers, whatever aiChance was.
@@ -46,7 +47,8 @@ export const STREAM_TRANSFER_REQUEST = 26;
  * - sellerShare: share of the value the seller gets; the rest disappears.
  * - floorPercentile: percentile of the overall of the best elevens of a tier that is its floor.
  * - limits: purchases per club and window, and separately sales.
- * - aiReserveStakes: an AI coach keeps this many stakes after paying.
+ * - reserveStakes: a coach keeps this many stakes of his tier after a purchase, the user as the AI
+ *   coaches (owner decision 2026-12-24); keeping a player who asks to leave needs no reserve.
  * - valuePerPoint: stakes one overall point of a starter is worth to an AI coach who buys.
  * - sellerValuePerPoint: stakes an AI coach wants for one overall point his eleven loses; near what
  *   the market pays (sellerShare x pricePerPoint), or hardly any starter is ever for sale.
@@ -66,7 +68,7 @@ export const TRANSFERS = {
 	sellerShare: 0.95,
 	floorPercentile: 0.1,
 	limits: { summer: 3, winter: 1 },
-	aiReserveStakes: 3,
+	reserveStakes: 3,
 	valuePerPoint: 0.9,
 	sellerValuePerPoint: 0.35,
 	aiMinGain: 1,
@@ -565,11 +567,18 @@ const termsOf = (
 	return terms;
 };
 
+/** Points a coach keeps after a purchase. */
+export const purchaseReserve = (tier: number): number =>
+	TRANSFERS.reserveStakes * bonusStake(tier);
+
+/** Points a coach can pay for a player: his balance above the reserve, never below zero. */
+export const spendableOf = (club: Pick<TransferClub, "points" | "tier">) =>
+	Math.max(0, club.points - purchaseReserve(club.tier));
+
 /** What a buyer knows before he looks at the players. */
 const buyerView = (buyer: Side) => ({
 	weakest: lineupOf(buyer).weakestStarter,
-	// points - price >= reserve
-	spendable: buyer.points - TRANSFERS.aiReserveStakes * bonusStake(buyer.tier),
+	spendable: spendableOf(buyer),
 });
 
 /**

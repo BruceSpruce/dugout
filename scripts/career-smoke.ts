@@ -3738,9 +3738,8 @@ async function tradeHuman(
 			fault(`${who}: against the squad bounds or the limits`);
 		}
 		if (
-			!buys &&
 			pointsOf(now, to) <
-				R.reserveStakes * (R.stake[now.tierOf(to)] ?? 0) - 1e-6
+			R.reserveStakes * (R.stake[now.tierOf(to)] ?? 0) - 1e-6
 		) {
 			fault(`${who}: the buyer is below his reserve`);
 		}
@@ -3896,9 +3895,14 @@ async function tradeHuman(
 		view = await read();
 		for (const f of marketFaults(view, await world(), window)) fault(f);
 	}
-	const [dear] = view.market.filter((m) => m.price > view.balance);
+	const spendable =
+		view.balance - R.reserveStakes * (R.stake[tier] ?? Number.NaN);
+	if (!near(view.spendable, Math.max(0, spendable))) {
+		fault(`spendable ${view.spendable}, expected ${spendable}`);
+	}
+	const [dear] = view.market.filter((m) => m.price > spendable + 1e-6);
 	if (dear) await refuse("transferTooExpensive", { kind: "buy", ...dear });
-	const wanted = view.market.find((m) => m.price <= view.balance);
+	const wanted = view.market.find((m) => m.price <= spendable - 1e-6);
 	if (wanted) {
 		const { playerId, price } = wanted;
 		const trade = { kind: "buy", playerId, price } as const;

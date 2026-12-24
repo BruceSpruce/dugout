@@ -18,6 +18,8 @@ import {
 	isStarter,
 	marketFor,
 	type PlannedTransfer,
+	purchaseReserve,
+	spendableOf,
 	TRANSFERS,
 	type TransferClub,
 	type TransferInput,
@@ -138,7 +140,7 @@ const refuse = (code: AppErrorCode): Refusal => ({ ok: false, code });
  * The purchase of a player for `price`, the one the user saw (it survives JSON unchanged, so it is
  * compared exactly). Refused with the first of `transferRequestsPending`, `transferLimit`,
  * `transferSquadBounds`, `transferNotPossible` (no AI club sells him), `transferTermsChanged` and
- * `transferTooExpensive`.
+ * `transferTooExpensive` (the reserve must stay).
  */
 export function decidePurchase(
 	{ input, user, waiting }: TradeState,
@@ -156,7 +158,7 @@ export function decidePurchase(
 	if (!offer) return refuse("transferNotPossible");
 	const { wantsAway: _, ...move } = offer;
 	if (move.price !== choice.price) return refuse("transferTermsChanged");
-	if (user.points < move.price) return refuse("transferTooExpensive");
+	if (spendableOf(user) < move.price) return refuse("transferTooExpensive");
 	return { ok: true, move };
 }
 
@@ -244,6 +246,10 @@ export type TransferMarketView = {
 	block: AppErrorCode | null;
 	/** The user's coach points. */
 	balance: number;
+	/** What a purchase may cost: the balance above the reserve. */
+	spendable: number;
+	/** Points that must stay after a purchase. */
+	reserve: number;
 	/** Null while the lists are not read. */
 	trades: MarketTrades | null;
 	/** Players who ask to leave, in settling order: only the first can be settled. */
@@ -276,7 +282,13 @@ export function marketLists(
 	clubNames: ReadonlyMap<number, string>,
 ): Pick<
 	TransferMarketView,
-	"trades" | "requests" | "market" | "squad" | "weakestStarters"
+	| "spendable"
+	| "reserve"
+	| "trades"
+	| "requests"
+	| "market"
+	| "squad"
+	| "weakestStarters"
 > {
 	const players = new Map(
 		[...input.squads.values()].flat().map((p) => [p.playerId, p]),
@@ -303,6 +315,8 @@ export function marketLists(
 	const squad = sortSquad([...(input.squads.get(user.clubId) ?? [])]);
 	const own = { ...user, squad: input.squads.get(user.clubId) ?? [] };
 	return {
+		spendable: spendableOf(user),
+		reserve: purchaseReserve(user.tier),
 		trades: tradesLeft(input.window, input.progress, user.clubId),
 		requests: waiting.flatMap((r) => {
 			const player = players.get(r.playerId);
@@ -634,6 +648,8 @@ export async function loadTransferMarket(
 		return {
 			...base,
 			block,
+			spendable: 0,
+			reserve: 0,
 			trades: null,
 			requests: [],
 			market: [],

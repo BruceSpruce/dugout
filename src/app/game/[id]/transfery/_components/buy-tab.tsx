@@ -75,10 +75,10 @@ export function BuyTab({
 	const [filter, setFilter] = useState<MarketFilter>(NO_FILTER);
 	const [chosen, setChosen] = useState<number | null>(null);
 
-	const { balance, weakestStarters } = view;
+	const { balance, spendable, weakestStarters } = view;
 	const rows = useMemo(
-		() => filterMarket(view.market, filter, balance),
-		[view.market, filter, balance],
+		() => filterMarket(view.market, filter, spendable),
+		[view.market, filter, spendable],
 	);
 	const accessors = useMemo(
 		() => marketAccessors(weakestStarters),
@@ -150,6 +150,12 @@ export function BuyTab({
 					{t("market.affordable")}
 				</label>
 			</div>
+			<p className="text-sm">
+				{t("market.budget", {
+					points: points(spendable),
+					reserve: points(view.reserve),
+				})}
+			</p>
 			{weakest !== undefined ? (
 				<p className="text-sm">
 					{t("market.weakest", {
@@ -198,7 +204,7 @@ export function BuyTab({
 							<tbody>
 								{table.rows.map((r) => {
 									const gain = gainOver(r, weakestStarters);
-									const tooExpensive = r.price > balance;
+									const tooExpensive = r.price > spendable;
 									return (
 										<Fragment key={r.playerId}>
 											<tr className="border-border border-t">
