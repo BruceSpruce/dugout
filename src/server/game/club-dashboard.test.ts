@@ -20,6 +20,7 @@ import {
 	type SeasonRow,
 	tableStandingOf,
 } from "./dashboard-data";
+import type { GenerationRow } from "./generation-history";
 import { buildStandings } from "./standings";
 
 let id = 0;
@@ -40,6 +41,7 @@ const player = (
 	nationality: "England",
 	nationalityCode: "GB-ENG",
 	overall: 60,
+	potentialStars: null,
 	attack: 60,
 	creativity: 60,
 	defense: 60,
@@ -457,6 +459,47 @@ describe("assembleClubDashboard", () => {
 		expect(d.transfers).toEqual({ arrivals: [], departures: [] });
 	});
 
+	it("lists the academy players and retirements of the season, best first", () => {
+		const row = (over: Partial<GenerationRow>): GenerationRow => ({
+			seasonNo: 2,
+			kind: "joined",
+			playerId: 1,
+			playerName: "A",
+			position: "Defender",
+			clubId: 5,
+			clubName: "Club",
+			age: 17,
+			overall: 30,
+			potentialStars: 3,
+			...over,
+		});
+		const old = { kind: "retired", age: 36, potentialStars: null } as const;
+		const rows = {
+			club: clubRow,
+			table: null,
+			fixtures: [],
+			squad: [],
+			strengths: [],
+			matches: [],
+			seasons: [],
+		};
+		const d = assembleClubDashboard({
+			...rows,
+			generations: [
+				row({ playerId: 1 }),
+				row({ playerId: 2, ...old }),
+				row({ playerId: 3, overall: 41 }),
+				row({ playerId: 4, ...old, overall: 55 }),
+			],
+		});
+		expect(d.generations.joined.map((r) => r.playerId)).toEqual([3, 1]);
+		expect(d.generations.retired.map((r) => r.playerId)).toEqual([4, 2]);
+		expect(assembleClubDashboard(rows).generations).toEqual({
+			joined: [],
+			retired: [],
+		});
+	});
+
 	it("lists the coaches of a club that changed its coach", () => {
 		const d = assembleClubDashboard({
 			club: clubRow,
@@ -583,6 +626,25 @@ describe("squadPlayer", () => {
 		expect(Object.keys(p.values)).toHaveLength(18);
 		expect(Object.keys(p.values)).toEqual([...ATTRIBUTE_IDS]);
 		expect(p.values).not.toHaveProperty("class");
+	});
+
+	it("gives a prospect stars and never the raw potential", () => {
+		const attributes = { ...storedAttributes(), potential: 62.3 };
+		const at = (birthDate: string | null) =>
+			squadPlayer(baseOf({ birthDate }), attributes, undefined, 1);
+		// 23 on 1 July 2024, then 24 and an unknown date (27).
+		expect(at("2001-01-15").potentialStars).toBe(4);
+		expect(at("2000-01-15").potentialStars).toBeNull();
+		expect(at(null).potentialStars).toBeNull();
+		expect(
+			squadPlayer(
+				baseOf({ birthDate: "2006-01-15" }),
+				storedAttributes(),
+				undefined,
+				1,
+			).potentialStars,
+		).toBeNull();
+		expect(at("2001-01-15")).not.toHaveProperty("potential");
 	});
 
 	it("reports an injury before a suspension and tired fitness at the next kickoff", () => {

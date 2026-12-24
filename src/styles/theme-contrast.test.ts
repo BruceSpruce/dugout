@@ -44,6 +44,10 @@ const PAIRS: [string, string][] = [
 	["foreground", "surface-muted"],
 	["foreground", "highlight"],
 	["success", "highlight"],
+	// Potential stars, also in a starter's row of the squad screen.
+	["warning", "background"],
+	["warning", "highlight"],
+	["muted-foreground", "highlight"],
 	["muted-foreground", "background"],
 	["muted-foreground", "surface"],
 	["muted-foreground", "surface-muted"],

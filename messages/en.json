@@ -102,6 +102,11 @@
 				"relegationPlayoff": "Relegation play-off",
 				"relegation": "Relegation"
 			}
+		},
+		"potential": {
+			"title": "Potential",
+			"hint": "Potential of a player aged up to 23 (1–5 stars)",
+			"stars": "Potential: {stars, number} out of {max, number} stars"
 		}
 	},
 	"countries": {
@@ -222,7 +227,8 @@
 			"discipline": "DIS",
 			"overall": "OVR",
 			"fitness": "Fit.",
-			"status": "Status"
+			"status": "Status",
+			"potential": "Pot."
 		},
 		"status": {
 			"starter": "starting XI",
@@ -621,7 +627,8 @@
 				"stamina": "Sta",
 				"discipline": "Dis",
 				"injuryProneness": "Inj"
-			}
+			},
+			"potential": "Pot."
 		},
 		"leaders": {
 			"title": "Leaders",
@@ -656,6 +663,18 @@
 		},
 		"table": {
 			"title": "League table"
+		},
+		"generations": {
+			"title": "Generations in season {season}",
+			"joined": "Academy players",
+			"retired": "Retired",
+			"col": {
+				"player": "Player",
+				"position": "Position",
+				"age": "Age",
+				"overall": "Overall",
+				"potential": "Potential"
+			}
 		}
 	},
 	"match": {
@@ -1093,6 +1112,15 @@
 			"assists": "Assists",
 			"rating": "Rating",
 			"overall": "Overall"
+		},
+		"academy": {
+			"label": "Academy of",
+			"joined": "since season {season}, joined aged {age}"
+		},
+		"retired": {
+			"line": "Career ended before season {season}, aged {age}",
+			"lastClub": "Last club",
+			"age": "Age at retirement"
 		}
 	},
 	"offers": {
@@ -1246,6 +1274,15 @@
 		"worldMoves": {
 			"title": "Promotions and relegations",
 			"body": "{promoted, plural, one {# promotion} other {# promotions}}, {relegated, plural, one {# relegation} other {# relegations}}"
+		},
+		"generations": {
+			"title": "Academy players and retirements",
+			"titleClub": "{club}: academy players and retirements",
+			"joined": "{count, plural, one {# academy player joined the squad} other {# academy players joined the squad}}: {names}",
+			"noJoined": "No academy player joined the squad.",
+			"retired": "{count, plural, one {# player retired} other {# players retired}}: {names}",
+			"noRetired": "Nobody retired.",
+			"world": "Across all clubs: {joined, plural, one {# academy player} other {# academy players}}, {retired, plural, one {# retirement} other {# retirements}}"
 		}
 	}
 }

@@ -102,6 +102,11 @@
 				"relegationPlayoff": "Baraże o utrzymanie",
 				"relegation": "Spadek"
 			}
+		},
+		"potential": {
+			"title": "Potencjał",
+			"hint": "Potencjał zawodnika do 23 lat (1–5 gwiazdek)",
+			"stars": "Potencjał: {stars, number} z {max, number} gwiazdek"
 		}
 	},
 	"countries": {
@@ -222,7 +227,8 @@
 			"discipline": "DYS",
 			"overall": "OGL",
 			"fitness": "Kond.",
-			"status": "Status"
+			"status": "Status",
+			"potential": "Pot."
 		},
 		"status": {
 			"starter": "skład",
@@ -621,7 +627,8 @@
 				"stamina": "Wyt",
 				"discipline": "Dys",
 				"injuryProneness": "Kntz"
-			}
+			},
+			"potential": "Pot."
 		},
 		"leaders": {
 			"title": "Liderzy",
@@ -656,6 +663,18 @@
 		},
 		"table": {
 			"title": "Tabela ligi"
+		},
+		"generations": {
+			"title": "Pokolenia w sezonie {season}",
+			"joined": "Wychowankowie z akademii",
+			"retired": "Zakończyli karierę",
+			"col": {
+				"player": "Piłkarz",
+				"position": "Pozycja",
+				"age": "Wiek",
+				"overall": "Overall",
+				"potential": "Potencjał"
+			}
 		}
 	},
 	"match": {
@@ -1093,6 +1112,15 @@
 			"assists": "Asysty",
 			"rating": "Ocena",
 			"overall": "Overall"
+		},
+		"academy": {
+			"label": "Wychowanek klubu",
+			"joined": "od sezonu {season}, dołączył w wieku {age} lat"
+		},
+		"retired": {
+			"line": "Kariera zakończona przed sezonem {season}, w wieku {age} lat",
+			"lastClub": "Ostatni klub",
+			"age": "Wiek na koniec kariery"
 		}
 	},
 	"offers": {
@@ -1246,6 +1274,15 @@
 		"worldMoves": {
 			"title": "Awanse i spadki",
 			"body": "{promoted, plural, one {# awans} few {# awanse} many {# awansów} other {# awansu}}, {relegated, plural, one {# spadek} few {# spadki} many {# spadków} other {# spadku}}"
+		},
+		"generations": {
+			"title": "Wychowankowie i zakończone kariery",
+			"titleClub": "{club}: wychowankowie i zakończone kariery",
+			"joined": "{count, plural, one {# wychowanek dołączył do kadry} few {# wychowankowie dołączyli do kadry} many {# wychowanków dołączyło do kadry} other {# wychowanka dołączyło do kadry}}: {names}",
+			"noJoined": "Żaden wychowanek nie dołączył do kadry.",
+			"retired": "{count, plural, one {# zawodnik zakończył karierę} few {# zawodnicy zakończyli karierę} many {# zawodników zakończyło karierę} other {# zawodnika zakończyło karierę}}: {names}",
+			"noRetired": "Nikt nie zakończył kariery.",
+			"world": "We wszystkich klubach: {joined, plural, one {# wychowanek} few {# wychowankowie} many {# wychowanków} other {# wychowanka}}, {retired, plural, one {# zakończona kariera} few {# zakończone kariery} many {# zakończonych karier} other {# zakończonej kariery}}"
 		}
 	}
 }

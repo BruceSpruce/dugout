@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { getFormatter, getLocale, getTranslations } from "next-intl/server";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { Panel } from "~/components/ui/panel";
+import { PotentialStars } from "~/components/ui/potential-stars";
 import { cupKeyOf, cupRoundKey, leagueKeyOf } from "~/i18n/labels";
 import { flagEmoji, nationalityLabel } from "~/i18n/nationality";
 import { api } from "~/trpc/server";
@@ -59,6 +60,7 @@ export default async function PlayerDashboardPage({
 	}
 	const t = await getTranslations("player");
 	const tc = await getTranslations("common");
+	const tpo = await getTranslations("common.potential");
 	const tl = await getTranslations("career.league");
 	const tp = await getTranslations("round.playoffs");
 	const tcup = await getTranslations("round.cup");
@@ -71,8 +73,9 @@ export default async function PlayerDashboardPage({
 	const ttr = await getTranslations("transfers");
 	const { header, status, attributes, season, lastMatches, seasons } = data;
 	const { transfers } = data;
-	// The club column only when a listed match was played for another club than today's.
-	const movedLately = lastMatches.some((m) => m.clubId !== header.club.clubId);
+	// The club column only when a listed match was played for another club than today's (or his last).
+	const lastClubId = header.club?.clubId ?? header.retired?.clubId;
+	const movedLately = lastMatches.some((m) => m.clubId !== lastClubId);
 
 	const num = (v: number, digits: number) =>
 		format.number(v, {
@@ -177,7 +180,7 @@ export default async function PlayerDashboardPage({
 					<BackLink href={`/game/${id}`}>{tc("backToRound")}</BackLink>
 				)}
 				<div className="mt-2 flex flex-wrap items-center gap-3">
-					{header.club.crest ? (
+					{header.club === null ? null : header.club.crest ? (
 						// biome-ignore lint/performance/noImgElement: local crest as a data URI, nothing to optimise
 						<img
 							alt={header.club.name}
@@ -202,13 +205,47 @@ export default async function PlayerDashboardPage({
 						) : null}
 					</div>
 				</div>
-				<p className="text-foreground mt-2 flex flex-wrap items-center gap-x-2">
-					<span className="text-muted-foreground">{t("club")}</span>
-					<span className="font-semibold">
-						{clubLink(header.club.clubId, header.club.name)}
-					</span>
-					<span>{leagueLine(header.club.league)}</span>
-				</p>
+				{header.retired ? (
+					<>
+						<p className="text-foreground mt-2 font-semibold">
+							{t("retired.line", {
+								season: header.retired.seasonNo,
+								age: header.age ?? "—",
+							})}
+						</p>
+						<p className="text-foreground">
+							<span className="text-muted-foreground">
+								{t("retired.lastClub")}{" "}
+							</span>
+							<span className="font-semibold">
+								{clubLink(header.retired.clubId, header.retired.clubName)}
+							</span>
+						</p>
+					</>
+				) : null}
+				{header.club ? (
+					<p className="text-foreground mt-2 flex flex-wrap items-center gap-x-2">
+						<span className="text-muted-foreground">{t("club")}</span>
+						<span className="font-semibold">
+							{clubLink(header.club.clubId, header.club.name)}
+						</span>
+						<span>{leagueLine(header.club.league)}</span>
+					</p>
+				) : null}
+				{header.academy ? (
+					<p className="text-foreground flex flex-wrap items-center gap-x-2">
+						<span className="text-muted-foreground">{t("academy.label")}</span>
+						<span className="font-semibold">
+							{clubLink(header.academy.clubId, header.academy.clubName)}
+						</span>
+						<span>
+							{t("academy.joined", {
+								season: header.academy.seasonNo,
+								age: header.academy.age,
+							})}
+						</span>
+					</p>
+				) : null}
 				<p className="text-foreground">
 					<span className="text-muted-foreground">{t("nationality")} </span>
 					{nationName ? (
@@ -222,36 +259,46 @@ export default async function PlayerDashboardPage({
 				</p>
 			</div>
 
-			<section className="grid w-full max-w-3xl grid-cols-3 gap-3">
-				{tile(t("age"), header.age ?? "—")}
+			<section
+				className={`grid w-full max-w-3xl gap-3 ${header.potentialStars === null ? "grid-cols-3" : "grid-cols-2 sm:grid-cols-4"}`}
+			>
+				{tile(header.retired ? t("retired.age") : t("age"), header.age ?? "—")}
 				{tile(t("position"), tpos(header.position))}
 				{tile(t("overall"), num(header.overall, 1))}
+				{header.potentialStars === null
+					? null
+					: tile(
+							tpo("title"),
+							<PotentialStars stars={header.potentialStars} />,
+						)}
 			</section>
 
-			<section className="w-full max-w-3xl">
-				<h2 className="mb-2 text-xl font-bold">{t("status.title")}</h2>
-				<div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-					{status.unavailable
-						? tile(
-								t("status.absence"),
-								<span className="text-danger">
-									{tab(status.unavailable.kind, {
-										n: status.unavailable.matches,
-									})}
-								</span>,
-							)
-						: null}
-					{tile(t("status.fitness"), pct(status.fitness))}
-					{tile(
-						t("status.form"),
-						format.number(status.form, {
-							minimumFractionDigits: 2,
-							maximumFractionDigits: 2,
-							signDisplay: "exceptZero",
-						}),
-					)}
-				</div>
-			</section>
+			{status ? (
+				<section className="w-full max-w-3xl">
+					<h2 className="mb-2 text-xl font-bold">{t("status.title")}</h2>
+					<div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+						{status.unavailable
+							? tile(
+									t("status.absence"),
+									<span className="text-danger">
+										{tab(status.unavailable.kind, {
+											n: status.unavailable.matches,
+										})}
+									</span>,
+								)
+							: null}
+						{tile(t("status.fitness"), pct(status.fitness))}
+						{tile(
+							t("status.form"),
+							format.number(status.form, {
+								minimumFractionDigits: 2,
+								maximumFractionDigits: 2,
+								signDisplay: "exceptZero",
+							}),
+						)}
+					</div>
+				</section>
+			) : null}
 
 			<section className="w-full max-w-3xl">
 				<h2 className="mb-2 text-xl font-bold">{t("attributes.title")}</h2>
@@ -293,20 +340,22 @@ export default async function PlayerDashboardPage({
 				</div>
 			</section>
 
-			<section className="w-full max-w-3xl">
-				<h2 className="mb-2 text-xl font-bold">
-					{t("season.title", { season: header.seasonNo })}
-				</h2>
-				{season.apps === 0 ? (
-					empty(t("season.none"))
-				) : (
-					<div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-						{stats.map(([label, value]) => (
-							<div key={label}>{tile(label, value)}</div>
-						))}
-					</div>
-				)}
-			</section>
+			{header.retired === null ? (
+				<section className="w-full max-w-3xl">
+					<h2 className="mb-2 text-xl font-bold">
+						{t("season.title", { season: header.seasonNo })}
+					</h2>
+					{season.apps === 0 ? (
+						empty(t("season.none"))
+					) : (
+						<div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+							{stats.map(([label, value]) => (
+								<div key={label}>{tile(label, value)}</div>
+							))}
+						</div>
+					)}
+				</section>
+			) : null}
 
 			<section className="w-full max-w-3xl">
 				<h2 className="mb-2 text-xl font-bold">{t("last.title")}</h2>

@@ -3,6 +3,7 @@
 import { useFormatter, useTranslations } from "next-intl";
 import { useEffect, useId, useRef } from "react";
 import { Button } from "~/components/ui/button";
+import { PotentialStars } from "~/components/ui/potential-stars";
 import type { AttributeId, Position } from "~/engine/attributes";
 import { ATTRIBUTE_GROUPS } from "../../_components/attribute-groups";
 
@@ -14,6 +15,7 @@ export function PlayerAttributesPanel({
 	position,
 	values,
 	gains,
+	potentialStars = null,
 	onClose,
 }: {
 	name: string;
@@ -21,6 +23,8 @@ export function PlayerAttributesPanel({
 	values: Record<AttributeId, number>;
 	/** Season paid-training gains in attribute points; optional, the panel stays game-agnostic. */
 	gains?: Partial<Record<AttributeId, number>>;
+	/** Potential of a prospect as 1-5 stars; null = not shown. */
+	potentialStars?: number | null;
 	onClose: () => void;
 }) {
 	const t = useTranslations("attributes");
@@ -80,7 +84,8 @@ export function PlayerAttributesPanel({
 							{t("title", { name })}
 						</h2>
 						<div className="text-muted-foreground text-sm">
-							{tl(`position.${position}`)}
+							{tl(`position.${position}`)}{" "}
+							<PotentialStars stars={potentialStars} />
 						</div>
 					</div>
 					<Button

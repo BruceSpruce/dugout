@@ -4,7 +4,7 @@
 // its target. Rendered from ids and numbers in the language of the reader.
 
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import { Button } from "~/components/ui/button";
 import { Pagination } from "~/components/ui/pagination";
 import { useFitPageSize } from "~/components/ui/use-fit-page-size";
@@ -34,6 +34,7 @@ export function InboxList({
 	const tgoal = useTranslations("goal.outcome");
 	const tmove = useTranslations("history.move");
 	const ttier = useTranslations("ranking.tier");
+	const format = useFormatter();
 	const router = useRouter();
 	const utils = api.useUtils();
 	const query = api.game.inbox.useQuery(
@@ -171,6 +172,40 @@ export function InboxList({
 						promoted: p.promoted,
 						relegated: p.relegated,
 					}),
+				],
+			};
+		}
+		if (m.kind === "generations" && "worldJoined" in p) {
+			if (p.clubId === null) {
+				return {
+					title: t("generations.title"),
+					lines: [
+						t("generations.world", {
+							joined: p.worldJoined,
+							retired: p.worldRetired,
+						}),
+					],
+				};
+			}
+			const names = (ids: number[]) =>
+				format.list(ids.map((id) => m.playerNames[id] ?? String(id)));
+			return {
+				title: t("generations.titleClub", {
+					club: m.clubNames[p.clubId] ?? String(p.clubId),
+				}),
+				lines: [
+					p.joined.length === 0
+						? t("generations.noJoined")
+						: t("generations.joined", {
+								count: p.joined.length,
+								names: names(p.joined),
+							}),
+					p.retired.length === 0
+						? t("generations.noRetired")
+						: t("generations.retired", {
+								count: p.retired.length,
+								names: names(p.retired),
+							}),
 				],
 			};
 		}

@@ -41,6 +41,12 @@ import {
 	tableStandingOf,
 } from "./dashboard-data";
 import { seasonYearOf } from "./development";
+import {
+	clubGenerations,
+	type GenerationRow,
+	loadGenerations,
+} from "./generation-history";
+import { prospectStars } from "./generations";
 import { type ZoneKind, zonesFor } from "./league-zones";
 import {
 	loadPlayerStates,
@@ -82,6 +88,8 @@ export type SquadPlayerRow = {
 	nationalityCode: string | null;
 	/** Aggregates recomputed from the stored attributes (playerFromRow). */
 	overall: number;
+	/** Potential of a prospect as 1-5 stars; null above 23 or when unknown. The raw value stays here. */
+	potentialStars: number | null;
 	attack: number;
 	creativity: number;
 	defense: number;
@@ -120,11 +128,13 @@ export function squadPlayer(
 	seasonNo: number,
 ): SquadPlayerRow {
 	const { birthDate, ...rest } = base;
+	const age = ageAt(birthDateOrAssumed(birthDate), seasonYearOf(seasonNo));
 	return {
 		...rest,
-		age: ageAt(birthDateOrAssumed(birthDate), seasonYearOf(seasonNo)),
+		age,
 		nationalityCode: nationalityCode(base.nationality),
 		overall: attributes.overall,
+		potentialStars: prospectStars(attributes, age),
 		attack: attributes.attack,
 		creativity: attributes.creativity,
 		defense: attributes.defense,
@@ -428,6 +438,8 @@ export type ClubDashboardRows = {
 	appearances?: LeaderSource[];
 	/** Transfers from or to the club in the current season, newest first; missing = none. */
 	transfers?: TransferRow[];
+	/** Academy players and retirements of the club in the current season; missing = none. */
+	generations?: GenerationRow[];
 	/** Strength of the clubs of the league (the club itself included, also without a league). */
 	strengths: { clubId: number; strength: number }[];
 	/** League, play-off and cup matches of the club with a result, all seasons. */
@@ -459,6 +471,8 @@ export type ClubDashboard = {
 	leaders: ClubLeaders;
 	/** Arrivals and departures of the current season. */
 	transfers: { arrivals: TransferRow[]; departures: TransferRow[] };
+	/** Academy players and retirements of the summer before the current season. */
+	generations: { joined: GenerationRow[]; retired: GenerationRow[] };
 	seasons: ClubSeasonRow[];
 	/** Every coach the club had in the game, oldest first; the last open one is the current. */
 	coaches: ClubCoach[];
@@ -497,6 +511,7 @@ export function assembleClubDashboard(rows: ClubDashboardRows): ClubDashboard {
 		squad: squadRows(rows.squad),
 		leaders: clubLeaders(rows.appearances ?? rows.squad),
 		transfers: clubTransfers(rows.transfers ?? [], club.clubId),
+		generations: clubGenerations(rows.generations ?? []),
 		seasons: seasonHistory(rows.seasons, rows.matches),
 		coaches: clubCoaches(rows.spells ?? []),
 	};
@@ -801,6 +816,7 @@ export async function loadClubDashboard(
 		spells,
 		squadData,
 		transfers,
+		generations,
 	] = await Promise.all([
 		loadLeagueStandings(db, gameId, {
 			seasonNo: club.seasonNo,
@@ -814,6 +830,10 @@ export async function loadClubDashboard(
 		loadClubSpells(db, gameId, club.clubId),
 		loadSquadData(db, gameId, club.clubId, club.seasonNo),
 		loadTransfers(db, gameId, {
+			clubId: club.clubId,
+			seasonNo: club.seasonNo,
+		}),
+		loadGenerations(db, gameId, {
 			clubId: club.clubId,
 			seasonNo: club.seasonNo,
 		}),
@@ -832,6 +852,7 @@ export async function loadClubDashboard(
 		squad,
 		appearances: squadData.appearances,
 		transfers,
+		generations,
 		strengths,
 		matches,
 		seasons,

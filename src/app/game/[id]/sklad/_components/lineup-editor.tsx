@@ -5,6 +5,9 @@ import { useMemo, useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Panel } from "~/components/ui/panel";
 import { PitchView, PlayerIcon } from "~/components/ui/pitch-view";
+import { PotentialStars } from "~/components/ui/potential-stars";
+import { SortHeader } from "~/components/ui/sort-header";
+import { useTable } from "~/components/ui/use-table";
 import type {
 	AttributeId,
 	PlayerAttributes,
@@ -41,8 +44,13 @@ type PlayerStatus = {
 	effectiveOverall: number;
 };
 
-/** The server sends the 18 attributes only; the hidden class never reaches the client. */
-type SquadPlayer = Omit<PlayerAttributes, "values" | "minutes"> & {
+/** The server sends the 18 attributes only; the hidden class and raw potential never reach the client. */
+type SquadPlayer = Omit<
+	PlayerAttributes,
+	"values" | "minutes" | "potential"
+> & {
+	/** Potential of a prospect as 1-5 stars; null above 23 or when unknown. */
+	potentialStars: number | null;
 	seasonMinutes: number;
 	careerMinutes: number;
 	values: Record<AttributeId, number>;
@@ -167,8 +175,25 @@ const NUMBER_COLUMNS = [
 	"goalkeeping",
 	"discipline",
 	"overall",
+	"potential",
 	"fitness",
 ] as const;
+
+/** Sort values of the squad table; the lineup status is added in the component. */
+const ACCESSORS = {
+	position: (p: SquadPlayer) => POSITION_IDS.indexOf(p.position),
+	player: (p: SquadPlayer) => p.name,
+	seasonMinutes: (p: SquadPlayer) => p.seasonMinutes,
+	careerMinutes: (p: SquadPlayer) => p.careerMinutes,
+	attack: (p: SquadPlayer) => p.attack,
+	creativity: (p: SquadPlayer) => p.creativity,
+	defense: (p: SquadPlayer) => p.defense,
+	goalkeeping: (p: SquadPlayer) => p.goalkeeping,
+	discipline: (p: SquadPlayer) => p.discipline,
+	overall: (p: SquadPlayer) => p.overall,
+	potential: (p: SquadPlayer) => p.potentialStars,
+	fitness: (p: SquadPlayer) => p.status.fitness,
+};
 
 const selectClass =
 	"w-full rounded bg-surface px-1 py-0.5 text-xs text-foreground ring-1 ring-border";
@@ -267,6 +292,21 @@ export function LineupEditor({
 
 	const starterSet = new Set(starters.filter((x): x is number => x !== null));
 	const benchSet = new Set(bench.filter((x): x is number => x !== null));
+
+	const table = useTable(squad, {
+		accessors: {
+			...ACCESSORS,
+			// Starters, bench, the rest, then the unavailable.
+			status: (p: SquadPlayer) =>
+				!p.status.available
+					? 0
+					: starterSet.has(p.playerId)
+						? 3
+						: benchSet.has(p.playerId)
+							? 2
+							: 1,
+		},
+	});
 
 	const touch = () => {
 		if (save.isSuccess || save.isError) save.reset();
@@ -554,18 +594,46 @@ export function LineupEditor({
 					<table className="w-full text-left text-sm">
 						<thead className="text-muted-foreground">
 							<tr>
-								<th className="py-1 pr-2">{tLineup("col.position")}</th>
-								<th className="py-1 pr-2">{tLineup("col.player")}</th>
-								{NUMBER_COLUMNS.map((col) => (
-									<th className="py-1 pr-2 text-right" key={col}>
+								{(["position", "player"] as const).map((col) => (
+									<SortHeader
+										className="py-1 pr-2"
+										key={col}
+										onSort={table.onSort}
+										sort={table.sort}
+										sortKey={col}
+									>
 										{tLineup(`col.${col}`)}
-									</th>
+									</SortHeader>
 								))}
-								<th className="py-1">{tLineup("col.status")}</th>
+								{NUMBER_COLUMNS.map((col) => (
+									<SortHeader
+										align="right"
+										className="py-1 pr-2 text-right"
+										key={col}
+										onSort={table.onSort}
+										sort={table.sort}
+										sortKey={col}
+										title={
+											col === "potential"
+												? t("common.potential.hint")
+												: undefined
+										}
+									>
+										{tLineup(`col.${col}`)}
+									</SortHeader>
+								))}
+								<SortHeader
+									className="py-1"
+									onSort={table.onSort}
+									sort={table.sort}
+									sortKey="status"
+								>
+									{tLineup("col.status")}
+								</SortHeader>
 							</tr>
 						</thead>
 						<tbody>
-							{squad.map((p) => {
+							{table.rows.map((p) => {
 								const status = starterSet.has(p.playerId)
 									? "starter"
 									: benchSet.has(p.playerId)
@@ -646,6 +714,9 @@ export function LineupEditor({
 										>
 											{fmt(p.overall)}
 										</td>
+										<td className="py-1 pr-2 text-right">
+											<PotentialStars empty="—" stars={p.potentialStars} />
+										</td>
 										<td className="py-1 pr-2 text-right tabular-nums">
 											{Math.round(p.status.fitness)}%
 										</td>
@@ -675,6 +746,7 @@ export function LineupEditor({
 					name={detail.name}
 					onClose={() => setDetailId(null)}
 					position={detail.position}
+					potentialStars={detail.potentialStars}
 					values={detail.values}
 				/>
 			) : null}

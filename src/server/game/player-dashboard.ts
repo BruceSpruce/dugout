@@ -24,6 +24,8 @@ import type { Db } from "~/import/api-football/load";
 import { cupIdOf } from "./cup";
 import { type ClubLeague, loadClubLeague } from "./dashboard-data";
 import { seasonYearOf } from "./development";
+import { type GenerationRow, loadGenerations } from "./generation-history";
+import { prospectStars } from "./generations";
 import { type UnavailableReason, unavailableReason } from "./lineup";
 import { playerFromRow, type StoredAttributesRow } from "./player-attributes";
 import { loadTransfers, type TransferRow } from "./transfer-history";
@@ -324,6 +326,11 @@ export type PlayerDashboardRows = {
 	player: PlayerRow;
 	/** Stored attributes of the game (name column unused). */
 	attributes: StoredAttributesRow;
+	/** First season without him (game_player_attributes.retired_season); missing or null = active. */
+	retiredSeason?: number | null;
+	/** His rows of the generations ledger; missing = none. */
+	generations?: GenerationRow[];
+	/** His club, the last one of a retired player. */
 	club: { clubId: number; name: string };
 	/** Data URI of the local crest copy; null without one. */
 	crest: string | null;
@@ -346,20 +353,34 @@ export type PlayerDashboard = {
 		name: string;
 		/** Set only when it differs from `name`. */
 		fullName: string | null;
+		/** Age in the current season; of a retired player the age at the end of his career. */
 		age: number | null;
 		position: Position;
 		/** Raw nationality name from the data (labels are computed on the page). */
 		nationality: string | null;
 		nationalityCode: string | null;
 		overall: number;
+		/** Potential of a prospect as 1-5 stars; null above 23, when unknown or retired. */
+		potentialStars: number | null;
 		seasonNo: number;
+		/** Null for a retired player (his last club is in `retired`). */
 		club: {
 			clubId: number;
 			name: string;
 			crest: string | null;
 			league: ClubLeague | null;
-		};
+		} | null;
+		/** The academy he came from; null for a player of the start world. */
+		academy: {
+			seasonNo: number;
+			clubId: number;
+			clubName: string;
+			age: number;
+		} | null;
+		/** The end of his career: the first season without him and the club he left; null = active. */
+		retired: { seasonNo: number; clubId: number; clubName: string } | null;
 	};
+	/** Null for a retired player. */
 	status: {
 		/** Injury first, then suspension; null when available. */
 		unavailable: UnavailableReason | null;
@@ -367,7 +388,7 @@ export type PlayerDashboard = {
 		fitness: number;
 		/** Form -1..1, 2 decimals. */
 		form: number;
-	};
+	} | null;
 	attributes: {
 		/** The 18 visible attributes (no hidden class), 1 decimal. */
 		values: Record<AttributeId, number>;
@@ -396,32 +417,64 @@ export function assemblePlayerDashboard(
 	const full = [player.firstName, player.lastName]
 		.filter((x): x is string => !!x)
 		.join(" ");
+	const retiredSeason = rows.retiredSeason ?? null;
+	const ledger = (kind: GenerationRow["kind"]) =>
+		rows.generations?.find((g) => g.kind === kind);
+	const joined = ledger("joined");
+	// A retired player stops ageing: the ledger holds his age in his last summer.
+	const age =
+		(retiredSeason === null ? undefined : ledger("retired")?.age) ??
+		ageAt(
+			birthDateOrAssumed(player.birthDate),
+			seasonYearOf(retiredSeason ?? rows.seasonNo),
+		);
 	return {
 		header: {
 			playerId: player.playerId,
 			name: player.name,
 			fullName: full !== "" && full !== player.name ? full : null,
-			age: ageAt(
-				birthDateOrAssumed(player.birthDate),
-				seasonYearOf(rows.seasonNo),
-			),
+			age,
 			position: stored.position,
 			nationality: player.nationality,
 			nationalityCode: nationalityCode(player.nationality),
 			overall: stored.overall,
+			potentialStars:
+				retiredSeason === null ? prospectStars(stored, age) : null,
 			seasonNo: rows.seasonNo,
-			club: {
-				clubId: rows.club.clubId,
-				name: rows.club.name,
-				crest: rows.crest,
-				league: rows.league,
-			},
+			club:
+				retiredSeason === null
+					? {
+							clubId: rows.club.clubId,
+							name: rows.club.name,
+							crest: rows.crest,
+							league: rows.league,
+						}
+					: null,
+			academy: joined
+				? {
+						seasonNo: joined.seasonNo,
+						clubId: joined.clubId,
+						clubName: joined.clubName,
+						age: joined.age,
+					}
+				: null,
+			retired:
+				retiredSeason === null
+					? null
+					: {
+							seasonNo: retiredSeason,
+							clubId: rows.club.clubId,
+							clubName: rows.club.name,
+						},
 		},
-		status: {
-			unavailable: unavailableReason(rows.state),
-			fitness: round1(state.fitness),
-			form: Math.round(state.form * 100) / 100,
-		},
+		status:
+			retiredSeason === null
+				? {
+						unavailable: unavailableReason(rows.state),
+						fitness: round1(state.fitness),
+						form: Math.round(state.form * 100) / 100,
+					}
+				: null,
 		attributes: {
 			values: Object.fromEntries(
 				ATTRIBUTE_IDS.map((id) => [id, stored.values[id]]),
@@ -508,11 +561,14 @@ export async function loadPlayerDashboard(
 			club_name: string;
 			position: Position;
 			minutes: number;
+			potential: number | null;
+			retired_season: number | null;
 			season_no: number;
 		} & Record<AttributeId | "class", number>
 	>(
 		sql`select a.player_id, p.name, p.first_name, p.last_name, p.birth_date::text as birth_date,
-				p.nationality, a.club_id, c.name as club_name, a.position, a.minutes, g.season_no,
+				p.nationality, a.club_id, c.name as club_name, a.position, a.minutes, a.potential,
+				a.retired_season, g.season_no,
 				${ATTRIBUTE_COLUMNS}
 			from dugout_game_player_attributes a
 			join dugout_player p on p.id = a.player_id
@@ -522,52 +578,60 @@ export async function loadPlayerDashboard(
 	);
 	if (!base) return null;
 
-	const [league, states, matchRows, devRows, leagueRows, crest, transfers] =
-		await Promise.all([
-			loadClubLeague(db, gameId, base.club_id, base.season_no),
-			db.execute<{
-				fitness: number;
-				form: number;
-				yellow_count: number;
-				suspended_for: number;
-				injured_for: number;
-			}>(
-				sql`select fitness, form, yellow_count, suspended_for, injured_for
+	const [
+		league,
+		states,
+		matchRows,
+		devRows,
+		leagueRows,
+		crest,
+		transfers,
+		generations,
+	] = await Promise.all([
+		loadClubLeague(db, gameId, base.club_id, base.season_no),
+		db.execute<{
+			fitness: number;
+			form: number;
+			yellow_count: number;
+			suspended_for: number;
+			injured_for: number;
+		}>(
+			sql`select fitness, form, yellow_count, suspended_for, injured_for
 					from dugout_game_player_state where game_id = ${gameId} and player_id = ${playerId}`,
-			),
-			db.execute<{
-				season_no: number;
-				step: number;
-				fixture_id: number;
-				club_id: number;
-				club_name: string;
-				stage: "league" | "playoff" | "cup";
-				cup: number | null;
-				round: number;
-				home: boolean;
-				opponent_id: number;
-				opponent_name: string;
-				home_goals: number | null;
-				away_goals: number | null;
-				extra_time: boolean | null;
-				home_pens: number | null;
-				away_pens: number | null;
-				minutes: number;
-				yellow: boolean;
-				red: boolean;
-				goals: number | null;
-				assists: number | null;
-				shots: number | null;
-				shots_on: number | null;
-				key_passes: number | null;
-				passes: number | null;
-				passes_ok: number | null;
-				tackles: number | null;
-				saves: number | null;
-				conceded: number | null;
-				rating: number | null;
-			}>(
-				sql`select pm.season_no, pm.step, pm.fixture_id, pm.club_id, mc.name as club_name,
+		),
+		db.execute<{
+			season_no: number;
+			step: number;
+			fixture_id: number;
+			club_id: number;
+			club_name: string;
+			stage: "league" | "playoff" | "cup";
+			cup: number | null;
+			round: number;
+			home: boolean;
+			opponent_id: number;
+			opponent_name: string;
+			home_goals: number | null;
+			away_goals: number | null;
+			extra_time: boolean | null;
+			home_pens: number | null;
+			away_pens: number | null;
+			minutes: number;
+			yellow: boolean;
+			red: boolean;
+			goals: number | null;
+			assists: number | null;
+			shots: number | null;
+			shots_on: number | null;
+			key_passes: number | null;
+			passes: number | null;
+			passes_ok: number | null;
+			tackles: number | null;
+			saves: number | null;
+			conceded: number | null;
+			rating: number | null;
+		}>(
+			sql`select pm.season_no, pm.step, pm.fixture_id, pm.club_id, mc.name as club_name,
 						gc.stage, case when gc.stage = 'cup' then cs.league_api_id end as cup,
 						f.round, (f.home_club_id = pm.club_id) as home,
 						o.id as opponent_id, o.name as opponent_name,
@@ -586,30 +650,30 @@ export async function loadPlayerDashboard(
 					left join dugout_game_result r on r.game_id = pm.game_id
 						and r.season_no = pm.season_no and r.fixture_id = pm.fixture_id
 					where pm.game_id = ${gameId} and pm.player_id = ${playerId}`,
-			),
-			db.execute<{
-				season_no: number;
-				club_id: number;
-				club_name: string;
-				age: number | null;
-				avg_rating: number | null;
-				overall_before: number;
-				overall_after: number;
-			}>(
-				sql`select d.season_no, d.club_id, c.name as club_name, d.age, d.avg_rating,
+		),
+		db.execute<{
+			season_no: number;
+			club_id: number;
+			club_name: string;
+			age: number | null;
+			avg_rating: number | null;
+			overall_before: number;
+			overall_after: number;
+		}>(
+			sql`select d.season_no, d.club_id, c.name as club_name, d.age, d.avg_rating,
 						d.overall_before, d.overall_after
 					from dugout_game_player_development d
 					join dugout_club c on c.id = d.club_id
 					where d.game_id = ${gameId} and d.player_id = ${playerId}`,
-			),
-			db.execute<{
-				season_no: number;
-				club_id: number;
-				league_api_id: number;
-				tier: number;
-				name: string;
-			}>(
-				sql`with clubs as (
+		),
+		db.execute<{
+			season_no: number;
+			club_id: number;
+			league_api_id: number;
+			tier: number;
+			name: string;
+		}>(
+			sql`with clubs as (
 						select ${base.club_id}::int as club_id
 						union select club_id from dugout_game_player_match
 							where game_id = ${gameId} and player_id = ${playerId}
@@ -627,10 +691,11 @@ export async function loadPlayerDashboard(
 					)
 					where gc.game_id = ${gameId} and gc.stage = 'league'
 					order by gc.season_no, c.club_id, gc.tier, gc.competition_season_id`,
-			),
-			crestDataUri(base.club_id),
-			loadTransfers(db, gameId, { playerId }),
-		]);
+		),
+		crestDataUri(base.club_id),
+		loadTransfers(db, gameId, { playerId }),
+		loadGenerations(db, gameId, { playerId }),
+	]);
 
 	const s = states[0];
 	const attributes: StoredAttributesRow = {
@@ -640,6 +705,7 @@ export async function loadPlayerDashboard(
 		position: base.position,
 		minutes: base.minutes,
 		heightCm: null,
+		potential: base.potential,
 		...(Object.fromEntries(
 			[...ATTRIBUTE_IDS, "class"].map((id) => [
 				id,
@@ -657,6 +723,8 @@ export async function loadPlayerDashboard(
 			nationality: base.nationality,
 		},
 		attributes,
+		retiredSeason: base.retired_season,
+		generations,
 		club: { clubId: base.club_id, name: base.club_name },
 		crest,
 		seasonNo: base.season_no,

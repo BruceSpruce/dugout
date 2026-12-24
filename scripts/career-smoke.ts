@@ -4564,7 +4564,7 @@ async function checkPlayerDashboards(
 				: (st?.suspended_for ?? 0) > 0
 					? `suspension ${st?.suspended_for}`
 					: "none";
-		const u = d.status.unavailable;
+		const u = d.status?.unavailable;
 		const got = u ? `${u.kind} ${u.matches}` : "none";
 		check(got === want, `${who}: status ${got} = ${want} of game_player_state`);
 		const [row] = await db.execute<{ j: Record<string, unknown> }>(

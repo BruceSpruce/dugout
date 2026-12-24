@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useMemo } from "react";
+import { PotentialStars } from "~/components/ui/potential-stars";
 import { SortHeader } from "~/components/ui/sort-header";
 import { Tabs } from "~/components/ui/tabs";
 import { useTable } from "~/components/ui/use-table";
@@ -38,6 +39,7 @@ const ACCESSORS = {
 	name: (r) => r.name,
 	age: (r) => r.age,
 	overall: (r) => r.overall,
+	potential: (r) => r.potentialStars,
 	fitness: (r) => r.fitness,
 	status: (r) =>
 		r.unavailable
@@ -169,6 +171,7 @@ export function ClubSquad({
 	const ta = useTranslations("attributes");
 	const tp = useTranslations("player");
 	const tn = useTranslations("player.nation");
+	const tcp = useTranslations("common.potential");
 	const locale = useLocale();
 	const format = useFormatter();
 	const num = (v: number, digits: number) =>
@@ -252,6 +255,13 @@ export function ClubSquad({
 		},
 		...aggregates,
 		overallCol,
+		{
+			key: "potential",
+			label: t("potential"),
+			title: tcp("hint"),
+			right: false,
+			render: (r) => <PotentialStars empty="—" stars={r.potentialStars} />,
+		},
 		plain(
 			"fitness",
 			tl("col.fitness"),

@@ -1,3 +1,4 @@
+import { createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
 
 import en from "../../messages/en.json";
@@ -153,5 +154,40 @@ describe("plural categories", () => {
 				"{n, plural, one {# mecz} few {# mecze} other {# meczu}}",
 			)[0] ?? []),
 		]).toEqual(["one", "few", "other"]);
+	});
+});
+
+describe("generations texts", () => {
+	const tPl = createTranslator({ locale: "pl", messages: pl });
+	const tEn = createTranslator({ locale: "en", messages: en });
+
+	it.each([
+		[1, "1 wychowanek dołączył do kadry: X", "1 academy player joined"],
+		[3, "3 wychowankowie dołączyli do kadry: X", "3 academy players joined"],
+		[5, "5 wychowanków dołączyło do kadry: X", "5 academy players joined"],
+	])("counts %i academy players", (count, inPl, inEn) => {
+		const args = { count, names: "X" };
+		expect(tPl("inbox.generations.joined", args)).toBe(inPl);
+		expect(tEn("inbox.generations.joined", args)).toBe(`${inEn} the squad: X`);
+	});
+
+	it("counts the world", () => {
+		const args = { joined: 312, retired: 95 };
+		expect(tPl("inbox.generations.world", args)).toBe(
+			"We wszystkich klubach: 312 wychowanków, 95 zakończonych karier",
+		);
+		expect(tEn("inbox.generations.world", args)).toBe(
+			"Across all clubs: 312 academy players, 95 retirements",
+		);
+	});
+
+	it("labels the stars", () => {
+		const args = { stars: 4, max: 5 };
+		expect(tPl("common.potential.stars", args)).toBe(
+			"Potencjał: 4 z 5 gwiazdek",
+		);
+		expect(tEn("common.potential.stars", args)).toBe(
+			"Potential: 4 out of 5 stars",
+		);
 	});
 });

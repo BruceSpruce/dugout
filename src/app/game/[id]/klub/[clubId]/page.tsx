@@ -13,6 +13,7 @@ import { LeagueTable } from "../../_components/league-table";
 import { ratingClass } from "../../_components/rating";
 import { TransfersTable } from "../../transfery/_components/transfers-table";
 import { ClubSquad } from "./_components/club-squad";
+import { GenerationsTable } from "./_components/generations-table";
 
 export const dynamic = "force-dynamic";
 
@@ -69,6 +70,7 @@ export default async function ClubDashboardPage({
 		squad,
 		leaders,
 		transfers,
+		generations,
 		seasons,
 		coaches,
 	} = data;
@@ -345,6 +347,38 @@ export default async function ClubDashboardPage({
 								columns={["player", "position", "window", "to", "income"]}
 								gameId={gameId}
 								rows={transfers.departures}
+							/>
+						</>
+					) : null}
+				</section>
+			) : null}
+
+			{generations.joined.length + generations.retired.length > 0 ? (
+				<section className="w-full max-w-3xl">
+					<h2 className="mb-2 text-xl font-bold">
+						{t("generations.title", { season: header.seasonNo })}
+					</h2>
+					{generations.joined.length > 0 ? (
+						<>
+							<h3 className="text-muted-foreground font-semibold">
+								{t("generations.joined")}
+							</h3>
+							<GenerationsTable
+								gameId={gameId}
+								kind="joined"
+								rows={generations.joined}
+							/>
+						</>
+					) : null}
+					{generations.retired.length > 0 ? (
+						<>
+							<h3 className="text-muted-foreground mt-3 font-semibold">
+								{t("generations.retired")}
+							</h3>
+							<GenerationsTable
+								gameId={gameId}
+								kind="retired"
+								rows={generations.retired}
 							/>
 						</>
 					) : null}

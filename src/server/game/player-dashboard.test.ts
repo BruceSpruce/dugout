@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { ATTRIBUTE_IDS } from "~/engine/attributes";
 import { freshState } from "~/engine/player-state";
+import type { GenerationRow } from "./generation-history";
 import {
 	assemblePlayerDashboard,
 	lastMatches,
@@ -394,9 +395,9 @@ describe("assemblePlayerDashboard", () => {
 		);
 		expect(d.attributes.values).not.toHaveProperty("class");
 		expect(d.header.overall).toBe(d.attributes.aggregates.overall);
-		expect(d.status.unavailable).toBeNull();
-		expect(d.status.fitness).toBe(100);
-		expect(d.status.form).toBe(freshState().form);
+		expect(d.status?.unavailable).toBeNull();
+		expect(d.status?.fitness).toBe(100);
+		expect(d.status?.form).toBe(freshState().form);
 	});
 
 	it("reports injury before suspension and applies recovery to fitness", () => {
@@ -411,9 +412,9 @@ describe("assemblePlayerDashboard", () => {
 				},
 			}),
 		);
-		expect(d.status.unavailable).toEqual({ kind: "injury", matches: 3 });
-		expect(d.status.fitness).toBeGreaterThan(60);
-		expect(d.status.form).toBe(0.26);
+		expect(d.status?.unavailable).toEqual({ kind: "injury", matches: 3 });
+		expect(d.status?.fitness).toBeGreaterThan(60);
+		expect(d.status?.form).toBe(0.26);
 		const s = assemblePlayerDashboard(
 			base({
 				state: {
@@ -425,7 +426,7 @@ describe("assemblePlayerDashboard", () => {
 				},
 			}),
 		);
-		expect(s.status.unavailable).toEqual({ kind: "suspension", matches: 2 });
+		expect(s.status?.unavailable).toEqual({ kind: "suspension", matches: 2 });
 	});
 
 	it("handles empty data and unknown nationality / birth date", () => {
@@ -451,5 +452,84 @@ describe("assemblePlayerDashboard", () => {
 		expect(d.season.apps).toBe(0);
 		expect(d.lastMatches).toEqual([]);
 		expect(d.seasons).toEqual([]);
+	});
+
+	const ledger = (over: Partial<GenerationRow> = {}): GenerationRow => ({
+		seasonNo: 2,
+		kind: "joined",
+		playerId: 7,
+		playerName: "J. Smith",
+		position: "Midfielder",
+		clubId: 20,
+		clubName: "Academy FC",
+		age: 17,
+		overall: 40,
+		potentialStars: 4,
+		...over,
+	});
+	const withPotential = (potential: number) => ({
+		...base().attributes,
+		potential,
+	});
+	const born = (birthDate: string | null) => ({ ...base().player, birthDate });
+
+	it("shows the academy and the stars of a home-grown player, not the raw potential", () => {
+		const d = assemblePlayerDashboard(
+			base({
+				player: born("2008-01-10"),
+				attributes: withPotential(80),
+				generations: [ledger()],
+			}),
+		);
+		expect(d.header).toMatchObject({
+			age: 17,
+			potentialStars: 5,
+			club: { clubId: 10 },
+			academy: { seasonNo: 2, clubId: 20, clubName: "Academy FC", age: 17 },
+			retired: null,
+		});
+		expect(d.status).not.toBeNull();
+		expect(JSON.stringify(d)).not.toMatch(/"(potential|class)"/);
+	});
+
+	it("shows no stars above the prospect age or without a potential", () => {
+		const stars = (over: Partial<PlayerDashboardRows>) =>
+			assemblePlayerDashboard(base(over)).header;
+		expect(stars({ attributes: withPotential(80) })).toMatchObject({
+			age: 24,
+			potentialStars: null,
+			academy: null,
+		});
+		expect(stars({ player: born("2008-01-10") }).potentialStars).toBeNull();
+	});
+
+	it("ends the career of a retired player and keeps his history", () => {
+		const rows = base({
+			player: born("1988-01-10"),
+			attributes: withPotential(80),
+			seasonNo: 5,
+			retiredSeason: 3,
+			state: { ...freshState(), injuredFor: 4 },
+			matches: [match({ seasonNo: 2 })],
+			development: [dev(2, { age: 37 })],
+			generations: [
+				ledger({ kind: "retired", seasonNo: 3, clubId: 10, age: 38 }),
+			],
+		});
+		const d = assemblePlayerDashboard(rows);
+		expect(d.header).toMatchObject({
+			// 38 in season 3 for good, not 40 in season 5.
+			age: 38,
+			club: null,
+			potentialStars: null,
+			retired: { seasonNo: 3, clubId: 10, clubName: "Home FC" },
+		});
+		expect(d.status).toBeNull();
+		expect(d.lastMatches).toHaveLength(1);
+		expect(d.seasons.map((s) => s.seasonNo)).toEqual([2]);
+		// Without a ledger row the age is still that of the retirement season.
+		expect(
+			assemblePlayerDashboard({ ...rows, generations: [] }).header.age,
+		).toBe(38);
 	});
 });
