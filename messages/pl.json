@@ -18,6 +18,7 @@
 		"history": "Historia",
 		"records": "Rekordy",
 		"ranking": "Ranking",
+		"retry": "Spróbuj ponownie",
 		"pagination": {
 			"label": "Strony",
 			"prev": "Poprzednia",
@@ -1278,6 +1279,7 @@
 			"noPlayers": "Brak piłkarzy dla tych filtrów.",
 			"buyQuestion": "Kupić: {player} za {points}?",
 			"sellQuestion": "Sprzedać: {player} do klubu {club} za {points}?",
+			"lineupNote": "Jeśli jest w zapisanym składzie, ustawisz skład od nowa.",
 			"balanceAfter": "Zostanie Ci {points}.",
 			"confirm": "Potwierdź",
 			"cancel": "Anuluj"

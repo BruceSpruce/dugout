@@ -573,26 +573,50 @@ export async function settleBeforeStart(db: Db, gameId: number): Promise<void> {
 		await tx.execute(
 			sql`select 1 from dugout_game where id = ${gameId} for update`,
 		);
-		const facts = await loadHumanFacts(tx, gameId);
-		if (!facts || facts.openRequests === 0) return;
-		// Out of a window nobody can buy the players: every request is void.
-		const { lapsed, waiting } =
-			facts.window === null || facts.clubId === null
-				? { lapsed: await loadOpenRequests(tx, gameId), waiting: [] }
-				: await loadTradeState(
-						tx,
-						gameId,
-						{ seasonNo: facts.seasonNo, window: facts.window },
-						{},
-					);
-		if (waiting.length > 0) throw new AppError("transferRequestsPending");
-		await decideRequests(
-			tx,
-			gameId,
-			lapsed.map((r) => r.playerId),
-			"lapsed",
-		);
+		await settleRequests(tx, gameId);
 	});
+}
+
+/** Under the game row lock: refuses while a request waits, else stores the void ones as lapsed. */
+async function settleRequests(tx: DbOrTx, gameId: number): Promise<void> {
+	const facts = await loadHumanFacts(tx, gameId);
+	if (!facts || facts.openRequests === 0) return;
+	// Out of a window nobody can buy the players: every request is void.
+	const { lapsed, waiting } =
+		facts.window === null || facts.clubId === null
+			? { lapsed: await loadOpenRequests(tx, gameId), waiting: [] }
+			: await loadTradeState(
+					tx,
+					gameId,
+					{ seasonNo: facts.seasonNo, window: facts.window },
+					{},
+				);
+	if (waiting.length > 0) throw new AppError("transferRequestsPending");
+	await decideRequests(
+		tx,
+		gameId,
+		lapsed.map((r) => r.playerId),
+		"lapsed",
+	);
+}
+
+/**
+ * Before the user's formation changes, under the game row lock: `transferRequestsPending` while a
+ * player asks to leave. The formation decides who is a starter and how strong the club is, so a
+ * change could take the interested clubs away and make a request void without a cost.
+ */
+export async function assertFormationFree(
+	tx: DbOrTx,
+	gameId: number,
+	formation: string,
+): Promise<void> {
+	const [changed] = await tx.execute(
+		sql`select 1 from dugout_game_coach h
+			where h.game_id = ${gameId} and h.is_human and h.formation <> ${formation}
+				and exists (select 1 from dugout_game_leave_request r
+					where r.game_id = h.game_id and r.decision is null)`,
+	);
+	if (changed) await settleRequests(tx, gameId);
 }
 
 /** The transfers screen; null when there is no such game. Never writes. */

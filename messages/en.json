@@ -18,6 +18,7 @@
 		"history": "History",
 		"records": "Records",
 		"ranking": "Ranking",
+		"retry": "Try again",
 		"pagination": {
 			"label": "Pages",
 			"prev": "Previous",
@@ -1278,6 +1279,7 @@
 			"noPlayers": "No players match these filters.",
 			"buyQuestion": "Buy {player} for {points}?",
 			"sellQuestion": "Sell {player} to {club} for {points}?",
+			"lineupNote": "If the player is in your saved lineup, you will have to set it again.",
 			"balanceAfter": "You will have {points} left.",
 			"confirm": "Confirm",
 			"cancel": "Cancel"

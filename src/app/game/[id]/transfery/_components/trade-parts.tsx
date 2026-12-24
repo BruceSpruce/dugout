@@ -9,6 +9,8 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useState, useTransition } from "react";
 
 import { Button } from "~/components/ui/button";
+import { Pagination } from "~/components/ui/pagination";
+import { useTable } from "~/components/ui/use-table";
 import { errorText } from "~/i18n/error-text";
 import type {
 	MarketBuyer,
@@ -150,6 +152,9 @@ export function PlayerLink({
 	);
 }
 
+/** The clubs come in the order of the server, by income. */
+const NO_SORT = {};
+
 /** The clubs that buy a player, each with a sale confirmed inline. */
 export function BuyerList({
 	gameId,
@@ -172,67 +177,75 @@ export function BuyerList({
 	const t = useTranslations("transfers");
 	const points = usePoints();
 	const [chosen, setChosen] = useState<number | null>(null);
+	const table = useTable(clubs, { accessors: NO_SORT, pageSize: 10 });
 	return (
-		<ul className="flex flex-col gap-1">
-			{clubs.map((c) => (
-				<li
-					className="border-border flex flex-col gap-1 rounded border p-2"
-					key={c.clubId}
-				>
-					<div className="flex flex-wrap items-center justify-between gap-2">
-						<div className="flex flex-col">
-							<ClubCell
-								clubId={c.clubId}
-								gameId={gameId}
-								name={c.clubName}
-								tier={c.tier}
-							/>
+		<>
+			<ul className="flex flex-col gap-1">
+				{table.rows.map((c) => (
+					<li
+						className="border-border flex flex-col gap-1 rounded border p-2"
+						key={c.clubId}
+					>
+						<div className="flex flex-wrap items-center justify-between gap-2">
+							<div className="flex flex-col">
+								<ClubCell
+									clubId={c.clubId}
+									gameId={gameId}
+									name={c.clubName}
+									tier={c.tier}
+								/>
+							</div>
+							<dl className="ml-auto flex gap-4 tabular-nums">
+								<div className="text-right">
+									<dt className="text-muted-foreground text-xs">
+										{t("col.price")}
+									</dt>
+									<dd>{points(c.price)}</dd>
+								</div>
+								<div className="text-right">
+									<dt className="text-muted-foreground text-xs">
+										{t("col.income")}
+									</dt>
+									<dd className="font-semibold">{points(c.income)}</dd>
+								</div>
+							</dl>
+							<Button
+								disabled={disabled || trade.pending}
+								onClick={() => {
+									trade.reset();
+									setChosen(c.clubId);
+								}}
+								size="sm"
+								variant="secondary"
+							>
+								{t("market.sell")}
+							</Button>
 						</div>
-						<dl className="ml-auto flex gap-4 tabular-nums">
-							<div className="text-right">
-								<dt className="text-muted-foreground text-xs">
-									{t("col.price")}
-								</dt>
-								<dd>{points(c.price)}</dd>
-							</div>
-							<div className="text-right">
-								<dt className="text-muted-foreground text-xs">
-									{t("col.income")}
-								</dt>
-								<dd className="font-semibold">{points(c.income)}</dd>
-							</div>
-						</dl>
-						<Button
-							disabled={disabled || trade.pending}
-							onClick={() => {
-								trade.reset();
-								setChosen(c.clubId);
-							}}
-							size="sm"
-							variant="secondary"
-						>
-							{t("market.sell")}
-						</Button>
-					</div>
-					{chosen === c.clubId && !disabled ? (
-						<Confirm
-							balance={balance}
-							onCancel={() => setChosen(null)}
-							onConfirm={() => {
-								setChosen(null);
-								trade.sell(playerId, c.clubId, c.income);
-							}}
-							pending={trade.pending}
-							price={-c.income}
-							question={t("market.sellQuestion", {
-								player: playerName,
-								club: c.clubName,
-								points: points(c.income),
-							})}
-						/>
-					) : null}
-				</li>
-			))}
-		</ul>
+						{chosen === c.clubId && !disabled ? (
+							<Confirm
+								balance={balance}
+								onCancel={() => setChosen(null)}
+								onConfirm={() => {
+									setChosen(null);
+									trade.sell(playerId, c.clubId, c.income);
+								}}
+								pending={trade.pending}
+								price={-c.income}
+								question={`${t("market.sellQuestion", {
+									player: playerName,
+									club: c.clubName,
+									points: points(c.income),
+								})} ${t("market.lineupNote")}`}
+							/>
+						) : null}
+					</li>
+				))}
+			</ul>
+			<Pagination
+				onPage={table.setPage}
+				page={table.page}
+				pages={table.pages}
+			/>
+		</>
 	);
 }

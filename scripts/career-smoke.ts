@@ -3769,6 +3769,30 @@ async function tradeHuman(
 					starts.push(e.code);
 				}
 			}
+			// Another formation could take the interested clubs away and void a request for free.
+			const [own] = await db.execute<{ formation: string }>(
+				sql`select formation from dugout_game_coach where game_id = ${gameId} and is_human`,
+			);
+			const formation = own?.formation === "4-4-2" ? "4-3-3" : "4-4-2";
+			let changed = "no error";
+			try {
+				await createCaller({
+					db: db as typeof db & { $client: postgres.Sql },
+					headers: new Headers(),
+				}).game.saveLineup({
+					gameId,
+					formation,
+					style: "balanced",
+					starters: [],
+					bench: [],
+				});
+			} catch (e) {
+				changed = e instanceof Error ? e.message : String(e);
+			}
+			check(
+				changed.includes("transferRequestsPending"),
+				`${label}: another formation while requests wait: ${changed}`,
+			);
 			const panel = await loadOpenWindow(db, gameId);
 			check(
 				starts.every((c) => c === "transferRequestsPending") &&

@@ -483,10 +483,7 @@ export function RoundDashboard({
 					) : null}
 				</header>
 
-				{ranking ? <RankingStrip gameId={gameId} ranking={ranking} /> : null}
-
-				{screen.goal ? <BoardGoal goal={screen.goal} /> : null}
-
+				{/* First, so that an open window is on screen without scrolling. */}
 				{screen.transferWindow ? (
 					<TransferWindowPanel
 						gameId={gameId}
@@ -494,6 +491,10 @@ export function RoundDashboard({
 						seasonNo={screen.seasonNo}
 					/>
 				) : null}
+
+				{ranking ? <RankingStrip gameId={gameId} ranking={ranking} /> : null}
+
+				{screen.goal ? <BoardGoal goal={screen.goal} /> : null}
 
 				{screen.employment.pendingOffers > 0 ? (
 					<CoachOffers gameId={gameId} />

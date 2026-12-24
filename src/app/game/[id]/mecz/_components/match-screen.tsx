@@ -826,7 +826,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 				<p>{tm("noMatch")}</p>
 				{/* Disabled until the transfer window is known: starting would close it. */}
 				<TransferStartGate
-					disabled={start.isPending || day.isFetching}
+					disabled={start.isPending || day.isFetching || !screen}
 					gameId={gameId}
 					label={tm("startMatch")}
 					open={screen?.transferWindow ?? null}
@@ -834,7 +834,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 				>
 					{(label) => (
 						<Button
-							disabled={start.isPending || day.isFetching}
+							disabled={start.isPending || day.isFetching || !screen}
 							onClick={() => void onStart()}
 							size="sm"
 							type="button"
@@ -844,7 +844,17 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 					)}
 				</TransferStartGate>
 				{day.error ? (
-					<p className="text-danger">{errorText(t, day.error)}</p>
+					<div className="flex flex-col items-start gap-2">
+						<p className="text-danger">{errorText(t, day.error)}</p>
+						<Button
+							disabled={day.isFetching}
+							onClick={() => void day.refetch()}
+							size="sm"
+							variant="secondary"
+						>
+							{t("common.retry")}
+						</Button>
+					</div>
 				) : (
 					<MatchesOfTheDay
 						clubId={day.data?.clubId ?? undefined}

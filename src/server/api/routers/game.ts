@@ -129,6 +129,7 @@ import {
 } from "~/server/game/transfer-history";
 import { transitionSeed } from "~/server/game/transition";
 import {
+	assertFormationFree,
 	buyPlayerInTx,
 	keepPlayerInTx,
 	loadOpenWindow,
@@ -963,6 +964,14 @@ export const gameRouter = createTRPCRouter({
 				await tx.execute(
 					sql`select 1 from dugout_game where id = ${input.gameId} for update`,
 				);
+				try {
+					await assertFormationFree(tx, input.gameId, input.formation);
+				} catch (e) {
+					if (e instanceof AppError) {
+						throw appTRPCError("BAD_REQUEST", e.toData());
+					}
+					throw e;
+				}
 				const data = await clubSquadOf(tx, input.gameId);
 				const checked = validateLineup(
 					input,
