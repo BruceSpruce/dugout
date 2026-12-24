@@ -17,13 +17,13 @@ export const STREAM_TRANSFERS = 22;
  * and limits follow FR-032; its price factor 0.5 was tuned to 0.3 with `npm run transfers:report`,
  * as were the AI fields. Rerun the report after any change here.
  * Measured 2026-12-24 in the world with generations (generations.ts; 10 seasons, 15 runs, default
- * squad source, seeds 1-7), all PASS:
- * - AI coaches: 0.40-0.41 transfers per coach and season (gate 0.35-0.65), about the same in every
+ * squad source, seeds 1-3 and 5-7), all PASS:
+ * - AI coaches: 0.39-0.41 transfers per coach and season (gate 0.35-0.65), about the same in every
  *   season, also after 20 (generations:report); some 20 in the summer and 17 in the winter in tiers
  *   1-4.
- * - Median coach points of B after season 10 in tier 1: 51.2% of A on average, 48.4 to 55.0 by seed
- *   (gate >= 45%); tiers 2-4 54-73%.
- * - Immediate relegations of promoted clubs rise by 6.1 pp on average (4.2 to 8.7 by seed, gate
+ * - Median coach points of B after season 10 in tier 1: 50.5% of A on average, 47.2 to 56.2 by seed
+ *   (gate >= 45%); tiers 2-4 54-77%.
+ * - Immediate relegations of promoted clubs rise by 5.1 pp on average (3.7 to 7.2 by seed, gate
  *   +-10).
  * - aiChance (seeds 1-4): 0.33 / 0.09 and 0.30 / 0.16 gave the same median within the noise (52.9
  *   and 51.6%), but only 6 and 11 transfers a winter; the owner chose equal windows (2026-12-24).

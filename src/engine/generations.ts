@@ -37,13 +37,13 @@ const MATURE_AGE = DEVELOPMENT_MODEL.youngMaxAge + 1;
  * `npm run transfers:report` after any change here.
  * Measured 2026-12-24 (20 seasons, 15 runs, default squad source; potentials tuned on seeds 1-3,
  * checked on 4-6; mean over the six seeds, their range in brackets), all six PASS:
- * - Best elevens of tiers 1-5 in seasons 16-20 against season 1 (gate +-4): +2.5 (2.3 to 2.6),
- *   -0.7 (-0.9 to -0.5), +0.1 (-0.1 to 0.3), -2.1 (-2.2 to -1.9), +0.2 (0.0 to 0.3); about 0.5
+ * - Best elevens of tiers 1-5 in seasons 16-20 against season 1 (gate +-4): +2.4 (2.2 to 2.5),
+ *   -0.7 (-0.8 to -0.5), +0.7 (0.6 to 0.9), -1.6 (-1.7 to -1.3), +0.2 (0.1 to 0.3); about 0.5
  *   between the runs of a seed.
  * - Their mean age 27.4-28.5 (gate 24-29), from 25-26 in season 1; without generations over 40.
- * - Transfers per AI coach and season 0.40 (0.393 to 0.402), in seasons 16-20 0.40 (0.396 to 0.414;
+ * - Transfers per AI coach and season 0.40 (0.394 to 0.401), in seasons 16-20 0.40 (0.392 to 0.409;
  *   gate >= 0.35 for both).
- * - Immediate relegations of promoted clubs -0.3 pp against no generations (-2.8 to +0.8, gate +3).
+ * - Immediate relegations of promoted clubs +0.5 pp against no generations (-1.4 to +1.5, gate +3).
  *
  * Meaning of the fields:
  * - prospectMaxAge: last age with stars and growth towards the potential.
@@ -83,7 +83,7 @@ export const GENERATIONS = {
 		potential: {
 			1: { mean: 52.5, sd: 9, min: 20 },
 			2: { mean: 40, sd: 8, min: 14.5 },
-			3: { mean: 27, sd: 7.5, min: 10 },
+			3: { mean: 29, sd: 7.5, min: 10 },
 			4: { mean: 28, sd: 7.5, min: 9 },
 			5: { mean: 14, sd: 10, min: 7.5 },
 		} as Record<number, { mean: number; sd: number; min: number }>,
