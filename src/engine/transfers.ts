@@ -29,6 +29,7 @@ export const STREAM_TRANSFERS = 22;
  *
  * Meaning of the fields:
  * - pricePerPoint: stakes per overall point above the floor, before the age factor.
+ * - potentialShare: share of a prospect's missing overall that counts in the market (marketOverall).
  * - minPrice: lowest price, in stakes.
  * - sellerShare: share of the value the seller gets; the rest disappears.
  * - floorPercentile: percentile of the overall of the best elevens of a tier that is its floor.
@@ -45,6 +46,7 @@ export const STREAM_TRANSFERS = 22;
  */
 export const TRANSFERS = {
 	pricePerPoint: 0.3,
+	potentialShare: 0.5,
 	minPrice: 0.5,
 	sellerShare: 0.95,
 	floorPercentile: 0.1,
@@ -104,6 +106,8 @@ export type PlannedTransfer = {
 	/** Points the seller gets. */
 	income: number;
 	overall: number;
+	/** Potential the price follows from (null: not known). */
+	potential: number | null;
 	age: number | null;
 	buyerTier: number;
 	sellerTier: number;
@@ -120,6 +124,21 @@ export function ageFactor(age: number | null): number {
 	if (a <= 31) return 0.75;
 	if (a <= 33) return 0.5;
 	return 0.3;
+}
+
+/**
+ * Overall the market sees: a prospect (known age up to 23) with a known potential counts with
+ * potentialShare of what he still misses to it, everybody else with his overall.
+ */
+export function marketOverall(player: {
+	overall: number;
+	potential?: number | null;
+	age: number | null;
+}): number {
+	const { overall, potential, age } = player;
+	if (potential == null || age === null) return overall;
+	if (age > DEVELOPMENT_MODEL.youngMaxAge) return overall;
+	return overall + TRANSFERS.potentialShare * Math.max(0, potential - overall);
 }
 
 /**
@@ -159,7 +178,7 @@ function floorOf(floors: TierFloors, tier: number): number {
 	return floor;
 }
 
-/** Value of a player in a league of `tier`, in points. */
+/** Value of a player in a league of `tier`, in points; `overall` is his marketOverall. */
 function valueIn(
 	tier: number,
 	overall: number,
@@ -177,6 +196,8 @@ function valueIn(
 
 export type PriceInput = {
 	overall: number;
+	/** Potential of a prospect; missing or null: the overall alone counts. */
+	potential?: number | null;
 	age: number | null;
 	buyerTier: number;
 	sellerTier: number;
@@ -187,19 +208,20 @@ export type PriceInput = {
 export function transferPrice(input: PriceInput): number {
 	return valueIn(
 		Math.min(input.buyerTier, input.sellerTier),
-		input.overall,
+		marketOverall(input),
 		input.age,
 		input.floors,
 	);
 }
 
 /**
- * What the seller gets, in points: 0 for a player at or below the floor of the seller's league,
- * else sellerShare of the value in it, capped by the price the buyer pays (just above the higher
+ * What the seller gets, in points: 0 for a player whose marketOverall is at or below the floor of
+ * the seller's league, else sellerShare of the value in it, capped by the price the buyer pays (just above the higher
  * floor the minimum price is below the value in the lower league; points are never created).
  */
 export function transferIncome(input: PriceInput): number {
-	const { overall, age, sellerTier, floors } = input;
+	const { age, sellerTier, floors } = input;
+	const overall = marketOverall(input);
 	if (overall <= floorOf(floors, sellerTier)) return 0;
 	return (
 		TRANSFERS.sellerShare *
@@ -320,14 +342,16 @@ function shortlist(
 		for (const player of seller.squad) {
 			const weakest = weakestStarter[player.position];
 			if (weakest === undefined) continue;
-			const gain = player.overall - weakest;
-			if (gain < TRANSFERS.aiMinGain) continue;
-			const { playerId, overall, position } = player;
-			if (moved.has(playerId) || input.injuredIds.has(playerId)) continue;
+			const { playerId, overall, position, potential = null } = player;
 			const age = input.ages.get(playerId) ?? null;
+			// The buyer counts a prospect's potential, the seller's eleven loses the real overall.
+			const gain = marketOverall({ overall, potential, age }) - weakest;
+			if (gain < TRANSFERS.aiMinGain) continue;
+			if (moved.has(playerId) || input.injuredIds.has(playerId)) continue;
 			if (age !== null && age > TRANSFERS.aiMaxAge) continue;
 			const terms: PriceInput = {
 				overall,
+				potential,
 				age,
 				buyerTier: buyer.tier,
 				sellerTier: seller.tier,
@@ -423,6 +447,7 @@ export function planTransferWindow(
 				price,
 				income,
 				overall: player.overall,
+				potential: player.potential ?? null,
 				age,
 				buyerTier: buyer.tier,
 				sellerTier: seller.tier,

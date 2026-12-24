@@ -5,6 +5,8 @@
 import {
 	ATTRIBUTE_IDS,
 	type AttributeId,
+	aggregateAttributes,
+	DEVELOPING_SHARE,
 	type PlayerAttributeValues,
 	type Position,
 } from "./attributes";
@@ -48,6 +50,12 @@ export const DEVELOPMENT_MODEL = {
 	/** Age <= youngMaxAge: U(youngRange). */
 	youngMaxAge: 23,
 	youngRange: [1, 3],
+	/**
+	 * Age <= youngMaxAge with a known potential: the yearly gain that reaches it on the birthday after
+	 * youngMaxAge, at most prospectMaxGain per attribute, + U(prospectNoise).
+	 */
+	prospectMaxGain: 3.5,
+	prospectNoise: [-1, 1],
 	/** Age <= primeMaxAge (and > youngMaxAge): U(primeRange). */
 	primeMaxAge: 29,
 	primeRange: [-0.5, 0.5],
@@ -151,6 +159,10 @@ export type DevelopPlayerInput = {
 	coachOffset: number;
 	/** Share of the season steps per training focus; missing or balanced = no shift. */
 	focusShares: Partial<Record<TrainingFocus, number>>;
+	/** Overall to reach at 24; missing or null: every youngster grows alike (youngRange). */
+	potential?: number | null;
+	/** Overall before the season, read only with a potential; missing: computed from `values`. */
+	overall?: number;
 };
 
 export type DevelopPlayerResult = {
@@ -172,6 +184,20 @@ function ratingBonus(ratedApps: number, avgRating: number | null): number {
 	return Math.min(m.ratingMaxBonus, Math.max(0, m.ratingStepBonus * steps));
 }
 
+/** Yearly gain per attribute that takes a prospect to his potential by 24, in [0, prospectMaxGain]. */
+function prospectGain(
+	input: DevelopPlayerInput,
+	potential: number,
+	age: number,
+): number {
+	const m = DEVELOPMENT_MODEL;
+	const { values, position } = input;
+	const overall =
+		input.overall ?? aggregateAttributes(values, position).overall;
+	const perYear = Math.max(0, potential - overall) / (m.youngMaxAge + 1 - age);
+	return Math.min(m.prospectMaxGain, perYear / DEVELOPING_SHARE[position]);
+}
+
 /** Attribute deltas of one player for one season; one rng draw per developing attribute. */
 export function developPlayer(
 	input: DevelopPlayerInput,
@@ -181,13 +207,19 @@ export function developPlayer(
 	const age = input.age ?? m.unknownAge;
 	const bonus = ratingBonus(input.ratedApps, input.avgRating);
 	const bonusGroup = TRAINING_GROUPS[POSITION_AREA[input.position]];
+	const potential = input.potential ?? null;
+	const gain =
+		potential !== null && age <= m.youngMaxAge
+			? prospectGain(input, potential, age)
+			: null;
 
 	// 1-3: age, ratings, coach (before training and the limit).
 	const raw = {} as Record<AttributeId, number>;
 	for (const id of ATTRIBUTE_IDS) raw[id] = 0;
 	for (const id of DEVELOPING_ATTRIBUTES) {
 		let d: number;
-		if (age <= m.youngMaxAge) d = uniform(rng, m.youngRange);
+		if (gain !== null) d = gain + uniform(rng, m.prospectNoise);
+		else if (age <= m.youngMaxAge) d = uniform(rng, m.youngRange);
 		else if (age <= m.primeMaxAge) d = uniform(rng, m.primeRange);
 		else
 			d = uniform(

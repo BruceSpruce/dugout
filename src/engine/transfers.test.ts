@@ -9,6 +9,7 @@ import {
 	canJoin,
 	canLeave,
 	leagueFloors,
+	marketOverall,
 	type PlannedTransfer,
 	planTransferWindow,
 	STREAM_TRANSFERS,
@@ -242,6 +243,55 @@ describe("transfer prices", () => {
 		}
 	});
 
+	it("counts half of what a prospect misses to his potential", () => {
+		const at = (potential: number | null, age: number | null) =>
+			marketOverall({ overall: 50, potential, age });
+		expect([at(70, 18), at(70, 23), at(70, 24), at(70, null)]).toEqual([
+			60, 60, 50, 50,
+		]);
+		expect([at(null, 18), at(50, 18), at(40, 18)]).toEqual([50, 50, 50]);
+
+		const terms = { overall: 50, buyerTier: 1, sellerTier: 2, floors: FLOORS };
+		const price = (potential: number | null, age: number) =>
+			transferPrice({ ...terms, potential, age });
+		// 0.3 x (overall - 44) x factor x 200, by the market overall 50 / 55 / 60 / 50
+		expect(
+			[price(null, 20), price(60, 20), price(70, 20), price(70, 27)].map(
+				Math.round,
+			),
+		).toEqual([432, 792, 1152, 360]);
+		// Below the floor of tier 2 (40.2) by his overall, above it by his potential.
+		const raw = { ...terms, overall: 35, age: 18 };
+		expect(transferIncome(raw)).toBe(0);
+		expect(transferIncome({ ...raw, potential: 45 })).toBe(0);
+		expect(transferIncome({ ...raw, potential: 60 })).toBeCloseTo(
+			0.95 * 0.3 * (47.5 - 40.2) * 1.2 * 60,
+			9,
+		);
+	});
+
+	it("never pays more than 95% of the price of a prospect", () => {
+		for (const buyerTier of TIERS) {
+			for (const sellerTier of TIERS) {
+				for (let overall = 5; overall <= 95; overall += 1.7) {
+					for (let potential = overall; potential <= 99; potential += 2.3) {
+						const terms = {
+							overall,
+							potential,
+							age: 19,
+							buyerTier,
+							sellerTier,
+							floors: FLOORS,
+						};
+						expect(transferIncome(terms)).toBeLessThanOrEqual(
+							TRANSFERS.sellerShare * transferPrice(terms),
+						);
+					}
+				}
+			}
+		}
+	});
+
 	it("refuses a tier without a floor", () => {
 		expect(() =>
 			transferPrice({
@@ -444,6 +494,52 @@ describe("the choice of an AI coach", () => {
 	it("does not pay more than the gain is worth", () => {
 		// Gain 10 x 0.9 stakes against a price of 0.3 x 33.8.
 		expect(bought(market(50, [60, 58, 58, 58, 58]))).toEqual([]);
+	});
+
+	it("buys a prospect for his potential and stores it", () => {
+		const input = market(40, [38, 38, 38, 38, 38, 38]);
+		expect(bought(input)).toEqual([]);
+		const squad = input.squads.get(SELLER) as PlayerAttributes[];
+		const talent = squad.at(-1) as PlayerAttributes;
+		const squads = new Map(input.squads).set(
+			SELLER,
+			squad.map((p) => (p === talent ? { ...p, potential: 64 } : p)),
+		);
+		const aged = (age: number) => ({
+			...input,
+			squads,
+			ages: new Map(input.ages).set(talent.playerId, age),
+		});
+		expect(planTransferWindow(aged(24), eager)).toEqual([]);
+		const moves = planTransferWindow(aged(19), eager);
+		expect(moves).toHaveLength(1);
+		expect(moves[0]).toMatchObject({
+			playerId: talent.playerId,
+			overall: 38,
+			potential: 64,
+			age: 19,
+		});
+		// 0.3 x (51 - 26.2) x 1.2 stakes
+		expect(moves[0]?.price).toBeCloseTo(8.928 * bonusStake(4), 9);
+	});
+
+	it("weighs what the seller's eleven loses by the real overall", () => {
+		const input = market(40, [40, 10, 10, 10, 10, 10]);
+		const squad = input.squads.get(SELLER) as PlayerAttributes[];
+		const talent = squad.find((p) => p.overall === 40) as PlayerAttributes;
+		const squads = new Map(input.squads).set(
+			SELLER,
+			squad.map((p) => (p === talent ? { ...p, potential: 72 } : p)),
+		);
+		const ages = new Map(input.ages).set(talent.playerId, 19);
+		// Income 0.95 x 0.3 x (56 - 26.2) x 1.2 = 10.19 stakes: below 0.35 x 30 = 10.5.
+		expect(bought({ ...input, squads, ages })).toEqual([]);
+		const richer = new Map(squads).set(
+			SELLER,
+			squad.map((p) => (p === talent ? { ...p, potential: 76 } : p)),
+		);
+		// 0.95 x 0.3 x (58 - 26.2) x 1.2 = 10.88 stakes; a drop of 48 would ask for 16.8.
+		expect(bought({ ...input, squads: richer, ages })).toEqual([40]);
 	});
 
 	it("stops at the largest squad", () => {

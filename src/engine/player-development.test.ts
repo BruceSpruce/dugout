@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { ATTRIBUTE_IDS, type PlayerAttributeValues } from "./attributes";
+import {
+	ATTRIBUTE_IDS,
+	aggregateAttributes,
+	type PlayerAttributeValues,
+} from "./attributes";
 import {
 	ageAt,
 	coachDevelopmentOffsets,
@@ -86,6 +90,63 @@ describe("age", () => {
 		const s = stats(base({ age: null }), "passing");
 		expect(Math.abs(s.mean)).toBeLessThan(0.05);
 		expect(s.max).toBeLessThanOrEqual(0.6);
+	});
+});
+
+describe("growth towards the potential", () => {
+	// Flat 50 with class 60: overall 54. Developing share 0.6.
+	const prospect = (age: number, potential: number | null, overall = 54) =>
+		base({ age, potential, overall });
+
+	it("gains what is missing to the potential by 24, +-1 of noise", () => {
+		// 7.2 missing in 4 years: 7.2 / 4 / 0.6 = 3.
+		const s = stats(prospect(20, 61.2), "passing");
+		expect(s.mean).toBeCloseTo(3, 1);
+		expect(s.min).toBeGreaterThanOrEqual(1.9);
+		expect(s.max).toBeLessThanOrEqual(4);
+	});
+	it("gains between 0 and 3.5 a year", () => {
+		expect(stats(prospect(20, 40), "passing").mean).toBeCloseTo(0, 1);
+		const { deltas } = developPlayer(prospect(23, 99), () => 0.5);
+		for (const id of DEVELOPING_ATTRIBUTES) expect(deltas[id]).toBe(3.5);
+	});
+	it("computes a missing overall from the attributes", () => {
+		const { overall: _, ...input } = prospect(20, 61.2);
+		expect(developPlayer(input, createRng(1))).toEqual(
+			developPlayer(prospect(20, 61.2), createRng(1)),
+		);
+	});
+	it("reaches the potential by 24", () => {
+		let sum = 0;
+		const n = 300;
+		for (let seed = 1; seed <= n; seed++) {
+			let v = values();
+			const rng = createRng(seed);
+			for (let age = 17; age < 24; age++) {
+				const { overall } = aggregateAttributes(v, "Midfielder");
+				v = developPlayer(
+					{ ...prospect(age, 66, overall), values: v },
+					rng,
+				).values;
+			}
+			const { overall } = aggregateAttributes(v, "Midfielder");
+			expect(Math.abs(overall - 66)).toBeLessThan(1.5);
+			sum += overall;
+		}
+		expect(sum / n).toBeCloseTo(66, 0);
+	});
+	it("a null potential, or any from 24 on, changes nothing", () => {
+		for (const age of [17, 23, 24, 30, null]) {
+			const today = developPlayer(base({ age }), createRng(4));
+			const input = { age, overall: 54 };
+			expect(
+				developPlayer(base({ ...input, potential: null }), createRng(4)),
+			).toEqual(today);
+			if (age !== null && age < 24) continue;
+			expect(
+				developPlayer(base({ ...input, potential: 90 }), createRng(4)),
+			).toEqual(today);
+		}
 	});
 });
 

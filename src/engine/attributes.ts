@@ -60,6 +60,11 @@ export type PlayerAttributes = {
 	values: PlayerAttributeValues;
 	/** Height in cm from the input (null: unknown, heading then uses a drawn height). */
 	heightCm: number | null;
+	/**
+	 * Overall the growth by age aims at on the 24th birthday, one decimal (src/engine/generations.ts);
+	 * missing or null: not known. Neither the aggregates nor the match engine read it.
+	 */
+	potential?: number | null;
 };
 
 /** The 18 player attributes, one scale (1-99.9) in every league. */
@@ -204,6 +209,17 @@ export const AGGREGATE_MODEL: AggregateModel = {
 		Attacker: { attack: 0.45, creativity: 0.15, class: 0.4 },
 	},
 };
+
+/**
+ * Share of the developing attributes in the overall by position (the class never develops): a change
+ * of all of them by d moves the overall by this x d.
+ */
+export const DEVELOPING_SHARE = Object.fromEntries(
+	Object.entries(AGGREGATE_MODEL.overall).map(([position, weights]) => {
+		const total = Object.values(weights).reduce((sum, w) => sum + w, 0);
+		return [position, 1 - (weights.class ?? 0) / total];
+	}),
+) as Record<Position, number>;
 
 /** Rounds to one decimal. */
 export const round1 = (x: number) => Math.round(x * 10) / 10;
