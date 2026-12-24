@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Transfers between AI clubs (#62, #68): in the summer and the winter window, right after the coach market, AI coaches buy and sell players for coach points. The price follows the player's overall above the level of the league, his age and the higher of the two leagues; the seller gets at most 95% of it. A club makes at most 3 purchases and 3 sales in summer and 1 of each in winter. Your own club does not trade yet.
+- Transfers screen with every window of the career and a league filter, linked from the round screen; an inbox message after each window with transfers; arrivals and departures on the club dashboard and a player's moves on the player dashboard.
+- `npm run transfers:report` checks the balance of the transfer market over many seasons.
+
+### Changed
+
+- Coach points in the manager ranking also count the transfers: minus the price of the players bought, plus the income from the players sold.
+- A player who changed clubs during a season is listed once among the scorers and in the ratings, with his latest club; the top-scorer bonus goes to the coach of that club.
+
+### Upgrading
+
+- Run `npm run db:migrate` (migration 0033 adds the transfers table and a new kind of inbox message). Careers keep working and get their first transfers in their next window.
+
 ## [0.4.0] - 2026-12-23
 
 ### Added

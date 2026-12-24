@@ -36,7 +36,8 @@ The game is available in English and Polish, in a light or dark theme (switches 
 - Cup draw: every round is drawn a league matchday ahead; open the draw window, watch the clubs leave the pots ball by ball or draw to the end.
 - Cup records: the biggest upsets and the furthest run of every league tier, also on the coach dashboard.
 - Coach market: in a summer and a winter window coaches of tiers 1-4 are sacked and hired, you included. You can get up to 3 job offers from clubs with a vacancy; play waits until you accept one or decline them all. If you are sacked, the world plays on while you are unemployed (next round, or skip to the window) and the next window brings 1-3 offers that fit your ranking.
-- Inbox with messages about cup draws, coach windows, the season end and other events.
+- Transfers: in the same two windows AI clubs buy and sell players for coach points. The price follows the player's overall, his age and the level of the league. The transfers screen lists every window by league, and the club and player dashboards show the moves. Your own club does not trade yet.
+- Inbox with messages about cup draws, coach windows, transfers, the season end and other events.
 - Player development once per season (age, ratings, the club coach) and a training focus you choose.
 - Paid training: spend coach points on a team session of an area (a small chance for every player, with an injury risk) or on one player (a bigger chance, no injury), at most once per league matchday and 15 times per season, and see the result at once; attributes improved this season are green on the squad screen. The points you pay lower your ranking; AI coaches pay the same prices.
 - Season summary and history of all seasons.
@@ -138,6 +139,7 @@ You can also run it by hand: `npm run daily:fetch`. It uses the key from `.env` 
 | `npm run development:report`                              | Multi-season world run with and without player development         |
 | `npm run market:report`                                   | Multi-season world run with the coach windows (sackings)           |
 | `npm run training:report`                                 | Multi-season world run with and without paid training (balance)    |
+| `npm run transfers:report`                                | Multi-season world run with and without transfers (balance)        |
 | `npm run live:calibration -- --league 39 --season 2024`   | Live matches with AI on both sides compared with real statistics   |
 | `npm run career:smoke [-- --sack-human]`                  | Create a career, play it through and check consistency             |
 | `npm run db:generate` then `npm run db:migrate`           | Schema changes (SQL migrations in `drizzle/`)                      |

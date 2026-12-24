@@ -19,7 +19,10 @@
 // while unemployed the smoke plays idle steps (idleStepInDb, the first IDLE_STEPS positions) and
 // then skips to the window (skipToWindowInDb). Paid training: before every position the human tries
 // to buy a session (payTrainingInTx; team and individual in turn) and gets it or the refusal the
-// smoke expects; checkTraining verifies the ledger. Deletes the career at the end unless --keep.
+// smoke expects; checkTraining verifies the ledger. Transfers of the AI clubs: right after each
+// window (before the human's decision) checkTransferWindow compares its ledger rows with the world
+// it left, at the end checkTransferLedger recomputes prices, incomes, limits and clubs with the
+// rules written here (TRANSFER_RULES). Deletes the career at the end unless --keep.
 //
 // Run:   npm run career:smoke -- [--steps 65] [--season2-steps 3] [--club <club id>] [--seed 1] [--sack-human] [--keep]
 // Needs: DATABASE_URL in .env and a loaded career world (4 leagues + pool).
@@ -166,6 +169,10 @@ import {
 	skipStartSwap,
 	startSwapsLeft,
 } from "../src/server/game/start-swap";
+import {
+	groupTransferWindows,
+	loadTransfers,
+} from "../src/server/game/transfer-history";
 import { finalTables, transitionSeed } from "../src/server/game/transition";
 
 const USAGE =
@@ -805,9 +812,10 @@ async function checkFaCup(
  * has started too): cupDraw exactly for the rounds with fixtures in each season's cup (with the
  * user's opponent of that round, userIn false when he has no fixture there), coachWindow exactly
  * for the (season, window) pairs with coach moves (counts as in the moves), one seasonEnd per
- * finished season when the user's season row is evaluated, one worldMoves per started transition
- * with the promotions and relegations of the rules; every params passes parseParams, the key is
- * the one of its kind and params, keys are unique per season, nothing is read.
+ * finished season when the user's season row is evaluated, transfers exactly for the windows with
+ * ledger rows (count as in the ledger), one worldMoves per started transition with the promotions
+ * and relegations of the rules; every params passes parseParams, the key is the one of its kind and
+ * params, keys are unique per season, nothing is read.
  */
 async function checkInbox(
 	db: DbOrTx,
@@ -925,14 +933,20 @@ async function checkInbox(
 			opponentClubId: number | null;
 		} | null;
 		if (!p) continue;
-		// The human's club when the round was drawn (his spell at its position; -1 = unemployed).
+		// The human's club when the round was drawn (-1 = unemployed): a later round in the write of
+		// the round before, round 1 in the write that reaches its draw position. A window between the
+		// draw and the round's own position may have changed his club since.
+		const drawnAt =
+			p.round > 1
+				? CALENDAR.positionOfCupRound(p.cup, p.round - 1)
+				: Math.max(1, CALENDAR.cupDrawPosition(p.cup, 1) - 1);
 		const [spell] = await db.execute<{ club_id: number }>(
 			sql`select s.club_id from dugout_game_coach_spell s
 				join dugout_game_coach h on h.id = s.coach_id and h.is_human
 				where s.game_id = ${gameId}
-					and (s.from_season, s.from_position) <= (${d.season_no}, ${d.position})
+					and (s.from_season, s.from_position) <= (${d.season_no}, ${drawnAt})
 					and (s.to_season is null
-						or (s.to_season, s.to_position) > (${d.season_no}, ${d.position}))`,
+						or (s.to_season, s.to_position) > (${d.season_no}, ${drawnAt}))`,
 		);
 		const human = { club_id: spell?.club_id ?? -1 };
 		const [mine] = await db.execute<{ home: number; away: number }>(
@@ -1020,6 +1034,33 @@ async function checkInbox(
 				}),
 			),
 		`${label} inbox: coachOffers messages ${offerMessages.length} = windows with offers ${offered.length} (${offered.map((o) => `s${o.season_no} ${o.window} ${o.n}`).join(", ") || "-"})`,
+	);
+	// transfers: one per (season, window) with moves of players, its count = the ledger rows.
+	const traded = await db.execute<{
+		season_no: number;
+		window: string;
+		position: number;
+		n: number;
+	}>(
+		sql`select season_no, "window" as window, min(position)::int as position, count(*)::int as n
+			from dugout_game_transfer where game_id = ${gameId}
+			group by season_no, "window"`,
+	);
+	const transferMessages = parsed.filter((r) => r.kind === "transfers");
+	check(
+		transferMessages.length === traded.length &&
+			traded.every((t) =>
+				transferMessages.some((m) => {
+					const p = m.p as { window: string; count: number } | null;
+					return (
+						m.season_no === t.season_no &&
+						m.position === t.position &&
+						p?.window === t.window &&
+						p.count === t.n
+					);
+				}),
+			),
+		`${label} inbox: transfers messages ${transferMessages.length} = windows with transfers ${traded.length} (${traded.map((t) => `s${t.season_no} ${t.window} ${t.n}`).join(", ") || "-"})`,
 	);
 	// seasonEnd: one per finished season with an evaluated row of the user.
 	const [evaluated] = await db.execute<{ n: number }>(
@@ -1135,8 +1176,8 @@ async function checkCupBonus(
 
 /**
  * The top-5 scorers bonus of a season after its last step, recomputed from the raw goals: per league
- * competition (its tier) and per League Cup (tier 1) the goals per player (his club from the side of
- * the fixture), competition ranks, scorerAwards; each club's points go to the coach with a whole-season
+ * competition (its tier) and per cup (tier 1) the goals per player over all his clubs (one row, his
+ * club the one of his latest goal by round), competition ranks, scorerAwards; each club's points go to the coach with a whole-season
  * spell at it. Compared with scorer_delta of every season row (0 for rows without a whole-season seat).
  */
 async function checkScorerBonus(
@@ -1154,7 +1195,8 @@ async function checkScorerBonus(
 		goals: number;
 	}>(
 		sql`select gc.competition_season_id, gc.tier, gc.stage, g.player_id,
-				case when g.side = 'home' then f.home_club_id else f.away_club_id end as club_id,
+				(array_agg(case when g.side = 'home' then f.home_club_id else f.away_club_id end
+					order by f.round desc, f.id desc))[1] as club_id,
 				count(*)::int as goals
 			from dugout_game_competition gc
 			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
@@ -1162,7 +1204,7 @@ async function checkScorerBonus(
 				and g.game_id = gc.game_id and g.season_no = gc.season_no
 			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo}
 				and gc.stage in ('league', 'cup') and g.player_id is not null
-			group by 1, 2, 3, 4, 5`,
+			group by 1, 2, 3, 4`,
 	);
 	const byComp = new Map<number, (typeof perPlayer)[number][]>();
 	for (const r of perPlayer) {
@@ -1519,13 +1561,17 @@ async function checkTransition(
 /**
  * The goals of one season: one row per coaching seat, in the league of the seat's club, expected
  * places 1..N per league, and the goals the league's ladder gives for them (after an evaluated
- * season before, with it).
+ * season before, with it). A goal belongs to the club: the season before is the one of the coach who
+ * held the club when the goals were set (`setFor`, club -> coach; missing = the current coaches). A
+ * club held by an offer had none then, and a coach who takes a club at the human's decision takes
+ * its goal over as it is.
  */
 async function checkGoals(
 	db: DbOrTx,
 	check: Check,
 	gameId: number,
 	seasonNo: number,
+	setFor?: ReadonlyMap<number, number>,
 ) {
 	// One open season row (no left_position) per employed coach, with his current club.
 	const [seats] = await db.execute<{ n: number }>(
@@ -1533,26 +1579,36 @@ async function checkGoals(
 			where game_id = ${gameId} and club_id is not null`,
 	);
 	const rows = await db.execute<{
+		coach_id: number;
 		club_id: number;
 		current_club_id: number | null;
 		league_api_id: number;
 		expected_place: number;
 		goal: GoalId;
 		extra_goal: GoalId;
-		prev_league_api_id: number | null;
-		prev_goal: GoalId | null;
-		prev_outcome: GoalOutcome | null;
 	}>(
-		sql`select s.club_id, h.club_id as current_club_id, s.league_api_id, s.expected_place,
-				s.goal, s.extra_goal, p.league_api_id as prev_league_api_id, p.goal as prev_goal,
-				p.outcome as prev_outcome
+		sql`select s.coach_id, s.club_id, h.club_id as current_club_id, s.league_api_id,
+				s.expected_place, s.goal, s.extra_goal
 			from dugout_game_coach_season s
 			join dugout_game_coach h on h.id = s.coach_id and h.game_id = s.game_id
-			left join dugout_game_coach_season p on p.game_id = s.game_id
-				and p.season_no = s.season_no - 1 and p.coach_id = s.coach_id
-				and p.left_position is null
 			where s.game_id = ${gameId} and s.season_no = ${seasonNo}
 				and s.left_position is null`,
+	);
+	const before = await db.execute<{
+		coach_id: number;
+		league_api_id: number;
+		goal: GoalId;
+		outcome: GoalOutcome;
+	}>(
+		sql`select coach_id, league_api_id, goal, outcome from dugout_game_coach_season
+			where game_id = ${gameId} and season_no = ${seasonNo - 1}
+				and left_position is null and outcome is not null`,
+	);
+	const previousOf = new Map(
+		before.map((p) => [
+			p.coach_id,
+			{ leagueApiId: p.league_api_id, goal: p.goal, outcome: p.outcome },
+		]),
 	);
 	const notCurrent = rows.filter((r) => r.club_id !== r.current_club_id).length;
 	const clubs = new Set(rows.map((r) => r.club_id)).size;
@@ -1587,33 +1643,43 @@ async function checkGoals(
 		elsewhere === 0 && unordered.length === 0,
 		`season ${seasonNo} goals: ${elsewhere} rows outside the club's league, expected places not 1..N in ${unordered.length > 0 ? unordered.join(", ") : "no league"}`,
 	);
-	const wrong = rows.filter((r) => {
-		const previous =
-			r.prev_league_api_id !== null &&
-			r.prev_goal !== null &&
-			r.prev_outcome !== null
-				? {
-						leagueApiId: r.prev_league_api_id,
-						goal: r.prev_goal,
-						outcome: r.prev_outcome,
-					}
-				: undefined;
+	type GoalRow = (typeof rows)[number];
+	/** Whether the row has the ladder's goal after the season before of `coachId` (none: null). */
+	const fits = (r: GoalRow, coachId: number | null) => {
 		const expected = goalFor({
 			leagueApiId: r.league_api_id,
 			expectedPlace: r.expected_place,
-			previous,
+			previous: coachId === null ? undefined : previousOf.get(coachId),
 		});
-		return r.goal !== expected.goal || r.extra_goal !== expected.extraGoal;
-	}).length;
+		return r.goal === expected.goal && r.extra_goal === expected.extraGoal;
+	};
+	const setBy = (r: GoalRow) =>
+		setFor === undefined ? r.coach_id : (setFor.get(r.club_id) ?? null);
+	const wrong = rows.filter((r) => !fits(r, setBy(r)));
+	const handed = rows.filter((r) => setBy(r) !== r.coach_id);
 	check(
-		wrong === 0,
-		`season ${seasonNo} goals match the ladder of their league: ${wrong} wrong`,
+		wrong.length === 0,
+		`season ${seasonNo} goals match the ladder of their league: ${wrong.length} wrong${wrong.length > 0 ? ` (clubs ${wrong.map((r) => r.club_id).join(", ")})` : ""}; ${handed.length} taken over with the club at the human's decision${handed.length > 0 ? ` (clubs ${handed.map((r) => r.club_id).join(", ")}), ${handed.filter((r) => !fits(r, r.coach_id)).length} of them another goal than the new coach's own season before gives` : ""}`,
 	);
 }
 
 /**
+ * SQL of the net points of a coach's transfers (`coach` = an SQL column with his id): income of the
+ * players he sold minus the price of those he bought, over the ledger rows `x` that fit `where`.
+ */
+const transferNet = (
+	gameId: number,
+	coach: ReturnType<typeof sql>,
+	where: ReturnType<typeof sql> = sql``,
+) =>
+	sql`coalesce((select sum(case when x.buyer_coach_id = ${coach} then -x.price else x.income end)
+		from dugout_game_transfer x
+		where x.game_id = ${gameId} and ${coach} in (x.buyer_coach_id, x.seller_coach_id) ${where}), 0)`;
+
+/**
  * Every seat's points = seed_points + the ledger + the bonuses (goal, move and League Cup trophy) -
- * the cost of the paid training sessions (to a float's rounding), that sum
+ * the cost of the paid training sessions - the price of the players bought + the income from the
+ * players sold (to a float's rounding), that sum
  * not below zero beyond the same rounding, and no stored points below zero.
  */
 async function checkPoints(db: DbOrTx, check: Check, gameId: number) {
@@ -1644,13 +1710,13 @@ async function checkPoints(db: DbOrTx, check: Check, gameId: number) {
 			) t on t.coach_id = h.id
 			cross join lateral (
 				select h.seed_points + coalesce(m.delta, 0) + coalesce(b.delta, 0)
-					- coalesce(t.cost, 0) as raw
+					- coalesce(t.cost, 0) + ${transferNet(gameId, sql`h.id`)} as raw
 			) x
 			where h.game_id = ${gameId}`,
 	);
 	check(
 		sums !== undefined && sums.seats > 0 && sums.wrong === 0,
-		`points = seed_points + sum of deltas + bonuses (goal, move, cup, scorer) - paid training: ${sums?.wrong ?? "?"} wrong of ${sums?.seats ?? 0} seats`,
+		`points = seed_points + sum of deltas + bonuses (goal, move, cup, scorer) - paid training + net of the transfers: ${sums?.wrong ?? "?"} wrong of ${sums?.seats ?? 0} seats`,
 	);
 	check(
 		sums?.below === 0,
@@ -1860,7 +1926,8 @@ async function countAppearances(db: DbOrTx, gameId: number): Promise<number> {
 
 /**
  * Digest of the game's attributes, development history and paid training ledger (a repeat must not
- * change it).
+ * change it). The players' clubs are left out: a summer window changes them (see playerClubs,
+ * transferDigest).
  */
 async function developmentDigest(db: DbOrTx, gameId: number): Promise<string> {
 	const [r] = await db.execute<{
@@ -1870,7 +1937,7 @@ async function developmentDigest(db: DbOrTx, gameId: number): Promise<string> {
 		training: string;
 	}>(
 		sql`select
-				(select md5(string_agg(a::text, '|' order by a.player_id))
+				(select md5(string_agg((to_jsonb(a) - 'club_id')::text, '|' order by a.player_id))
 					from dugout_game_player_attributes a where a.game_id = ${gameId}) as attrs,
 				(select md5(string_agg(d::text, '|' order by d.season_no, d.player_id))
 					from dugout_game_player_development d where d.game_id = ${gameId}) as history,
@@ -2058,7 +2125,8 @@ const OFFSET_CORRELATION_MAX = 0.25;
 /**
  * The development coach offset of season `seasonNo`: one stored value per club, equal to an
  * independent SQL recomputation (points before every step by window sums over the ledger minus the
- * paid training sessions paid up to that step, a session of step p being paid before its matches; Elo and
+ * paid training sessions and plus the net of the transfers up to that step, a session or a transfer
+ * of step p being paid before its matches; Elo and
  * squad part of the expected score, mid-rank of the season result in the league), mean 0 per
  * league, and no systematic link with the coach's points at the start of the season nor with the
  * squad's mean overall (weighted Spearman per league, |sum n rho / sum n| <= 0.25).
@@ -2100,7 +2168,8 @@ async function checkCoachOffsets(
 								and b.season_no < ${seasonNo}), 0)
 						- coalesce((select sum(t.cost) from dugout_game_training_session t
 							where t.game_id = h.game_id and t.coach_id = h.id
-								and t.season_no < ${seasonNo}), 0))::float8 as p0
+								and t.season_no < ${seasonNo}), 0)
+						+ ${transferNet(gameId, sql`h.id`, sql`and x.season_no < ${seasonNo}`)})::float8 as p0
 				from dugout_game_coach h where h.game_id = ${gameId}
 			), league as (
 				select distinct f.home_club_id as club_id, gc.competition_season_id as league, gc.tier
@@ -2115,7 +2184,8 @@ async function checkCoachOffsets(
 						rows between unbounded preceding and 1 preceding), 0)
 						- coalesce((select sum(t.cost) from dugout_game_training_session t
 							where t.game_id = m.game_id and t.season_no = m.season_no
-								and t.coach_id = m.coach_id and t.step <= m.step), 0))::float8 as before
+								and t.coach_id = m.coach_id and t.step <= m.step), 0)
+						+ ${transferNet(gameId, sql`m.coach_id`, sql`and x.season_no = m.season_no and x.position <= m.step`)})::float8 as before
 				from dugout_game_coach_match m
 				join start st on st.coach_id = m.coach_id
 				where m.game_id = ${gameId} and m.season_no = ${seasonNo}
@@ -2246,9 +2316,9 @@ async function checkCoachOffsets(
 
 /**
  * After steps of season 2: the start points of season 2 (loadSeasonStartPoints) = points minus the
- * season-2 deltas plus the season-2 paid training costs of every coach (the earlier-seasons branch:
- * season-1 deltas, bonuses and costs), and the squad part of the user's last match recovered from
- * the ledger (squadExpected with the points before its step, sessions paid up to that step taken off) = P(win) + 0.5 P(draw) of outcomeProbabilities on the kickoff ratings of
+ * season-2 deltas plus the season-2 paid training costs minus the net of the season-2 transfers of
+ * every coach (the earlier-seasons branch: season-1 deltas, bonuses, costs and transfers), and the squad part of the user's last match recovered from
+ * the ledger (squadExpected with the points before its step, sessions and transfers up to that step counted) = P(win) + 0.5 P(draw) of outcomeProbabilities on the kickoff ratings of
  * its setup (the path of pointsInputOf).
  */
 async function checkSeasonTwoPoints(db: DbOrTx, check: Check, gameId: number) {
@@ -2261,7 +2331,8 @@ async function checkSeasonTwoPoints(db: DbOrTx, check: Check, gameId: number) {
 						and m.season_no = ${seasonNo}), 0)::float8
 				- coalesce((select sum(t.cost) from dugout_game_training_session t
 					where t.game_id = h.game_id and t.coach_id = h.id
-						and t.season_no = ${seasonNo}), 0)::float8 as d
+						and t.season_no = ${seasonNo}), 0)::float8
+				+ ${transferNet(gameId, sql`h.id`, sql`and x.season_no = ${seasonNo}`)}::float8 as d
 			from dugout_game_coach h where h.game_id = ${gameId}`,
 	);
 	let worst = 0;
@@ -2276,9 +2347,21 @@ async function checkSeasonTwoPoints(db: DbOrTx, check: Check, gameId: number) {
 	}
 	check(
 		now.length > 0 && missing === 0 && worst <= 1e-9,
-		`start points of season 2 = points - season-2 deltas + season-2 training costs: ${now.length} coaches, ${missing} missing, max |diff| ${worst.toExponential(2)}`,
+		`start points of season 2 = points - season-2 deltas + season-2 training costs - net of the season-2 transfers: ${now.length} coaches, ${missing} missing, max |diff| ${worst.toExponential(2)}`,
 	);
 
+	const [idle] = await db.execute<{ club_id: number | null; matches: number }>(
+		sql`select h.club_id, (select count(*) from dugout_game_coach_match m
+				where m.game_id = h.game_id and m.coach_id = h.id
+					and m.season_no = ${seasonNo})::int as matches
+			from dugout_game_coach h where h.game_id = ${gameId} and h.is_human`,
+	);
+	if (idle?.club_id === null && idle.matches === 0) {
+		console.log(
+			"skipped squadExpected of the user's last match of season 2: sacked in the summer, no match",
+		);
+		return;
+	}
 	const [live] = await db
 		.select()
 		.from(schema.gameLiveMatch)
@@ -2330,7 +2413,8 @@ async function checkSeasonTwoPoints(db: DbOrTx, check: Check, gameId: number) {
 						and step < ${Number(own.step)}), 0)::float8
 				- coalesce((select sum(cost) from dugout_game_training_session
 					where game_id = ${gameId} and season_no = ${seasonNo} and coach_id = ${coachId}
-						and step <= ${Number(own.step)}), 0)::float8 as d`,
+						and step <= ${Number(own.step)}), 0)::float8
+				+ ${transferNet(gameId, sql`${coachId}::int`, sql`and x.season_no = ${seasonNo} and x.position <= ${Number(own.step)}`)}::float8 as d`,
 		);
 		return Math.max(0, (start.get(coachId) ?? 0) + Number(r?.d ?? 0));
 	};
@@ -2357,7 +2441,7 @@ async function checkSeasonTwoPoints(db: DbOrTx, check: Check, gameId: number) {
  * Plays the play-off final (CALENDAR.PLAYOFF_POSITIONS.final) once more after the game moved to
  * the season end: playStageInDb expecting the final and, when the user played the final, finishInTx on his finished row put back to live (through
  * writeStep, whose position guard throws). Both must give `roundMoved` and change neither the
- * attributes nor the development history.
+ * attributes, the development history, the transfers nor the players' clubs.
  */
 async function checkRepeatedSeasonEnd(
 	db: Db,
@@ -2366,7 +2450,9 @@ async function checkRepeatedSeasonEnd(
 	seasonNo: number,
 	seed: number,
 ) {
-	const before = await developmentDigest(db, gameId);
+	const digest = async () =>
+		`${await developmentDigest(db, gameId)}, ${await transfersAndClubs(db, gameId)}`;
+	const before = await digest();
 	const outcomes: string[] = [];
 	try {
 		await playStageInDb(db, gameId, seed, {
@@ -2401,7 +2487,7 @@ async function checkRepeatedSeasonEnd(
 			outcomes.push(`finish: ${e.code}`);
 		}
 	}
-	const after = await developmentDigest(db, gameId);
+	const after = await digest();
 	check(
 		outcomes.every((o) => o.endsWith(": roundMoved")) && before === after,
 		`repeated write of step ${CALENDAR.PLAYOFF_POSITIONS.final}: ${outcomes.join(", ")}; ${after}${before === after ? "" : ` (before: ${before})`}`,
@@ -2687,6 +2773,406 @@ async function checkTraining(
 		log.wrong.length === 0 && missing.length === 0,
 		`human purchases end as expected: ${log.wrong.length} wrong${log.wrong.length > 0 ? ` (${log.wrong.slice(0, 3).join("; ")})` : ""}; refused ${[...log.refused].map(([c, n]) => `${c} ${n}`).join(", ") || "-"}${missing.length > 0 ? `; never seen: ${missing.join(", ")}` : ""}`,
 	);
+}
+
+/**
+ * The rules of the transfers (FR-032) as this script checks them, written out on purpose instead of
+ * read from src/engine/transfers.ts: a change of the rules must be made here too.
+ */
+const TRANSFER_RULES = {
+	/** Points of one stake (base 200 x tier weight) by tier. */
+	stake: { 1: 200, 2: 60, 3: 20, 4: 2, 5: 0.2 } as Record<number, number>,
+	/** Stakes per overall point above the floor, and the lowest price in stakes. */
+	perPoint: 0.3,
+	minStakes: 0.5,
+	/** Share of the value the seller gets. */
+	sellerShare: 0.95,
+	/** Purchases, and separately sales, of a club in a window. */
+	limit: { summer: 3, winter: 1 },
+	/** Oldest player an AI coach buys, and the stakes he keeps after paying. */
+	maxAge: 31,
+	reserveStakes: 3,
+	/** Squad sizes and the fewest players of a position after a move. */
+	squadMin: 20,
+	squadMax: 60,
+	positions: { Goalkeeper: 2, Defender: 6, Midfielder: 6, Attacker: 3 },
+} as const;
+
+type TransferLedgerRow = {
+	season_no: number;
+	window: "summer" | "winter";
+	seq: number;
+	position: number;
+	player_id: number;
+	from_club_id: number;
+	to_club_id: number;
+	seller_coach_id: number;
+	buyer_coach_id: number;
+	price: number;
+	income: number;
+	overall: number;
+	age: number | null;
+	buyer_tier: number;
+	seller_tier: number;
+	buyer_floor: number;
+	seller_floor: number;
+};
+
+/** The transfers of a game in the order they were made (summer opens a season, winter follows). */
+const loadTransferLedger = (db: DbOrTx, gameId: number) =>
+	db.execute<TransferLedgerRow>(
+		sql`select season_no, "window" as window, seq, position, player_id, from_club_id, to_club_id,
+				seller_coach_id, buyer_coach_id, price, income, overall, age, buyer_tier, seller_tier,
+				buyer_floor, seller_floor
+			from dugout_game_transfer where game_id = ${gameId}
+			order by season_no, position, seq`,
+	);
+
+/** Price and income of a ledger row, from its overall, age, tiers and floors alone. */
+function transferTerms(t: TransferLedgerRow): {
+	price: number;
+	income: number;
+} {
+	const R = TRANSFER_RULES;
+	// Unknown age counts as 27, i.e. factor 1.
+	const age = t.age ?? 27;
+	const factor =
+		age < 24 ? 1.2 : age < 30 ? 1 : age < 32 ? 0.75 : age < 34 ? 0.5 : 0.3;
+	const worth = (tier: number, floor: number) =>
+		(R.stake[tier] ?? Number.NaN) *
+		Math.max(R.minStakes, R.perPoint * factor * (t.overall - floor));
+	const price =
+		t.buyer_tier < t.seller_tier
+			? worth(t.buyer_tier, t.buyer_floor)
+			: worth(t.seller_tier, t.seller_floor);
+	const income =
+		t.overall > t.seller_floor
+			? R.sellerShare * Math.min(price, worth(t.seller_tier, t.seller_floor))
+			: 0;
+	return { price, income };
+}
+
+/** Current club of every player of the game's world. */
+async function playerClubs(
+	db: DbOrTx,
+	gameId: number,
+): Promise<Map<number, number>> {
+	const rows = await db.execute<{ player_id: number; club_id: number }>(
+		sql`select player_id, club_id from dugout_game_player_attributes where game_id = ${gameId}`,
+	);
+	return new Map(rows.map((r) => [r.player_id, r.club_id]));
+}
+
+/**
+ * Applies transfers in order to a player -> club map. Returns the moves whose player was not at the
+ * club he left.
+ */
+function applyTransfers(
+	clubs: Map<number, number>,
+	transfers: readonly TransferLedgerRow[],
+): number {
+	let broken = 0;
+	for (const t of transfers) {
+		if (clubs.get(t.player_id) !== t.from_club_id) broken++;
+		clubs.set(t.player_id, t.to_club_id);
+	}
+	return broken;
+}
+
+/**
+ * The transfer window that has just run (before the human decides on his offers and before anything
+ * else changes the world): the number of moves it reported = its ledger rows, at its position; the
+ * buyer and the seller are the AI coaches who hold the two clubs, never the human; overall, age and
+ * tiers of the rows = the player's stored overall, his full years on 1 July and the season's leagues;
+ * one floor per tier; nobody injured or too old moved; every player is at his new club; squads
+ * within the bounds (a sale leaves the least number, a purchase the most); every buyer still has the
+ * reserve, so no balance fell below zero.
+ */
+async function checkTransferWindow(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	seasonNo: number,
+	window: "summer" | "winter",
+	position: number,
+	reported: number,
+): Promise<string> {
+	const R = TRANSFER_RULES;
+	const label = `season ${seasonNo} ${window} transfers`;
+	const rows = (await loadTransferLedger(db, gameId)).filter(
+		(t) => t.season_no === seasonNo && t.window === window,
+	);
+	const coaches = await db.execute<{
+		id: number;
+		club_id: number | null;
+		is_human: boolean;
+		points: number;
+	}>(
+		sql`select id, club_id, is_human, points from dugout_game_coach where game_id = ${gameId}`,
+	);
+	const coachOf = new Map(coaches.map((c) => [c.club_id, c]));
+	const seatWrong = rows.filter((t) =>
+		(
+			[
+				[t.from_club_id, t.seller_coach_id],
+				[t.to_club_id, t.buyer_coach_id],
+			] as const
+		).some(([club, coach]) => {
+			const seat = coachOf.get(club);
+			return seat?.id !== coach || seat.is_human;
+		}),
+	).length;
+	const year = seasonYearOf(seasonNo);
+	const facts = await db.execute<{
+		player_id: number;
+		club_id: number;
+		injured_for: number;
+		age: number | null;
+	}>(
+		sql`select a.player_id, a.club_id, coalesce(st.injured_for, 0)::int as injured_for,
+				extract(year from age(make_date(${year}::int, 7, 1), p.birth_date))::int as age
+			from dugout_game_transfer x
+			join dugout_game_player_attributes a on a.game_id = x.game_id and a.player_id = x.player_id
+			join dugout_player p on p.id = x.player_id
+			left join dugout_game_player_state st on st.game_id = x.game_id
+				and st.player_id = x.player_id
+			where x.game_id = ${gameId} and x.season_no = ${seasonNo} and x."window" = ${window}`,
+	);
+	const factOf = new Map(facts.map((r) => [r.player_id, r]));
+	const squads = await loadGameSquads(db, gameId);
+	const playerOf = new Map(
+		[...squads.values()].flat().map((p) => [p.playerId, p]),
+	);
+	const tiers = await loadCupTiers(db, gameId, seasonNo, [1, 2, 3, 4, 5]);
+	const factsWrong = rows.filter((t) => {
+		const now = factOf.get(t.player_id);
+		return (
+			now?.club_id !== t.to_club_id ||
+			now.injured_for > 0 ||
+			now.age !== t.age ||
+			(t.age !== null && t.age > R.maxAge) ||
+			playerOf.get(t.player_id)?.overall !== t.overall ||
+			tiers.get(t.to_club_id) !== t.buyer_tier ||
+			tiers.get(t.from_club_id) !== t.seller_tier
+		);
+	}).length;
+	const floors = new Map<number, Set<number>>();
+	for (const t of rows) {
+		for (const [tier, floor] of [
+			[t.buyer_tier, t.buyer_floor],
+			[t.seller_tier, t.seller_floor],
+		] as const) {
+			floors.set(tier, (floors.get(tier) ?? new Set()).add(floor));
+		}
+	}
+	const twoFloors = [...floors.values()].filter((f) => f.size > 1).length;
+	check(
+		rows.length === reported &&
+			rows.every((t, i) => t.position === position && t.seq === i + 1) &&
+			seatWrong === 0 &&
+			factsWrong === 0 &&
+			twoFloors === 0,
+		`${label}: ${rows.length} ledger rows = ${reported} reported, at position ${position}; ${seatWrong} not between the AI coaches of the two clubs, ${factsWrong} with an overall, age, tier, injury or club other than the world's, ${twoFloors} tiers with two floors`,
+	);
+	const outOfBounds = rows.filter((t) => {
+		const role = playerOf.get(t.player_id)?.position;
+		const from = squads.get(t.from_club_id) ?? [];
+		const to = squads.get(t.to_club_id) ?? [];
+		return (
+			role === undefined ||
+			from.length < R.squadMin ||
+			from.filter((p) => p.position === role).length < R.positions[role] ||
+			to.length > R.squadMax
+		);
+	}).length;
+	const belowReserve = rows.filter(
+		(t) =>
+			Number(coachOf.get(t.to_club_id)?.points ?? -1) <
+			R.reserveStakes * (R.stake[t.buyer_tier] ?? Number.NaN) - 1e-6,
+	).length;
+	const lowest = Math.min(...coaches.map((c) => Number(c.points)));
+	check(
+		outOfBounds === 0 && belowReserve === 0 && lowest >= 0,
+		`${label}: ${outOfBounds} left a squad outside ${R.squadMin}-${R.squadMax} players or the least number of a position, ${belowReserve} left the buyer below ${R.reserveStakes} stakes, lowest balance of all coaches ${lowest.toFixed(3)}`,
+	);
+	const ways = rows.reduce(
+		(n, t) => {
+			if (t.buyer_tier < t.seller_tier) n.up++;
+			else if (t.buyer_tier > t.seller_tier) n.down++;
+			else n.same++;
+			return n;
+		},
+		{ up: 0, same: 0, down: 0 },
+	);
+	const text = `s${seasonNo} ${window} ${rows.length}`;
+	console.log(
+		`${label}: ${rows.length} players (up ${ways.up}, same tier ${ways.same}, down ${ways.down}), paid ${rows.reduce((n, t) => n + t.price, 0).toFixed(1)}, received ${rows.reduce((n, t) => n + t.income, 0).toFixed(1)}`,
+	);
+	return text;
+}
+
+/**
+ * The transfer ledger of the whole run: at least one move when a window ran; every price and income
+ * = the rules for the row's own overall, age, tiers and floors (transferTerms); no coach of the
+ * ledger is the human (by coach id: he may take over a club that traded in the same window); at
+ * most the window's limit of purchases and of sales per club; every moved player is at the club of
+ * his last move. The transfers screen lists the same windows and rows, newest window first.
+ */
+async function checkTransferLedger(
+	db: Db,
+	check: Check,
+	gameId: number,
+	windowsRun: number,
+) {
+	const rows = await loadTransferLedger(db, gameId);
+	const [human] = await db.execute<{ id: number }>(
+		sql`select id from dugout_game_coach where game_id = ${gameId} and is_human`,
+	);
+	const differs = (a: number, b: number) =>
+		!(Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b)));
+	const wrong = rows.filter((t) => {
+		const terms = transferTerms(t);
+		return differs(t.price, terms.price) || differs(t.income, terms.income);
+	});
+	const ofHuman = rows.filter(
+		(t) => t.buyer_coach_id === human?.id || t.seller_coach_id === human?.id,
+	).length;
+	const perClub = new Map<string, number>();
+	for (const t of rows) {
+		for (const key of [`buys ${t.to_club_id}`, `sells ${t.from_club_id}`]) {
+			const k = `${t.window} ${t.season_no} ${key}`;
+			perClub.set(k, (perClub.get(k) ?? 0) + 1);
+		}
+	}
+	const overLimit = [...perClub].filter(
+		([k, n]) =>
+			n > TRANSFER_RULES.limit[k.startsWith("summer") ? "summer" : "winter"],
+	).length;
+	const clubs = await playerClubs(db, gameId);
+	const last = new Map(rows.map((t) => [t.player_id, t.to_club_id]));
+	const elsewhere = [...last].filter(([p, club]) => clubs.get(p) !== club);
+	const example = wrong[0];
+	check(
+		human !== undefined &&
+			(windowsRun === 0 ? rows.length === 0 : rows.length > 0) &&
+			wrong.length === 0 &&
+			ofHuman === 0 &&
+			overLimit === 0 &&
+			elsewhere.length === 0,
+		`transfer ledger: ${rows.length} moves of ${last.size} players in ${windowsRun} windows; ${wrong.length} with a price or income other than the rules${example ? ` (season ${example.season_no} ${example.window} ${example.seq}: ${example.price}/${example.income}, expected ${transferTerms(example).price}/${transferTerms(example).income})` : ""}, ${ofHuman} with the human, ${overLimit} clubs over the limit of a window, ${elsewhere.length} players not at the club of their last move`,
+	);
+	const screen = groupTransferWindows(await loadTransfers(db, gameId));
+	const shown = screen.flatMap((w) => w.rows);
+	const byKey = new Map(
+		rows.map((t) => [`${t.season_no}-${t.window}-${t.seq}`, t]),
+	);
+	const order = screen.map(
+		(w) => 2 * w.seasonNo + (w.window === "winter" ? 1 : 0),
+	);
+	check(
+		shown.length === rows.length &&
+			order.every((o, i) => i === 0 || o < (order[i - 1] ?? 0)) &&
+			shown.every((r) => {
+				const t = byKey.get(`${r.seasonNo}-${r.window}-${r.seq}`);
+				return (
+					t?.player_id === r.playerId &&
+					t.from_club_id === r.fromClubId &&
+					t.to_club_id === r.toClubId &&
+					t.price === r.price &&
+					t.income === r.income
+				);
+			}),
+		`transfers screen: ${screen.length} windows, newest first, ${shown.length} rows = ${rows.length} of the ledger`,
+	);
+}
+
+/**
+ * The dashboards of a moved player, for one move of every window: his own lists all his ledger rows
+ * and counts the season's appearances of all his clubs; in the season of the move the dashboard of
+ * the club he left has him among the departures, that of the club he joined among the arrivals. At
+ * the season end his season row has the club he moved to. The move of a player with appearances for
+ * both clubs in the season is preferred.
+ */
+async function checkTransferDashboards(
+	db: Db,
+	check: Check,
+	gameId: number,
+	label: string,
+) {
+	const [cur] = await db.execute<{ season_no: number }>(
+		sql`select season_no from dugout_game where id = ${gameId}`,
+	);
+	const picked = await db.execute<{
+		season_no: number;
+		window: string;
+		player_id: number;
+		from_club_id: number;
+		to_club_id: number;
+		clubs: number;
+	}>(
+		sql`select distinct on (x.season_no, x."window") x.season_no, x."window" as window,
+				x.player_id, x.from_club_id, x.to_club_id, n.clubs
+			from dugout_game_transfer x
+			cross join lateral (
+				select count(distinct m.club_id)::int as clubs from dugout_game_player_match m
+				where m.game_id = x.game_id and m.season_no = x.season_no and m.player_id = x.player_id
+			) n
+			where x.game_id = ${gameId}
+			order by x.season_no, x."window", n.clubs desc, x.seq`,
+	);
+	const ledger = await loadTransferLedger(db, gameId);
+	for (const m of picked) {
+		const who = `${label}: player ${m.player_id} moved ${m.from_club_id} -> ${m.to_club_id} (season ${m.season_no} ${m.window}, ${m.clubs} clubs played for)`;
+		const d = await loadPlayerDashboard(db, gameId, m.player_id);
+		const own = ledger.filter((t) => t.player_id === m.player_id);
+		const [apps] = await db.execute<{ n: number }>(
+			sql`select count(*)::int as n from dugout_game_player_match
+				where game_id = ${gameId} and player_id = ${m.player_id}
+					and season_no = ${cur?.season_no ?? 0}`,
+		);
+		const listed = own.every((t) =>
+			d?.transfers.some(
+				(r) =>
+					r.seasonNo === t.season_no &&
+					r.window === t.window &&
+					r.fromClubId === t.from_club_id &&
+					r.toClubId === t.to_club_id &&
+					r.price === t.price,
+			),
+		);
+		// A season row of a finished season carries the club of the season's end.
+		const [ended] = await db.execute<{ club_id: number }>(
+			sql`select club_id from dugout_game_player_development
+				where game_id = ${gameId} and player_id = ${m.player_id}
+					and season_no = ${m.season_no}`,
+		);
+		const seasonRow = d?.seasons.find((s) => s.seasonNo === m.season_no);
+		check(
+			d !== null &&
+				d.transfers.length === own.length &&
+				listed &&
+				d.season.apps === apps?.n &&
+				(ended === undefined ||
+					(ended.club_id === m.to_club_id &&
+						seasonRow?.clubId === m.to_club_id)),
+			`${who}: dashboard lists ${d?.transfers.length ?? "?"} of ${own.length} moves, ${d?.season.apps ?? "?"} = ${apps?.n ?? "?"} appearances of season ${cur?.season_no ?? "?"}${ended === undefined ? "" : `, season ${m.season_no} shown at club ${seasonRow?.clubId ?? "?"}`}`,
+		);
+		if (m.season_no !== cur?.season_no) continue;
+		const left = await loadClubDashboard(db, gameId, m.from_club_id);
+		const joined = await loadClubDashboard(db, gameId, m.to_club_id);
+		const has = (xs?: { playerId: number }[]) =>
+			xs?.some((x) => x.playerId === m.player_id) ?? false;
+		check(
+			has(left?.transfers.departures) &&
+				!has(left?.squad) &&
+				has(joined?.transfers.arrivals) &&
+				has(joined?.squad),
+			`${who}: a departure of the old club and an arrival in the squad of the new one`,
+		);
+	}
+	if (picked.length === 0) {
+		check(false, `${label}: no transfer to check on the dashboards`);
+	}
 }
 
 type MoveRow = {
@@ -3009,14 +3495,15 @@ async function checkCoachMarket(
 
 /**
  * The winter window's write once more (its live row set back to live): the position guard throws
- * `roundMoved`, the transaction rolls back and no move and no training session is added.
+ * `roundMoved`, the transaction rolls back and no move, no training session and no transfer is added
+ * and no player changes club.
  */
 async function checkRepeatedWindowWrite(db: Db, check: Check, gameId: number) {
 	const digest = async () => {
 		const [r] = await db.execute<{ training: string }>(
 			sql`select ${trainingDigest(gameId)} as training`,
 		);
-		return `${(await loadMoves(db, gameId)).length} moves, ${r?.training ?? "-"}`;
+		return `${(await loadMoves(db, gameId)).length} moves, ${r?.training ?? "-"}, ${await transfersAndClubs(db, gameId)}`;
 	};
 	const before = await digest();
 	let outcome = "no error";
@@ -3395,6 +3882,25 @@ const trainingDigest = (gameId: number) =>
 				order by t.season_no, t.league_step, t.coach_id)), 8), '-')
 			from dugout_game_training_session t where t.game_id = ${gameId})`;
 
+/**
+ * SQL text of the transfers of a game: the number and a digest of the ledger rows and a digest of
+ * the club of every player.
+ */
+const transferDigest = (gameId: number) =>
+	sql`((select count(*) || ' transfers ' || coalesce(left(md5(string_agg(x::text, '|'
+				order by x.season_no, x."window", x.seq)), 8), '-')
+			from dugout_game_transfer x where x.game_id = ${gameId})
+		|| (select ', clubs ' || left(md5(string_agg(a.player_id || ':' || a.club_id, '|'
+				order by a.player_id)), 8)
+			from dugout_game_player_attributes a where a.game_id = ${gameId}))`;
+
+async function transfersAndClubs(db: DbOrTx, gameId: number): Promise<string> {
+	const [r] = await db.execute<{ digest: string | null }>(
+		sql`select ${transferDigest(gameId)} as digest`,
+	);
+	return r?.digest ?? "-";
+}
+
 /** Counts that a repeated startSeason must not change. */
 async function worldCounts(db: DbOrTx, gameId: number): Promise<string> {
 	const [r] = await db.execute<{
@@ -3405,6 +3911,7 @@ async function worldCounts(db: DbOrTx, gameId: number): Promise<string> {
 		season_no: number;
 		current_round: number;
 		training: string;
+		transfers: string;
 	}>(
 		sql`select
 				(select count(*) from dugout_competition_season where game_id = ${gameId})::int as competitions,
@@ -3414,10 +3921,11 @@ async function worldCounts(db: DbOrTx, gameId: number): Promise<string> {
 				(select count(*) from dugout_game_competition where game_id = ${gameId})::int as rows,
 				(select count(*) from dugout_game_coach_season where game_id = ${gameId})::int as goals,
 				${trainingDigest(gameId)} as training,
+				${transferDigest(gameId)} as transfers,
 				g.season_no, g.current_round
 			from dugout_game g where g.id = ${gameId}`,
 	);
-	return `season ${r?.season_no}, step ${r?.current_round}, ${r?.competitions} competitions of the game, ${r?.fixtures} fixtures, ${r?.rows} world rows, ${r?.goals} goal rows, ${r?.training}`;
+	return `season ${r?.season_no}, step ${r?.current_round}, ${r?.competitions} competitions of the game, ${r?.fixtures} fixtures, ${r?.rows} world rows, ${r?.goals} goal rows, ${r?.training}, ${r?.transfers}`;
 }
 
 /**
@@ -3619,8 +4127,9 @@ async function checkDashboards(
  * The club dashboard of the user's club and three AI clubs of different tiers (the lowest, a
  * middle one and the highest tier, i.e. a pool club) against independent SQL: matches of the
  * season = the club's fixtures in the game's competitions of the season (league, play-offs, cup),
- * played = game_result rows, squad = attribute rows, sum of apps = game_player_match rows, finished
- * seasons: points = finalTables(loadSeasonOutcome), place = coach_season.final_place; coach = seat;
+ * played = game_result rows, squad = attribute rows, sum of apps = game_player_match rows of the
+ * current players for the club, leading scorer = most goals of anybody who played for the club
+ * (also of players who left), arrivals and departures = the season's ledger rows, finished seasons: points = finalTables(loadSeasonOutcome), place = coach_season.final_place; coach = seat;
  * strength within the squad's overall range, strength rank within the league's club count.
  * Returns the slowest loadClubDashboard in ms.
  */
@@ -3702,17 +4211,58 @@ async function checkClubDashboards(
 			d.fixtures.length === fx?.n && playedHere === fx?.played,
 			`${who}: ${d.fixtures.length} fixtures (${playedHere} played) = ${fx?.n ?? "?"} (${fx?.played ?? "?"}) of the club in the season's competitions`,
 		);
-		const [sq] = await db.execute<{ n: number; apps: number }>(
+		const [sq] = await db.execute<{
+			n: number;
+			apps: number;
+			left_apps: number;
+			top: number;
+		}>(
 			sql`select (select count(*) from dugout_game_player_attributes
 						where game_id = ${gameId} and club_id = ${row.clubId})::int as n,
-					(select count(*) from dugout_game_player_match
-						where game_id = ${gameId} and club_id = ${row.clubId}
-							and season_no = ${seasonNo})::int as apps`,
+					(select count(*) from dugout_game_player_match m
+						join dugout_game_player_attributes a on a.game_id = m.game_id
+							and a.player_id = m.player_id and a.club_id = m.club_id
+						where m.game_id = ${gameId} and m.club_id = ${row.clubId}
+							and m.season_no = ${seasonNo})::int as apps,
+					(select count(*) from dugout_game_player_match m
+						join dugout_game_player_attributes a on a.game_id = m.game_id
+							and a.player_id = m.player_id and a.club_id <> m.club_id
+						where m.game_id = ${gameId} and m.club_id = ${row.clubId}
+							and m.season_no = ${seasonNo})::int as left_apps,
+					(select coalesce(max(x.goals), 0) from (
+						select sum(goals) as goals from dugout_game_player_match
+						where game_id = ${gameId} and club_id = ${row.clubId} and season_no = ${seasonNo}
+						group by player_id) x)::int as top`,
 		);
 		check(
 			d.squad.length === sq?.n &&
 				d.squad.reduce((n, p) => n + p.apps, 0) === sq?.apps,
-			`${who}: squad ${d.squad.length} = ${sq?.n ?? "?"} attribute rows, appearances ${d.squad.reduce((n, p) => n + p.apps, 0)} = ${sq?.apps ?? "?"} player-match rows`,
+			`${who}: squad ${d.squad.length} = ${sq?.n ?? "?"} attribute rows, appearances ${d.squad.reduce((n, p) => n + p.apps, 0)} = ${sq?.apps ?? "?"} player-match rows (${sq?.left_apps ?? "?"} more of players who left)`,
+		);
+		check(
+			(d.leaders.scorers[0]?.value ?? 0) === sq?.top,
+			`${who}: leading scorer ${d.leaders.scorers[0]?.value ?? 0} goals = ${sq?.top ?? "?"}, the most of anybody who played for the club`,
+		);
+		const moves = await db.execute<{ player_id: number; arrival: boolean }>(
+			sql`select player_id, to_club_id = ${row.clubId} as arrival from dugout_game_transfer
+				where game_id = ${gameId} and season_no = ${seasonNo}
+					and ${row.clubId} in (from_club_id, to_club_id)`,
+		);
+		const idsOf = (xs: { playerId: number }[]) =>
+			xs
+				.map((x) => x.playerId)
+				.sort((a, b) => a - b)
+				.join();
+		const ledgerIds = (arrival: boolean) =>
+			idsOf(
+				moves
+					.filter((m) => m.arrival === arrival)
+					.map((m) => ({ playerId: m.player_id })),
+			);
+		check(
+			idsOf(d.transfers.arrivals) === ledgerIds(true) &&
+				idsOf(d.transfers.departures) === ledgerIds(false),
+			`${who}: ${d.transfers.arrivals.length} arrivals and ${d.transfers.departures.length} departures = ${moves.length} ledger rows of the season`,
 		);
 		const seats = await db.execute<{ id: number; name: string }>(
 			sql`select id, name from dugout_game_coach
@@ -4205,7 +4755,10 @@ async function main(): Promise<number> {
 		const humanCoachId = humanRow.id;
 		/** What happened to the human on the coach market (printed at the end). */
 		const market = {
+			/** The winter window that sacked him. */
 			sackedAt: null as string | null,
+			/** Sacked when season 2 started: no club and no offers before its winter window. */
+			sackedInSummer: false,
 			idleSteps: 0,
 			skipped: 0,
 			offers: [] as string[],
@@ -4369,6 +4922,8 @@ async function main(): Promise<number> {
 		let parallelStage = false;
 		/** Seasons whose winter coach window ran (one entry per window write). */
 		const winterWindows: number[] = [];
+		/** Players moved per transfer window run, as text. */
+		const transferWindows: string[] = [];
 		/** Plays up to `count` world steps from step 1 of season `seasonNo`; returns the position. */
 		const playSteps = async (seasonNo: number, count: number) => {
 			console.log(`--- season ${seasonNo}`);
@@ -4558,6 +5113,18 @@ async function main(): Promise<number> {
 					if (w.sacked.some((x) => x.coachId === humanCoachId)) {
 						market.sackedAt = `season ${seasonNo} winter, position ${summary.nextRound}`;
 					}
+					// Before the decision on the offers, which moves coaches and points.
+					transferWindows.push(
+						await checkTransferWindow(
+							db,
+							check,
+							id,
+							seasonNo,
+							"winter",
+							summary.nextRound,
+							summary.transfers,
+						),
+					);
 					if (live) await checkRepeatedWindowWrite(db, check, id);
 					await handleOffers(`season ${seasonNo} winter`);
 					if (sackHuman && seasonNo === 1) {
@@ -4737,14 +5304,39 @@ async function main(): Promise<number> {
 			playerDashboardMs.push(
 				await checkPlayerDashboards(db, check, id, "season 1 end"),
 			);
+			await checkTransferDashboards(db, check, id, "season 1 end");
 			await checkDevelopment(db, check, id, 1);
 			await checkCoachOffsets(db, check, id, 1);
 			await checkRepeatedSeasonEnd(db, check, id, 1, stepSeed());
 			const developed = await developmentDigest(db, id);
+			const clubsBefore = await playerClubs(db, id);
 			const started = await timed(() => startSeason(db, id));
 			const summer = started.value.coachWindow;
+			market.sackedInSummer = summer.sacked.some(
+				(x) => x.coachId === humanCoachId,
+			);
 			console.log(
 				`startSeason (with the summer coach window): ${started.ms.toFixed(0)} ms, ${started.q} queries, ${started.value.fixtures} fixtures of season ${started.value.seasonNo}; at risk: loss run ${summer.atRisk.losses}, cup upset ${summer.atRisk.cupUpset}, relegated ${summer.atRisk.relegated}; sacked ${summer.sacked.length} (${summer.sacked.map((x) => x.reason).join(", ") || "-"}), hired ${summer.hires.length} (${summer.hires.map((h) => h.source).join(", ") || "-"})`,
+			);
+			transferWindows.push(
+				await checkTransferWindow(
+					db,
+					check,
+					id,
+					2,
+					"summer",
+					1,
+					started.value.transfers,
+				),
+			);
+			// Who held each club when the goals were set (before the human's decision).
+			const seatsAtGoals = new Map(
+				(
+					await db.execute<{ id: number; club_id: number }>(
+						sql`select id, club_id from dugout_game_coach
+							where game_id = ${id} and club_id is not null`,
+					)
+				).map((h) => [h.club_id, h.id]),
 			);
 			await handleOffers("season 2 summer");
 			if (sackHuman) {
@@ -4778,7 +5370,20 @@ async function main(): Promise<number> {
 				restarted === developed,
 				`startSeason and its repeat leave the development alone: ${restarted}`,
 			);
-			await checkGoals(db, check, id, 2);
+			// The clubs left out of that digest: changed by the summer rows of the ledger only.
+			const summerMoves = (await loadTransferLedger(db, id)).filter(
+				(t) => t.season_no === 2 && t.window === "summer",
+			);
+			const broken = applyTransfers(clubsBefore, summerMoves);
+			const clubsAfter = await playerClubs(db, id);
+			const strayed = [...clubsAfter].filter(
+				([p, club]) => clubsBefore.get(p) !== club,
+			).length;
+			check(
+				broken === 0 && strayed === 0 && clubsAfter.size === clubsBefore.size,
+				`startSeason moved players by the ledger only: ${summerMoves.length} transfers (${broken} not from the player's club), ${strayed} of ${clubsAfter.size} players at another club than before + ledger`,
+			);
+			await checkGoals(db, check, id, 2, seatsAtGoals);
 			const [tired] = await db.execute<{ n: number }>(
 				sql`select count(*)::int as n from dugout_game_player_state
 					where game_id = ${id} and (fitness <> 100 or yellow_count <> 0)`,
@@ -4798,8 +5403,9 @@ async function main(): Promise<number> {
 				(tables.get(first.human.leagueApiId) ?? []).indexOf(created.clubId) + 1;
 			check(
 				now !== null &&
-					clubNow !== null &&
-					now.human.leagueApiId === clubLeague,
+					(clubNow === null
+						? market.sackedInSummer
+						: now.human.leagueApiId === clubLeague),
 				`human's club ${clubNow ?? "none"}${clubNow === created.clubId ? `: place ${place} in ${first.human.leagueApiId} ->` : ` (career club ${created.clubId} left):`} season 2 in ${now?.human.leagueApiId ?? "?"} (fixtures: ${clubLeague ?? "?"})`,
 			);
 			at = await playSteps(2, season2Steps);
@@ -4851,6 +5457,16 @@ async function main(): Promise<number> {
 				inc.clubId = outClub;
 			}
 		}
+		// Then the transfers, in order: each player must be at the club he leaves.
+		const transfers = await loadTransferLedger(db, id);
+		const clubsNow = new Map(recomputed.map((p) => [p.playerId, p.clubId]));
+		const offChain = applyTransfers(clubsNow, transfers);
+		for (const p of recomputed) p.clubId = clubsNow.get(p.playerId) ?? p.clubId;
+		check(
+			offChain === 0,
+			`transfers follow the players' clubs from the career start: ${offChain} of ${transfers.length} from a club the player was not at`,
+		);
+		await checkTransferLedger(db, check, id, transferWindows.length);
 		const changes = await loadAttributeDeltas(db, id);
 		const cmp = compareWorldAttributes(stored, recomputed, changes.deltas);
 		check(
@@ -4858,7 +5474,7 @@ async function main(): Promise<number> {
 				cmp.onlyStored === 0 &&
 				cmp.onlyComputed === 0 &&
 				cmp.differing === 0,
-			`stored attributes = recomputed + development deltas + training gains (${changes.deltas.size} players changed, ${changes.gains} gains in ${changes.sessions} paid sessions): ${stored.length} stored, ${recomputed.length} recomputed, ${cmp.onlyStored} only stored, ${cmp.onlyComputed} only recomputed, ${cmp.differing} differ${cmp.example ? ` (${cmp.example})` : ""}`,
+			`stored attributes and clubs = recomputed + start swaps + transfers + development deltas + training gains (${changes.deltas.size} players changed, ${changes.gains} gains in ${changes.sessions} paid sessions): ${stored.length} stored, ${recomputed.length} recomputed, ${cmp.onlyStored} only stored, ${cmp.onlyComputed} only recomputed, ${cmp.differing} differ${cmp.example ? ` (${cmp.example})` : ""}`,
 		);
 		const [states] = await db.execute<{ n: number }>(
 			sql`select count(*)::int as n from dugout_game_player_state where game_id = ${id}`,
@@ -4889,7 +5505,7 @@ async function main(): Promise<number> {
 			);
 		}
 		// An employed human who played the whole of season 1 must have hit the season limit.
-		if (training.reachedLimit || (seasonPlayed && !sackHuman)) {
+		if (training.reachedLimit || (seasonPlayed && market.sackedAt === null)) {
 			mustRefuse.push("trainingLimit");
 		}
 		if (pendingProbed) mustRefuse.push("offersPending");
@@ -4990,6 +5606,14 @@ async function main(): Promise<number> {
 				`season ${at.seasonNo} step ${at.step}`,
 			),
 		);
+		if (transferWindows.length > 0) {
+			await checkTransferDashboards(
+				db,
+				check,
+				id,
+				`season ${at.seasonNo} step ${at.step}`,
+			);
+		}
 		clubDashboardMs.push(
 			await checkClubDashboards(
 				db,
@@ -5051,7 +5675,8 @@ async function main(): Promise<number> {
 						+ (select count(*) from dugout_fixture where source_key like ${`game:${id}:%`})
 						+ (select count(*) from dugout_game_result where game_id = ${id})
 						+ (select count(*) from dugout_game_player_attributes where game_id = ${id})
-						+ (select count(*) from dugout_game_training_session where game_id = ${id}))::int as n`,
+						+ (select count(*) from dugout_game_training_session where game_id = ${id})
+						+ (select count(*) from dugout_game_transfer where game_id = ${id}))::int as n`,
 			);
 			check(
 				left?.n === 0,
@@ -5059,7 +5684,10 @@ async function main(): Promise<number> {
 			);
 		}
 		console.log(
-			`human on the coach market: sacked ${market.sackedAt ?? "never"}; unemployed positions ${market.idleSteps} idle + ${market.skipped} skipped; offers ${market.offers.length === 0 ? "none" : market.offers.join("; ")}; accepted ${market.accepted ?? "-"}, declined ${market.declined}`,
+			`transfers per window: ${transferWindows.join(", ") || "none"}`,
+		);
+		console.log(
+			`human on the coach market: sacked ${market.sackedAt ?? (market.sackedInSummer ? "season 2 summer" : "never")}; unemployed positions ${market.idleSteps} idle + ${market.skipped} skipped; offers ${market.offers.length === 0 ? "none" : market.offers.join("; ")}; accepted ${market.accepted ?? "-"}, declined ${market.declined}`,
 		);
 		if (sackHuman) {
 			check(

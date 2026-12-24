@@ -32,10 +32,14 @@ The world around your coach stops standing still: cups between league matchdays,
 - Cup records and coach achievements ([#78](https://github.com/BruceSpruce/dugout/issues/78)).
 - Club dashboard with the league table and full squad ([#83](https://github.com/BruceSpruce/dugout/issues/83)); trained attributes in green ([#85](https://github.com/BruceSpruce/dugout/issues/85)).
 
+### Done (not released yet)
+
+- **Transfers between AI clubs** in the summer and the winter window, paid with coach points, with a transfers screen (the first part of [#68](https://github.com/BruceSpruce/dugout/issues/68) and [#62](https://github.com/BruceSpruce/dugout/issues/62)).
+
 ### Next
 
 - Community Shield ([#64](https://github.com/BruceSpruce/dugout/issues/64)).
-- **Player transfers** between clubs, for AI clubs and yours ([#68](https://github.com/BruceSpruce/dugout/issues/68)); waiting for a decision on the mechanics without finances, possibly with coach points as the currency ([#62](https://github.com/BruceSpruce/dugout/issues/62)).
+- **Player transfers for your club**: buy and sell at the same prices as the AI coaches ([#68](https://github.com/BruceSpruce/dugout/issues/68)).
 
 ## Earlier milestones
 
