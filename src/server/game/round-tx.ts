@@ -41,17 +41,23 @@ import {
 	type RoundFinish,
 	startRound,
 } from "./match-flow";
-import { loadStartGuard, runAiTraining } from "./paid-training";
+import { loadStartGuard, runAiTraining, startRefusal } from "./paid-training";
 import { stampTrainingSteps } from "./training";
-import { runTransferWindow } from "./transfers";
+import { runTransferWindow, type TransferHooks } from "./transfers";
+import { settleBeforeStart } from "./user-transfers";
+
+/** Test hooks of a step write, for career:smoke only (the routers never pass them). */
+export type StepHooks = WindowHooks & TransferHooks;
 
 /**
  * Starts the round: loads the world input, plays the background steps up to the user's match
  * and writes the live row (minute 0). `gameNotFound`, `offersPending` while the human's offers
- * wait for his decision, a startRound code, or `matchInProgress` when a live match already exists.
+ * wait for his decision, `transferRequestsPending` while players who ask to leave do
+ * (settleBeforeStart), a startRound code, or `matchInProgress` when a live match already exists.
  * The input is read outside a transaction, so the live row is inserted under the game row lock at
- * the position read: `roundMoved` when the game moved or the human bought a training session in the
- * meantime (the finish would overwrite the session's injuries with the states read before it).
+ * the position read: `roundMoved` when the game moved or the human bought a training session, traded
+ * or settled a request in the meantime (the match would be played with the squad and the injuries
+ * read before it).
  */
 export async function startInDb(
 	db: Db,
@@ -60,8 +66,10 @@ export async function startInDb(
 ): Promise<LiveMatchRow> {
 	// No lock needed: offers appear only at the end of a step write or a season start.
 	await assertNoPendingOffers(db, gameId);
-	// Before the world input: a session committed in between fails the start, never the reverse.
-	const { humanSessions } = await loadStartGuard(db, gameId);
+	await settleBeforeStart(db, gameId);
+	// Before the world input: a session or trade committed in between fails the start, never the
+	// reverse.
+	const before = await loadStartGuard(db, gameId);
 	const data = await loadStartInput(db, gameId);
 	if (!data) throw new AppError("gameNotFound");
 	const started = startRound({ ...data, seed });
@@ -71,11 +79,10 @@ export async function startInDb(
 			seasonNo: data.seasonNo,
 			round: data.step,
 		});
-		const now = await loadStartGuard(tx, gameId);
-		// Before the insert, which would wait for the live row of a running finish (its lock order is
-		// live -> game, here game -> live: a deadlock).
-		if (now.live) throw new AppError("matchInProgress");
-		if (now.humanSessions !== humanSessions) throw new AppError("roundMoved");
+		// `matchInProgress` before the insert, which would wait for the live row of a running finish
+		// (its lock order is live -> game, here game -> live: a deadlock).
+		const refused = startRefusal(before, await loadStartGuard(tx, gameId));
+		if (refused !== null) throw new AppError(refused);
 		if (!(await insertLiveRow(tx, started.row))) {
 			throw new AppError("matchInProgress");
 		}
@@ -156,7 +163,7 @@ async function writeStep(
 	gameId: number,
 	round: number,
 	finish: RoundFinish,
-	hooks: WindowHooks = {},
+	hooks: StepHooks = {},
 ): Promise<FinishSummary> {
 	await lockGamePosition(tx, gameId, finish.from);
 	await assertNoPendingOffers(tx, gameId);
@@ -193,6 +200,7 @@ async function writeStep(
 					finish.from.seasonNo,
 					"winter",
 					finish.next.round,
+					hooks,
 				);
 	if (finish.next.round === CALENDAR.SEASON_END_POSITION) {
 		await writeSeasonEndMessage(tx, gameId, finish.from.seasonNo);
@@ -219,7 +227,7 @@ async function writeStep(
 export async function finishInTx(
 	tx: DbOrTx,
 	gameId: number,
-	hooks: WindowHooks = {},
+	hooks: StepHooks = {},
 ): Promise<FinishSummary> {
 	const row = await claimFinish(tx, gameId);
 	if (!row) throw new AppError("noMatchToFinish");
@@ -238,24 +246,30 @@ export async function finishInTx(
 /**
  * A play-off or cup stage without the user's match: loads the world input, plays every match of
  * the stage at the game's step and writes them in one transaction, without a live row. `gameNotFound`, a
- * playStage code, or `roundMoved` when the position is not `expected` (the one the caller saw) or
+ * playStage code, `transferRequestsPending` while players of the user ask to leave, or `roundMoved`
+ * when he bought a session, traded or settled a request since the input was read, when the position is not `expected` (the one the caller saw) or
  * moved since the input was read (the game row lock in writeStep is the transaction's first
- * statement, so a concurrent write of the same stage waits and then gets `roundMoved`).
+ * statement here too, so a concurrent write of the same stage waits and then gets `roundMoved`).
  */
 export async function playStageInDb(
 	db: Db,
 	gameId: number,
 	seed: number,
 	expected?: GamePosition,
-	hooks: WindowHooks = {},
+	hooks: StepHooks = {},
 ): Promise<FinishSummary> {
+	await settleBeforeStart(db, gameId);
+	const before = await loadStartGuard(db, gameId);
 	const data = await loadStartInput(db, gameId);
 	if (!data) throw new AppError("gameNotFound");
 	const played = playStage({ ...data, seed }, expected);
 	if (!played.ok) throw AppError.from(played.error);
-	return db.transaction((tx) =>
-		writeStep(tx, gameId, data.step, played, hooks),
-	);
+	return db.transaction(async (tx) => {
+		await lockGamePosition(tx, gameId, played.from);
+		const refused = startRefusal(before, await loadStartGuard(tx, gameId));
+		if (refused !== null) throw new AppError(refused);
+		return writeStep(tx, gameId, data.step, played, hooks);
+	});
 }
 
 /**
@@ -316,7 +330,7 @@ export async function exitInTx(
 	tx: DbOrTx,
 	gameId: number,
 	locked: LiveRowLite,
-	hooks: WindowHooks = {},
+	hooks: StepHooks = {},
 ): Promise<FinishSummary> {
 	const next = exitMatch(locked);
 	if (!next.ok) throw AppError.from(next.error);

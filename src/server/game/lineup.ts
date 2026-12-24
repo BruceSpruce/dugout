@@ -285,7 +285,7 @@ export async function loadPlayerStates(
  * has no club.
  */
 export async function loadClubSquad(
-	db: Db,
+	db: DbOrTx,
 	gameId: number,
 ): Promise<{
 	game: { clubId: number; currentRound: number };

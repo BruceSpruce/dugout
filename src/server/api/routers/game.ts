@@ -11,7 +11,7 @@ import type { TrainingArea } from "~/engine/player-development";
 import { bestElevenFor, teamRatings } from "~/engine/tactics";
 import { FA_CUP_ID, LEAGUE_CUP_ID } from "~/engine/world-calendar";
 import { isKnownNationality } from "~/i18n/nationality";
-import type { Db } from "~/import/api-football/load";
+import type { Db, Tx } from "~/import/api-football/load";
 import {
 	appTRPCError,
 	createTRPCRouter,
@@ -19,6 +19,7 @@ import {
 } from "~/server/api/trpc";
 import { AppError, appError, isAppError } from "~/server/app-error";
 import { game, gameCoach, gameLineup } from "~/server/db/schema";
+import type { DbOrTx } from "~/server/db/types";
 import { isFormation } from "~/server/engine-input/coaches";
 import { loadClubDashboard } from "~/server/game/club-dashboard";
 import { loadCoachDashboard } from "~/server/game/coach-dashboard";
@@ -127,6 +128,13 @@ import {
 	loadTransfers,
 } from "~/server/game/transfer-history";
 import { transitionSeed } from "~/server/game/transition";
+import {
+	buyPlayerInTx,
+	keepPlayerInTx,
+	loadOpenWindow,
+	loadTransferMarket,
+	sellPlayerInTx,
+} from "~/server/game/user-transfers";
 import { POOL_TIER } from "~/server/game/world";
 
 const gameNotFound = () => appTRPCError("NOT_FOUND", appError("gameNotFound"));
@@ -165,7 +173,7 @@ async function requireGame(db: Db, gameId: number): Promise<void> {
  * squad, BAD_REQUEST `unemployed` while the human has no club.
  */
 async function clubSquadOf(
-	db: Db,
+	db: DbOrTx,
 	gameId: number,
 ): Promise<NonNullable<Awaited<ReturnType<typeof loadClubSquad>>>> {
 	let data: Awaited<ReturnType<typeof loadClubSquad>>;
@@ -179,6 +187,24 @@ async function clubSquadOf(
 	}
 	if (!data) throw gameNotFound();
 	return data;
+}
+
+/** Position a trade was decided at and the points the user saw (exact: JSON keeps a double). */
+const tradeInput = { gameId, seasonNo: id, round: id, playerId: id };
+const seenPoints = z.number().finite().nonnegative();
+
+/** Runs a trade in a transaction; `gameNotFound` becomes NOT_FOUND, any other AppError BAD_REQUEST. */
+async function tradeAction<T>(db: Db, run: (tx: Tx) => Promise<T>): Promise<T> {
+	try {
+		return await db.transaction(run);
+	} catch (e) {
+		if (e instanceof AppError) {
+			throw e.code === "gameNotFound"
+				? gameNotFound()
+				: appTRPCError("BAD_REQUEST", e.toData());
+		}
+		throw e;
+	}
 }
 
 /** Runs a swap decision; an AppError `startSwapInvalid` becomes BAD_REQUEST. */
@@ -377,6 +403,8 @@ export const gameRouter = createTRPCRouter({
 					employed: loaded.input.clubId !== null,
 					pendingOffers: await countPendingOffers(ctx.db, input.gameId),
 				},
+				/** The transfer window open for the user; null = closed, or he has no club. */
+				transferWindow: await loadOpenWindow(ctx.db, input.gameId),
 			};
 		}),
 
@@ -410,6 +438,76 @@ export const gameRouter = createTRPCRouter({
 				),
 			};
 		}),
+
+	/**
+	 * The user's transfer market while his window is open: requests of his players to leave, players
+	 * for sale, his squad with the interested clubs, and why he cannot trade now (`block`). NOT_FOUND
+	 * `gameNotFound`.
+	 */
+	transferMarket: publicProcedure
+		.input(z.object({ gameId }))
+		.query(async ({ ctx, input }) => {
+			const view = await loadTransferMarket(ctx.db, input.gameId);
+			if (!view) throw gameNotFound();
+			return view;
+		}),
+
+	/**
+	 * Buys a player for the `price` seen at (`seasonNo`, `round`). BAD_REQUEST `roundMoved`,
+	 * `offersPending`, `matchInProgress`, `unemployed`, `transferWindowClosed`,
+	 * `transferRequestsPending`, `transferLimit`, `transferSquadBounds`, `transferNotPossible`,
+	 * `transferTermsChanged`, `transferTooExpensive`; NOT_FOUND `gameNotFound`.
+	 */
+	buyPlayer: publicProcedure
+		.input(z.object({ ...tradeInput, price: seenPoints }))
+		.mutation(({ ctx, input }) =>
+			tradeAction(ctx.db, (tx) =>
+				buyPlayerInTx(
+					tx,
+					input.gameId,
+					{ seasonNo: input.seasonNo, round: input.round },
+					{ playerId: input.playerId, price: input.price },
+				),
+			),
+		),
+
+	/**
+	 * Sells a player to `clubId` for the `income` seen, also the first player who asks to leave.
+	 * Errors as buyPlayer without `transferTooExpensive`.
+	 */
+	sellPlayer: publicProcedure
+		.input(z.object({ ...tradeInput, clubId: id, income: seenPoints }))
+		.mutation(({ ctx, input }) =>
+			tradeAction(ctx.db, (tx) =>
+				sellPlayerInTx(
+					tx,
+					input.gameId,
+					{ seasonNo: input.seasonNo, round: input.round },
+					{
+						playerId: input.playerId,
+						clubId: input.clubId,
+						income: input.income,
+					},
+				),
+			),
+		),
+
+	/**
+	 * Pays the `cost` seen to keep the first player who asks to leave. Errors as buyPlayer without
+	 * `transferLimit` and `transferSquadBounds`.
+	 */
+	keepPlayer: publicProcedure
+		.input(z.object({ ...tradeInput, cost: seenPoints }))
+		.mutation(({ ctx, input }) =>
+			tradeAction(ctx.db, (tx) =>
+				keepPlayerInTx(
+					tx,
+					input.gameId,
+					{ seasonNo: input.seasonNo, round: input.round },
+					{ playerId: input.playerId, cost: input.cost },
+				),
+			),
+		),
 
 	/** Cup records of the career (upsets, furthest runs per tier). NOT_FOUND `gameNotFound`. */
 	records: publicProcedure
@@ -859,26 +957,30 @@ export const gameRouter = createTRPCRouter({
 			}),
 		)
 		.mutation(async ({ ctx, input }) => {
-			const data = await clubSquadOf(ctx.db, input.gameId);
-			const checked = validateLineup(
-				input,
-				new Set(data.squad.map((p) => p.playerId)),
-			);
-			if (!checked.ok) {
-				throw appTRPCError("BAD_REQUEST", checked.error);
-			}
-			const available = validateAvailability(input, data.squad, data.states);
-			if (!available.ok) {
-				throw appTRPCError("BAD_REQUEST", available.error);
-			}
-			const values = {
-				formation: input.formation,
-				style: input.style,
-				starters: input.starters,
-				bench: input.bench,
-			};
 			await ctx.db.transaction(async (tx) => {
-				// Lock order game_coach then game_lineup, as in finishInTx (no deadlock between the two).
+				// The game row first (order game, coach, lineup, as a trade): the squad checked is the one
+				// the lineup is saved for. An unknown game locks nothing and fails in clubSquadOf.
+				await tx.execute(
+					sql`select 1 from dugout_game where id = ${input.gameId} for update`,
+				);
+				const data = await clubSquadOf(tx, input.gameId);
+				const checked = validateLineup(
+					input,
+					new Set(data.squad.map((p) => p.playerId)),
+				);
+				if (!checked.ok) {
+					throw appTRPCError("BAD_REQUEST", checked.error);
+				}
+				const available = validateAvailability(input, data.squad, data.states);
+				if (!available.ok) {
+					throw appTRPCError("BAD_REQUEST", available.error);
+				}
+				const values = {
+					formation: input.formation,
+					style: input.style,
+					starters: input.starters,
+					bench: input.bench,
+				};
 				// The last saved formation is the default of the next match (also after a match).
 				await tx
 					.update(gameCoach)

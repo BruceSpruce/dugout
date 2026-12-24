@@ -5,6 +5,8 @@
 // a `replace` offer is sacked, the hiring chain fills every vacancy still open (declined offers, the
 // human's former club) with the window's rules, coaches are re-ranked and the offers stamped.
 // While an offer is pending no step and no season start may run (assertNoPendingOffers).
+// With the transfer window of the same position open, the requests of the players of the club he
+// then holds are stored last (openLeaveRequests).
 // The choice, the open vacancies and the move entries are pure (tested without a database).
 
 import { sql } from "drizzle-orm";
@@ -32,6 +34,7 @@ import {
 } from "./coach-market";
 import { rerankCoaches } from "./coach-ranking";
 import { yearOf } from "./load-transition";
+import { openLeaveRequests, type TransferHooks } from "./transfers";
 
 /** A pending offer as the decision reads it. */
 export type PendingOffer = {
@@ -255,9 +258,11 @@ export async function decideOffers(
 	tx: DbOrTx,
 	gameId: number,
 	choice: OfferChoice,
+	hooks: TransferHooks = {},
 ): Promise<OfferDecision> {
-	const [g] = await tx.execute<{ id: number }>(
-		sql`select id from dugout_game where id = ${gameId} for update`,
+	const [g] = await tx.execute<{ window_open: boolean }>(
+		sql`select transfer_window_position is not distinct from current_round as window_open
+			from dugout_game where id = ${gameId} for update`,
 	);
 	if (!g) throw new AppError("gameNotFound");
 	const pending = await loadPending(tx, gameId);
@@ -427,6 +432,11 @@ export async function decideOffers(
 			set decided_at = now(), accepted = (club_id = ${accepted?.clubId ?? null}::int) is true
 			where game_id = ${gameId} and decided_at is null`,
 	);
+	// Closed only in a career whose window ran before the user could trade.
+	if (g.window_open) {
+		const at = { seasonNo, window, position: w.position };
+		await openLeaveRequests(tx, gameId, at, hooks);
+	}
 	return { acceptedClubId: accepted?.clubId ?? null, hires };
 }
 

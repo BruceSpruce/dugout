@@ -304,8 +304,8 @@ export const transferSpends = (transfers: TransferPoints[]): PointsSpend[] =>
 	]);
 
 /**
- * Points paid for training sessions and players in `seasonNo` (income of sold players negative), at
- * the positions they were paid at.
+ * Points paid for training sessions, players and `kept` requests to leave in `seasonNo` (income of
+ * sold players negative), at the positions they were paid at.
  */
 export async function loadSeasonSpends(
 	db: DbOrTx,
@@ -318,7 +318,10 @@ export async function loadSeasonSpends(
 		cost: number;
 	}>(
 		sql`select coach_id, step, cost from dugout_game_training_session
-			where game_id = ${gameId} and season_no = ${seasonNo}`,
+			where game_id = ${gameId} and season_no = ${seasonNo}
+			union all
+			select coach_id, position, cost from dugout_game_leave_request
+			where game_id = ${gameId} and season_no = ${seasonNo} and decision = 'kept'`,
 	);
 	const x = gameTransfer;
 	const transfers = await db

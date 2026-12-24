@@ -1,9 +1,11 @@
 // Transfer windows of a career (FR-032, rules in ~/engine/transfers.ts): the AI coaches buy and
 // sell players right after the coach window, in summer (startSeason, before the goals) and in
 // winter (the step write that leaves the last league step before the window). transferWindowInput
-// is the pure assembly of the engine's input, runTransferWindow the DB layer: it loads the world
-// once, plans, moves the players and writes the ledger dugout_game_transfer. Every sum of the coach
-// points counts the ledger (coach-ranking.ts, development.ts).
+// is the pure assembly of the engine's input, loadTransferWorld reads it from the game, and
+// runTransferWindow plans, moves the players, writes the ledger dugout_game_transfer and opens the
+// window for the user (dugout_game.transfer_window_position): his trades are in user-transfers.ts,
+// the requests of his players to leave are stored here (openLeaveRequests). Every sum of the coach
+// points counts the ledger and the paid requests (coach-ranking.ts, development.ts).
 
 import { sql } from "drizzle-orm";
 
@@ -14,19 +16,27 @@ import { ageAt } from "~/engine/player-development";
 import { createRng } from "~/engine/rng";
 import type { FormationId } from "~/engine/tactics";
 import {
+	arrivalsOf,
 	leagueFloors,
+	leaveRequests,
 	type PlannedTransfer,
 	planTransferWindow,
+	progressOf,
+	type RequestSeeds,
+	requestSeeds,
 	STREAM_TRANSFERS,
+	type TransferClub,
 	type TransferInput,
+	type WindowTime,
+	wantsAwayOf,
 } from "~/engine/transfers";
 import { seasonYearOf } from "~/import/world/england";
-import { gameTransfer } from "~/server/db/schema";
+import { game, gameLeaveRequest, gameTransfer } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
 import { coachTactic } from "~/server/engine-input/coaches";
 import { loadLeagueTiers } from "./coach-market";
 import { rerankCoaches } from "./coach-ranking";
-import { loadBirthDates } from "./development";
+import { loadBirthDates, loadSeedKeys } from "./development";
 import { insertMessage } from "./inbox";
 import { loadPlayerStates } from "./lineup";
 import { loadGameSquads } from "./player-attributes";
@@ -50,6 +60,34 @@ export type TransferSeat = {
 	/** Formation as stored; an unknown one plays the default. */
 	formation: string;
 };
+
+const clubOf = (
+	seat: TransferSeat,
+	tiers: ReadonlyMap<number, number>,
+): TransferClub => {
+	const tier = tiers.get(seat.clubId);
+	if (tier === undefined) {
+		throw new Error(
+			`transfers: club ${seat.clubId} is in no league of the season`,
+		);
+	}
+	return {
+		clubId: seat.clubId,
+		coachId: seat.coachId,
+		tier,
+		points: seat.points,
+		formation: coachTactic(seat.formation).formation,
+	};
+};
+
+/** The user's club as the engine takes it; null while he holds none. */
+export function userClubOf(
+	seats: readonly TransferSeat[],
+	tiers: ReadonlyMap<number, number>,
+): TransferClub | null {
+	const seat = seats.find((s) => s.isHuman);
+	return seat ? clubOf(seat, tiers) : null;
+}
 
 /**
  * The engine's input of a window. Buyers and sellers are the clubs of the AI coaches in `seats`:
@@ -85,23 +123,7 @@ export function transferWindowInput(input: {
 	}
 	return {
 		window: input.window,
-		clubs: input.seats
-			.filter((s) => !s.isHuman)
-			.map((s) => {
-				const tier = tiers.get(s.clubId);
-				if (tier === undefined) {
-					throw new Error(
-						`transfers: club ${s.clubId} is in no league of the season`,
-					);
-				}
-				return {
-					clubId: s.clubId,
-					coachId: s.coachId,
-					tier,
-					points: s.points,
-					formation: coachTactic(s.formation).formation,
-				};
-			}),
+		clubs: input.seats.filter((s) => !s.isHuman).map((s) => clubOf(s, tiers)),
 		squads,
 		ages,
 		injuredIds: new Set(
@@ -111,30 +133,94 @@ export function transferWindowInput(input: {
 	};
 }
 
+/**
+ * Test hook of the transfer functions, for career:smoke only (the routers never pass it): the given
+ * players ask to leave whatever their time at the club and their draws. The other conditions stay: a
+ * request of the user's player is stored only when a club can buy him.
+ */
+export type TransferHooks = { forceLeaveRequests?: readonly number[] };
+
+/** A ledger row without the engine's `onRequest`, which has no column. */
+export function ledgerRow({ onRequest: _, ...move }: PlannedTransfer) {
+	return move;
+}
+
 // --- database ---------------------------------------------------------------------------------
 
 /** Postgres array literal of ids. */
 const idArray = (ids: number[]) => `{${ids.join(",")}}`;
 
-/**
- * Runs the transfer window of season `seasonNo` inside the caller's transaction, after the coach
- * window of the same season, window and `position` (balances and coaches as it left them, in
- * summer the tiers after promotion and relegation). Injuries are the stored states: in winter after
- * the step's matches and training, in summer those carried over from the finished season. The world
- * is read in a constant number of queries. When somebody moves: the players change club in one
- * statement (each must still be at the club he leaves, else it throws), the ledger rows, points and
- * ranks (rank changes of the step kept) and one `transfers` message. Paid at `position`, i.e.
- * before its matches. A club offered to the human has traded only if it still had its AI coach.
- * The caller's position guard makes a repeat throw `roundMoved` and roll back.
- */
-export async function runTransferWindow(
-	tx: DbOrTx,
+/** Moves of a window so far (in order) and the players the user sold on request. */
+export async function loadWindowProgress(
+	db: DbOrTx,
 	gameId: number,
-	seasonNo: number,
-	window: CoachWindow,
-	position: number,
-): Promise<PlannedTransfer[]> {
-	const seats = await tx.execute<{
+	{ seasonNo, window }: WindowTime,
+) {
+	const moves = await db
+		.select({
+			playerId: gameTransfer.playerId,
+			fromClubId: gameTransfer.fromClubId,
+			toClubId: gameTransfer.toClubId,
+		})
+		.from(gameTransfer)
+		.where(
+			sql`${gameTransfer.gameId} = ${gameId} and ${gameTransfer.seasonNo} = ${seasonNo}
+				and ${gameTransfer.window} = ${window}`,
+		);
+	const sold = await db.execute<{ player_id: number }>(
+		sql`select player_id from dugout_game_leave_request
+			where game_id = ${gameId} and season_no = ${seasonNo} and "window" = ${window}
+				and decision = 'sold'`,
+	);
+	return progressOf(moves, new Set(sold.map((r) => r.player_id)));
+}
+
+/** Since when the players with a ledger row are at their clubs (arrivalsOf). */
+async function loadArrivals(
+	db: DbOrTx,
+	gameId: number,
+): Promise<Map<number, WindowTime>> {
+	const rows = await db.execute<{
+		player_id: number;
+		season_no: number;
+		window: CoachWindow;
+	}>(
+		sql`select player_id, season_no, "window" from dugout_game_transfer
+			where game_id = ${gameId}
+			union all
+			select player_id, season_no, 'summer' from dugout_game_generation
+			where game_id = ${gameId} and kind = 'joined'`,
+	);
+	return arrivalsOf(
+		rows.map((r) => ({
+			playerId: r.player_id,
+			seasonNo: r.season_no,
+			window: r.window,
+		})),
+	);
+}
+
+export type TransferWorld = {
+	/** The window as it stands now: the AI clubs, the moves made so far and who asks to leave. */
+	input: TransferInput;
+	/** The user's club; null while he holds none. */
+	user: TransferClub | null;
+	/** Seeds of the players' requests (keepShare). */
+	seedOf: RequestSeeds;
+};
+
+/**
+ * The world of a window as stored now, in a constant number of queries. Injuries are the stored
+ * states. The floors and the players who ask to leave are computed again on every read: the same
+ * draws, and nobody who arrived in this window asks.
+ */
+export async function loadTransferWorld(
+	db: DbOrTx,
+	gameId: number,
+	now: WindowTime,
+	hooks: TransferHooks = {},
+): Promise<TransferWorld> {
+	const rows = await db.execute<{
 		coach_id: number;
 		club_id: number;
 		is_human: boolean;
@@ -145,26 +231,55 @@ export async function runTransferWindow(
 			from dugout_game_coach
 			where game_id = ${gameId} and club_id is not null`,
 	);
-	const moves = planTransferWindow(
-		transferWindowInput({
-			window,
-			seasonYear: seasonYearOf(seasonNo),
-			seats: seats.map((s) => ({
-				coachId: s.coach_id,
-				clubId: s.club_id,
-				isHuman: s.is_human,
-				points: Number(s.points),
-				formation: s.formation,
-			})),
-			tiers: await loadLeagueTiers(tx, gameId, seasonNo),
-			squads: await loadGameSquads(tx, gameId),
-			birthDates: await loadBirthDates(tx, gameId),
-			states: await loadPlayerStates(tx, gameId),
-		}),
-		createRng(transferWindowSeed(gameId, seasonNo, window)),
-	);
-	if (moves.length === 0) return moves;
+	const seats = rows.map((s) => ({
+		coachId: s.coach_id,
+		clubId: s.club_id,
+		isHuman: s.is_human,
+		points: Number(s.points),
+		formation: s.formation,
+	}));
+	const tiers = await loadLeagueTiers(db, gameId, now.seasonNo);
+	const input = transferWindowInput({
+		window: now.window,
+		seasonYear: seasonYearOf(now.seasonNo),
+		seats,
+		tiers,
+		squads: await loadGameSquads(db, gameId),
+		birthDates: await loadBirthDates(db, gameId),
+		states: await loadPlayerStates(db, gameId),
+	});
+	const seedKeys = await loadSeedKeys(db, gameId);
+	const seedOf = requestSeeds(gameId, now, (id) => seedKeys.get(id) ?? id);
+	const wantsAway = wantsAwayOf({
+		now,
+		squads: input.squads,
+		arrivals: await loadArrivals(db, gameId),
+		injuredIds: input.injuredIds,
+		seedOf,
+	});
+	for (const id of hooks.forceLeaveRequests ?? []) wantsAway.add(id);
+	return {
+		input: {
+			...input,
+			wantsAway,
+			progress: await loadWindowProgress(db, gameId, now),
+		},
+		user: userClubOf(seats, tiers),
+		seedOf,
+	};
+}
 
+/**
+ * Moves the players (each must still be at the club he leaves, else it throws) and appends the
+ * ledger rows after the last one of the window, in the caller's transaction. The caller re-ranks
+ * the coaches.
+ */
+export async function writeTransfers(
+	tx: DbOrTx,
+	gameId: number,
+	at: WindowTime & { position: number },
+	moves: readonly PlannedTransfer[],
+): Promise<void> {
 	const moved = await tx.execute(
 		sql`update dugout_game_player_attributes a set club_id = v.to_club_id
 			from unnest(
@@ -181,23 +296,105 @@ export async function runTransferWindow(
 			`transfers: ${moved.length} of ${moves.length} players moved`,
 		);
 	}
+	const [last] = await tx.execute<{ seq: number }>(
+		sql`select coalesce(max(seq), 0)::int as seq from dugout_game_transfer
+			where game_id = ${gameId} and season_no = ${at.seasonNo} and "window" = ${at.window}`,
+	);
+	const seq = Number(last?.seq ?? 0);
 	// At most 3 purchases per club of the world: far below the 65k parameters of a statement.
 	await tx.insert(gameTransfer).values(
 		moves.map((m, i) => ({
 			gameId,
-			seasonNo,
-			window,
-			seq: i + 1,
-			position,
-			...m,
+			seasonNo: at.seasonNo,
+			window: at.window,
+			position: at.position,
+			seq: seq + i + 1,
+			...ledgerRow(m),
 		})),
 	);
-	await rerankCoaches(tx, gameId, seasonNo, { keepPrevRank: true });
-	await insertMessage(tx, gameId, {
-		kind: "transfers",
-		seasonNo,
-		position,
-		params: { window, count: moves.length },
-	});
+}
+
+/**
+ * Stores the requests of the user's players to leave (leaveRequests), once per window: when it has
+ * run and he holds a club with no offers to decide, otherwise after his decision (decideOffers).
+ * Does nothing while an offer waits or he has no club.
+ */
+export async function openLeaveRequests(
+	tx: DbOrTx,
+	gameId: number,
+	at: WindowTime & { position: number },
+	hooks: TransferHooks = {},
+): Promise<void> {
+	const [ready] = await tx.execute(
+		sql`select 1 from dugout_game_coach h
+			where h.game_id = ${gameId} and h.is_human and h.club_id is not null
+				and not exists (
+					select 1 from dugout_game_coach_offer o
+					where o.game_id = h.game_id and o.decided_at is null
+				)`,
+	);
+	if (!ready) return;
+	const { input, user, seedOf } = await loadTransferWorld(
+		tx,
+		gameId,
+		at,
+		hooks,
+	);
+	if (user === null) return;
+	const requests = leaveRequests(input, user, seedOf);
+	if (requests.length === 0) return;
+	await tx.insert(gameLeaveRequest).values(
+		requests.map((r) => ({
+			gameId,
+			seasonNo: at.seasonNo,
+			window: at.window,
+			position: at.position,
+			coachId: user.coachId,
+			clubId: user.clubId,
+			...r,
+		})),
+	);
+}
+
+/**
+ * Runs the transfer window of season `seasonNo` inside the caller's transaction, after the coach
+ * window of the same season, window and `position` (balances and coaches as it left them, in
+ * summer the tiers after promotion and relegation). Injuries are the stored states: in winter after
+ * the step's matches and training, in summer those carried over from the finished season. When
+ * somebody moves: the players change club, the ledger rows, points and ranks (rank changes of the
+ * step kept) and one `transfers` message. Paid at `position`, i.e. before its matches. A club
+ * offered to the human has traded only if it still had its AI coach. Then the window is open for
+ * the user, also when nobody moved, and the requests of his players are stored (openLeaveRequests).
+ * The caller's position guard makes a repeat throw `roundMoved` and roll back.
+ */
+export async function runTransferWindow(
+	tx: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+	window: CoachWindow,
+	position: number,
+	hooks: TransferHooks = {},
+): Promise<PlannedTransfer[]> {
+	const at = { seasonNo, window, position };
+	await tx
+		.update(game)
+		.set({ transferWindowPosition: position })
+		.where(sql`${game.id} = ${gameId}`);
+	const { input } = await loadTransferWorld(tx, gameId, at, hooks);
+	const moves = planTransferWindow(
+		input,
+		createRng(transferWindowSeed(gameId, seasonNo, window)),
+	);
+	if (moves.length > 0) {
+		await writeTransfers(tx, gameId, at, moves);
+		await rerankCoaches(tx, gameId, seasonNo, { keepPrevRank: true });
+		await insertMessage(tx, gameId, {
+			kind: "transfers",
+			seasonNo,
+			position,
+			params: { window, count: moves.length },
+		});
+	}
+	await openLeaveRequests(tx, gameId, at, hooks);
 	return moves;
 }

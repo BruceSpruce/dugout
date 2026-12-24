@@ -64,6 +64,14 @@ export const APP_ERROR_CODES = [
 	"offersPending",
 	"offerRequired",
 	"offerNotFound",
+	// transfers of the user's club
+	"transferWindowClosed",
+	"transferRequestsPending",
+	"transferLimit",
+	"transferTooExpensive",
+	"transferSquadBounds",
+	"transferNotPossible",
+	"transferTermsChanged",
 	// unemployed career
 	"unemployed",
 	"employed",

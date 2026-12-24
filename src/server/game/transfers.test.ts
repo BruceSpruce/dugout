@@ -9,9 +9,11 @@ import {
 import { createRng } from "~/engine/rng";
 import { leagueFloors, planTransferWindow } from "~/engine/transfers";
 import {
+	ledgerRow,
 	type TransferSeat,
 	transferWindowInput,
 	transferWindowSeed,
+	userClubOf,
 } from "./transfers";
 
 const player = (
@@ -160,6 +162,33 @@ describe("transferWindowInput", () => {
 			}
 		}
 		expect(moves).toBeGreaterThan(0);
+	});
+});
+
+describe("userClubOf", () => {
+	it("is the human's club, null while he holds none", () => {
+		expect(userClubOf(seats, tiers)).toEqual({
+			clubId: 1,
+			coachId: 1001,
+			tier: 1,
+			points: 5000,
+			formation: "4-3-3",
+		});
+		expect(userClubOf([seat(2)], tiers)).toBeNull();
+	});
+});
+
+describe("ledgerRow", () => {
+	it("leaves out onRequest, which has no column", () => {
+		const input = transferWindowInput(base);
+		const move = Array.from({ length: 30 }, (_, game) =>
+			planTransferWindow(input, createRng(game)),
+		).flat()[0];
+		if (!move) throw new Error("nobody moves");
+		expect(ledgerRow({ ...move, onRequest: true })).toEqual(ledgerRow(move));
+		expect(ledgerRow({ ...move, onRequest: true })).not.toHaveProperty(
+			"onRequest",
+		);
 	});
 });
 

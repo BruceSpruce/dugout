@@ -33,7 +33,8 @@ import { POOL_TIER, type StartPlace, startPlaces, startRanking } from "./world";
 
 /**
  * Net points of the transfers per coach, a subquery `(coach_id, delta)`: + the income of the players
- * he sold, - the price of the players he bought. `season` narrows the rows by season_no.
+ * he sold, - the price of the players he bought, - what the user paid to keep players who asked to
+ * leave (`kept` requests). `season` narrows the rows by season_no.
  */
 export const transferSums = (gameId: number, season: SQL = sql``): SQL =>
 	sql`(
@@ -44,6 +45,9 @@ export const transferSums = (gameId: number, season: SQL = sql``): SQL =>
 			union all
 			select seller_coach_id, income from dugout_game_transfer
 			where game_id = ${gameId} ${season}
+			union all
+			select coach_id, -cost from dugout_game_leave_request
+			where game_id = ${gameId} and decision = 'kept' ${season}
 		) x
 		group by x.coach_id
 	)`;

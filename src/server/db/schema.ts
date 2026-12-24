@@ -272,6 +272,9 @@ export const game = createTable("game", {
 		.$type<TrainingFocus>()
 		.notNull()
 		.default("balanced"),
+	// CALENDAR position of the latest transfer window (1 = summer, else winter): the user may trade
+	// while current_round equals it. Null = no window yet since the user can trade.
+	transferWindowPosition: integer("transfer_window_position"),
 });
 
 // Ledger of the user's training focus: one row per league position (CALENDAR.isLeaguePosition) of a season, stamped with
@@ -532,6 +535,57 @@ export const gameTransfer = createTable(
 		check(
 			"game_transfer_income_ck",
 			sql`${t.income} >= 0 and ${t.income} <= ${t.price}`,
+		),
+	],
+);
+
+// Players of the user's club who ask to leave in a transfer window (src/engine/transfers.ts), written
+// once when his window opens. The facts never change; decision null = waiting for the user, 'kept' =
+// he paid the cost (every sum of the coach points subtracts it), 'sold' = the transfer is in
+// game_transfer and does not count towards his sales limit, 'lapsed' = no club could buy the player
+// any more (no cost).
+export const gameLeaveRequest = createTable(
+	"game_leave_request",
+	{
+		gameId: integer("game_id")
+			.notNull()
+			.references(() => game.id, { onDelete: "cascade" }),
+		seasonNo: integer("season_no").notNull(),
+		window: text().$type<"summer" | "winter">().notNull(),
+		playerId: integer("player_id")
+			.notNull()
+			.references(() => player.id),
+		// CALENDAR position of the window: the cost is paid BEFORE its matches.
+		position: integer().notNull(),
+		// The user's coach and the club he held.
+		coachId: integer("coach_id")
+			.notNull()
+			.references(() => gameCoach.id, { onDelete: "cascade" }),
+		clubId: integer("club_id")
+			.notNull()
+			.references(() => club.id),
+		// Points (float8: exactly the engine's numbers); cost = share x market value.
+		marketValue: doublePrecision("market_value").notNull(),
+		share: doublePrecision().notNull(),
+		cost: doublePrecision().notNull(),
+		decision: text().$type<"kept" | "sold" | "lapsed">(),
+	},
+	(t) => [
+		primaryKey({ columns: [t.gameId, t.seasonNo, t.window, t.playerId] }),
+		index("game_leave_request_coach_idx").on(t.coachId),
+		index("game_leave_request_player_idx").on(t.playerId),
+		check(
+			"game_leave_request_window_ck",
+			sql`${t.window} in ('summer', 'winter')`,
+		),
+		check(
+			"game_leave_request_decision_ck",
+			sql`${t.decision} in ('kept', 'sold', 'lapsed')`,
+		),
+		check("game_leave_request_cost_ck", sql`${t.cost} > 0`),
+		check(
+			"game_leave_request_share_ck",
+			sql`${t.share} >= 0.15 and ${t.share} <= 0.4`,
 		),
 	],
 );

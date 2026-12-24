@@ -12,7 +12,9 @@ import { CALENDAR, LEAGUE_CUP_ID, WORLD_STEPS } from "~/engine/world-calendar";
 import {
 	aiTrainers,
 	aiTrainingStepOf,
+	type StartGuard,
 	sessionView,
+	startRefusal,
 	sumSeasonGains,
 	type TrainingFacts,
 	type TrainingSession,
@@ -45,6 +47,34 @@ const squadPlayer = (
 	values: Object.fromEntries(
 		[...ATTRIBUTE_IDS, "class"].map((id) => [id, value]),
 	) as PlayerAttributeValues,
+});
+
+describe("startRefusal", () => {
+	const guard: StartGuard = {
+		live: false,
+		sessions: 2,
+		transfers: 1,
+		settled: 1,
+		openRequests: 0,
+	};
+
+	it("lets a start write when nothing changed since the world was read", () => {
+		expect(startRefusal(guard, { ...guard })).toBeNull();
+	});
+
+	it("roundMoved after a session, a transfer or a settled request", () => {
+		for (const key of ["sessions", "transfers", "settled"] as const) {
+			expect(startRefusal(guard, { ...guard, [key]: guard[key] + 1 })).toBe(
+				"roundMoved",
+			);
+		}
+	});
+
+	it("a live match comes first, then the requests waiting", () => {
+		const now = { ...guard, transfers: 2, openRequests: 1 };
+		expect(startRefusal(guard, now)).toBe("transferRequestsPending");
+		expect(startRefusal(guard, { ...now, live: true })).toBe("matchInProgress");
+	});
 });
 
 describe("trainingStepOf", () => {

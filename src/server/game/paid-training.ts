@@ -154,6 +154,23 @@ export function trainingBlock(f: TrainingFacts): AppErrorCode | null {
 	return canAfford(f.points, f.tier) ? null : "trainingTooExpensive";
 }
 
+/**
+ * Why a start may not write what it computed from the world read after `before`, given the guard
+ * `now` under the game row lock; null = nothing has changed since.
+ */
+export function startRefusal(
+	before: StartGuard,
+	now: StartGuard,
+): AppErrorCode | null {
+	if (now.live) return "matchInProgress";
+	if (now.openRequests > 0) return "transferRequestsPending";
+	return now.sessions === before.sessions &&
+		now.transfers === before.transfers &&
+		now.settled === before.settled
+		? null
+		: "roundMoved";
+}
+
 /** Players each area can train now (the same list for both kinds), in the order of `squad`. */
 export function trainableByArea(
 	squad: PlayerAttributes[],
@@ -285,21 +302,51 @@ export function sessionView(
 
 const idsOf = (players: PlayerAttributes[]) => players.map((p) => p.playerId);
 
-/** What a start compares before and after reading its input: live match, sessions of the human. */
+export type StartGuard = {
+	live: boolean;
+	/** What the human has done so far: training sessions, transfers and settled requests to leave. */
+	sessions: number;
+	transfers: number;
+	settled: number;
+	/** Requests to leave waiting for his decision. */
+	openRequests: number;
+};
+
+/** What a start compares before and after reading its input (startRefusal). */
 export async function loadStartGuard(
 	db: DbOrTx,
 	gameId: number,
-): Promise<{ live: boolean; humanSessions: number }> {
-	const [r] = await db.execute<{ live: boolean; sessions: number }>(
+): Promise<StartGuard> {
+	const [r] = await db.execute<{
+		live: boolean;
+		sessions: number;
+		transfers: number;
+		settled: number;
+		open_requests: number;
+	}>(
 		sql`select exists (
 					select 1 from dugout_game_live_match
 					where game_id = ${gameId} and status = 'live'
 				) as live,
 				(select count(*) from dugout_game_training_session t
 					join dugout_game_coach h on h.id = t.coach_id and h.is_human
-					where t.game_id = ${gameId})::int as sessions`,
+					where t.game_id = ${gameId})::int as sessions,
+				(select count(*) from dugout_game_transfer t
+					join dugout_game_coach h
+						on h.id in (t.buyer_coach_id, t.seller_coach_id) and h.is_human
+					where t.game_id = ${gameId})::int as transfers,
+				(select count(*) from dugout_game_leave_request
+					where game_id = ${gameId} and decision is not null)::int as settled,
+				(select count(*) from dugout_game_leave_request
+					where game_id = ${gameId} and decision is null)::int as open_requests`,
 	);
-	return { live: r?.live ?? false, humanSessions: Number(r?.sessions ?? 0) };
+	return {
+		live: r?.live ?? false,
+		sessions: Number(r?.sessions ?? 0),
+		transfers: Number(r?.transfers ?? 0),
+		settled: Number(r?.settled ?? 0),
+		openRequests: Number(r?.open_requests ?? 0),
+	};
 }
 
 type HumanTraining = TrainingFacts & {

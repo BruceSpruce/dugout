@@ -25,7 +25,7 @@ import {
 	loadLeagueTemplates,
 	loadSeasonOutcome,
 } from "./load-transition";
-import { runTransferWindow } from "./transfers";
+import { runTransferWindow, type TransferHooks } from "./transfers";
 import {
 	leagueSourceKey,
 	playoffResultsOf,
@@ -86,6 +86,7 @@ export async function startSeasonInTx(
 	tx: DbOrTx,
 	gameId: number,
 	expectedSeasonNo?: number,
+	hooks: TransferHooks = {},
 ): Promise<SeasonStart> {
 	// The row lock makes a concurrent call wait and then see the new position.
 	const [at] = await tx.execute<{ season_no: number; current_round: number }>(
@@ -144,7 +145,14 @@ export async function startSeasonInTx(
 	// The transfers of the same window: with the coaches it left, before the goals (the expected
 	// places must see the new squads). Injuries carry over to the new season, so the stored states
 	// are the ones it starts with.
-	const transfers = await runTransferWindow(tx, gameId, next, "summer", 1);
+	const transfers = await runTransferWindow(
+		tx,
+		gameId,
+		next,
+		"summer",
+		1,
+		hooks,
+	);
 	// The promotions and relegations belong to the finished season.
 	await insertMessage(tx, gameId, {
 		kind: "worldMoves",
@@ -211,5 +219,6 @@ export const startSeason = (
 	db: Db,
 	gameId: number,
 	expectedSeasonNo?: number,
+	hooks: TransferHooks = {},
 ): Promise<SeasonStart> =>
-	db.transaction((tx) => startSeasonInTx(tx, gameId, expectedSeasonNo));
+	db.transaction((tx) => startSeasonInTx(tx, gameId, expectedSeasonNo, hooks));
