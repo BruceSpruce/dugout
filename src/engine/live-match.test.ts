@@ -14,6 +14,7 @@ import {
 	deriveSeed,
 	EXTRA_TIME_END,
 	endMinuteOf,
+	impulseFactor,
 	injuryAutoSubs,
 	type Knockout,
 	kickoffRatings,
@@ -123,6 +124,9 @@ const QUIET: LiveModel = {
 		fitnessCost: 0,
 	},
 };
+
+/** No boost of substitutes, for tests that need a substitution to change nothing by itself. */
+const NO_IMPULSE: LiveModel["impulse"] = { bonus: [0, 0], minutes: [5, 15] };
 
 const firstSeed = (pred: (seed: number) => boolean, from = 1): number => {
 	for (let s = from; s < from + 5000; s++) if (pred(s)) return s;
@@ -320,7 +324,11 @@ describe("przesuniecie ocen trenera (coach-strength-effect p1)", () => {
 		expect(start.sides.away.lambda).toBeLessThan(plain.sides.away.lambda);
 
 		const change = sub(30, starter(H, 9), benchAt(H, 0));
-		const after = playLive(setup, 4, [change], 30, QUIET);
+		// Without the boost a slot's value is still the player's overall.
+		const after = playLive(setup, 4, [change], 30, {
+			...QUIET,
+			impulse: NO_IMPULSE,
+		});
 		expect(after.onPitch.home.some((x) => x.playerId === benchAt(H, 0))).toBe(
 			true,
 		);
@@ -680,15 +688,17 @@ describe("zmiana neutralna dla λ (1.9)", () => {
 			states: { [twin.playerId]: { ...freshState(), fitness: twinFitness } },
 		};
 		const swap = [sub(60, cm.playerId, twin.playerId)];
+		// The boost would make the twin stronger than the starter: off.
+		const model: LiveModel = { ...LIVE_MODEL, impulse: NO_IMPULSE };
 		const at61 = (changes: LiveChange[]) =>
-			playLive(setup, 1, changes, 61).sides.home.lambda;
+			playLive(setup, 1, changes, 61, model).sides.home.lambda;
 		expect(at61(swap)).toBeCloseTo(at61([]), 10);
 		let drawsBase = 0;
 		let drawsSwap = 0;
 		for (let i = 0; i < N; i++) {
 			const seed = deriveSeed(9, i);
-			const a = playLive(setup, seed, [], 90);
-			const b = playLive(setup, seed, swap, 90);
+			const a = playLive(setup, seed, [], 90, model);
+			const b = playLive(setup, seed, swap, 90, model);
 			if (a.score.home === a.score.away) drawsBase++;
 			if (b.score.home === b.score.away) drawsSwap++;
 		}
@@ -747,6 +757,135 @@ describe("kondycja liniowa w meczu (lineup-subs-hints)", () => {
 			}
 		}
 	});
+});
+
+describe("impuls zmiennika (sub-impulse-cards p1)", () => {
+	const PLAIN: LiveModel = { ...LIVE_MODEL, impulse: NO_IMPULSE };
+	/** QUIET: no fatigue, so a value is overall x boost. */
+	const quietPlain: LiveModel = { ...QUIET, impulse: NO_IMPULSE };
+	const incoming = benchAt(H, 0);
+	const change = sub(30, starter(H, 9), incoming);
+	const slotOf = (r: LiveResult, id: number) => {
+		const slot = [...r.onPitch.home, ...r.onPitch.away].find(
+			(x) => x.playerId === id,
+		);
+		if (!slot) throw new Error("not on the pitch");
+		return slot;
+	};
+
+	it("wzor: pelny bonus w 0. i 1. minucie, liniowo do 1 po czasie trwania", () => {
+		const impulse = { bonus: 0.1, minutes: 10 };
+		expect(impulseFactor(impulse, 0)).toBeCloseTo(1.1, 12);
+		expect(impulseFactor(impulse, 1)).toBeCloseTo(1.1, 12);
+		expect(impulseFactor(impulse, 6)).toBeCloseTo(1.05, 12);
+		expect(impulseFactor(impulse, 10)).toBeCloseTo(1.01, 12);
+		expect(impulseFactor(impulse, 11)).toBe(1);
+		expect(impulseFactor(impulse, 90)).toBe(1);
+		expect(impulseFactor(undefined, 1)).toBe(1);
+	});
+
+	it("bonus 5-15% i czas 5-15 minut z oboma koncami (500 seedow)", () => {
+		const bonuses: number[] = [];
+		const durations = new Set<number>();
+		for (let seed = 1; seed <= 500; seed++) {
+			const at = (minute: number) =>
+				slotOf(playLive(setupOf(H, A), seed, [change], minute, QUIET), incoming)
+					.impulse;
+			const bonus = at(30);
+			bonuses.push(bonus);
+			expect(at(31)).toBeCloseTo(bonus, 12);
+			let duration = 0;
+			while (duration < 20 && at(31 + duration) > 0) duration++;
+			durations.add(duration);
+		}
+		expect(Math.min(...bonuses)).toBeGreaterThanOrEqual(0.05);
+		expect(Math.max(...bonuses)).toBeLessThanOrEqual(0.15 + 1e-12);
+		expect(Math.min(...bonuses)).toBeLessThan(0.055);
+		expect(Math.max(...bonuses)).toBeGreaterThan(0.145);
+		expect([...durations].sort((a, b) => a - b)).toEqual(
+			Array.from({ length: 11 }, (_, i) => 5 + i),
+		);
+	}, 30_000);
+
+	it("deterministycznie; wartosc na boisku = overall x (1 + impuls)", () => {
+		const r = playLive(setupOf(H, A), 8, [change], 33, QUIET);
+		expect(playLive(setupOf(H, A), 8, [change], 33, QUIET)).toEqual(r);
+		const slot = slotOf(r, incoming);
+		expect(slot.impulse).toBeGreaterThan(0);
+		expect(slot.value).toBeCloseTo(
+			(H.bench[0]?.overall ?? 0) * (1 + slot.impulse),
+			10,
+		);
+	});
+
+	it("brak dla wyjsciowej jedenastki i dla zmiany w 0. minucie", () => {
+		const before = sub(0, starter(H, 9), incoming);
+		for (const minute of [0, 1, 6]) {
+			const r = playLive(setupOf(H, A), 3, [before], minute, QUIET);
+			for (const slot of [...r.onPitch.home, ...r.onPitch.away]) {
+				expect(slot.impulse).toBe(0);
+			}
+		}
+	});
+
+	it("obie strony: zmiany AI i gracza daja impuls", () => {
+		const model: LiveModel = {
+			...QUIET,
+			state: { ...QUIET.state, injuryRate: 0.3 },
+		};
+		const setup = setupOf(H, A);
+		const seed = firstSeed((s) =>
+			playLive(setup, s, [], 90, model).events.some(
+				(e) => e.kind === "sub" && e.side === "away" && e.by === "ai",
+			),
+		);
+		const ai = playLive(setup, seed, [], 90, model).events.find(
+			(e) => e.kind === "sub" && e.side === "away",
+		);
+		const at = playLive(setup, seed, [], ai?.minute ?? 0, model);
+		expect(slotOf(at, ai?.inPlayerId ?? 0).impulse).toBeGreaterThan(0);
+		const user = playLive(setup, 3, [change], 30, QUIET);
+		expect(slotOf(user, incoming).impulse).toBeGreaterThan(0);
+	});
+
+	it("λ tuz po zmianie wyzsza niz bez impulsu, po wygasnieciu taka sama", () => {
+		const setup = setupOf(H, A);
+		for (let seed = 1; seed <= 30; seed++) {
+			const lambda = (model: LiveModel, minute: number) =>
+				playLive(setup, seed, [change], minute, model).sides.home.lambda;
+			expect(lambda(QUIET, 30)).toBeGreaterThan(lambda(quietPlain, 30));
+			// The longest boost ends with the 45th minute.
+			expect(lambda(QUIET, 45)).toBeCloseTo(lambda(quietPlain, 45), 12);
+		}
+	});
+
+	it("kartki, kontuzje i zmiany meczu 90-minutowego sa takie same bez impulsu", () => {
+		// Deep benches, AI on both sides: fatigue and injury substitutions.
+		const { squads, fixtures } = league(2);
+		const KINDS = new Set(["yellow", "second-yellow", "red", "injury", "sub"]);
+		let subs = 0;
+		let differs = 0;
+		for (let i = 0; i < 500; i++) {
+			const f = fixtures[i % fixtures.length];
+			if (!f) continue;
+			const setup = setupOf(
+				teamOf(squads, f.homeClubId),
+				teamOf(squads, f.awayClubId),
+				null,
+			);
+			const seed = deriveSeed(23, i);
+			const a = playLive(setup, seed, [], 90);
+			const b = playLive(setup, seed, [], 90, PLAIN);
+			const timeline = (r: LiveResult) =>
+				r.events.filter((e) => KINDS.has(e.kind));
+			expect(timeline(a)).toEqual(timeline(b));
+			subs += a.events.filter((e) => e.kind === "sub").length;
+			if (JSON.stringify(a.events) !== JSON.stringify(b.events)) differs++;
+		}
+		expect(subs).toBeGreaterThan(500);
+		// Sanity: the boost changes what is played.
+		expect(differs).toBeGreaterThan(0);
+	}, 60_000);
 });
 
 describe("stan po meczu", () => {

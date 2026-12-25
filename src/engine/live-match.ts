@@ -79,6 +79,11 @@ export type LiveModel = {
 	maxSubs: number;
 	/** Bench size of an AI lineup. */
 	benchSize: number;
+	/**
+	 * Boost of a player who comes on after kickoff, drawn once per substitute: its size (share of
+	 * his value and condition) and the minutes over which it fades to nothing.
+	 */
+	impulse: { bonus: [number, number]; minutes: [number, number] };
 	match: MatchModel;
 	events: MatchEventModel;
 	state: StateModel;
@@ -102,6 +107,7 @@ export const LIVE_MODEL: LiveModel = {
 	aiSubMargin: 1,
 	maxSubs: 5,
 	benchSize: 9,
+	impulse: { bonus: [0.05, 0.15], minutes: [5, 15] },
 	match: MATCH_MODEL,
 	events: MATCH_EVENT_MODEL,
 	state: STATE_MODEL,
@@ -133,6 +139,33 @@ export function liveCondition(
 	model: StateModel = STATE_MODEL,
 ): number {
 	return fitnessShare(liveFitness(kickoff, minutesPlayed, model)) * factor;
+}
+
+/** A substitute's drawn boost: share at its full size and its length in minutes. */
+export type Impulse = { bonus: number; minutes: number };
+
+/** impulseFactor on the two numbers of an Impulse (0 minutes = none), for the per-minute loop. */
+const boostFactor = (
+	bonus: number,
+	minutes: number,
+	minutesPlayed: number,
+): number => {
+	// At the minute he comes on (0 played) the view shows the boost of his first minute.
+	const p = Math.max(1, minutesPlayed);
+	return p > minutes ? 1 : 1 + bonus * (1 - (p - 1) / minutes);
+};
+
+/**
+ * Factor on a player's value and condition after `minutesPlayed` on the pitch: the whole boost in
+ * his first minute, then fading linearly; 1 after its length or without one.
+ */
+export function impulseFactor(
+	impulse: Impulse | undefined,
+	minutesPlayed: number,
+): number {
+	return impulse
+		? boostFactor(impulse.bonus, impulse.minutes, minutesPlayed)
+		: 1;
 }
 
 /** Position factor of a player in a slot of `role`: 1 in position, OUT_OF_POSITION_FACTOR outside. */
@@ -350,10 +383,15 @@ export type LiveEvent = {
 export type LiveSlot = {
 	role: Role;
 	playerId: number | null;
-	/** Current value on the pitch: pre-match overall x live / kickoff fitness (0 for an empty slot). */
+	/**
+	 * Current value on the pitch: pre-match overall x live / kickoff fitness x the substitute's
+	 * boost (0 for an empty slot).
+	 */
 	value: number;
 	/** Live fitness 0-100 (kickoff fitness minus the in-match drop; 0 for an empty slot). */
 	fitness: number;
+	/** Current boost of a substitute as a share of his value; 0 without one. */
+	impulse: number;
 };
 
 export type LivePlayerOutcome = {
@@ -431,6 +469,8 @@ const STREAM_PLAYER_ET = 8;
 const STREAM_PENS = 9;
 /** One stream per minute: what happens in a minute never shifts the draws of another one. */
 const STREAM_MINUTE = 10;
+/** Boost of a substitute, per player, so it moves no other draw. */
+const STREAM_IMPULSE = 11;
 
 function mix(h: number, x: number): number {
 	let v = Math.imul(h ^ (x >>> 0), 0x9e3779b1);
@@ -524,7 +564,10 @@ type Pitch = {
 	/** Kickoff fitness and minute of entry. */
 	kickoff: Float64Array;
 	entry: Float64Array;
-	/** liveValue of the current minute (position factor included). */
+	/** The substitute's Impulse; 0 minutes = none. */
+	bonus: Float64Array;
+	boostMinutes: Float64Array;
+	/** liveValue of the current minute (position factor and boost included). */
 	value: Float64Array;
 };
 
@@ -533,6 +576,8 @@ class Replay {
 	readonly clubOf = new Map<number, number>();
 	readonly timelines = new Map<number, Timeline>();
 	readonly logs = new Map<number, PlayerLog>();
+	/** Boosts of the players who came on after kickoff. */
+	private readonly impulses = new Map<number, Impulse>();
 	/** Statistics of every player who has been on the pitch. */
 	readonly stats = new Map<number, StatCounters>();
 	readonly events: LiveEvent[] = [];
@@ -646,6 +691,17 @@ class Replay {
 			injured: 0,
 		});
 		this.stats.set(playerId, newCounters());
+		if (minute > 0) this.impulses.set(playerId, this.drawImpulse(playerId));
+	}
+
+	private drawImpulse(playerId: number): Impulse {
+		const rng = streamOf(this.seed, STREAM_IMPULSE, playerId);
+		const [low, high] = this.model.impulse.bonus;
+		const [from, to] = this.model.impulse.minutes;
+		return {
+			bonus: low + rng() * (high - low),
+			minutes: from + Math.floor(rng() * (to - from + 1)),
+		};
 	}
 
 	/**
@@ -718,20 +774,33 @@ class Replay {
 		return Math.max(0, minute - entry);
 	}
 
-	/** Pre-match overall x live / kickoff fitness at `minute` (liveValue, no position factor). */
-	value(playerId: number, minute: number): number {
-		const p = this.players.get(playerId);
-		if (!p) return 0;
-		return liveValue(
-			p.overall,
-			this.fitnessOf(playerId),
+	/** The player's boost factor at `minute` (impulseFactor). */
+	boost(playerId: number, minute: number): number {
+		return impulseFactor(
+			this.impulses.get(playerId),
 			this.playedBy(playerId, minute),
-			1,
-			this.model.state,
 		);
 	}
 
-	/** The player's current value in a slot of `role` (liveValue with the position factor), without copying. */
+	/** Pre-match overall x live / kickoff fitness x boost at `minute` (no position factor). */
+	value(playerId: number, minute: number): number {
+		const p = this.players.get(playerId);
+		if (!p) return 0;
+		return (
+			liveValue(
+				p.overall,
+				this.fitnessOf(playerId),
+				this.playedBy(playerId, minute),
+				1,
+				this.model.state,
+			) * this.boost(playerId, minute)
+		);
+	}
+
+	/**
+	 * The player's current value in a slot of `role` (liveValue with the position factor), without
+	 * copying. Without the boost: it serves only the AI's choice of a substitution.
+	 */
 	slotValue(role: Role, playerId: number, minute: number): number {
 		const p = this.players.get(playerId);
 		if (!p) return 0;
@@ -751,6 +820,8 @@ class Replay {
 		const factor = new Float64Array(FORMATION_SIZE);
 		const kickoff = new Float64Array(FORMATION_SIZE);
 		const entry = new Float64Array(FORMATION_SIZE);
+		const bonus = new Float64Array(FORMATION_SIZE);
+		const boostMinutes = new Float64Array(FORMATION_SIZE);
 		for (const slot of s.slots) {
 			if (slot.playerId === null) continue;
 			const player = this.players.get(slot.playerId);
@@ -760,6 +831,9 @@ class Replay {
 			factor[i] = positionFactor(slot.role, player);
 			kickoff[i] = this.fitnessOf(slot.playerId);
 			entry[i] = this.logs.get(slot.playerId)?.entry ?? 0;
+			const impulse = this.impulses.get(slot.playerId);
+			bonus[i] = impulse?.bonus ?? 0;
+			boostMinutes[i] = impulse?.minutes ?? 0;
 			slots.push({ role: slot.role, player, stats });
 		}
 		s.pitch = {
@@ -767,6 +841,8 @@ class Replay {
 			factor,
 			kickoff,
 			entry,
+			bonus,
+			boostMinutes,
 			value: new Float64Array(FORMATION_SIZE),
 		};
 		return s.pitch;
@@ -774,15 +850,21 @@ class Replay {
 
 	/** Values and conditions of the side at `minute` and its ratings, without copying players. */
 	ratings(s: SideState, minute: number): Ratings {
-		const { side, factor, kickoff, entry, value } = this.pitchOf(s);
+		const { side, factor, kickoff, entry, bonus, boostMinutes, value } =
+			this.pitchOf(s);
 		const state = this.model.state;
 		for (let i = 0; i < side.slots.length; i++) {
 			const { player } = side.slots[i] as EventSlot;
 			const played = Math.max(0, minute - (entry[i] as number));
 			const f0 = kickoff[i] as number;
 			const k = factor[i] as number;
-			value[i] = liveValue(player.overall, f0, played, k, state);
-			side.condition[i] = liveCondition(f0, played, k, state);
+			const boost = boostFactor(
+				bonus[i] as number,
+				boostMinutes[i] as number,
+				played,
+			);
+			value[i] = liveValue(player.overall, f0, played, k, state) * boost;
+			side.condition[i] = liveCondition(f0, played, k, state) * boost;
 		}
 		return shifted(ratingsFromValues(side.slots, value, s.shift), s.team);
 	}
@@ -1199,6 +1281,10 @@ class Replay {
 								this.playedBy(slot.playerId, Math.min(minute, this.end)),
 								this.model.state,
 							),
+				impulse:
+					slot.playerId === null
+						? 0
+						: this.boost(slot.playerId, Math.min(minute, this.end)) - 1,
 			})),
 			tactic: s.tactic,
 			bench: [...s.bench],
