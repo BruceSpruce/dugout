@@ -99,6 +99,9 @@ export type LiveModel = {
  * Since match-simulation (2026-12-03) the score comes from the event engine (match-events.ts);
  * PL 2024 after the refit, same command: goals 2.93 (grid 2.92), home wins 43.4% (45.8), draws
  * 25.0% (22.4); the other values of this model were kept.
+ *
+ * impulse (sub-impulse-cards, 2026-12-25), PL 2024 after the refit, seeds 1-5: goals 2.85-2.96, draws
+ * 22.8-24.4%, subs 4.14-4.16, sd of the season mean ratings 0.29-0.30 (limit 0.30; 0.29 before it).
  */
 export const LIVE_MODEL: LiveModel = {
 	aiSubFrom: 60,
