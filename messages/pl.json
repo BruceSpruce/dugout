@@ -1204,6 +1204,8 @@
 		"age": "{age} lat",
 		"ageUnknown": "Wiek nieznany",
 		"overall": "OVR {overall}",
+		"showSquad": "Pokaż swoją kadrę",
+		"hideSquad": "Ukryj swoją kadrę",
 		"button": "Wymiana ({left}/{total})"
 	},
 	"cup": {

@@ -5,11 +5,12 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button, buttonClass } from "~/components/ui/button";
 import { Panel } from "~/components/ui/panel";
 import { errorText } from "~/i18n/error-text";
 import { api, type RouterOutputs } from "~/trpc/react";
+import { ClubSquad } from "../../klub/[clubId]/_components/club-squad";
 import { AttributeCompare } from "./attribute-compare";
 
 type StartSwapState = RouterOutputs["game"]["startSwap"];
@@ -32,6 +33,42 @@ function PlayerFacts({ player }: { player: SwapPlayer }) {
 	);
 }
 
+/** The user's squad, read only once opened (the query lives as long as this component). */
+function OwnSquad({
+	gameId,
+	clubId,
+	leavingId,
+}: {
+	gameId: number;
+	clubId: number;
+	leavingId: number;
+}) {
+	const tc = useTranslations("common");
+	const te = useTranslations();
+	const club = api.game.club.useQuery({ gameId, clubId });
+
+	return (
+		<Panel bodyClassName="min-w-0">
+			{club.data ? (
+				<ClubSquad
+					gameId={gameId}
+					highlightPlayerId={leavingId}
+					squad={club.data.squad}
+				/>
+			) : club.error ? null : (
+				<p className="text-muted-foreground text-sm" role="status">
+					{tc("loading")}
+				</p>
+			)}
+			{club.error ? (
+				<p className="text-danger text-sm" role="alert">
+					{errorText(te, club.error)}
+				</p>
+			) : null}
+		</Panel>
+	);
+}
+
 export function SwapScreen({
 	gameId,
 	initialData,
@@ -44,10 +81,14 @@ export function SwapScreen({
 	const utils = api.useUtils();
 	const query = api.game.startSwap.useQuery({ gameId }, { initialData });
 	const [error, setError] = useState<{ cause: unknown } | null>(null);
+	const [squadOpen, setSquadOpen] = useState(false);
+	const squadId = useId();
 
 	const refresh = async () => {
 		await utils.game.startSwap.invalidate({ gameId });
 		void utils.game.roundScreen.invalidate();
+		void utils.game.club.invalidate({ gameId });
+		void utils.game.aiLineup.invalidate({ gameId });
 	};
 	const options = {
 		onMutate: () => setError(null),
@@ -56,6 +97,7 @@ export function SwapScreen({
 			setError({ cause });
 			// Another tab may have decided already: show what the server holds now.
 			void utils.game.startSwap.invalidate({ gameId });
+			void utils.game.club.invalidate({ gameId });
 		},
 	};
 	const pick = api.game.startSwapPick.useMutation(options);
@@ -86,6 +128,26 @@ export function SwapScreen({
 				<span className="text-lg font-bold">{state.leaving.name}</span>
 				<PlayerFacts player={state.leaving} />
 			</Panel>
+			<div className="flex flex-col items-start gap-2">
+				<Button
+					aria-controls={squadOpen ? squadId : undefined}
+					aria-expanded={squadOpen}
+					onClick={() => setSquadOpen((open) => !open)}
+					size="sm"
+					variant="secondary"
+				>
+					{squadOpen ? t("hideSquad") : t("showSquad")}
+				</Button>
+				{squadOpen ? (
+					<div className="w-full min-w-0" id={squadId}>
+						<OwnSquad
+							clubId={state.leaving.clubId}
+							gameId={gameId}
+							leavingId={state.leaving.playerId}
+						/>
+					</div>
+				) : null}
+			</div>
 			<section className="flex flex-col gap-2">
 				<h3 className="text-muted-foreground text-sm font-semibold">
 					{t("candidates")}

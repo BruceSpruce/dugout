@@ -1204,6 +1204,8 @@
 		"age": "Age {age}",
 		"ageUnknown": "Age unknown",
 		"overall": "OVR {overall}",
+		"showSquad": "Show your squad",
+		"hideSquad": "Hide your squad",
 		"button": "Swap ({left}/{total})"
 	},
 	"cup": {

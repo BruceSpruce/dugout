@@ -86,11 +86,13 @@ function SquadTable({
 	columns,
 	accessors,
 	gameId,
+	highlightPlayerId,
 }: {
 	squad: SquadPlayerRow[];
 	columns: Column[];
 	accessors: Record<Key, Accessor>;
 	gameId: number;
+	highlightPlayerId?: number;
 }) {
 	const t = useTranslations("club.squad");
 	const tpos = useTranslations("labels.position");
@@ -136,7 +138,13 @@ function SquadTable({
 				</thead>
 				<tbody>
 					{rows.map((p) => (
-						<tr className="border-border border-t" key={p.playerId}>
+						<tr
+							aria-current={
+								p.playerId === highlightPlayerId ? "true" : undefined
+							}
+							className={`border-border border-t ${p.playerId === highlightPlayerId ? "bg-highlight font-bold" : ""}`}
+							key={p.playerId}
+						>
 							<td className={td}>{tpos(p.position)}</td>
 							<td className={td}>
 								<Link
@@ -162,9 +170,12 @@ function SquadTable({
 export function ClubSquad({
 	gameId,
 	squad,
+	highlightPlayerId,
 }: {
 	gameId: number;
 	squad: SquadPlayerRow[];
+	/** A player whose row stands out (the leaving one on the swap screen). */
+	highlightPlayerId?: number;
 }) {
 	const t = useTranslations("club.squad");
 	const tl = useTranslations("lineup");
@@ -307,6 +318,7 @@ export function ClubSquad({
 				accessors={accessors}
 				columns={columns}
 				gameId={gameId}
+				highlightPlayerId={highlightPlayerId}
 				squad={squad}
 			/>
 		),

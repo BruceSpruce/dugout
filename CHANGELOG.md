@@ -13,11 +13,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Players who ask to leave: a player with more than three seasons at his club (counted from the career start) may want a better club, or one where he would be a starter; the chance is 10% per window. An AI club cannot refuse him. You can keep your own player for 15-40% of his market value or sell him outside the sales limit; the next match waits for your decision.
 - Transfers screen with every window of the career and a league filter, linked from the round screen; an inbox message after each window with transfers; arrivals and departures on the club dashboard and a player's moves on the player dashboard.
 - `npm run transfers:report` checks the balance of the transfer market over many seasons; with `-- --trader` it measures a club that trades as actively as a user can.
+- Start swap (#75): the leaving player's column stands apart in the comparison, the best value of every attribute is bold and coloured, and you can open your squad on the same screen with the leaving player highlighted.
 
 ### Changed
 
 - Coach points in the manager ranking also count the transfers: minus the price of the players bought, plus the income from the players sold, minus what you paid to keep players who asked to leave.
+- Match screen (#49): player statistics are a table with one line per player, saves for goalkeepers and a ball for every goal.
+- Injury proneness bars have the colour of a risk and say that lower is better (#16).
 - A player who changed clubs during a season is listed once: among the scorers with the club of his latest goal, in the ratings with the club of his latest match. The top-scorer bonus goes to the coach who led the club of the latest goal for the whole season.
+
+### Fixed
+
+- The season-end panels show that they are loading (#33).
+- The cup finals in the season summary show the league of both finalists (#35).
 
 ### Upgrading
 
