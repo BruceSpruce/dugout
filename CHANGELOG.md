@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Fresh legs (#57): a player who comes on during a match gets a random boost of 5-15% that fades away over 5-15 minutes. It works for both teams, in live and background matches, and the match screen shows the current boost next to the player.
+
 ### Changed
 
 - Playing a round is faster (#18): the appearances of a round are written in one statement; a league round takes about 440 ms instead of 600 ms in `career:smoke`.

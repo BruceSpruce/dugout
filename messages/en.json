@@ -781,6 +781,8 @@
 		"percent": "{value}%",
 		"savesShort": "{n} sv",
 		"goalsScored": "Goals: {n}",
+		"impulse": "Fresh legs: +{pct}% for a few minutes",
+		"impulseShort": "⚡+{pct}%",
 		"column": {
 			"position": { "short": "Pos", "full": "Position" },
 			"player": { "short": "Player", "full": "Player" },

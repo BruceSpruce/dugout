@@ -782,6 +782,68 @@ describe("matchView: oceny, statystyki i zdarzenia", () => {
 		);
 	});
 
+	it("impuls zmiennika w calych procentach, gasnie; wyjsciowi bez impulsu", () => {
+		// Ids of the test players come from a module counter and key the random draws: pin them,
+		// and leave the counter as found (pinned tests depend on it).
+		const savedId = nextId;
+		nextId = 1;
+		try {
+			const w = world();
+			const row = atMinute(started(baseInput(w)), 30);
+			const live = playLive(row.setup, row.seed, row.changes, 30);
+			const out = live.onPitch.home.find((s) => s.playerId !== null)?.playerId;
+			const inId = live.sides.home.bench[0];
+			if (out === undefined || out === null || inId === undefined) {
+				throw new Error("no sub possible");
+			}
+			const changed = applyChange(row, { kind: "sub", out, in: inId });
+			if (!changed.ok) throw new Error(changed.error.code);
+			const after = { ...row, changes: changed.changes };
+			const slotsAt = (minute: number) =>
+				matchView(atMinute(after, minute), w.clubs, []).home.slots;
+			const boostOfIn = (minute: number) =>
+				slotsAt(minute).find((s) => s.player?.playerId === inId)?.impulse;
+
+			const entry = boostOfIn(30);
+			expect(Number.isInteger(entry)).toBe(true);
+			expect(entry).toBeGreaterThanOrEqual(5);
+			expect(entry).toBeLessThanOrEqual(15);
+			const starters = slotsAt(30).filter((s) => s.player?.playerId !== inId);
+			expect(starters.map((s) => s.impulse)).toEqual(starters.map(() => null));
+			expect(boostOfIn(46)).toBeNull();
+
+			// A late substitute: the boost is still running at 90', but the finished match hides it.
+			const late = atMinute(started(baseInput(w)), 88);
+			const lateOut = playLive(
+				late.setup,
+				late.seed,
+				late.changes,
+				88,
+			).onPitch.home.find((s) => s.playerId !== null)?.playerId;
+			if (lateOut === undefined || lateOut === null) throw new Error("no out");
+			const lateSub = applyChange(late, {
+				kind: "sub",
+				out: lateOut,
+				in: inId,
+			});
+			if (!lateSub.ok) throw new Error(lateSub.error.code);
+			const end = playLive(late.setup, late.seed, lateSub.changes, 90);
+			expect(end.finished).toBe(true);
+			expect(
+				end.onPitch.home.find((s) => s.playerId === inId)?.impulse,
+			).toBeGreaterThan(0);
+			expect(
+				matchView(
+					atMinute({ ...late, changes: lateSub.changes }, 90),
+					w.clubs,
+					[],
+				).home.slots.every((s) => s.impulse === null),
+			).toBe(true);
+		} finally {
+			nextId = savedId;
+		}
+	});
+
 	it("zdarzenia strzalow, bledow i goli z asysta i karnym, z nazwiskami", () => {
 		const w = world();
 		const seen = { shot: 0, error: 0, assist: 0, penalty: 0 };

@@ -996,7 +996,10 @@ export type MatchViewSide = {
 	name: string;
 	tactic: Tactic;
 	subsLeft: number;
-	/** Slots in formation order; value = current value on the pitch (fatigue applied). */
+	/**
+	 * Slots in formation order; value = current value on the pitch (fatigue and the substitute's
+	 * boost applied).
+	 */
 	slots: ({
 		role: Role;
 		player: MatchViewPlayer | null;
@@ -1005,6 +1008,11 @@ export type MatchViewSide = {
 		condition: number | null;
 		/** 1 in the slot's position, OUT_OF_POSITION_FACTOR outside (shown apart from the fitness). */
 		positionFactor: number;
+		/**
+		 * Current boost of a substitute in whole percent; null without one, when it rounds to 0 and
+		 * after the match.
+		 */
+		impulse: number | null;
 	} & (MatchViewPerformance | { rating: null; stats: null }))[];
 	/** Bench players still able to come on. */
 	bench: MatchViewPlayer[];
@@ -1035,9 +1043,9 @@ export type MatchView = {
 	formationPreview: Record<FormationId, (number | null)[]> | null;
 	/**
 	 * Per formation, attack and defense (one decimal) of the user's side in that formation's
-	 * preview slots, each player at his current live value (fatigue in, injured and sent-off
-	 * players already out), with the current style; without the coach's rating shift (equal for
-	 * every formation). Null without a user side.
+	 * preview slots, each player at his current live value (fatigue and a substitute's boost in,
+	 * injured and sent-off players already out), with the current style; without the coach's rating
+	 * shift (equal for every formation). Null without a user side.
 	 */
 	formationStrength: Record<
 		FormationId,
@@ -1281,6 +1289,9 @@ export function matchView(
 						own && ROLE_POSITION[slot.role] !== own.position
 							? OUT_OF_POSITION_FACTOR
 							: 1,
+					impulse: live.finished
+						? null
+						: Math.round(slot.impulse * 100) || null,
 					...((player && performance(player.playerId)) ?? {
 						rating: null,
 						stats: null,

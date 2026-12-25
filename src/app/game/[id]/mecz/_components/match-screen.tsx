@@ -266,6 +266,23 @@ function GoalBalls({ goals }: { goals: number }) {
 	);
 }
 
+/** A substitute's current boost. */
+function ImpulseMark({ pct }: { pct: number | null }) {
+	const t = useTranslations("match");
+	if (pct === null) return null;
+	const label = t("impulse", { pct });
+	return (
+		<span
+			aria-label={label}
+			className="text-success text-2xs ml-1 shrink-0"
+			role="img"
+			title={label}
+		>
+			<span aria-hidden="true">{t("impulseShort", { pct })}</span>
+		</span>
+	);
+}
+
 /** Columns of the players' table, in order; `player` takes the free width. */
 const PLAYER_COLUMNS = [
 	"position",
@@ -290,6 +307,7 @@ function PlayerRow({
 	condition,
 	best,
 	gameId,
+	impulse = null,
 }: {
 	player: ViewPlayer | null;
 	slotRole: Role | null;
@@ -298,6 +316,8 @@ function PlayerRow({
 	condition: number | null;
 	best: number | null;
 	gameId?: number;
+	/** Only for players on the pitch. */
+	impulse?: number | null;
 }) {
 	const t = useTranslations("match");
 	const tl = useTranslations("labels");
@@ -343,6 +363,7 @@ function PlayerRow({
 						/>
 					</span>
 					{cards ? <span className="ml-1 shrink-0">{cards}</span> : null}
+					<ImpulseMark pct={impulse} />
 					<GoalBalls goals={stats?.goals ?? 0} />
 				</span>
 			</th>
@@ -465,6 +486,7 @@ function Pitch({
 								best={best}
 								condition={s.condition}
 								gameId={gameId}
+								impulse={s.impulse}
 								// biome-ignore lint/suspicious/noArrayIndexKey: positional formation slots
 								key={i}
 								player={s.player}
