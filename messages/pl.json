@@ -777,11 +777,20 @@
 		},
 		"rating": "Ocena",
 		"ratingNone": "Ocena po 10 minutach gry",
-		"playerLine": "Strzały: {shots} · Kluczowe: {keyPasses} · Podania: {passesOk}/{passes}",
 		"left": "Zeszli z boiska",
 		"percent": "{value}%",
-		"playerGoals": "Gole: {n}",
-		"playerAssists": "Asysty: {n}"
+		"savesShort": "{n} obr.",
+		"goalsScored": "Gole: {n}",
+		"column": {
+			"position": { "short": "Poz.", "full": "Pozycja" },
+			"player": { "short": "Piłkarz", "full": "Piłkarz" },
+			"assists": { "short": "A", "full": "Asysty" },
+			"shots": { "short": "Str.", "full": "Strzały (bramkarz: obrony)" },
+			"keyPasses": { "short": "Kl.", "full": "Kluczowe podania" },
+			"passes": { "short": "Pod.", "full": "Podania (celne/wszystkie)" },
+			"condition": { "short": "Kond.", "full": "Kondycja" },
+			"rating": { "short": "Oc.", "full": "Ocena" }
+		}
 	},
 	"season": {
 		"title": "Sezon {season} — podsumowanie",

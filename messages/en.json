@@ -777,11 +777,20 @@
 		},
 		"rating": "Rating",
 		"ratingNone": "Rating after 10 minutes played",
-		"playerLine": "Shots: {shots} · Key passes: {keyPasses} · Passes: {passesOk}/{passes}",
 		"left": "Left the pitch",
 		"percent": "{value}%",
-		"playerGoals": "Goals: {n}",
-		"playerAssists": "Assists: {n}"
+		"savesShort": "{n} sv",
+		"goalsScored": "Goals: {n}",
+		"column": {
+			"position": { "short": "Pos", "full": "Position" },
+			"player": { "short": "Player", "full": "Player" },
+			"assists": { "short": "A", "full": "Assists" },
+			"shots": { "short": "Sh", "full": "Shots (goalkeeper: saves)" },
+			"keyPasses": { "short": "KP", "full": "Key passes" },
+			"passes": { "short": "Pass", "full": "Passes (completed/attempted)" },
+			"condition": { "short": "Fit", "full": "Condition" },
+			"rating": { "short": "Rtg", "full": "Rating" }
+		}
 	},
 	"season": {
 		"title": "Season {season} — summary",

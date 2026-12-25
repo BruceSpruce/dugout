@@ -751,12 +751,13 @@ describe("matchView: oceny, statystyki i zdarzenia", () => {
 				...side.slots.flatMap((x) => (x.stats ? [x.stats] : [])),
 				...side.left.map((p) => p.stats),
 			];
-			const sum = (key: "goals" | "shots" | "passes" | "passesOk") =>
+			const sum = (key: "goals" | "shots" | "passes" | "passesOk" | "saves") =>
 				all.reduce((n, x) => n + x[key], 0);
 			expect(sum("goals")).toBe(view.score[s]);
 			expect(sum("shots")).toBe(side.stats.shots);
 			expect(sum("passes")).toBe(side.stats.passes);
 			expect(sum("passesOk")).toBe(side.stats.passesOk);
+			expect(sum("saves")).toBe(side.stats.saves);
 			expect(side.stats).toMatchObject({
 				shots: ended.stats[s].shots,
 				shotsOn: ended.stats[s].shotsOn,
@@ -772,6 +773,8 @@ describe("matchView: oceny, statystyki i zdarzenia", () => {
 				Math.round((100 * side.stats.passesOk) / side.stats.passes),
 			);
 		}
+		// The sums of the saves above say something only with a save in the match.
+		expect(view.home.stats.saves + view.away.stats.saves).toBeGreaterThan(0);
 		expect(view.home.stats.possession + view.away.stats.possession).toBe(100);
 		const passes = view.home.stats.passes + view.away.stats.passes;
 		expect(view.home.stats.possession).toBe(

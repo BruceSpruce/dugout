@@ -962,7 +962,7 @@ export type MatchViewPlayer = {
 /** Short statistics of a player so far, as the line-ups show them. */
 export type MatchViewPlayerStats = Pick<
 	PlayerMatchStats,
-	"goals" | "assists" | "shots" | "keyPasses" | "passes" | "passesOk"
+	"goals" | "assists" | "shots" | "keyPasses" | "passes" | "passesOk" | "saves"
 >;
 
 /** A player who has been on the pitch: his rating and short statistics so far. */
@@ -1253,6 +1253,7 @@ export function matchView(
 				keyPasses: stats.keyPasses,
 				passes: stats.passes,
 				passesOk: stats.passesOk,
+				saves: stats.saves,
 			},
 		};
 	};

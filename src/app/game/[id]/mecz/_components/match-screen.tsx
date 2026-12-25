@@ -10,10 +10,16 @@ import { Panel } from "~/components/ui/panel";
 import { PitchView, PlayerIcon } from "~/components/ui/pitch-view";
 import { Tabs } from "~/components/ui/tabs";
 import { EXTRA_TIME_END, FULL_TIME } from "~/engine/live-match";
-import { FORMATIONS, type FormationId, type Style } from "~/engine/tactics";
+import {
+	FORMATIONS,
+	type FormationId,
+	type Role,
+	type Style,
+} from "~/engine/tactics";
 import { CALENDAR, type CupId } from "~/engine/world-calendar";
 import { appErrorOf, type ErrorKey, errorText } from "~/i18n/error-text";
 import { cupKeyOf, cupRoundKey, isStyle, STYLE_IDS } from "~/i18n/labels";
+import type { MatchViewPlayerStats } from "~/server/game/match-flow";
 import { offList, onOptions } from "~/server/game/sub-hints";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { LeagueBadge } from "../../_components/league-badge";
@@ -26,6 +32,7 @@ import {
 import { ratingClass } from "../../_components/rating";
 import { TransferStartGate } from "../../_components/transfer-window";
 import { EXIT_TICK_TIMEOUT_MS, leaveMatch, waitUntilIdle } from "./leave";
+import { shotsOrSaves } from "./player-stats";
 import { barShares, bestRating } from "./rating";
 import { revealedEvents, shootoutReveal } from "./shootout";
 import { useMatchSounds } from "./use-match-sounds";
@@ -247,23 +254,117 @@ function RatingBox({
 	);
 }
 
-/** Short statistics line of a player (one line, next to his name). */
-function PlayerLine({
+/** One ball per goal, read out as their number. */
+function GoalBalls({ goals }: { goals: number }) {
+	const t = useTranslations("match");
+	if (goals <= 0) return null;
+	const label = t("goalsScored", { n: goals });
+	return (
+		<span aria-label={label} className="ml-1 shrink-0" role="img" title={label}>
+			<span aria-hidden="true">{"⚽".repeat(goals)}</span>
+		</span>
+	);
+}
+
+/** Columns of the players' table, in order; `player` takes the free width. */
+const PLAYER_COLUMNS = [
+	"position",
+	"player",
+	"assists",
+	"shots",
+	"keyPasses",
+	"passes",
+	"condition",
+	"rating",
+] as const;
+
+const numberCell =
+	"pr-0.5 pl-1 text-right text-xs tabular-nums whitespace-nowrap";
+
+/** One player's line. `slotRole` = null for a player who has left the pitch. */
+function PlayerRow({
+	player,
+	slotRole,
 	stats,
+	rating,
+	condition,
+	best,
+	gameId,
 }: {
-	stats: NonNullable<ViewSide["slots"][number]["stats"]>;
+	player: ViewPlayer | null;
+	slotRole: Role | null;
+	stats: MatchViewPlayerStats | null;
+	rating: number | null;
+	condition: number | null;
+	best: number | null;
+	gameId?: number;
 }) {
 	const t = useTranslations("match");
+	const tl = useTranslations("labels");
+	const roleCell = (
+		<td className="pr-1 text-xs whitespace-nowrap">
+			{slotRole ? (
+				<span className="text-muted-foreground">{tl(`role.${slotRole}`)}</span>
+			) : player ? (
+				tl(`position.${player.position}`)
+			) : null}
+		</td>
+	);
+	if (!player) {
+		return (
+			<tr className="border-border border-t">
+				{roleCell}
+				<td
+					className="text-danger px-1 py-0.5"
+					colSpan={PLAYER_COLUMNS.length - 1}
+				>
+					{t("emptySlot")}
+				</td>
+			</tr>
+		);
+	}
+	const shown =
+		stats && shotsOrSaves({ role: slotRole, position: player.position, stats });
+	const cards = cardMarks(player);
 	return (
-		<span className="text-muted-foreground ml-2 text-xs whitespace-nowrap">
-			{[
-				stats.goals > 0 ? t("playerGoals", { n: stats.goals }) : null,
-				stats.assists > 0 ? t("playerAssists", { n: stats.assists }) : null,
-				t("playerLine", stats),
-			]
-				.filter((x) => x !== null)
-				.join(" · ")}
-		</span>
+		<tr className="border-border border-t">
+			{roleCell}
+			<th
+				className="w-full max-w-0 px-1 py-0.5 text-left font-normal"
+				scope="row"
+			>
+				<span className="flex items-center">
+					<SubPairMark pair={player.subPair} />
+					<span className="min-w-0 truncate" title={player.name}>
+						<MatchPlayerName
+							gameId={gameId}
+							name={player.name}
+							playerId={player.playerId}
+						/>
+					</span>
+					{cards ? <span className="ml-1 shrink-0">{cards}</span> : null}
+					<GoalBalls goals={stats?.goals ?? 0} />
+				</span>
+			</th>
+			<td className={numberCell}>{stats?.assists}</td>
+			<td className={numberCell}>
+				{shown
+					? shown.kind === "saves"
+						? t("savesShort", { n: shown.value })
+						: shown.value
+					: null}
+			</td>
+			<td className={numberCell}>{stats?.keyPasses}</td>
+			<td className={numberCell}>
+				{stats ? `${stats.passesOk}/${stats.passes}` : null}
+			</td>
+			<td className={`text-muted-foreground ${numberCell}`}>
+				{condition !== null ? `${Math.round(condition)}%` : null}
+			</td>
+			<td className="pl-1 text-right">
+				<RatingBox best={best} rating={rating} />
+			</td>
+		</tr>
 	);
 }
 
@@ -337,66 +438,69 @@ function Pitch({
 					({side.tactic.formation}, {styleLabel(tl, side.tactic.style)})
 				</span>
 			</h3>
-			<ul className="text-sm">
-				{side.slots.map((s, i) => (
-					<li
-						className="border-border flex items-center justify-between gap-2 border-t py-0.5 first:border-t-0"
-						// biome-ignore lint/suspicious/noArrayIndexKey: positional formation slots
-						key={i}
-					>
-						<span className="flex min-w-0 items-center">
-							<span className="text-muted-foreground mr-2 inline-block w-8 shrink-0">
-								{tl(`role.${s.role}`)}
-							</span>
-							{s.player ? (
-								<span className="truncate">
-									<SubPairMark pair={s.player.subPair} />
-									<MatchPlayerName
-										gameId={gameId}
-										name={s.player.name}
-										playerId={s.player.playerId}
-									/>
-									{cardMarks(s.player) ? ` ${cardMarks(s.player)}` : ""}
-									{s.stats ? <PlayerLine stats={s.stats} /> : null}
-								</span>
-							) : (
-								<span className="text-danger">{t("emptySlot")}</span>
-							)}
-						</span>
-						<span className="flex shrink-0 items-center gap-2">
-							<span className="text-muted-foreground tabular-nums">
-								{s.condition !== null ? `${Math.round(s.condition)}%` : ""}
-							</span>
-							{s.player ? <RatingBox best={best} rating={s.rating} /> : null}
-						</span>
-					</li>
-				))}
-			</ul>
-			{side.left.length > 0 ? (
-				<>
-					<div className="text-muted-foreground mt-2 text-xs">{t("left")}</div>
-					<ul className="text-sm">
-						{side.left.map((p) => (
-							<li
-								className="text-muted-foreground flex items-center justify-between gap-2 py-0.5"
-								key={p.playerId}
-							>
-								<span className="truncate">
-									<SubPairMark pair={p.subPair} />
-									<MatchPlayerName
-										gameId={gameId}
-										name={p.name}
-										playerId={p.playerId}
-									/>
-									{cardMarks(p) ? ` ${cardMarks(p)}` : ""}
-									<PlayerLine stats={p.stats} />
-								</span>
-								<RatingBox best={best} rating={p.rating} />
-							</li>
+			<div className="relative overflow-x-auto">
+				<table className="w-full min-w-72 text-sm">
+					<thead className="text-muted-foreground text-xs">
+						<tr>
+							{PLAYER_COLUMNS.map((column) => (
+								<th
+									className={`px-0.5 font-normal whitespace-nowrap first:pl-0 last:pr-0 ${
+										column === "position" || column === "player"
+											? "text-left"
+											: "text-right"
+									}`}
+									key={column}
+									scope="col"
+									title={t(`column.${column}.full`)}
+								>
+									<span aria-hidden="true">{t(`column.${column}.short`)}</span>
+									<span className="sr-only">{t(`column.${column}.full`)}</span>
+								</th>
+							))}
+						</tr>
+					</thead>
+					<tbody>
+						{side.slots.map((s, i) => (
+							<PlayerRow
+								best={best}
+								condition={s.condition}
+								gameId={gameId}
+								// biome-ignore lint/suspicious/noArrayIndexKey: positional formation slots
+								key={i}
+								player={s.player}
+								rating={s.rating}
+								slotRole={s.role}
+								stats={s.stats}
+							/>
 						))}
-					</ul>
-				</>
-			) : null}
+					</tbody>
+					{side.left.length > 0 ? (
+						<tbody className="text-muted-foreground">
+							<tr>
+								<th
+									className="pt-2 text-left text-xs font-normal"
+									colSpan={PLAYER_COLUMNS.length}
+									scope="rowgroup"
+								>
+									{t("left")}
+								</th>
+							</tr>
+							{side.left.map((p) => (
+								<PlayerRow
+									best={best}
+									condition={null}
+									gameId={gameId}
+									key={p.playerId}
+									player={p}
+									rating={p.rating}
+									slotRole={null}
+									stats={p.stats}
+								/>
+							))}
+						</tbody>
+					) : null}
+				</table>
+			</div>
 			<div className="text-muted-foreground mt-2 text-xs">{t("bench")}</div>
 			<ul className="text-sm">
 				{side.bench.map((p) => (
@@ -1363,19 +1467,22 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 					</div>
 				) : null}
 
-				<div className="grid gap-2 sm:grid-cols-2">
-					<Pitch
-						best={best}
-						gameId={playing && !ended ? undefined : gameId}
-						side={view.home}
-						title={view.neutral ? null : tm("home")}
-					/>
-					<Pitch
-						best={best}
-						gameId={playing && !ended ? undefined : gameId}
-						side={view.away}
-						title={view.neutral ? null : tm("away")}
-					/>
+				{/* Side by side only when both tables fit with readable names. */}
+				<div className="@container">
+					<div className="grid gap-2 @2xl:grid-cols-2">
+						<Pitch
+							best={best}
+							gameId={playing && !ended ? undefined : gameId}
+							side={view.home}
+							title={view.neutral ? null : tm("home")}
+						/>
+						<Pitch
+							best={best}
+							gameId={playing && !ended ? undefined : gameId}
+							side={view.away}
+							title={view.neutral ? null : tm("away")}
+						/>
+					</div>
 				</div>
 			</div>
 			<Tabs
