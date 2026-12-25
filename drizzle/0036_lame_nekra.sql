@@ -1,0 +1,2 @@
+DROP INDEX "game_coach_match_game_coach_season_idx";--> statement-breakpoint
+CREATE INDEX "game_coach_match_game_coach_season_step_idx" ON "dugout_game_coach_match" USING btree ("game_id","coach_id","season_no","step");

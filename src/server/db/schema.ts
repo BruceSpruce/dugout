@@ -404,11 +404,12 @@ export const gameCoachMatch = createTable(
 		primaryKey({
 			columns: [t.gameId, t.seasonNo, t.fixtureId, t.coachId],
 		}),
-		// Season points and the last match of a coach.
-		index("game_coach_match_game_coach_season_idx").on(
+		// Season points of a coach, and his last match without a sort (the index read backwards).
+		index("game_coach_match_game_coach_season_step_idx").on(
 			t.gameId,
 			t.coachId,
 			t.seasonNo,
+			t.step,
 		),
 		index("game_coach_match_coach_idx").on(t.coachId),
 		index("game_coach_match_fixture_idx").on(t.fixtureId),

@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Playing a round is faster (#18): the appearances of a round are written in one statement; a league round takes about 440 ms instead of 600 ms in `career:smoke`.
+- The manager ranking reads the last match of every coach straight from an index (#13). Run `npm run db:migrate`: the migration replaces one index.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added
