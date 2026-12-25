@@ -6,20 +6,22 @@ The game is available in English and Polish, in a light or dark theme (switches 
 
 ## Screenshots
 
-![A live League One match at the 79th minute: events, player ratings and statistics, substitutions and the other matches of the round](docs/screenshots/match.png)
+![A live League Two match at the 72nd minute: events, the table of player statistics and ratings, an injury, substitutions and the other matches of the round](docs/screenshots/match.png)
 
-|                                                                                                          |                                                                                                              |
-| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| ![Round screen: board objective, next match and the League Two table](docs/screenshots/round.png)        | ![Squad screen: training focus and a paid team session with its result](docs/screenshots/squad.png)          |
-| Round: board objective, next match, tables of every league                                               | Squad: training focus, paid training, formation and lineup                                                   |
-| ![Job offer for a coach without a club](docs/screenshots/offers.png)                                     | ![FA Cup screen: your match won on penalties and every tie of the round](docs/screenshots/cup.png)           |
-| Job offers after a coach window                                                                          | Cups: your matches and all rounds                                                                            |
-| ![Manager ranking across all leagues, with the player's coach highlighted](docs/screenshots/ranking.png) | ![Coach dashboard: ranking points, best place, coach effect and board objective](docs/screenshots/coach.png) |
-| Manager ranking of all four leagues and the pool                                                         | Coach dashboard: points, ranking, objective and records                                                      |
-| ![Player dashboard: age, position, overall, fitness, form and attributes](docs/screenshots/player.png)   | ![Club dashboard: coach, strength, table position and the league table](docs/screenshots/club.png)           |
-| Player dashboard: status and attributes                                                                  | Club dashboard: strength, league table, squad, fixtures                                                      |
-| ![Cup draw window: seeded and unseeded pots and the pairs drawn so far](docs/screenshots/draw.png)       | ![Cup records: the biggest upsets of the career](docs/screenshots/records.png)                               |
-| Cup draw: pots and pairs, one ball per click                                                             | Cup records: biggest upsets and furthest runs                                                                |
+|                                                                                                                         |                                                                                                                    |
+| ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| ![Round screen: board objective, next match and the League Two table](docs/screenshots/round.png)                       | ![Squad screen: training focus and a paid team session with its result](docs/screenshots/squad.png)                |
+| Round: board objective, next match, tables of every league                                                              | Squad: training focus, paid training, formation and lineup                                                         |
+| ![Job offer for a coach without a club](docs/screenshots/offers.png)                                                    | ![FA Cup screen: your match won on penalties and every tie of the round](docs/screenshots/cup.png)                 |
+| Job offers after a coach window                                                                                         | Cups: your matches and all rounds                                                                                  |
+| ![Manager ranking across all leagues, with the player's coach highlighted](docs/screenshots/ranking.png)                | ![Coach dashboard: ranking points, best place, coach effect and board objective](docs/screenshots/coach.png)       |
+| Manager ranking of all four leagues and the pool                                                                        | Coach dashboard: points, ranking, objective and records                                                            |
+| ![Player dashboard: age, position, overall, potential stars, fitness, form and attributes](docs/screenshots/player.png) | ![Club dashboard: coach, strength, table position and the league table](docs/screenshots/club.png)                 |
+| Player dashboard: status, potential, attributes                                                                         | Club dashboard: strength, league table, squad, fixtures                                                            |
+| ![Cup draw window: seeded and unseeded pots and the pairs drawn so far](docs/screenshots/draw.png)                      | ![Cup records: the biggest upsets of the career](docs/screenshots/records.png)                                     |
+| Cup draw: pots and pairs, one ball per click                                                                            | Cup records: biggest upsets and furthest runs                                                                      |
+| ![Transfers screen: the open summer window with players for sale and their prices](docs/screenshots/transfers.png)      | ![Start swap: the leaving player next to three candidates, the best values highlighted](docs/screenshots/swap.png) |
+| Transfers: your open window, prices in coach points                                                                     | Start swap: candidates compared with the leaving player                                                            |
 
 ## Features
 
@@ -27,7 +29,7 @@ The game is available in English and Polish, in a light or dark theme (switches 
 
 - Career start: a random League Two club or any club of tiers 1-4. The world is four English leagues (Premier League, Championship, League One, League Two) plus two generated pool groups below them.
 - Your coach: name, nationality and birth date on the new-career form; leave the name empty and one is drawn to fit the nationality, and the nationality and age are drawn when you open the form.
-- Start swap: after a random start below the top tier the board brings in one player from a club of the league above; you compare every attribute of the candidates with the player who would leave, or pass.
+- Start swap: after a random start below the top tier the board brings in one player from a club of the league above; you compare every attribute of the candidates with the player who would leave (the best values stand out), look at your squad on the same screen, and pick one or pass.
 - Manager ranking: coach points weighted by the level of the league, with bonuses for the League Cup, the FA Cup and for top-5 scorers of your squad.
 - Board objective for every season, with a review at the end.
 - Promotions and relegations between all tiers, including the pool, with play-offs in the Championship, League One and League Two; the next seasons follow.
@@ -46,7 +48,7 @@ The game is available in English and Polish, in a light or dark theme (switches 
 
 ### Matches
 
-- Match engine that plays every match minute by minute (passes, duels, shots), with player ratings from 6.0 to 10, live commentary, substitutions, tactics and penalty shootouts.
+- Match engine that plays every match minute by minute (passes, duels, shots), with player ratings from 6.0 to 10, a table of player statistics, live commentary, substitutions, tactics and penalty shootouts.
 - Lineup on a pitch, the last used formation as the default, team strength for each formation, hints for fitness, cards and substitutions.
 - Match sounds (whistles, goals, cards, crowd), on or off with the 🔊/🔇 switch.
 
@@ -91,6 +93,8 @@ npm install
 npm run db:migrate
 npm run open:load                 # idempotent; refreshes club data (needed when coming from 0.1.0)
 ```
+
+From 0.4.0 to 0.5.0: `db:migrate` adds tables for transfers, generations and requests to leave. Careers keep working: transfers start in the next window, academy players come in the next summer.
 
 From 0.3.1 to 0.4.0: `db:migrate` replaces one index. The season now has FA Cup rounds (66 positions instead of 57), so careers created before this version do not continue; start a new career.
 
@@ -142,6 +146,7 @@ You can also run it by hand: `npm run daily:fetch`. It uses the key from `.env` 
 | `npm run market:report`                                   | Multi-season world run with the coach windows (sackings)           |
 | `npm run training:report`                                 | Multi-season world run with and without paid training (balance)    |
 | `npm run transfers:report [-- --trader]`                  | Seasons with and without paid training and transfers (balance)     |
+| `npm run generations:report`                              | 20 seasons with and without retirements and academies (balance)    |
 | `npm run live:calibration -- --league 39 --season 2024`   | Live matches with AI on both sides compared with real statistics   |
 | `npm run career:smoke [-- --sack-human]`                  | Create a career, play it through and check consistency             |
 | `npm run db:generate` then `npm run db:migrate`           | Schema changes (SQL migrations in `drizzle/`)                      |

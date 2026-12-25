@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
 ### Added
 
 - Transfers between AI clubs (#62, #68): in the summer and the winter window, right after the coach market, AI coaches buy and sell players for coach points. The price follows the player's overall above the level of the league, his age and the higher of the two leagues; the seller gets at most 95% of it. A club makes at most 3 purchases and 3 sales in summer and 1 of each in winter.
@@ -13,6 +15,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Players who ask to leave: a player with more than three seasons at his club (counted from the career start) may want a better club, or one where he would be a starter; the chance is 10% per window. An AI club cannot refuse him. You can keep your own player for 15-40% of his market value or sell him outside the sales limit; the next match waits for your decision.
 - Transfers screen with every window of the career and a league filter, linked from the round screen; an inbox message after each window with transfers; arrivals and departures on the club dashboard and a player's moves on the player dashboard.
 - `npm run transfers:report` checks the balance of the transfer market over many seasons; with `-- --trader` it measures a club that trades as actively as a user can.
+- Generations of players (#86): every summer from season 2 old players retire (from 33, at the latest at 40) and every club gets academy players aged 16-18: 2-3 in the leagues, 1-2 in the pool, your club too. Each player up to 23 has a potential, shown as 1-5 stars; the higher it is, the faster he grows until 24. The club dashboard lists the academy players and retirements of the season, the player dashboard shows a player's academy and the end of his career, and an inbox message sums up the summer.
+- `npm run generations:report` checks over 20 seasons that the level and the age of the squads stay stable.
 - Start swap (#75): the leaving player's column stands apart in the comparison, the best value of every attribute is bold and coloured, and you can open your squad on the same screen with the leaving player highlighted.
 
 ### Changed
@@ -29,8 +33,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Upgrading
 
-- Run `npm run db:migrate` (migration 0033 adds the transfers table and a new kind of inbox message). Careers keep working and get their first transfers in their next window.
-- Migration 0035 adds the open window to the careers table and a table of the requests to leave; `npm run db:migrate` runs it too. You can trade from the next window of a running career.
+- Run `npm run db:migrate`: migrations 0033-0035 add tables for transfers, generations and the requests to leave, plus a few columns. Back up the database first (`pg_dump`).
+- Careers from 0.4.0 keep working: transfers start in their next window, potentials are drawn at the end of the season and academy players come in the next summer.
 
 ## [0.4.0] - 2026-12-23
 

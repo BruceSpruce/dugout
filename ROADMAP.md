@@ -32,14 +32,14 @@ The world around your coach stops standing still: cups between league matchdays,
 - Cup records and coach achievements ([#78](https://github.com/BruceSpruce/dugout/issues/78)).
 - Club dashboard with the league table and full squad ([#83](https://github.com/BruceSpruce/dugout/issues/83)); trained attributes in green ([#85](https://github.com/BruceSpruce/dugout/issues/85)).
 
-### Done (not released yet)
+### Done (v0.5.0)
 
-- **Transfers between AI clubs** in the summer and the winter window, paid with coach points, with a transfers screen (the first part of [#68](https://github.com/BruceSpruce/dugout/issues/68) and [#62](https://github.com/BruceSpruce/dugout/issues/62)).
-- **Player transfers for your club**: buy and sell at the same prices as the AI coaches while the window is open, and settle the requests of players who want to leave ([#68](https://github.com/BruceSpruce/dugout/issues/68), [#62](https://github.com/BruceSpruce/dugout/issues/62)).
+- **Transfers** between AI clubs and for your own club, paid with coach points, in the summer and the winter window, with a transfers screen and players who ask to leave ([#68](https://github.com/BruceSpruce/dugout/issues/68), [#62](https://github.com/BruceSpruce/dugout/issues/62)).
+- **Generations of players**: potential, youth academies and retirement ([#86](https://github.com/BruceSpruce/dugout/issues/86)).
+- Player statistics as a table in the match ([#49](https://github.com/BruceSpruce/dugout/issues/49)) and a clearer start swap ([#75](https://github.com/BruceSpruce/dugout/issues/75)).
 
 ### Next
 
-- **Generations of players**: ageing, youth academies, promising youngsters from lower leagues and retirement ([#86](https://github.com/BruceSpruce/dugout/issues/86)).
 - Community Shield ([#64](https://github.com/BruceSpruce/dugout/issues/64)).
 
 ## Earlier milestones
