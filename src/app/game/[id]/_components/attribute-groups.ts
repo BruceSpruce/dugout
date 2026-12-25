@@ -23,3 +23,8 @@ export const ATTRIBUTE_GROUPS = [
 	id: string;
 	attributes: readonly AttributeId[];
 }[];
+
+/** True when a higher value is worse for the player. */
+export function lowerIsBetter(id: AttributeId): boolean {
+	return id === "injuryProneness";
+}

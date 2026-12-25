@@ -273,7 +273,8 @@
 		"pace": "Szybkość",
 		"stamina": "Wytrzymałość",
 		"discipline": "Dyscyplina",
-		"injuryProneness": "Podatność na kontuzje"
+		"injuryProneness": "Podatność na kontuzje",
+		"lowerIsBetter": "im mniej, tym lepiej"
 	},
 	"labels": {
 		"style": {

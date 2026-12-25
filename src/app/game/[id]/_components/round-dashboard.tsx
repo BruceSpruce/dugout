@@ -132,7 +132,10 @@ export function RoundDashboard({
 		initialData: seeded && developmentData ? developmentData : undefined,
 	});
 	const finished = atSeasonEnd ? (seasonQuery.data ?? null) : null;
-	const development = developmentQuery.data ?? [];
+	// After a client-side step both queries start empty at the season end.
+	const seasonEndLoading =
+		(seasonQuery.data === undefined && !seasonQuery.error) ||
+		(developmentQuery.data === undefined && !developmentQuery.error);
 	const queryError =
 		query.error ??
 		(atSeasonEnd ? (seasonQuery.error ?? developmentQuery.error) : null);
@@ -513,6 +516,11 @@ export function RoundDashboard({
 								{t("summary")}
 							</Link>
 						</div>
+						{seasonEndLoading ? (
+							<p className="text-muted-foreground text-sm" role="status">
+								{tc("loading")}
+							</p>
+						) : null}
 						{(finished?.cups ?? []).map((cup) => (
 							<CupFinalSummary
 								cup={cup}
@@ -530,10 +538,10 @@ export function RoundDashboard({
 								userClubId={userClubId}
 							/>
 						) : null}
-						{finished ? (
+						{developmentQuery.data ? (
 							<DevelopmentPanel
 								gameId={gameId}
-								rows={development}
+								rows={developmentQuery.data}
 								seasonNo={screen.seasonNo}
 							/>
 						) : null}

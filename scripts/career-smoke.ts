@@ -129,6 +129,7 @@ import {
 	cupIdOf,
 	loadCupCompetitionId,
 	loadCupFinals,
+	loadCupMatches,
 	loadRevealPosition,
 } from "../src/server/game/cup";
 import {
@@ -1179,6 +1180,35 @@ async function checkInbox(
 				),
 			),
 		`${label} inbox: generations messages ${generations.length} = summers ${summers.length} (expected ${started ? 1 : 0})${summers.map((s) => `; s${s.season_no}: club ${s.club_id ?? "none"} +${s.joined?.length ?? 0}/-${s.retired?.length ?? 0}, world +${s.world_joined}/-${s.world_retired}`).join("")}`,
+	);
+}
+
+/**
+ * The leagues of the cup finalists of every season (loadCupFinals) = those of the same fixture in
+ * loadCupMatches of its season, both known.
+ */
+async function checkCupFinalLeagues(db: DbOrTx, check: Check, gameId: number) {
+	const finals = await loadCupFinals(db, gameId);
+	const bad: string[] = [];
+	for (const seasonNo of new Set(finals.map((f) => f.seasonNo))) {
+		const matches = await loadCupMatches(db, gameId, seasonNo);
+		for (const f of finals.filter((x) => x.seasonNo === seasonNo)) {
+			const m = matches.find((x) => x.fixtureId === f.fixtureId);
+			if (
+				f.homeLeagueApiId === null ||
+				f.awayLeagueApiId === null ||
+				m?.homeLeagueApiId !== f.homeLeagueApiId ||
+				m.awayLeagueApiId !== f.awayLeagueApiId
+			) {
+				bad.push(
+					`season ${seasonNo} cup ${f.cup}: ${f.homeLeagueApiId}-${f.awayLeagueApiId} vs ${m?.homeLeagueApiId}-${m?.awayLeagueApiId}`,
+				);
+			}
+		}
+	}
+	check(
+		bad.length === 0,
+		`leagues of the cup finalists = those of the season's cup matches: ${finals.length} finals (seasons ${[...new Set(finals.map((f) => f.seasonNo))].join(", ") || "none"})${bad.length > 0 ? `; wrong: ${bad.join("; ")}` : ""}`,
 	);
 }
 
@@ -2411,7 +2441,7 @@ async function checkCoachOffsets(
 
 /**
  * After steps of season 2: the start points of season 2 (loadSeasonStartPoints) = points minus the
- * season-2 deltas plus the season-2 paid training costs minus the net of the season-2 transfers of
+ * season-2 deltas and bonuses (a cup won in season 2) plus the season-2 paid training costs minus the net of the season-2 transfers of
  * every coach (the earlier-seasons branch: season-1 deltas, bonuses, costs and transfers), and the squad part of the user's last match recovered from
  * the ledger (squadExpected with the points before its step, sessions and transfers up to that step counted) = P(win) + 0.5 P(draw) of outcomeProbabilities on the kickoff ratings of
  * its setup (the path of pointsInputOf).
@@ -2424,6 +2454,10 @@ async function checkSeasonTwoPoints(db: DbOrTx, check: Check, gameId: number) {
 				coalesce((select sum(m.delta) from dugout_game_coach_match m
 					where m.game_id = h.game_id and m.coach_id = h.id
 						and m.season_no = ${seasonNo}), 0)::float8
+				+ coalesce((select sum(b.goal_delta + b.move_delta + b.cup_delta + b.scorer_delta)
+					from dugout_game_coach_season b
+					where b.game_id = h.game_id and b.coach_id = h.id
+						and b.season_no = ${seasonNo}), 0)::float8
 				- coalesce((select sum(t.cost) from dugout_game_training_session t
 					where t.game_id = h.game_id and t.coach_id = h.id
 						and t.season_no = ${seasonNo}), 0)::float8
@@ -2442,7 +2476,7 @@ async function checkSeasonTwoPoints(db: DbOrTx, check: Check, gameId: number) {
 	}
 	check(
 		now.length > 0 && missing === 0 && worst <= 1e-9,
-		`start points of season 2 = points - season-2 deltas + season-2 training costs - net of the season-2 transfers: ${now.length} coaches, ${missing} missing, max |diff| ${worst.toExponential(2)}`,
+		`start points of season 2 = points - season-2 deltas and bonuses + season-2 training costs - net of the season-2 transfers: ${now.length} coaches, ${missing} missing, max |diff| ${worst.toExponential(2)}`,
 	);
 
 	const [idle] = await db.execute<{ club_id: number | null; matches: number }>(
@@ -4208,12 +4242,18 @@ async function checkTransferDashboards(
 		const joined = await loadClubDashboard(db, gameId, m.to_club_id);
 		const has = (xs?: { playerId: number }[]) =>
 			xs?.some((x) => x.playerId === m.player_id) ?? false;
+		// He may have moved again in the winter: only his current club has him in its squad.
+		const [holder] = await db.execute<{ club_id: number }>(
+			sql`select to_club_id as club_id from dugout_game_transfer
+				where game_id = ${gameId} and player_id = ${m.player_id}
+				order by season_no desc, position desc limit 1`,
+		);
 		check(
 			has(left?.transfers.departures) &&
-				!has(left?.squad) &&
+				has(left?.squad) === (holder?.club_id === m.from_club_id) &&
 				has(joined?.transfers.arrivals) &&
-				has(joined?.squad),
-			`${who}: a departure of the old club and an arrival in the squad of the new one`,
+				has(joined?.squad) === (holder?.club_id === m.to_club_id),
+			`${who}: a departure of the old club and an arrival of the new one, in the squad of his current club ${holder?.club_id ?? "?"} only`,
 		);
 	}
 	if (picked.length === 0) {
@@ -7081,6 +7121,7 @@ async function main(): Promise<number> {
 		);
 		console.log(`player states of the game: ${states?.n ?? 0}`);
 		await checkAppearances(db, check, id);
+		await checkCupFinalLeagues(db, check, id);
 		await checkMatchStats(db, check, id);
 		// Coach points: the ledger, the sums, zero-sum matches, ranks and the human's start.
 		const [ledger] = await db.execute<{ rows: number; results: number }>(

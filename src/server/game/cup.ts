@@ -9,7 +9,7 @@
 // (name, match model, rng streams). The pure part here builds a round's matches, the SQL part
 // stores and reads them. Every query picks a cup by competition_season.league_api_id.
 
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 
 import { cupBonus } from "~/engine/board-goal";
 import { CUP_RULES, type CupRules, isCupId } from "~/engine/cups";
@@ -699,6 +699,9 @@ export type CupFinal = {
 	fixtureId: number;
 	home: CupFinalClub;
 	away: CupFinalClub;
+	/** League (api id) of the home club in the final's season; null when none is found. */
+	homeLeagueApiId: number | null;
+	awayLeagueApiId: number | null;
 	/** Goals after 90 or 120 minutes, extra time and the shootout; null = not played. */
 	result: {
 		homeGoals: number;
@@ -790,6 +793,19 @@ export async function loadCupFinals(
 	seasonNo?: number,
 	cup?: CupId,
 ): Promise<CupFinal[]> {
+	// The club's league in the final's season, probed as in loadCupTies (a league club hosts a
+	// fixture); a scalar subquery keeps one row per final.
+	const leagueOf = (club: SQL) =>
+		sql`(select ls.league_api_id
+			from dugout_game_competition lc
+			join dugout_competition_season ls on ls.id = lc.competition_season_id
+			where lc.game_id = gc.game_id and lc.season_no = gc.season_no and lc.stage = 'league'
+				and lc.tier between 1 and ${MAX_CUP_TIER}
+				and exists (
+					select 1 from dugout_fixture lf
+					where lf.home_club_id = ${club}
+						and lf.competition_season_id = lc.competition_season_id)
+			limit 1)`;
 	const rows = await db.execute<{
 		league_api_id: number;
 		season_no: number;
@@ -798,6 +814,8 @@ export async function loadCupFinals(
 		home_name: string;
 		away_club_id: number;
 		away_name: string;
+		home_league: number | null;
+		away_league: number | null;
 		home_goals: number | null;
 		away_goals: number | null;
 		extra_time: boolean | null;
@@ -806,7 +824,9 @@ export async function loadCupFinals(
 	}>(
 		sql`select cs.league_api_id, gc.season_no, f.id as fixture_id, f.home_club_id,
 				h.name as home_name, f.away_club_id, a.name as away_name, r.home_goals, r.away_goals,
-				r.extra_time, r.home_pens, r.away_pens
+				r.extra_time, r.home_pens, r.away_pens,
+				${leagueOf(sql`f.home_club_id`)} as home_league,
+				${leagueOf(sql`f.away_club_id`)} as away_league
 			from dugout_game_competition gc
 			join dugout_competition_season cs on cs.id = gc.competition_season_id
 			join (values ${finalRounds()}) lr(cup, rounds) on lr.cup = cs.league_api_id
@@ -827,6 +847,8 @@ export async function loadCupFinals(
 		fixtureId: r.fixture_id,
 		home: { clubId: r.home_club_id, name: r.home_name },
 		away: { clubId: r.away_club_id, name: r.away_name },
+		homeLeagueApiId: r.home_league,
+		awayLeagueApiId: r.away_league,
 		result:
 			r.home_goals !== null && r.away_goals !== null
 				? {

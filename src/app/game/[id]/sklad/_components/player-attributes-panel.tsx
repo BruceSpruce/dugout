@@ -6,8 +6,7 @@ import { Button } from "~/components/ui/button";
 import { PotentialStars } from "~/components/ui/potential-stars";
 import type { AttributeId, Position } from "~/engine/attributes";
 import { ATTRIBUTE_GROUPS } from "../../_components/attribute-groups";
-
-const MAX_VALUE = 99.9;
+import { AttributeRow } from "../../_components/attribute-row";
 
 /** Modal with the 18 attributes of one player in 5 groups; knows nothing about the game. */
 export function PlayerAttributesPanel({
@@ -106,36 +105,17 @@ export function PlayerAttributesPanel({
 							</h3>
 							<ul className="flex flex-col gap-1">
 								{group.attributes.map((id) => {
-									const value = values[id];
 									const gain = gains?.[id];
 									return (
-										<li
-											className="grid grid-cols-[8rem_1fr_3rem] items-center gap-2 text-sm"
+										<AttributeRow
+											gainTitle={
+												gain ? t("trainedGain", { gain: fmt(gain) }) : undefined
+											}
+											id={id}
 											key={id}
-										>
-											<span>{t(id)}</span>
-											<span
-												aria-hidden="true"
-												className="bg-surface-muted h-2 overflow-hidden rounded"
-											>
-												<span
-													className="bg-success block h-full rounded"
-													style={{
-														width: `${Math.min(100, Math.max(0, (value / MAX_VALUE) * 100))}%`,
-													}}
-												/>
-											</span>
-											<span
-												className={`text-right font-semibold tabular-nums ${gain ? "text-success" : ""}`}
-												title={
-													gain
-														? t("trainedGain", { gain: fmt(gain) })
-														: undefined
-												}
-											>
-												{fmt(value)}
-											</span>
-										</li>
+											text={fmt(values[id])}
+											value={values[id]}
+										/>
 									);
 								})}
 							</ul>

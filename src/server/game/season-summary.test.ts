@@ -102,6 +102,8 @@ describe("seasonSummary", () => {
 			fixtureId: 900,
 			home: { clubId: 7, name: "Wrexham" },
 			away: { clubId: 1, name: "Delta" },
+			homeLeagueApiId: 39,
+			awayLeagueApiId: 40,
 			result: {
 				homeGoals: 2,
 				awayGoals: 2,

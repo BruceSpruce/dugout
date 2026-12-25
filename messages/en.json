@@ -273,7 +273,8 @@
 		"pace": "Pace",
 		"stamina": "Stamina",
 		"discipline": "Discipline",
-		"injuryProneness": "Injury proneness"
+		"injuryProneness": "Injury proneness",
+		"lowerIsBetter": "lower is better"
 	},
 	"labels": {
 		"style": {

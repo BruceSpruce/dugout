@@ -151,8 +151,8 @@ export function CupFinalSummary({
 						awayClubId: final.away.clubId,
 						home: final.home.name,
 						away: final.away.name,
-						homeLeagueApiId: null,
-						awayLeagueApiId: null,
+						homeLeagueApiId: final.homeLeagueApiId,
+						awayLeagueApiId: final.awayLeagueApiId,
 						result: {
 							homeGoals: result.homeGoals,
 							awayGoals: result.awayGoals,

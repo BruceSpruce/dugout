@@ -9,6 +9,7 @@ import { cupKeyOf, cupRoundKey, leagueKeyOf } from "~/i18n/labels";
 import { flagEmoji, nationalityLabel } from "~/i18n/nationality";
 import { api } from "~/trpc/server";
 import { ATTRIBUTE_GROUPS } from "../../_components/attribute-groups";
+import { AttributeRow } from "../../_components/attribute-row";
 import { ClubBadge } from "../../_components/club-badge";
 import { ratingClass } from "../../_components/rating";
 import { TransfersTable } from "../../transfery/_components/transfers-table";
@@ -16,7 +17,6 @@ import { TransfersTable } from "../../transfery/_components/transfers-table";
 export const dynamic = "force-dynamic";
 
 const MAX_INT = 2147483647;
-const MAX_VALUE = 99.9;
 
 const th = "px-1.5 py-1 text-left font-semibold";
 const thRight = "px-1.5 py-1 text-right font-semibold";
@@ -309,31 +309,14 @@ export default async function PlayerDashboardPage({
 								{ta(`group.${group.id}`)}
 							</h3>
 							<ul className="flex flex-col gap-1">
-								{group.attributes.map((attr) => {
-									const value = attributes.values[attr];
-									return (
-										<li
-											className="grid grid-cols-[8rem_1fr_3rem] items-center gap-2 text-sm"
-											key={attr}
-										>
-											<span>{ta(attr)}</span>
-											<span
-												aria-hidden="true"
-												className="bg-surface-muted h-2 overflow-hidden rounded"
-											>
-												<span
-													className="bg-success block h-full rounded"
-													style={{
-														width: `${Math.min(100, Math.max(0, (value / MAX_VALUE) * 100))}%`,
-													}}
-												/>
-											</span>
-											<span className="text-right font-semibold tabular-nums">
-												{num(value, 1)}
-											</span>
-										</li>
-									);
-								})}
+								{group.attributes.map((attr) => (
+									<AttributeRow
+										id={attr}
+										key={attr}
+										text={num(attributes.values[attr], 1)}
+										value={attributes.values[attr]}
+									/>
+								))}
 							</ul>
 						</Panel>
 					))}

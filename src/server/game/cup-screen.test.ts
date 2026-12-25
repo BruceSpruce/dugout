@@ -131,6 +131,8 @@ describe("buildCupScreen", () => {
 			fixtureId: seasonNo,
 			home: { clubId: 1, name: "C1" },
 			away: { clubId: 2, name: "C2" },
+			homeLeagueApiId: null,
+			awayLeagueApiId: null,
 			result,
 		});
 		const s = buildCupScreen({
@@ -181,6 +183,8 @@ describe("buildCupScreen", () => {
 					fixtureId: 9,
 					home: { clubId: 1, name: "C1" },
 					away: { clubId: 5, name: "C5" },
+					homeLeagueApiId: null,
+					awayLeagueApiId: null,
 					result: {
 						homeGoals: 3,
 						awayGoals: 0,

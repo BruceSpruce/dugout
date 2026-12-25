@@ -268,6 +268,8 @@ describe("cupFinalWinner / cupTrophyBonus (league-cup p4)", () => {
 		fixtureId: 1,
 		home: { clubId: 10, name: "Home" },
 		away: { clubId: 20, name: "Away" },
+		homeLeagueApiId: null,
+		awayLeagueApiId: null,
 		result,
 	});
 	const seats = [
@@ -329,6 +331,8 @@ describe("seasonCupDelta (fa-cup p2)", () => {
 		fixtureId,
 		home: { clubId: home, name: "Home" },
 		away: { clubId: 99, name: "Away" },
+		homeLeagueApiId: null,
+		awayLeagueApiId: null,
 		result: {
 			homeGoals: 1,
 			awayGoals: 0,

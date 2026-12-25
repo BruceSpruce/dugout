@@ -83,6 +83,8 @@ const cupFinal = (
 	fixtureId: ++fx,
 	home: { clubId: 3, name: "Club" },
 	away: { clubId: 4, name: "Other" },
+	homeLeagueApiId: null,
+	awayLeagueApiId: null,
 	result,
 	...over,
 });
