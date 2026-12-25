@@ -39,6 +39,7 @@ import type {
 	LiveRowLite,
 	LiveStatus,
 	PlayedResult,
+	RoundAppearance,
 	RoundFinish,
 	SeasonClub,
 	StartInput,
@@ -448,12 +449,6 @@ export async function claimFinish(
 }
 
 const STATE_CHUNK = 1000;
-// About 1.5 thousand appearances per world step; at most one parameter per column of a row (31:
-// 10 + 20 statistics + rating), within Postgres' 65,535 bind parameters per statement.
-const APPEARANCE_CHUNK = Math.min(
-	1000,
-	Math.floor(65_535 / Object.keys(getTableColumns(gamePlayerMatch)).length),
-);
 
 /**
  * The inbox message of a cup draw: the user's opponent in the round, or userIn false when his
@@ -489,6 +484,61 @@ async function writeCupDrawMessage(
 						: pair.home,
 		},
 	});
+}
+
+/** One element of a Postgres array literal. */
+function arrayElement(v: number | boolean | string | null | undefined): string {
+	if (v === null || v === undefined) return "NULL";
+	if (typeof v === "boolean") return v ? "t" : "f";
+	if (typeof v === "number") return String(v);
+	return `"${v.replace(/[\\"]/g, "\\$&")}"`;
+}
+
+/**
+ * Inserts the appearances of a step in one statement, on conflict do nothing. unnest with one
+ * array parameter per column instead of one parameter per value (31 per row): measured 58 ms vs
+ * 238 ms for 1,888 rows. The columns come from the table, so a new one cannot be missed.
+ */
+export async function insertAppearances(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+	appearances: RoundAppearance[],
+): Promise<void> {
+	if (appearances.length === 0) return;
+	const t = gamePlayerMatch;
+	const rows: (typeof t.$inferInsert)[] = appearances.map((a) => ({
+		gameId,
+		seasonNo,
+		...a,
+		red: a.red === "none" ? null : a.red,
+	}));
+	const columns = Object.entries(getTableColumns(t)) as [
+		keyof typeof t.$inferInsert,
+		{ name: string; getSQLType: () => string },
+	][];
+	const names = sql.join(
+		columns.map(([, c]) => sql.identifier(c.name)),
+		sql`, `,
+	);
+	const arrays = sql.join(
+		columns.map(([key, c]) => {
+			const literal = `{${rows.map((r) => arrayElement(r[key])).join(",")}}`;
+			return sql`${literal}::${sql.raw(c.getSQLType())}[]`;
+		}),
+		sql`, `,
+	);
+	const conflict = sql.join(
+		[t.gameId, t.seasonNo, t.fixtureId, t.playerId].map((c) =>
+			sql.identifier(c.name),
+		),
+		sql`, `,
+	);
+	await db.execute(
+		sql`insert into ${t} (${names})
+			select * from unnest(${arrays})
+			on conflict (${conflict}) do nothing`,
+	);
 }
 
 /**
@@ -540,26 +590,7 @@ export async function writeRoundFinish(
 			});
 	}
 	// Appearances too: never an increment, a repeated finish adds no rows.
-	for (let i = 0; i < finish.appearances.length; i += APPEARANCE_CHUNK) {
-		await db
-			.insert(gamePlayerMatch)
-			.values(
-				finish.appearances.slice(i, i + APPEARANCE_CHUNK).map((a) => ({
-					gameId,
-					seasonNo: finish.from.seasonNo,
-					...a,
-					red: a.red === "none" ? null : a.red,
-				})),
-			)
-			.onConflictDoNothing({
-				target: [
-					gamePlayerMatch.gameId,
-					gamePlayerMatch.seasonNo,
-					gamePlayerMatch.fixtureId,
-					gamePlayerMatch.playerId,
-				],
-			});
-	}
+	await insertAppearances(db, gameId, finish.from.seasonNo, finish.appearances);
 	for (let i = 0; i < finish.states.length; i += STATE_CHUNK) {
 		const chunk = finish.states.slice(i, i + STATE_CHUNK);
 		await db

@@ -1,10 +1,12 @@
-import type { SQL } from "drizzle-orm";
+import { getTableColumns, type SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 
 import { AppError, isAppError } from "~/server/app-error";
+import { gamePlayerMatch } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
-import { lockGamePosition } from "./load-match";
+import { insertAppearances, lockGamePosition } from "./load-match";
+import type { RoundAppearance } from "./match-flow";
 
 type Row = { season_no: number; current_round: number };
 
@@ -68,5 +70,137 @@ describe("lockGamePosition", () => {
 		expect(
 			await codeOf(lockGamePosition(tx, 7, { seasonNo: 2, round: 14 })),
 		).toBe("gameNotFound");
+	});
+});
+
+describe("insertAppearances", () => {
+	const columns = Object.values(getTableColumns(gamePlayerMatch));
+
+	// Every statistic has its own number, so a value under the wrong column shows.
+	const appearance = (
+		playerId: number,
+		over: Partial<RoundAppearance> = {},
+	): RoundAppearance => ({
+		playerId,
+		fixtureId: 101,
+		clubId: 102,
+		step: 103,
+		minutes: 104,
+		yellow: true,
+		red: "none",
+		injured: 105,
+		goals: 201,
+		assists: 202,
+		shots: 203,
+		shotsOn: 204,
+		keyPasses: 205,
+		passes: 206,
+		passesOk: 207,
+		tackles: 208,
+		interceptions: 209,
+		blocks: 210,
+		duels: 211,
+		duelsWon: 212,
+		dribbles: 213,
+		dribblesOk: 214,
+		fouls: 215,
+		fouled: 216,
+		saves: 217,
+		conceded: 218,
+		errors: 219,
+		penaltiesMissed: 220,
+		rating: 68,
+		...over,
+	});
+
+	async function write(appearances: RoundAppearance[]) {
+		const { tx, statements } = fakeTx([]);
+		await insertAppearances(tx, 7, 2, appearances);
+		return statements.map((q) => new PgDialect().sqlToQuery(q));
+	}
+
+	/** The array parameter of every column, by column name, split into elements. */
+	async function arraysOf(appearances: RoundAppearance[]) {
+		const [q] = await write(appearances);
+		if (!q) throw new Error("no statement");
+		return Object.fromEntries(
+			columns.map((c, i) => [
+				c.name,
+				String(q.params[i]).slice(1, -1).split(","),
+			]),
+		);
+	}
+
+	it("writes more than 1000 rows with one statement, one parameter per column", async () => {
+		const queries = await write(
+			Array.from({ length: 1500 }, (_, i) => appearance(i + 1)),
+		);
+		expect(queries).toHaveLength(1);
+		expect(queries[0]?.params).toHaveLength(columns.length);
+		for (const p of queries[0]?.params ?? []) {
+			expect(String(p).slice(1, -1).split(",")).toHaveLength(1500);
+		}
+	});
+
+	it("names the columns, casts each array and skips rows already stored", async () => {
+		const [q] = await write([appearance(1)]);
+		const names = columns.map((c) => `"${c.name}"`).join(", ");
+		const arrays = columns
+			.map((c, i) => `$${i + 1}::${c.getSQLType()}[]`)
+			.join(", ");
+		expect(q?.sql.replace(/\s+/g, " ")).toBe(
+			`insert into "dugout_game_player_match" (${names}) select * from unnest(${arrays}) on conflict ("game_id", "season_no", "fixture_id", "player_id") do nothing`,
+		);
+	});
+
+	it("puts every value under its own column", async () => {
+		expect(await arraysOf([appearance(11), appearance(12)])).toEqual({
+			game_id: ["7", "7"],
+			season_no: ["2", "2"],
+			fixture_id: ["101", "101"],
+			player_id: ["11", "12"],
+			club_id: ["102", "102"],
+			step: ["103", "103"],
+			minutes: ["104", "104"],
+			yellow: ["t", "t"],
+			red: ["NULL", "NULL"],
+			injured: ["105", "105"],
+			goals: ["201", "201"],
+			assists: ["202", "202"],
+			shots: ["203", "203"],
+			shots_on: ["204", "204"],
+			key_passes: ["205", "205"],
+			passes: ["206", "206"],
+			passes_ok: ["207", "207"],
+			tackles: ["208", "208"],
+			interceptions: ["209", "209"],
+			blocks: ["210", "210"],
+			duels: ["211", "211"],
+			duels_won: ["212", "212"],
+			dribbles: ["213", "213"],
+			dribbles_ok: ["214", "214"],
+			fouls: ["215", "215"],
+			fouled: ["216", "216"],
+			saves: ["217", "217"],
+			conceded: ["218", "218"],
+			errors: ["219", "219"],
+			penalties_missed: ["220", "220"],
+			rating: ["68", "68"],
+		});
+	});
+
+	it("keeps red cards and writes missing values as NULL", async () => {
+		const arrays = await arraysOf([
+			appearance(1, { red: "second-yellow", yellow: false }),
+			appearance(2, { red: "straight", goals: undefined, rating: null }),
+		]);
+		expect(arrays.red).toEqual(['"second-yellow"', '"straight"']);
+		expect(arrays.yellow).toEqual(["f", "t"]);
+		expect(arrays.goals).toEqual(["201", "NULL"]);
+		expect(arrays.rating).toEqual(["68", "NULL"]);
+	});
+
+	it("executes nothing for an empty list", async () => {
+		expect(await write([])).toHaveLength(0);
 	});
 });
