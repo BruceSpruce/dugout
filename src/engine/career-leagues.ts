@@ -36,6 +36,11 @@ export const CAREER_LEAGUES: readonly CareerLeague[] = [
 	{ leagueApiId: 900015, country: "Spain", tier: 5 },
 ];
 
+/** The countries of the career world in the order of CAREER_LEAGUES. */
+export const CAREER_COUNTRIES: readonly CareerCountry[] = [
+	...new Set(CAREER_LEAGUES.map((l) => l.country)),
+];
+
 /** Undefined for a league outside the career world. */
 export function findCareerLeague(
 	leagueApiId: number,
@@ -69,7 +74,8 @@ export function byCareerLeague<T>(
 
 /** Place of a league's country in CAREER_LEAGUES (England 0); last for a league outside the world. */
 export function countryRank(leagueApiId: number): number {
-	const countries = [...new Set(CAREER_LEAGUES.map((l) => l.country))];
 	const country = findCareerLeague(leagueApiId)?.country;
-	return country === undefined ? countries.length : countries.indexOf(country);
+	return country === undefined
+		? CAREER_COUNTRIES.length
+		: CAREER_COUNTRIES.indexOf(country);
 }

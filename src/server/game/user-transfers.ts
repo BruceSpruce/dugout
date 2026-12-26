@@ -1,6 +1,6 @@
 // The user's transfers (FR-032, rules in ~/engine/transfers.ts): while the transfer window is open
 // (dugout_game.transfer_window_position = the game's position, set by runTransferWindow) he buys from
-// and sells to the AI clubs by their own rules, and settles the requests of his players to leave
+// and sells to the AI clubs of his club's country by their own rules, and settles the requests of his players to leave
 // (dugout_game_leave_request, stored when the window opened), one at a time and before anything else:
 // he pays to keep the player or sells him. A request whose turn has come and which no club can buy
 // any more is void at once for every read and decision (requestQueue); reads never write, so the next
@@ -37,7 +37,7 @@ import { sortSquad } from "./lineup";
 import { lockGamePosition } from "./load-match";
 import type { GamePosition } from "./match-flow";
 import {
-	loadTransferWorld,
+	loadUserTransferWorld,
 	loadWindowProgress,
 	type TransferHooks,
 	writeTransfers,
@@ -434,8 +434,9 @@ async function loadTradeState(
 	now: WindowTime,
 	hooks: TransferHooks,
 ): Promise<TradeState & { lapsed: OpenRequest[] }> {
-	const { input, user } = await loadTransferWorld(db, gameId, now, hooks);
-	if (user === null) throw new AppError("unemployed");
+	const world = await loadUserTransferWorld(db, gameId, now, hooks);
+	if (world === null) throw new AppError("unemployed");
+	const { input, user } = world;
 	const open = await loadOpenRequests(db, gameId);
 	return { input, user, ...requestQueue(open, input, user) };
 }

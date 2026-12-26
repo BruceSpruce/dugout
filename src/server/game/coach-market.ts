@@ -7,9 +7,17 @@
 // The human coach (S-18) is sacked by the same rules on his own rng stream and gets offers
 // (`humanOffers`): their vacancies are held out of the hiring chain until his decision
 // (coach-offers.ts), which completes the window.
+// Every country has a market of its own (planWorldWindow): its sackings, medians, candidates and the
+// human's offers know nothing of the other countries. A coach belongs to the country of his club's
+// league, an unemployed one to that of his last club (coachCountries).
 
 import { sql } from "drizzle-orm";
 
+import {
+	CAREER_COUNTRIES,
+	type CareerCountry,
+	careerLeagueOf,
+} from "~/engine/career-leagues";
 import {
 	COACH_MARKET,
 	type CoachWindow,
@@ -38,26 +46,36 @@ import {
 	gameCoachSpell,
 } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
+import { lastSpellClubId, type SpellRow } from "./career-club";
 import { rerankCoaches } from "./coach-ranking";
 import { insertMessage } from "./inbox";
 import { yearOf } from "./load-transition";
+import { START_COUNTRY } from "./world";
 
 /** Position of the last league step before the winter window. */
 export const WINTER_WINDOW_LAST_POSITION = CALENDAR.positionOfLeagueStep(
 	WINTER_WINDOW_AFTER_LEAGUE_STEP,
 );
 
-/** Seed of a window's draws: one stream per game, season and window. */
+/** Seed of a country's draws in a window: England keeps the window's own seed. */
+export const countrySeed = (seed: number, country: CareerCountry): number =>
+	country === "England" ? seed : hashString(`${country}|${seed}`);
+
+/** Seed of a window's draws: one stream per game, season, window and country. */
 export const coachWindowSeed = (
 	gameId: number,
 	seasonNo: number,
 	window: CoachWindow,
+	country: CareerCountry,
 ): number =>
-	deriveSeed(
-		hashString("coach-market"),
-		gameId,
-		seasonNo,
-		window === "summer" ? 1 : 2,
+	countrySeed(
+		deriveSeed(
+			hashString("coach-market"),
+			gameId,
+			seasonNo,
+			window === "summer" ? 1 : 2,
+		),
+		country,
 	);
 
 /** Key of the human's sacking draws, apart from the AI stream of the window. */
@@ -68,8 +86,40 @@ export const humanWindowSeed = (
 	gameId: number,
 	seasonNo: number,
 	window: CoachWindow,
+	country: CareerCountry,
 ): number =>
-	deriveSeed(coachWindowSeed(gameId, seasonNo, window), HUMAN_STREAM_KEY);
+	deriveSeed(
+		coachWindowSeed(gameId, seasonNo, window, country),
+		HUMAN_STREAM_KEY,
+	);
+
+/** Tier and country of the league a club plays in. */
+export type LeagueClub = { tier: number; country: CareerCountry };
+
+/** The league clubs of one season of a game, by club id. */
+export type LeagueClubs = ReadonlyMap<number, LeagueClub>;
+
+/**
+ * Country of every coach on the market: that of his club's league, for an unemployed one that of his
+ * last club (`lastClubs`: coach -> club), START_COUNTRY without any. Throws for a club in no league.
+ */
+export function coachCountries(
+	coaches: readonly { coachId: number; clubId: number | null }[],
+	lastClubs: ReadonlyMap<number, number>,
+	clubs: LeagueClubs,
+): Map<number, CareerCountry> {
+	return new Map(
+		coaches.map(({ coachId, clubId }) => {
+			const known = clubs.get(clubId ?? lastClubs.get(coachId) ?? -1);
+			if (clubId !== null && known === undefined) {
+				throw new Error(
+					`coach-market: club ${clubId} is in no league of the season`,
+				);
+			}
+			return [coachId, known?.country ?? START_COUNTRY];
+		}),
+	);
+}
 
 /** A coach who holds a club when the window opens. */
 export type WindowSeat = {
@@ -159,11 +209,16 @@ export function windowInputs(
 /**
  * The engine's hires as window hires: a new coach is generated as `game:<gameId>:coach:<coachCount
  * + k>` for the k-th new coach (`coachCount` = coaches of the game before), so a replay gives the
- * same coaches.
+ * same coaches. `country` is that of the hiring clubs: a new coach comes mostly from it.
  */
 export function windowHiresOf(
 	hires: readonly Hire[],
-	input: { gameId: number; coachCount: number; year: number },
+	input: {
+		gameId: number;
+		coachCount: number;
+		year: number;
+		country: CareerCountry;
+	},
 ): WindowHire[] {
 	let created = 0;
 	return hires.map((h): WindowHire => {
@@ -179,7 +234,7 @@ export function windowHiresOf(
 		const clubKey = `game:${input.gameId}:coach:${input.coachCount + created}`;
 		const g = generateCoach({
 			clubKey,
-			country: "England",
+			country: input.country,
 			season: input.year,
 		});
 		return {
@@ -214,7 +269,7 @@ export function tierMediansOf(
 }
 
 /**
- * The plan of one window: sackings (engine rules, seeded by coachWindowSeed; the human seat on
+ * The plan of one window in one country: sackings (engine rules, seeded by coachWindowSeed; the human seat on
  * humanWindowSeed), the human's offers and the hiring chain (vacancies of the sacked coaches
  * except the ones offered to the human; candidates: the unemployed AI coaches, AI coaches of
  * lower-tier clubs above the share of the tier's median points among the coaches who stay); a new
@@ -227,6 +282,8 @@ export function planCoachWindow(input: {
 	gameId: number;
 	seasonNo: number;
 	window: CoachWindow;
+	/** Country of every seat and unemployed coach given. */
+	country: CareerCountry;
 	/** Season year of the generator (yearOf(seasonNo)). */
 	year: number;
 	seats: readonly WindowSeat[];
@@ -255,9 +312,21 @@ export function planCoachWindow(input: {
 				relegated: s.relegated,
 			};
 		}),
-		rng: createRng(coachWindowSeed(input.gameId, input.seasonNo, input.window)),
+		rng: createRng(
+			coachWindowSeed(
+				input.gameId,
+				input.seasonNo,
+				input.window,
+				input.country,
+			),
+		),
 		humanRng: createRng(
-			humanWindowSeed(input.gameId, input.seasonNo, input.window),
+			humanWindowSeed(
+				input.gameId,
+				input.seasonNo,
+				input.window,
+				input.country,
+			),
 		),
 	});
 	const forced = input.forceSackHuman
@@ -352,25 +421,101 @@ export function planCoachWindow(input: {
 }
 
 /**
+ * The plans of one window, one per country with clubs in the order of CAREER_COUNTRIES: each from the
+ * coaches of that country alone (`countryOf`: coachCountries). The numbers of the new coaches go on
+ * through the countries.
+ */
+export function planWorldWindow({
+	countryOf,
+	...input
+}: Omit<Parameters<typeof planCoachWindow>[0], "country"> & {
+	countryOf: ReadonlyMap<number, CareerCountry>;
+}): WindowPlan[] {
+	let { coachCount } = input;
+	return CAREER_COUNTRIES.flatMap((country) => {
+		const here = (c: { coachId: number }) =>
+			countryOf.get(c.coachId) === country;
+		const seats = input.seats.filter(here);
+		if (seats.length === 0) return [];
+		const plan = planCoachWindow({
+			...input,
+			country,
+			seats,
+			unemployed: input.unemployed.filter(here),
+			coachCount,
+		});
+		coachCount += plan.hires.filter((h) => h.source === "new").length;
+		return [plan];
+	});
+}
+
+/**
  * Test hooks of a step write, for career:smoke only (the routers never pass them).
  * `forceSackHuman`: a coach window run by the write sacks the human (reason `random`) whatever
  * his draws, so the smoke can walk the unemployed path deterministically.
  */
 export type WindowHooks = { forceSackHuman?: boolean };
 
-/** Club -> tier of the league clubs of one season of a game. */
-export async function loadLeagueTiers(
+/** The league clubs of one season of a game with their tier and country. */
+export async function loadLeagueClubs(
 	tx: DbOrTx,
 	gameId: number,
 	seasonNo: number,
-): Promise<Map<number, number>> {
-	const rows = await tx.execute<{ club_id: number; tier: number }>(
-		sql`select distinct f.home_club_id as club_id, gc.tier
+): Promise<Map<number, LeagueClub>> {
+	const rows = await tx.execute<{
+		club_id: number;
+		tier: number;
+		league_api_id: number;
+	}>(
+		sql`select distinct f.home_club_id as club_id, gc.tier, cs.league_api_id
 			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
 			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'league'`,
 	);
-	return new Map(rows.map((r) => [r.club_id, r.tier]));
+	return new Map(
+		rows.map((r) => [
+			r.club_id,
+			{ tier: r.tier, country: careerLeagueOf(r.league_api_id).country },
+		]),
+	);
+}
+
+/** The last club of every unemployed coach of a game (lastSpellClubId); none without a spell. */
+export async function loadLastClubs(
+	tx: DbOrTx,
+	gameId: number,
+): Promise<Map<number, number>> {
+	const rows = await tx.execute<{
+		coach_id: number;
+		club_id: number;
+		from_season: number;
+		from_position: number;
+		to_season: number | null;
+		to_position: number | null;
+	}>(
+		sql`select s.coach_id, s.club_id, s.from_season, s.from_position, s.to_season, s.to_position
+			from dugout_game_coach_spell s
+			join dugout_game_coach h on h.id = s.coach_id and h.club_id is null
+			where s.game_id = ${gameId}`,
+	);
+	const spells = new Map<number, SpellRow[]>();
+	for (const r of rows) {
+		const spell = {
+			clubId: r.club_id,
+			fromSeason: r.from_season,
+			fromPosition: r.from_position,
+			toSeason: r.to_season,
+			toPosition: r.to_position,
+		};
+		spells.set(r.coach_id, [...(spells.get(r.coach_id) ?? []), spell]);
+	}
+	return new Map(
+		[...spells].flatMap(([coachId, own]): [number, number][] => {
+			const clubId = lastSpellClubId(own);
+			return clubId === null ? [] : [[coachId, clubId]];
+		}),
+	);
 }
 
 export type WindowResult = {
@@ -525,11 +670,11 @@ export async function applyHires(
  * - summer: in startSeason of `seasonNo`, after its competitions exist and before its goals;
  *   `position` = 1; inputs from the ledger of the season before after WINTER_WINDOW_LAST_POSITION,
  *   `relegated` = the clubs relegated by the transition (eligibility by the old tier).
- * Applies the plan: closes the spells of sacked and poached coaches (the human included), the sacked
+ * Applies the plan of every country in turn (planWorldWindow): closes the spells of sacked and poached coaches (the human included), the sacked
  * lose their club, new coaches are inserted (seed points = newCoachPoints of the tier), the hired
  * take the club and open a spell; in winter the leaving coach's season row gets left_position and
  * the incoming coach a row of the club with its goal. Logs every move, then re-ranks every coach
- * (rank changes of the step kept). The human's offers are written pending (with a `coachOffers`
+ * once (rank changes of the step kept). The human's offers are written pending (with a `coachOffers`
  * message) whether or not anybody was sacked; their vacancies stay without a coach. The caller's
  * position guard makes a repeat throw `roundMoved` and roll back.
  */
@@ -545,11 +690,14 @@ export async function runCoachWindow(
 ): Promise<WindowResult> {
 	const { position } = opts;
 	const ledgerSeason = window === "winter" ? seasonNo : seasonNo - 1;
-	const tiers = await loadLeagueTiers(tx, gameId, seasonNo);
-	const ledgerTiers =
+	const clubs = await loadLeagueClubs(tx, gameId, seasonNo);
+	const ledgerClubs =
 		window === "winter"
-			? tiers
-			: await loadLeagueTiers(tx, gameId, ledgerSeason);
+			? clubs
+			: await loadLeagueClubs(tx, gameId, ledgerSeason);
+	const ledgerTiers = new Map(
+		[...ledgerClubs].map(([clubId, c]) => [clubId, c.tier]),
+	);
 	const coaches = await tx.execute<{
 		coach_id: number;
 		club_id: number | null;
@@ -571,7 +719,7 @@ export async function runCoachWindow(
 			});
 			continue;
 		}
-		const tier = tiers.get(c.club_id);
+		const tier = clubs.get(c.club_id)?.tier;
 		if (tier === undefined) {
 			throw new Error(
 				`coach-market: club ${c.club_id} is in no league of season ${seasonNo}`,
@@ -613,7 +761,12 @@ export async function runCoachWindow(
 			where m.game_id = ${gameId} and m.season_no = ${ledgerSeason}
 				and gc.stage in ('league', 'cup') and ${range}`,
 	);
-	const plan = planCoachWindow({
+	const plans = planWorldWindow({
+		countryOf: coachCountries(
+			coaches.map((c) => ({ coachId: c.coach_id, clubId: c.club_id })),
+			await loadLastClubs(tx, gameId),
+			clubs,
+		),
 		gameId,
 		seasonNo,
 		window,
@@ -632,16 +785,20 @@ export async function runCoachWindow(
 		coachCount: coaches.length,
 		forceSackHuman: opts.forceSackHuman ?? false,
 	});
+	const inputs = new Map(plans.flatMap((p) => [...p.inputs]));
+	const sacked = plans.flatMap((p) => p.sacked);
+	const hires = plans.flatMap((p) => p.hires);
+	const offers = plans.flatMap((p) => p.offers);
 	const atRisk = { losses: 0, cupUpset: 0, relegated: 0 };
 	for (const s of seats) {
 		if (Math.min(s.tier, s.previousTier ?? s.tier) > SACKING_MAX_TIER) continue;
-		const x = plan.inputs.get(s.coachId);
+		const x = inputs.get(s.coachId);
 		if ((x?.lossRun ?? 0) >= COACH_MARKET.lossRun) atRisk.losses++;
 		if (x?.cupUpset) atRisk.cupUpset++;
 		if (s.relegated) atRisk.relegated++;
 	}
 	const w: WindowWrite = { tx, gameId, seasonNo, window, position };
-	if (plan.sacked.length > 0) {
+	if (sacked.length > 0) {
 		const moves: (typeof gameCoachMove.$inferInsert)[] = [];
 		const log = (m: MoveEntry) =>
 			moves.push({
@@ -652,27 +809,29 @@ export async function runCoachWindow(
 				position,
 				...m,
 			});
-		for (const x of plan.sacked) {
-			await closeSpell(w, x.coachId, "sacked");
-			await leaveSeasonRow(w, x.coachId, x.clubId);
-			await tx.execute(
-				sql`update dugout_game_coach set club_id = null
-					where game_id = ${gameId} and id = ${x.coachId}`,
-			);
-			log({
-				coachId: x.coachId,
-				clubId: x.clubId,
-				kind: "sacked",
-				reason: x.reason,
-			});
+		for (const plan of plans) {
+			for (const x of plan.sacked) {
+				await closeSpell(w, x.coachId, "sacked");
+				await leaveSeasonRow(w, x.coachId, x.clubId);
+				await tx.execute(
+					sql`update dugout_game_coach set club_id = null
+						where game_id = ${gameId} and id = ${x.coachId}`,
+				);
+				log({
+					coachId: x.coachId,
+					clubId: x.clubId,
+					kind: "sacked",
+					reason: x.reason,
+				});
+			}
+			await applyHires(w, plan.hires, log);
 		}
-		await applyHires(w, plan.hires, log);
 		await tx.insert(gameCoachMove).values(moves);
 		await rerankCoaches(tx, gameId, seasonNo, { keepPrevRank: true });
 	}
-	if (plan.offers.length > 0) {
+	if (offers.length > 0) {
 		await tx.insert(gameCoachOffer).values(
-			plan.offers.map((o) => ({
+			offers.map((o) => ({
 				gameId,
 				seasonNo,
 				window,
@@ -687,14 +846,14 @@ export async function runCoachWindow(
 			kind: "coachOffers",
 			seasonNo,
 			position,
-			params: { window, count: plan.offers.length },
+			params: { window, count: offers.length },
 		});
 	}
 	return {
 		window,
 		atRisk,
-		sacked: plan.sacked,
-		hires: plan.hires,
-		offers: plan.offers,
+		sacked,
+		hires,
+		offers,
 	};
 }

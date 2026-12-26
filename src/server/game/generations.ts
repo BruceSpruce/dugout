@@ -7,6 +7,7 @@
 import { sql } from "drizzle-orm";
 
 import type { AttributeId, PlayerAttributeValues } from "~/engine/attributes";
+import type { CareerCountry } from "~/engine/career-leagues";
 import {
 	GENERATIONS,
 	type JoinedPlayer,
@@ -26,7 +27,7 @@ import {
 	player,
 } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
-import { loadLeagueTiers } from "./coach-market";
+import { type LeagueClubs, loadLeagueClubs } from "./coach-market";
 import { loadBirthDates, loadSeedKeys } from "./development";
 import { insertMessage, loadHumanClubId } from "./inbox";
 import type { InboxMessage } from "./inbox-model";
@@ -46,17 +47,21 @@ export const academySourceKey = (
 	p: { clubId: number; no: number },
 ): string => `academy:${gameId}:${seasonNo}:${p.clubId}:${p.no}`;
 
-/** The dugout_player row of an academy player; his name follows from the source key. */
+/**
+ * The dugout_player row of an academy player of a club in `country`; his name and nationality follow
+ * from the source key and the country.
+ */
 export function academyPlayerRow(
 	gameId: number,
 	seasonNo: number,
 	p: JoinedPlayer,
+	country: CareerCountry,
 ): typeof player.$inferInsert & { sourceKey: string } {
 	const sourceKey = academySourceKey(gameId, seasonNo, p);
 	return {
 		gameId,
 		sourceKey,
-		...generatePerson(sourceKey, "England"),
+		...generatePerson(sourceKey, country),
 		birthDate: p.birthDate,
 		heightCm: p.heightCm,
 	};
@@ -178,10 +183,17 @@ async function writeJoined(
 	gameId: number,
 	seasonNo: number,
 	joined: readonly JoinedPlayer[],
+	clubs: LeagueClubs,
 ): Promise<{ playerId: number; clubId: number }[]> {
 	const out: { playerId: number; clubId: number }[] = [];
 	for (const chunk of chunks(joined)) {
-		const people = chunk.map((p) => academyPlayerRow(gameId, seasonNo, p));
+		const people = chunk.map((p) => {
+			const league = clubs.get(p.clubId);
+			if (!league) {
+				throw new Error(`generations: club ${p.clubId} is in no league`);
+			}
+			return academyPlayerRow(gameId, seasonNo, p, league.country);
+		});
 		const created = await tx
 			.insert(player)
 			.values(people)
@@ -220,7 +232,7 @@ async function writeJoined(
 
 /**
  * The summer of the generations before season `seasonNo`, inside the transaction of the season
- * start: after the new competitions (the tiers) and before the windows. Rated appearances come from
+ * start: after the new competitions (the tiers and countries) and before the windows. Rated appearances come from
  * the development rows of the finished season, injuries from the stored states. Writes the
  * retirements, the academy players and one `generations` message for the club the human holds now, in
  * a constant number of queries. The caller's position guard makes a repeat throw `roundMoved`; the
@@ -232,7 +244,7 @@ export async function runGenerations(
 	seasonNo: number,
 ): Promise<{ retired: number; joined: number }> {
 	const seasonYear = seasonYearOf(seasonNo);
-	const tiers = await loadLeagueTiers(tx, gameId, seasonNo);
+	const clubs = await loadLeagueClubs(tx, gameId, seasonNo);
 	const birthDates = await loadBirthDates(tx, gameId);
 	const states = await loadPlayerStates(tx, gameId);
 	const seedKeys = await loadSeedKeys(tx, gameId);
@@ -241,7 +253,7 @@ export async function runGenerations(
 			where game_id = ${gameId} and season_no = ${seasonNo - 1}`,
 	);
 	const plan = planGenerations({
-		clubs: [...tiers].map(([clubId, tier]) => ({ clubId, tier })),
+		clubs: [...clubs].map(([clubId, { tier }]) => ({ clubId, tier })),
 		squads: await loadGameSquads(tx, gameId),
 		ages: new Map(
 			[...birthDates].map(([id, date]) => [id, ageAt(date, seasonYear)]),
@@ -260,7 +272,7 @@ export async function runGenerations(
 			),
 	});
 	await writeRetired(tx, gameId, seasonNo, plan.retired);
-	const joined = await writeJoined(tx, gameId, seasonNo, plan.joined);
+	const joined = await writeJoined(tx, gameId, seasonNo, plan.joined, clubs);
 	await insertMessage(tx, gameId, {
 		...generationsMessage(
 			await loadHumanClubId(tx, gameId),

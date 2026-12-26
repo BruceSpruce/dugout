@@ -7,7 +7,13 @@ import {
 	type Position,
 } from "~/engine/attributes";
 import { createRng } from "~/engine/rng";
-import { leagueFloors, planTransferWindow } from "~/engine/transfers";
+import {
+	buyersFor,
+	leagueFloors,
+	marketFor,
+	planTransferWindow,
+} from "~/engine/transfers";
+import type { LeagueClub, LeagueClubs } from "./coach-market";
 import {
 	ledgerRow,
 	type TransferSeat,
@@ -67,16 +73,17 @@ const seat = (
 });
 
 // Tier 1: clubs 1-4 (1 = the human's, 4 = without a coach); tier 2: clubs 5 and 6.
-const tiers = new Map([
-	[1, 1],
-	[2, 1],
-	[3, 1],
-	[4, 1],
-	[5, 2],
-	[6, 2],
+const inEngland = (tier: number) => ({ tier, country: "England" as const });
+const clubs = new Map([
+	[1, inEngland(1)],
+	[2, inEngland(1)],
+	[3, inEngland(1)],
+	[4, inEngland(1)],
+	[5, inEngland(2)],
+	[6, inEngland(2)],
 ]);
 const squads = new Map(
-	[...tiers.keys()].map((id) => [id, squadOf(id, 50 + id * 2)]),
+	[...clubs.keys()].map((id) => [id, squadOf(id, 50 + id * 2)]),
 );
 const seats = [
 	seat(1, { isHuman: true, formation: "4-3-3" }),
@@ -87,9 +94,10 @@ const seats = [
 ];
 const base = {
 	window: "summer" as const,
+	country: "England" as const,
 	seasonYear: 2025,
 	seats,
-	tiers,
+	clubs,
 	squads,
 	birthDates: new Map<number, string | null>([
 		[200, "2000-07-01"],
@@ -151,7 +159,7 @@ describe("transferWindowInput", () => {
 		for (let game = 1; game <= 30; game++) {
 			const plan = planTransferWindow(
 				transferWindowInput(base),
-				createRng(transferWindowSeed(game, 2, "summer")),
+				createRng(transferWindowSeed(game, 2, "summer", "England")),
 			);
 			moves += plan.length;
 			for (const m of plan) {
@@ -167,14 +175,14 @@ describe("transferWindowInput", () => {
 
 describe("userClubOf", () => {
 	it("is the human's club, null while he holds none", () => {
-		expect(userClubOf(seats, tiers)).toEqual({
+		expect(userClubOf(seats, clubs)).toEqual({
 			clubId: 1,
 			coachId: 1001,
 			tier: 1,
 			points: 5000,
 			formation: "4-3-3",
 		});
-		expect(userClubOf([seat(2)], tiers)).toBeNull();
+		expect(userClubOf([seat(2)], clubs)).toBeNull();
 	});
 });
 
@@ -193,13 +201,95 @@ describe("ledgerRow", () => {
 });
 
 describe("transferWindowSeed", () => {
-	it("differs by game, season and window", () => {
+	it("differs by game, season, window and country", () => {
 		const seeds = [
-			transferWindowSeed(1, 1, "winter"),
-			transferWindowSeed(1, 2, "summer"),
-			transferWindowSeed(1, 2, "winter"),
-			transferWindowSeed(2, 2, "winter"),
+			transferWindowSeed(1, 1, "winter", "England"),
+			transferWindowSeed(1, 2, "summer", "England"),
+			transferWindowSeed(1, 2, "winter", "England"),
+			transferWindowSeed(2, 2, "winter", "England"),
+			transferWindowSeed(1, 1, "winter", "Spain"),
 		];
 		expect(new Set(seeds).size).toBe(seeds.length);
+	});
+
+	it("keeps the seed of careers with England alone", () => {
+		// Written down from the code before the countries: a change would change every career.
+		expect(transferWindowSeed(1, 2, "summer", "England")).toBe(2948238864);
+	});
+});
+
+describe("a world of two countries", () => {
+	// Clubs 11-16 as 1-6 in Spain, 20 overall points better and with rich coaches.
+	const both: LeagueClubs = new Map<number, LeagueClub>([
+		...[...clubs].map(
+			([id, { tier }]) =>
+				[id + 10, { tier, country: "Spain" as const }] as const,
+		),
+		...clubs,
+	]);
+	const world = {
+		...base,
+		clubs: both,
+		squads: new Map([
+			...squads,
+			...[...clubs.keys()].map(
+				(id) => [id + 10, squadOf(id + 10, 70 + id * 2)] as const,
+			),
+		]),
+		seats: [11, 12, 13, 15, 16]
+			.map((id) => seat(id, { points: 50_000 }))
+			.concat(seats),
+	};
+	const spanish = (clubId: number) => clubId > 10;
+
+	it("gives England the same clubs, floors and moves with and without Spain", () => {
+		const alone = transferWindowInput(base);
+		const input = transferWindowInput(world);
+		expect(input.floors).toEqual(alone.floors);
+		expect(input.clubs).toEqual(alone.clubs);
+		expect([...input.squads.keys()].some(spanish)).toBe(false);
+		let moves = 0;
+		for (let game = 1; game <= 10; game++) {
+			const rng = () =>
+				createRng(transferWindowSeed(game, 2, "summer", "England"));
+			const planned = planTransferWindow(input, rng());
+			expect(planned).toEqual(planTransferWindow(alone, rng()));
+			moves += planned.length;
+		}
+		expect(moves).toBeGreaterThan(0);
+	});
+
+	it("gives Spain a market and floors of its own", () => {
+		const input = transferWindowInput({ ...world, country: "Spain" });
+		expect(input.clubs.map((c) => c.clubId)).toEqual([11, 12, 13, 15, 16]);
+		expect(input.floors[1]).toBeGreaterThan(
+			transferWindowInput(world).floors[1] ?? 100,
+		);
+		const planned = Array.from({ length: 10 }, (_, game) =>
+			planTransferWindow(input, createRng(game)),
+		).flat();
+		expect(planned.length).toBeGreaterThan(0);
+		expect(
+			planned.every((m) => spanish(m.fromClubId) && spanish(m.toClubId)),
+		).toBe(true);
+	});
+
+	it("the user in England sees no Spanish seller or buyer", () => {
+		const user = userClubOf(world.seats, both);
+		if (!user) throw new Error("no user");
+		const alone = transferWindowInput(base);
+		const input = transferWindowInput(world);
+		const offers = marketFor(input, user);
+		expect(offers.length).toBeGreaterThan(0);
+		expect(offers).toEqual(marketFor(alone, user));
+		expect(offers.some((o) => spanish(o.fromClubId))).toBe(false);
+		// Everybody asks to leave: the clubs that want them are English too.
+		const buyers = (squads.get(1) ?? []).flatMap((p) =>
+			[true, false].flatMap((onRequest) =>
+				buyersFor(input, user, p.playerId, { onRequest }),
+			),
+		);
+		expect(buyers.length).toBeGreaterThan(0);
+		expect(buyers.some((b) => spanish(b.toClubId))).toBe(false);
 	});
 });

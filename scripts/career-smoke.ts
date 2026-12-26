@@ -84,8 +84,10 @@ import {
 	goalFor,
 } from "../src/engine/board-goal";
 import {
+	CAREER_COUNTRIES,
 	CAREER_LEAGUES,
 	type CareerCountry,
+	type CareerLeague,
 	careerLeagueOf,
 	findCareerLeague,
 } from "../src/engine/career-leagues";
@@ -189,6 +191,7 @@ import {
 } from "../src/server/game/match-flow";
 import { payTrainingInTx } from "../src/server/game/paid-training";
 import {
+	bySquadOrder,
 	compareWorldAttributes,
 	computeWorldAttributes,
 	loadGameSquads,
@@ -420,6 +423,16 @@ async function loadMembership(
 		clubId: r.club_id,
 		leagueApiId: r.league_api_id,
 	}));
+}
+
+/** Country and tier of the league of every club in one season of the game. */
+async function loadClubLeagues(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+): Promise<Map<number, CareerLeague>> {
+	const rows = await loadMembership(db, gameId, seasonNo);
+	return new Map(rows.map((r) => [r.clubId, careerLeagueOf(r.leagueApiId)]));
 }
 
 /** Final table (club ids, champion first) per league of one season, aggregated in SQL. */
@@ -3032,7 +3045,7 @@ const TRANSFER_RULES = {
 	squadMin: 20,
 	squadMax: 60,
 	positions: { Goalkeeper: 2, Defender: 6, Midfielder: 6, Attacker: 3 },
-	/** The floor of a tier: this share of the overalls of its clubs' best elevens is below it. */
+	/** The floor of a tier of one country: this share of the overalls of its clubs' best elevens is below it. */
 	floorShare: 0.1,
 	/** What keeping a player who asks to leave costs, as a share of his value in the user's league. */
 	keepShare: [0.15, 0.4],
@@ -3111,6 +3124,44 @@ function transferTerms(
 	return { price, income };
 }
 
+/** Key of the floors: every country has its own per tier. */
+const floorKey = (league: CareerLeague | undefined) =>
+	league === undefined ? "?" : `${league.country} tier ${league.tier}`;
+
+/**
+ * The floor of every tier of every country (floorKey) by the rules written here, from the best
+ * elevens of its clubs; `formationOf` is the stored formation of a club's coach.
+ */
+function tierFloors(
+	leagues: ReadonlyMap<number, CareerLeague>,
+	squads: ReadonlyMap<number, readonly PlayerAttributes[]>,
+	formationOf: (clubId: number) => string | undefined,
+): Map<string, number> {
+	const overalls = new Map<string, number[]>();
+	for (const [clubId, league] of leagues) {
+		const { formation } = coachTactic(formationOf(clubId) ?? "");
+		const key = floorKey(league);
+		const list = overalls.get(key) ?? [];
+		overalls.set(key, list);
+		for (const { player } of bestElevenFor(
+			[...(squads.get(clubId) ?? [])],
+			formation,
+		)) {
+			if (player) list.push(player.overall);
+		}
+	}
+	return new Map(
+		[...overalls].map(([key, list]) => {
+			const sorted = list.sort((a, b) => a - b);
+			return [
+				key,
+				sorted[Math.floor(sorted.length * TRANSFER_RULES.floorShare)] ??
+					Number.NaN,
+			];
+		}),
+	);
+}
+
 /** Current club of every player of the game's world. */
 async function playerClubs(
 	db: DbOrTx,
@@ -3183,7 +3234,8 @@ function applyTransfers(
  * buyer and the seller are the AI coaches who hold the two clubs, never the human; overall, age and
  * tiers of the rows = the player's stored overall, his full years on 1 July (an unknown birth date
  * counts as 1997-07-01) and the season's leagues;
- * one floor per tier; nobody injured or too old moved; every player is at his new club; squads
+ * both clubs of a move are of one country; the floors of every row = those of the two clubs' tiers in
+ * that country, worked out here from the squads before the window; nobody injured or too old moved; every player is at his new club; squads
  * within the bounds (a sale leaves the least number, a purchase the most); every buyer still has the
  * reserve, so no balance fell below zero.
  */
@@ -3206,8 +3258,10 @@ async function checkTransferWindow(
 		club_id: number | null;
 		is_human: boolean;
 		points: number;
+		formation: string;
 	}>(
-		sql`select id, club_id, is_human, points from dugout_game_coach where game_id = ${gameId}`,
+		sql`select id, club_id, is_human, points, formation from dugout_game_coach
+			where game_id = ${gameId}`,
 	);
 	const coachOf = new Map(coaches.map((c) => [c.club_id, c]));
 	const seatWrong = rows.filter((t) =>
@@ -3243,7 +3297,7 @@ async function checkTransferWindow(
 	const playerOf = new Map(
 		[...squads.values()].flat().map((p) => [p.playerId, p]),
 	);
-	const tiers = await loadCupTiers(db, gameId, seasonNo, [1, 2, 3, 4, 5]);
+	const leagues = await loadClubLeagues(db, gameId, seasonNo);
 	const factsWrong = rows.filter((t) => {
 		const now = factOf.get(t.player_id);
 		return (
@@ -3252,27 +3306,45 @@ async function checkTransferWindow(
 			now.age !== t.age ||
 			(t.age !== null && t.age > R.maxAge) ||
 			playerOf.get(t.player_id)?.overall !== t.overall ||
-			tiers.get(t.to_club_id) !== t.buyer_tier ||
-			tiers.get(t.from_club_id) !== t.seller_tier
+			leagues.get(t.to_club_id)?.tier !== t.buyer_tier ||
+			leagues.get(t.from_club_id)?.tier !== t.seller_tier
 		);
 	}).length;
-	const floors = new Map<number, Set<number>>();
-	for (const t of rows) {
-		for (const [tier, floor] of [
-			[t.buyer_tier, t.buyer_floor],
-			[t.seller_tier, t.seller_floor],
-		] as const) {
-			floors.set(tier, (floors.get(tier) ?? new Set()).add(floor));
-		}
+	const abroad = rows.filter(
+		(t) =>
+			leagues.get(t.from_club_id)?.country !==
+			leagues.get(t.to_club_id)?.country,
+	).length;
+	// The squads before the window: a player moves at most once in it.
+	const cameFrom = new Map(rows.map((t) => [t.player_id, t.from_club_id]));
+	const before = new Map<number, PlayerAttributes[]>();
+	for (const p of playerOf.values()) {
+		const club = cameFrom.get(p.playerId) ?? p.clubId;
+		before.set(club, [...(before.get(club) ?? []), p]);
 	}
-	const twoFloors = [...floors.values()].filter((f) => f.size > 1).length;
+	for (const squad of before.values()) squad.sort(bySquadOrder);
+	const floors = tierFloors(
+		leagues,
+		before,
+		(clubId) => coachOf.get(clubId)?.formation,
+	);
+	const wrongFloors = rows.filter(
+		(t) =>
+			floors.get(floorKey(leagues.get(t.to_club_id))) !== t.buyer_floor ||
+			floors.get(floorKey(leagues.get(t.from_club_id))) !== t.seller_floor,
+	).length;
+	const perCountry = CAREER_COUNTRIES.map(
+		(country) =>
+			`${country} ${rows.filter((t) => leagues.get(t.to_club_id)?.country === country).length}`,
+	).join(", ");
 	check(
 		rows.length === reported &&
 			rows.every((t, i) => t.position === position && t.seq === i + 1) &&
 			seatWrong === 0 &&
 			factsWrong === 0 &&
-			twoFloors === 0,
-		`${label}: ${rows.length} ledger rows = ${reported} reported, at position ${position}; ${seatWrong} not between the AI coaches of the two clubs, ${factsWrong} with an overall, age, tier, injury or club other than the world's, ${twoFloors} tiers with two floors`,
+			abroad === 0 &&
+			wrongFloors === 0,
+		`${label}: ${rows.length} ledger rows = ${reported} reported, at position ${position}; ${seatWrong} not between the AI coaches of the two clubs, ${factsWrong} with an overall, age, tier, injury or club other than the world's, ${abroad} between two countries (${perCountry}), ${wrongFloors} with a floor other than the tier's in its country`,
 	);
 	const outOfBounds = rows.filter((t) => {
 		const role = playerOf.get(t.player_id)?.position;
@@ -3454,8 +3526,8 @@ const near = (a: number, b: number) =>
 
 /**
  * The world a trade of the user is judged by, read and worked out here with the rules of
- * TRANSFER_RULES: squads, tiers, coaches by club, ages, injuries, the floors of the tiers (the best
- * elevens as they are now) and the moves of the window so far.
+ * TRANSFER_RULES: squads, tiers, coaches by club, ages, injuries, the floors of the tiers of each country (the
+ * best elevens as they are now) and the moves of the window so far.
  */
 async function loadTradeWorld(
 	db: DbOrTx,
@@ -3465,7 +3537,7 @@ async function loadTradeWorld(
 ) {
 	const R = TRANSFER_RULES;
 	const squads = await loadGameSquads(db, gameId);
-	const tiers = await loadCupTiers(db, gameId, seasonNo, [1, 2, 3, 4, 5]);
+	const leagues = await loadClubLeagues(db, gameId, seasonNo);
 	const coaches = await db.execute<{
 		id: number;
 		club_id: number;
@@ -3494,26 +3566,10 @@ async function loadTradeWorld(
 				and st.player_id = a.player_id
 			where a.game_id = ${gameId}`,
 	);
-	const overalls = new Map<number, number[]>();
-	for (const [clubId, tier] of tiers) {
-		const { formation } = coachTactic(coachOf.get(clubId)?.formation ?? "");
-		const list = overalls.get(tier) ?? [];
-		overalls.set(tier, list);
-		for (const { player } of bestElevenFor(
-			[...(squads.get(clubId) ?? [])],
-			formation,
-		)) {
-			if (player) list.push(player.overall);
-		}
-	}
-	const floors = new Map(
-		[...overalls].map(([tier, list]) => {
-			const sorted = list.sort((a, b) => a - b);
-			return [
-				tier,
-				sorted[Math.floor(sorted.length * R.floorShare)] ?? Number.NaN,
-			];
-		}),
+	const floors = tierFloors(
+		leagues,
+		squads,
+		(clubId) => coachOf.get(clubId)?.formation,
 	);
 	const moves = (await loadTransferLedger(db, gameId)).filter(
 		(t) => t.season_no === seasonNo && t.window === window,
@@ -3528,8 +3584,10 @@ async function loadTradeWorld(
 	const playerOf = new Map(
 		[...squads.values()].flat().map((p) => [p.playerId, p]),
 	);
-	const tierOf = (clubId: number) => tiers.get(clubId) ?? Number.NaN;
-	const floorOf = (tier: number) => floors.get(tier) ?? Number.NaN;
+	const tierOf = (clubId: number) => leagues.get(clubId)?.tier ?? Number.NaN;
+	const floorOf = (clubId: number) =>
+		floors.get(floorKey(leagues.get(clubId))) ?? Number.NaN;
+	const countryOf = (clubId: number) => leagues.get(clubId)?.country;
 	return {
 		squads,
 		coachOf,
@@ -3539,7 +3597,9 @@ async function loadTradeWorld(
 		playerOf,
 		factOf,
 		tierOf,
+		/** Floor of the club's tier in its country. */
 		floorOf,
+		countryOf,
 		movedIds: new Set(moves.map((t) => t.player_id)),
 		/** Moves of a club that count towards its limits, the AI coach's before the user included. */
 		bought: (clubId: number) =>
@@ -3557,8 +3617,8 @@ async function loadTradeWorld(
 				age: factOf.get(playerId)?.age ?? null,
 				buyer_tier: tierOf(toClub),
 				seller_tier: tierOf(fromClub),
-				buyer_floor: floorOf(tierOf(toClub)),
-				seller_floor: floorOf(tierOf(fromClub)),
+				buyer_floor: floorOf(toClub),
+				seller_floor: floorOf(fromClub),
 			});
 		},
 		/** Whether the club keeps the least squad without the player. */
@@ -3581,7 +3641,7 @@ type MarketAnswer = Awaited<
 
 /**
  * Entries of the market screen that break the rules: a price, income or limit other than the ones
- * worked out here, a player or club that cannot trade, a missing own player, a request other than
+ * worked out here, a player or club that cannot trade or is of another country, a missing own player, a request other than
  * the stored one or out of order.
  */
 function marketFaults(
@@ -3610,6 +3670,7 @@ function marketFaults(
 		if (
 			!seller ||
 			seller.is_human ||
+			w.countryOf(m.clubId) !== w.countryOf(own.club_id) ||
 			w.playerOf.get(m.playerId)?.clubId !== m.clubId ||
 			!mobile(m.playerId) ||
 			w.sold(m.clubId) >= limit ||
@@ -3634,6 +3695,7 @@ function marketFaults(
 			if (
 				!buyer ||
 				buyer.is_human ||
+				w.countryOf(c.clubId) !== w.countryOf(own.club_id) ||
 				!mobile(playerId) ||
 				(w.factOf.get(playerId)?.age ?? 99) > R.maxAge ||
 				w.bought(c.clubId) >= limit ||
@@ -3830,8 +3892,8 @@ async function tradeHuman(
 			row.age !== before.factOf.get(trade.playerId)?.age ||
 			row.seller_tier !== before.tierOf(from) ||
 			row.buyer_tier !== before.tierOf(to) ||
-			row.seller_floor !== before.floorOf(row.seller_tier) ||
-			row.buyer_floor !== before.floorOf(row.buyer_tier)
+			row.seller_floor !== before.floorOf(from) ||
+			row.buyer_floor !== before.floorOf(to)
 		) {
 			fault(`${who}: ledger row ${JSON.stringify(row)}`);
 		}
@@ -4578,6 +4640,29 @@ async function checkGenerations(
 			`${label}: the user's saved lineup of his ${savedLineup.length} oldest players, ${gone} of them retired: ${now ? "kept" : "deleted"}`,
 		);
 	}
+	// Most academy players are of the country of their club (seven in ten by the generator).
+	const leagues = await loadClubLeagues(db, gameId, seasonNo);
+	const people = await db.execute<{
+		club_id: number;
+		nationality: string | null;
+	}>(
+		sql`select g.club_id, p.nationality from dugout_game_generation g
+			join dugout_player p on p.id = g.player_id
+			where g.game_id = ${gameId} and g.kind = 'joined'`,
+	);
+	const home = CAREER_COUNTRIES.flatMap((country) => {
+		const own = people.filter(
+			(p) => leagues.get(p.club_id)?.country === country,
+		);
+		if (own.length === 0) return [];
+		const share =
+			own.filter((p) => p.nationality === country).length / own.length;
+		return [{ country, share, n: own.length }];
+	});
+	check(
+		home.length > 0 && home.every((h) => h.share > 0.5),
+		`${label}: academy players of their club's country: ${home.map((h) => `${h.country} ${(100 * h.share).toFixed(0)}% of ${h.n}`).join(", ")}`,
+	);
 	await checkRetired(db, check, gameId, label);
 }
 
@@ -4827,6 +4912,88 @@ function marketSummary(moves: MoveRow[]): string[] {
 }
 
 /**
+ * No market of the career so far crosses a border: a hired coach had his last club before the move in
+ * the country of the new one (from his spells; a new coach had none, and nobody else is without one),
+ * the club he was poached from is of it too, every offer of the user came from the country of his
+ * last club before it, and both clubs of every transfer are of one country.
+ */
+async function checkBorders(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	label: string,
+	moves: MoveRow[],
+) {
+	const leagues = await loadClubLeagues(db, gameId, 1);
+	const countryOf = (clubId: number | null | undefined) =>
+		clubId == null ? undefined : leagues.get(clubId)?.country;
+	const spells = await db.execute<{
+		coach_id: number;
+		club_id: number;
+		from_season: number;
+		from_position: number;
+	}>(
+		sql`select coach_id, club_id, from_season, from_position from dugout_game_coach_spell
+			where game_id = ${gameId} order by from_season, from_position`,
+	);
+	/** The club of the coach's last spell that began before a window. */
+	const clubBefore = (coachId: number, seasonNo: number, position: number) =>
+		spells
+			.filter(
+				(s) =>
+					s.coach_id === coachId &&
+					(s.from_season < seasonNo ||
+						(s.from_season === seasonNo && s.from_position < position)),
+			)
+			.at(-1)?.club_id;
+	const hired = moves.filter((m) => m.kind === "hired");
+	const badHires = hired.filter((m) => {
+		const country = countryOf(m.club_id);
+		const last = clubBefore(m.coach_id, m.season_no, m.position);
+		return (
+			country === undefined ||
+			(m.source === "new") !== (last === undefined) ||
+			(last !== undefined && countryOf(last) !== country) ||
+			(m.from_club_id !== null && countryOf(m.from_club_id) !== country)
+		);
+	});
+	const offers = await db.execute<{
+		coach_id: number;
+		club_id: number;
+		season_no: number;
+		position: number;
+	}>(
+		sql`select h.id as coach_id, o.club_id, o.season_no, o.created_position as position
+			from dugout_game_coach_offer o
+			join dugout_game_coach h on h.game_id = o.game_id and h.is_human
+			where o.game_id = ${gameId}`,
+	);
+	const badOffers = offers.filter((o) => {
+		const last = clubBefore(o.coach_id, o.season_no, o.position);
+		return (
+			countryOf(o.club_id) === undefined ||
+			countryOf(o.club_id) !== countryOf(last)
+		);
+	});
+	const transfers = await loadTransferLedger(db, gameId);
+	const badTransfers = transfers.filter(
+		(t) =>
+			countryOf(t.from_club_id) === undefined ||
+			countryOf(t.from_club_id) !== countryOf(t.to_club_id),
+	);
+	const per = (clubIds: number[]) =>
+		CAREER_COUNTRIES.map(
+			(c) => `${c} ${clubIds.filter((id) => countryOf(id) === c).length}`,
+		).join(", ");
+	check(
+		badHires.length === 0 &&
+			badOffers.length === 0 &&
+			badTransfers.length === 0,
+		`${label}: nobody crosses a border: ${badHires.length} of ${hired.length} hires (${per(hired.map((m) => m.club_id))}), ${badOffers.length} of ${offers.length} offers (${per(offers.map((o) => o.club_id))}), ${badTransfers.length} of ${transfers.length} transfers (${per(transfers.map((t) => t.to_club_id))})`,
+	);
+}
+
+/**
  * The coach market invariants after the windows so far: every league club of the current season
  * (tiers 1-5) has exactly one coach; the human has at most one open spell, his club is the one of
  * that spell (none when unemployed), his first spell starts the career, every later spell has his
@@ -4836,7 +5003,8 @@ function marketSummary(moves: MoveRow[]): string[] {
  * per club; every spell start after the career start, every closed spell and every move match each
  * other; every ledger row lies in a spell of its coach at its club; the season rows of `seasonNo`
  * have exactly one open row per league club (its current coach in the current season), and one row
- * left in the winter per club a coach left then. Prints the windows' moves.
+ * left in the winter per club a coach left then. No move, offer or transfer joins two countries
+ * (checkBorders). Prints the windows' moves.
  */
 async function checkCoachMarket(
 	db: DbOrTx,
@@ -4850,6 +5018,7 @@ async function checkCoachMarket(
 	const seasonNo = g?.season_no ?? 0;
 	const moves = await loadMoves(db, gameId);
 	for (const line of marketSummary(moves)) console.log(`coach window ${line}`);
+	await checkBorders(db, check, gameId, label, moves);
 	const [clubs] = await db.execute<{
 		world: number;
 		without: number;

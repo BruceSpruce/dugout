@@ -21,7 +21,7 @@ if (!first || !second) throw new Error("no intake");
 
 describe("academyPlayerRow", () => {
 	it("belongs to the game, with a unique key and a name that follows from it", () => {
-		const row = academyPlayerRow(9, 2, { ...first, clubId: 16 });
+		const row = academyPlayerRow(9, 2, { ...first, clubId: 16 }, "England");
 		expect(row).toMatchObject({
 			gameId: 9,
 			sourceKey: `academy:9:2:16:${first.no}`,
@@ -29,14 +29,34 @@ describe("academyPlayerRow", () => {
 			heightCm: first.heightCm,
 		});
 		expect(row.name).toBe(`${row.firstName?.charAt(0)}. ${row.lastName}`);
-		expect(academyPlayerRow(9, 2, { ...first, clubId: 16 })).toEqual(row);
+		expect(academyPlayerRow(9, 2, { ...first, clubId: 16 }, "England")).toEqual(
+			row,
+		);
 		const keys = [
-			academyPlayerRow(9, 2, { ...second, clubId: 16 }),
-			academyPlayerRow(9, 2, { ...first, clubId: 17 }),
-			academyPlayerRow(9, 3, { ...first, clubId: 16 }),
-			academyPlayerRow(8, 2, { ...first, clubId: 16 }),
+			academyPlayerRow(9, 2, { ...second, clubId: 16 }, "England"),
+			academyPlayerRow(9, 2, { ...first, clubId: 17 }, "England"),
+			academyPlayerRow(9, 3, { ...first, clubId: 16 }, "England"),
+			academyPlayerRow(8, 2, { ...first, clubId: 16 }, "England"),
 		].map((r) => r.sourceKey);
 		expect(new Set([row.sourceKey, ...keys]).size).toBe(5);
+	});
+
+	it("comes mostly from the country of his club", () => {
+		for (const country of ["England", "Spain"] as const) {
+			const people = Array.from({ length: 200 }, (_, clubId) =>
+				academyPlayerRow(9, 2, { ...first, clubId }, country),
+			);
+			const home = people.filter((p) => p.nationality === country).length;
+			expect(home / people.length).toBeGreaterThan(0.6);
+			expect(home).toBeLessThan(people.length);
+		}
+	});
+
+	it("keeps the people of the English academies", () => {
+		// Written down from the code before the countries.
+		expect(
+			academyPlayerRow(9, 2, { ...first, no: 1, clubId: 16 }, "England"),
+		).toMatchObject({ name: "N. Lewis", nationality: "England" });
 	});
 });
 

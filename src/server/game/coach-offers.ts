@@ -3,7 +3,7 @@
 // out of its hiring chain; the decision completes the window in one transaction under the game row
 // lock: the human moves (spells, moves, season row, saved lineup dropped), the AI coach displaced by
 // a `replace` offer is sacked, the hiring chain fills every vacancy still open (declined offers, the
-// human's former club) with the window's rules, coaches are re-ranked and the offers stamped.
+// human's former club) with the window's rules from the coaches of their country alone, coaches are re-ranked and the offers stamped.
 // While an offer is pending no step and no season start may run (assertNoPendingOffers).
 // With the transfer window of the same position open, the requests of the players of the club he
 // then holds are stored last (openLeaveRequests).
@@ -11,6 +11,7 @@
 
 import { sql } from "drizzle-orm";
 
+import type { CareerCountry } from "~/engine/career-leagues";
 import {
 	type CoachWindow,
 	hiringChain,
@@ -23,9 +24,12 @@ import type { DbOrTx } from "~/server/db/types";
 import {
 	applyHires,
 	closeSpell,
+	coachCountries,
 	copyClubSeasonRow,
+	type LeagueClubs,
 	leaveSeasonRow,
-	loadLeagueTiers,
+	loadLastClubs,
+	loadLeagueClubs,
 	type MoveEntry,
 	tierMediansOf,
 	type WindowHire,
@@ -107,6 +111,59 @@ export function decisionMoved(
 	if (accepted?.replacedCoachId != null) moved.add(accepted.replacedCoachId);
 	moved.add(humanCoachId);
 	return moved;
+}
+
+/**
+ * Country of the vacancies the decision fills. The offers of a window and the club the human leaves
+ * are all of his country; throws otherwise, and for a club in no league.
+ */
+export function vacancyCountry(
+	vacancies: readonly Vacancy[],
+	clubs: LeagueClubs,
+): CareerCountry {
+	const [country, ...others] = new Set(
+		vacancies.map((v) => clubs.get(v.clubId)?.country),
+	);
+	if (country === undefined || others.length > 0) {
+		throw new Error(
+			`coach-offers: vacancies ${vacancies.map((v) => v.clubId).join(", ")} are not of one country`,
+		);
+	}
+	return country;
+}
+
+/** The candidates of the decision's hiring chain: the coaches of `country` alone (coachCountries). */
+export function chainCandidates(input: {
+	country: CareerCountry;
+	coaches: readonly {
+		coachId: number;
+		clubId: number | null;
+		isHuman: boolean;
+		points: number;
+	}[];
+	lastClubs: ReadonlyMap<number, number>;
+	clubs: LeagueClubs;
+}): Pick<
+	Parameters<typeof hiringChain>[0],
+	"unemployed" | "employed" | "tierMedians"
+> {
+	const countryOf = coachCountries(input.coaches, input.lastClubs, input.clubs);
+	const here = input.coaches.filter(
+		(c) => countryOf.get(c.coachId) === input.country,
+	);
+	const employed = here.flatMap(({ clubId, ...c }) => {
+		const club = clubId === null ? undefined : input.clubs.get(clubId);
+		return clubId === null || club === undefined
+			? []
+			: [{ ...c, clubId, tier: club.tier }];
+	});
+	return {
+		unemployed: here
+			.filter((c) => c.clubId === null && !c.isHuman)
+			.map((c) => ({ coachId: c.coachId, points: c.points })),
+		employed,
+		tierMedians: tierMediansOf(employed),
+	};
 }
 
 /** First seq of the decision's moves: after the window's last one (1 when it logged none). */
@@ -293,10 +350,10 @@ export async function decideOffers(
 		window,
 		position: first.createdPosition,
 	};
-	const tiers = await loadLeagueTiers(tx, gameId, seasonNo);
+	const clubs = await loadLeagueClubs(tx, gameId, seasonNo);
 	let humanClub: Vacancy | null = null;
 	if (human.club_id !== null) {
-		const tier = tiers.get(human.club_id);
+		const tier = clubs.get(human.club_id)?.tier;
 		if (tier === undefined) {
 			throw new Error(
 				`coach-offers: club ${human.club_id} is in no league of season ${seasonNo}`,
@@ -386,31 +443,20 @@ export async function decideOffers(
 			sql`select id, club_id, is_human, points from dugout_game_coach
 				where game_id = ${gameId}`,
 		);
-		const employed = coaches.flatMap((c) => {
-			if (c.club_id === null) return [];
-			const tier = tiers.get(c.club_id);
-			if (tier === undefined) {
-				throw new Error(
-					`coach-offers: club ${c.club_id} is in no league of season ${seasonNo}`,
-				);
-			}
-			return [
-				{
-					coachId: c.id,
-					clubId: c.club_id,
-					tier,
-					points: Number(c.points),
-					isHuman: c.is_human,
-				},
-			];
-		});
+		const country = vacancyCountry(vacancies, clubs);
 		const chain = hiringChain({
 			vacancies,
-			unemployed: coaches
-				.filter((c) => c.club_id === null && !c.is_human)
-				.map((c) => ({ coachId: c.id, points: Number(c.points) })),
-			employed,
-			tierMedians: tierMediansOf(employed),
+			...chainCandidates({
+				country,
+				coaches: coaches.map((c) => ({
+					coachId: c.id,
+					clubId: c.club_id,
+					isHuman: c.is_human,
+					points: Number(c.points),
+				})),
+				lastClubs: await loadLastClubs(tx, gameId),
+				clubs,
+			}),
 			newCoachPoints,
 			moved: decisionMoved(
 				movers.map((m) => m.coach_id),
@@ -422,6 +468,7 @@ export async function decideOffers(
 			gameId,
 			coachCount: coaches.length,
 			year: yearOf(seasonNo),
+			country,
 		});
 		await applyHires(w, hires, log, seasonRow);
 	}

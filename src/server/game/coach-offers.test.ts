@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 
+import { hiringChain, newCoachPoints } from "~/engine/coach-market";
 import {
+	chainCandidates,
 	chooseOffer,
 	decisionMoved,
 	humanMoveEntries,
 	nextMoveSeq,
 	type PendingOffer,
 	remainingVacancies,
+	vacancyCountry,
 } from "./coach-offers";
 
 const offer = (
@@ -168,5 +171,74 @@ describe("move entries", () => {
 				fromClubId: null,
 			},
 		]);
+	});
+});
+
+describe("the chain of the decision", () => {
+	const league = (tier: number, country: "England" | "Spain") => ({
+		tier,
+		country,
+	});
+	const clubs = new Map([
+		[1, league(1, "England")],
+		[2, league(2, "England")],
+		[3, league(2, "England")],
+		[11, league(1, "Spain")],
+		[12, league(2, "Spain")],
+	]);
+	const coach = (coachId: number, clubId: number | null, points: number) => ({
+		coachId,
+		clubId,
+		points,
+		isHuman: coachId === 100,
+	});
+	// The human (100) leads club 3; club 1 was offered to him. 40 and 50 lost their clubs before.
+	const coaches = [
+		coach(100, 3, 500),
+		coach(20, 2, 300),
+		coach(40, null, 200),
+		coach(50, null, 9000),
+		coach(110, 11, 8000),
+		coach(120, 12, 7000),
+	];
+	const lastClubs = new Map([
+		[40, 2],
+		[50, 12],
+	]);
+
+	it("is of the one country of the vacancies", () => {
+		const at = (...ids: number[]) => ids.map((clubId) => ({ clubId, tier: 1 }));
+		expect(vacancyCountry(at(1, 3), clubs)).toBe("England");
+		expect(vacancyCountry(at(11), clubs)).toBe("Spain");
+		expect(() => vacancyCountry(at(1, 11), clubs)).toThrow("one country");
+		expect(() => vacancyCountry(at(99), clubs)).toThrow("one country");
+	});
+
+	it("takes candidates and medians of that country alone", () => {
+		const england = chainCandidates({
+			country: "England",
+			coaches,
+			lastClubs,
+			clubs,
+		});
+		expect(england.unemployed).toEqual([{ coachId: 40, points: 200 }]);
+		expect(england.employed.map((c) => c.coachId)).toEqual([100, 20]);
+		expect(england.tierMedians).toEqual({ 2: 400 });
+		const spain = chainCandidates({
+			country: "Spain",
+			coaches,
+			lastClubs,
+			clubs,
+		});
+		expect(spain.unemployed).toEqual([{ coachId: 50, points: 9000 }]);
+		expect(spain.tierMedians).toEqual({ 1: 8000, 2: 7000 });
+		// The far better coaches of Spain do not come to the vacancy.
+		expect(
+			hiringChain({
+				vacancies: [{ clubId: 1, tier: 1 }],
+				...england,
+				newCoachPoints,
+			}).map((h) => h.coachId),
+		).toEqual([40]);
 	});
 });
