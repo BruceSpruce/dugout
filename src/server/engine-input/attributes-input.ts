@@ -5,9 +5,9 @@
 import { sql } from "drizzle-orm";
 
 import type { Counters, PlayerInput, Position } from "~/engine/attributes";
+import { findCareerLeague } from "~/engine/career-leagues";
 import type { FixtureResult } from "~/engine/club-strength";
 import type { Tier } from "~/engine/tier-strength";
-import { careerTierOf } from "~/import/world/england";
 import type { DbOrTx } from "~/server/db/types";
 
 const MINUTES_PER_MATCH = 90;
@@ -131,8 +131,11 @@ export function aggregatePlayerRows(
 }
 
 export type AttributesInput = {
-	/** Career tier of the competition's league (strength offset of its squads). */
-	tier: Tier;
+	/**
+	 * Career tier of the competition's league (strength offset of its squads); absent for a
+	 * league outside the career (no offset).
+	 */
+	tier?: Tier;
 	players: PlayerInput[];
 	clubs: { clubId: number; name: string; apiId: number | null }[];
 	results: FixtureResult[];
@@ -235,7 +238,7 @@ export async function loadAttributesInput(
 	}));
 
 	return {
-		tier: careerTierOf(season.league_api_id),
+		tier: findCareerLeague(season.league_api_id)?.tier,
 		players: aggregatePlayerRows(stats, squad, played),
 		clubs: clubRows.map((c) => ({
 			clubId: c.club_id,

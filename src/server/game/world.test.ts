@@ -280,6 +280,10 @@ describe("squadSourcesOf", () => {
 		]);
 	});
 
+	it("throws for a league outside the career", () => {
+		expect(() => squadSourcesOf([row({ leagueApiId: 140 })])).toThrow("140");
+	});
+
 	it("leaves out play-offs, later seasons and competitions of a game", () => {
 		expect(
 			squadSourcesOf([

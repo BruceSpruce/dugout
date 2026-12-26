@@ -48,7 +48,11 @@ export async function loadWorldInput(
 		if (!input) {
 			throw new Error(`Season ${leagueApiId}/${POOL_SEASON} not loaded`);
 		}
-		loaded.push({ ...input, leagueApiId: leagueApiId as CareerLeagueId });
+		loaded.push({
+			...input,
+			tier,
+			leagueApiId: leagueApiId as CareerLeagueId,
+		});
 	}
 	// One club per player, as in the game; attributes from the source league's tier.
 	const clubOf = worldSquads(

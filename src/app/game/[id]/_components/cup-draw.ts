@@ -1,6 +1,7 @@
 // The cup draw window: the balls of a drawn round in the order they come out, and the pots they
 // come from. Pure, no React.
 
+import { findCareerLeague } from "~/engine/career-leagues";
 import { CUP_RULES } from "~/engine/cups";
 import type { CupId } from "~/engine/world-calendar";
 
@@ -20,15 +21,8 @@ export function ballInterval(remaining: number): number {
 
 /** Tier of a league id of the career (1-4, the pool groups 5); 9 for an unknown league. */
 export function tierOfLeague(leagueApiId: number | null): number {
-	const tiers: Record<number, number> = {
-		39: 1,
-		40: 2,
-		41: 3,
-		42: 4,
-		900001: 5,
-		900002: 5,
-	};
-	return leagueApiId === null ? 9 : (tiers[leagueApiId] ?? 9);
+	if (leagueApiId === null) return 9;
+	return findCareerLeague(leagueApiId)?.tier ?? 9;
 }
 
 /** A drawn pair as the draw window gets it. */

@@ -78,7 +78,11 @@ async function runPromotion(
 				console.error(`Season ${leagueApiId}/${opts.season} not loaded`);
 				return 1;
 			}
-			leagues.push({ ...input, leagueApiId: leagueApiId as CareerLeagueId });
+			leagues.push({
+				...input,
+				tier,
+				leagueApiId: leagueApiId as CareerLeagueId,
+			});
 		}
 		const clubOf = worldSquads(
 			leagues.flatMap((l) =>

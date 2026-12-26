@@ -3,6 +3,7 @@
 // start ranking of the coaches. The DB layer is in load-career.ts, coach-ranking.ts and the game
 // router.
 
+import { CAREER_LEAGUES, type CareerCountry } from "~/engine/career-leagues";
 import { leagueTable } from "~/engine/club-strength";
 import { rankCoaches, seedPoints } from "~/engine/coach-points";
 import { DEFAULT_TACTIC } from "~/engine/tactics";
@@ -13,12 +14,7 @@ import {
 	roundAtStep,
 	WORLD_STEPS,
 } from "~/engine/world-calendar";
-import {
-	CAREER_TIERS,
-	careerTierOf,
-	POOL_GROUPS,
-	POOL_SEASON,
-} from "~/import/world/england";
+import { careerTierOf, POOL_SEASON } from "~/import/world/england";
 import { AppError, type AppErrorData, appError } from "~/server/app-error";
 import { isPlayable, type LeagueAggregate, MIN_SQUAD_SIZE } from "./leagues";
 
@@ -29,10 +25,11 @@ export const START_TIER = 4;
 export const POOL_TIER = 5;
 
 /** Every competition of the career world: tiers 1-4, then the pool groups (tier 5). */
-export const WORLD_LEAGUES: { tier: number; leagueApiId: number }[] = [
-	...CAREER_TIERS.map((t) => ({ tier: t.tier, leagueApiId: t.leagueApiId })),
-	...POOL_GROUPS.map((g) => ({ tier: g.tier, leagueApiId: g.leagueApiId })),
-];
+export const WORLD_LEAGUES: {
+	country: CareerCountry;
+	tier: Tier;
+	leagueApiId: number;
+}[] = [...CAREER_LEAGUES];
 
 /**
  * Version a career plays for one league (all versions of one league and season): the ready,
@@ -51,7 +48,8 @@ export function pickWorldVersion(
 }
 
 export type WorldCompetition = {
-	tier: number;
+	country: CareerCountry;
+	tier: Tier;
 	leagueApiId: number;
 	competitionSeasonId: number;
 };
@@ -76,6 +74,7 @@ export function buildWorld(available: LeagueAggregate[]): WorldResult {
 		);
 		if (picked) {
 			competitions.push({
+				country: league.country,
 				tier: league.tier,
 				leagueApiId: league.leagueApiId,
 				competitionSeasonId: picked.competitionSeasonId,

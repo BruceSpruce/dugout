@@ -13,7 +13,7 @@ import { loadSeasonMatchModel } from "./competition-season";
 
 export type CalibrationInput = Omit<CalibrationReportInput, "season"> & {
 	model: MatchModel;
-	tier: Tier;
+	tier?: Tier;
 };
 
 /** Null when there is no competition_season row with this id. */
