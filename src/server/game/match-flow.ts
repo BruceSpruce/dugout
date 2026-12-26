@@ -1,9 +1,12 @@
 // Round flow of a game with the user's match played live: pure functions, no DB. A round is a
-// step of the world calendar (world-calendar.ts): `startRound` plays every world match of the
-// steps up to the user's next match and builds the game_live_match row, `advanceMatch` / `applyChange` compute its next state,
-// `matchView` is what the match screen shows, `finishRound` is what the end of the round writes.
-// In the play-off steps and at the League Cup positions only that stage's matches are played;
-// `playStage` plays such a step without a match of the user. The SQL layer is load-match.ts.
+// step of the world calendar (world-calendar.ts): `startRound` plays every match of the user's
+// country in the steps up to his next match and builds the game_live_match row,
+// `playOtherCountries` plays the other countries of that row, `advanceMatch` / `applyChange`
+// compute its next state, `matchView` is what the match screen shows, `finishRound` is what the end
+// of the round writes. In the play-off steps and at the cup positions only that stage's matches are
+// played; `playStage` plays such a step without a match of the user, every country at once.
+// Each country draws from its own random stream (countryRng), so its results do not depend on which
+// other countries are in the world. The SQL layer is load-match.ts.
 
 import type { PlayerAttributes } from "~/engine/attributes";
 import type { PointsMatch } from "~/engine/coach-points";
@@ -42,7 +45,7 @@ import type {
 	ShotOutcome,
 } from "~/engine/match-events";
 import type { PlayerState, RedCard } from "~/engine/player-state";
-import { createRng } from "~/engine/rng";
+import { createRng, hashString, type Rng } from "~/engine/rng";
 import {
 	bestElevenFor,
 	FORMATIONS,
@@ -81,9 +84,11 @@ export type FlowFixture = {
 	competitionSeasonId: number;
 };
 
-/** A competition of the world for the round flow: its rounds and the version's match model. */
+/** A competition of the world for the round flow: its country, rounds and the version's match model. */
 export type FlowCompetition = {
 	competitionSeasonId: number;
+	/** The country whose clubs play it (play-offs and cups too). */
+	country: string;
 	/** Last round of its fixtures (world-calendar mapping, yellow-card ban cutoffs). */
 	totalRounds: number;
 	matchModel: MatchModel;
@@ -257,13 +262,13 @@ export function numberGoals(
 }
 
 /**
- * game_live_match.background: every other world match of the steps `fromStep`..row round, who
- * played in them and the state after them.
+ * game_live_match.background: every other match of the user's country in the steps
+ * `fromStep`..row round, who played in them and the state after them.
  */
 export type StoredBackground = {
 	matches: StoredBackgroundMatch[];
 	/**
-	 * State per player of every squad of a club that plays in those steps: background clubs after
+	 * State per player of every squad of a club that plays in those matches: background clubs after
 	 * their last match, both clubs of the user's match after beforeRound only (the live outcome
 	 * overrides those who played).
 	 */
@@ -272,9 +277,23 @@ export type StoredBackground = {
 	appearances: StoredAppearances;
 	/** First world step the row plays (the game's step at start). */
 	fromStep: number;
-	/** Match model of every competition at the row's start; missing in rows started before the coach points. */
+	/**
+	 * Match model of the country's competitions at the row's start; missing in rows started before
+	 * the coach points.
+	 */
 	models?: Record<number, MatchModel>;
+	/**
+	 * The other countries with matches in those steps, alphabetical: playOtherCountries plays them,
+	 * finishRound needs their matches. Missing = none.
+	 */
+	otherCountries?: string[];
 };
+
+/** The matches of `otherCountries` in the row's steps, as playOtherCountries computes them. */
+export type StoredOtherBackground = Pick<
+	StoredBackground,
+	"matches" | "appearances" | "states" | "models"
+>;
 
 export type LiveStatus = "live" | "finished";
 
@@ -288,17 +307,22 @@ export type LiveMatchRow = {
 	seed: number;
 	setup: LiveSetup;
 	background: StoredBackground;
+	/** Null or missing = not played yet (or no `background.otherCountries`). */
+	otherBackground?: StoredOtherBackground | null;
 	changes: LiveChange[];
 	minute: number;
 	status: LiveStatus;
 };
 
 /**
- * A live row read without `background.states` (the whole world, ~5000 entries) and
- * `background.appearances` (every background match): what the clock, changes, exit and the view
- * need. Only finish (claimFinish) reads them.
+ * A live row read without `background.states` (the whole country, ~5000 entries),
+ * `background.appearances` (every background match) and `otherBackground`: what the clock, changes,
+ * exit and the view need. Only finish (claimFinish) reads them.
  */
-export type LiveRowLite = Omit<LiveMatchRow, "background"> & {
+export type LiveRowLite = Omit<
+	LiveMatchRow,
+	"background" | "otherBackground"
+> & {
 	background: Omit<StoredBackground, "states" | "appearances">;
 };
 
@@ -324,7 +348,10 @@ export type StartInput = {
 	seasonNo: number;
 	/** Position of the game (dugout_game.current_round, see CALENDAR). */
 	step: number;
-	/** Competition season of the user's league (the league shown while he is unemployed). */
+	/**
+	 * Competition season of the user's league (the league shown while he is unemployed); its country
+	 * is the user's country.
+	 */
 	ownCompetitionSeasonId: number;
 	/** Every league of the world: the league calendar (fixtures of other competitions are ignored). */
 	competitions: FlowCompetition[];
@@ -351,7 +378,10 @@ export type StartInput = {
 	lineup: LineupInput | null;
 	/** Status of the existing game_live_match row, null when none. */
 	existing: LiveStatus | null;
-	/** Seed of the round (background matches, live seed). */
+	/**
+	 * Seed of the round (background matches of the user's country, live seed). The other countries
+	 * draw from it only in a step without a live row, else from the live seed (playOtherCountries).
+	 */
 	seed: number;
 	/** Coach tactic per AI club id; missing = DEFAULT_TACTIC. */
 	tactics?: Map<number, Tactic>;
@@ -361,6 +391,9 @@ export type StartInput = {
 	 */
 	ratingOffsets?: Map<number, number>;
 };
+
+/** The world of a start without its seed: what decides which matches are played. */
+type WorldInput = Omit<StartInput, "seed">;
 
 type EngineFixture = FlowFixture & RoundFixture;
 
@@ -492,7 +525,7 @@ type StageStep = {
  * A second leg gets the goals its clubs scored in the first one (throws when that one has no
  * result), the final is played on a neutral pitch.
  */
-function playoffStepOf(input: StartInput, round: number): StageStep {
+function playoffStepOf(input: WorldInput, round: number): StageStep {
 	const competitions = new Map(
 		(input.playoffs ?? []).map((c) => [c.competitionSeasonId, c]),
 	);
@@ -548,7 +581,7 @@ function playoffStepOf(input: StartInput, round: number): StageStep {
  * (CUP_RULES kind: League Cup penalties after 90' and the final on a neutral pitch with extra time;
  * FA Cup extra time every round, semi-final and final neutral; cup yellows never count).
  */
-function cupStepOf(input: StartInput, at: CupRound): StageStep {
+function cupStepOf(input: WorldInput, at: CupRound): StageStep {
 	const competitions = new Map(
 		(input.cup ?? [])
 			.filter((c) => c.cup === at.cup)
@@ -580,7 +613,7 @@ function cupStepOf(input: StartInput, at: CupRound): StageStep {
 }
 
 /** The stage played at the game's position (a play-off or cup round); null at a league position. */
-function stageStepOf(input: StartInput): StageStep | null {
+function stageStepOf(input: WorldInput): StageStep | null {
 	const playoffRound = CALENDAR.playoffRoundOf(input.step);
 	if (playoffRound !== null) return playoffStepOf(input, playoffRound);
 	const cup = CALENDAR.cupAt(input.step);
@@ -622,14 +655,189 @@ export function leagueFixturesByStep(
 	return byStep;
 }
 
-/** The new live row: the user's prepared match and every other match of the row's steps. */
+// --- countries --------------------------------------------------------------------------------
+
+/** The competition of the user's league; undefined when it is not in the world. */
+const ownCompetitionOf = (input: WorldInput): FlowCompetition | undefined =>
+	input.competitions.find(
+		(c) => c.competitionSeasonId === input.ownCompetitionSeasonId,
+	);
+
+/** The world with the competitions of `country` only (fixtures of the others are ignored). */
+function worldOfCountry<T extends WorldInput>(input: T, country: string): T {
+	const of = <C extends FlowCompetition>(list: C[] | undefined) =>
+		list?.filter((c) => c.country === country);
+	return {
+		...input,
+		competitions: of(input.competitions) ?? [],
+		playoffs: of(input.playoffs),
+		cup: of(input.cup),
+	};
+}
+
+/** What a country plays at positions `from`..`to`. */
+type CountrySteps = {
+	byStep: Map<number, EngineFixture[]>;
+	models: Record<number, MatchModel>;
+};
+
+/** The country's matches of the stage at the game's position, else its league matches of `from`..`to`. */
+function countrySteps(
+	input: WorldInput,
+	country: string,
+	from: number,
+	to: number,
+): CountrySteps {
+	const world = worldOfCountry(input, country);
+	const stage = stageStepOf(world);
+	if (stage !== null) {
+		return {
+			byStep: new Map([[from, stage.fixtures]]),
+			models: stage.models,
+		};
+	}
+	return {
+		byStep: leagueFixturesByStep(world, from, to),
+		models: modelsOf(world.competitions),
+	};
+}
+
+/** The countries besides `own` with a match at positions `from`..`to`, alphabetical. */
+function otherCountriesOf(
+	input: WorldInput,
+	own: string,
+	from: number,
+	to: number,
+): string[] {
+	const countries = new Set(
+		[
+			...input.competitions,
+			...(input.playoffs ?? []),
+			...(input.cup ?? []),
+		].map((c) => c.country),
+	);
+	countries.delete(own);
+	return [...countries]
+		.filter((country) =>
+			[...countrySteps(input, country, from, to).byStep.values()].some(
+				(fixtures) => fixtures.length > 0,
+			),
+		)
+		.sort();
+}
+
+/** The random stream of a country other than the user's (his own is createRng(seed)). */
+const countryRng = (country: string, seed: number): Rng =>
+	createRng(hashString(`${country}|${seed}`));
+
+/** Plays positions `from`..`to` in the background one by one, the states carried over. */
+function playSteps(
+	input: WorldInput,
+	byStep: Map<number, EngineFixture[]>,
+	from: number,
+	to: number,
+	rng: Rng,
+): Pick<StoredBackground, "matches" | "appearances"> & {
+	states: Map<number, PlayerState>;
+} {
+	const matches: StoredBackgroundMatch[] = [];
+	const appearances: StoredAppearances = {};
+	let states = input.states;
+	for (let step = from; step <= to; step++) {
+		// Every fixture carries its match model and rounds.
+		const played = simulateBackgroundStep(
+			input.squads,
+			states,
+			byStep.get(step) ?? [],
+			rng,
+			LIVE_MODEL,
+			{ tactics: input.tactics, ratingOffsets: input.ratingOffsets },
+		);
+		states = played.states;
+		const stored = storedStep(step, played.matches);
+		matches.push(...stored.matches);
+		Object.assign(appearances, stored.appearances);
+	}
+	return { matches, appearances, states };
+}
+
+/** Every match of a country at positions `from`..`to`, played in the background. */
+function playCountry(
+	input: WorldInput,
+	country: string,
+	from: number,
+	to: number,
+	rng: Rng,
+): StoredOtherBackground {
+	const { byStep, models } = countrySteps(input, country, from, to);
+	const played = playSteps(input, byStep, from, to, rng);
+	return {
+		matches: played.matches,
+		appearances: played.appearances,
+		states: statesOfClubs(
+			input.squads,
+			played.states,
+			[...byStep.values()].flat(),
+		),
+		models,
+	};
+}
+
+/** The matches of several countries as one, in the given order. */
+function joinCountries(parts: StoredOtherBackground[]): StoredOtherBackground {
+	return {
+		matches: parts.flatMap((p) => p.matches),
+		appearances: Object.assign({}, ...parts.map((p) => p.appearances)),
+		states: parts.flatMap((p) => p.states),
+		models: Object.assign({}, ...parts.map((p) => p.models)),
+	};
+}
+
+/**
+ * Plays the other countries of a live row (`background.otherCountries`) in the row's steps, each
+ * from its own stream of the row's seed. Pure: the world does not change during the match, so every
+ * call for a row gives the same matches. `roundMoved` when `input` is no longer the world the row
+ * was started from.
+ */
+export function playOtherCountries(
+	input: WorldInput,
+	row: Pick<LiveRowLite, "seasonNo" | "round" | "seed" | "background">,
+): FlowResult<{ other: StoredOtherBackground }> {
+	const { fromStep, otherCountries = [] } = row.background;
+	if (input.seasonNo !== row.seasonNo || input.step !== fromStep) {
+		return fail("roundMoved");
+	}
+	return {
+		ok: true,
+		other: joinCountries(
+			otherCountries.map((country) =>
+				playCountry(
+					input,
+					country,
+					fromStep,
+					row.round,
+					countryRng(country, row.seed),
+				),
+			),
+		),
+	};
+}
+
+// --- start of the row -------------------------------------------------------------------------
+
+/**
+ * The new live row: the user's prepared match, every other match of his country in the row's steps
+ * and the names of the other countries that play in them.
+ */
 function liveRow(
 	input: StartInput,
+	country: string,
 	prepared: PreparedRound<EngineFixture>,
 	step: number,
 	matchModel: MatchModel,
-	background: Omit<StoredBackground, "fromStep">,
+	background: StoredOtherBackground,
 ): LiveMatchRow {
+	const otherCountries = otherCountriesOf(input, country, input.step, step);
 	return {
 		gameId: input.gameId,
 		fixtureId: prepared.fixture.fixtureId,
@@ -637,7 +845,11 @@ function liveRow(
 		round: step,
 		seed: prepared.seed,
 		setup: { ...prepared.setup, matchModel },
-		background: { ...background, fromStep: input.step },
+		background: {
+			...background,
+			fromStep: input.step,
+			...(otherCountries.length > 0 ? { otherCountries } : {}),
+		},
 		changes: [],
 		minute: 0,
 		status: "live",
@@ -646,13 +858,14 @@ function liveRow(
 
 /**
  * Prepares the round: from the game's step `s` to `t`, the next step with a match of the user's
- * league (CALENDAR.nextOwnPosition), every world match of steps s..t-1 is played in the background step by
- * step (simulateBackgroundStep, states carried over), then step t with the user's match
- * (prepareRound: saved lineup or AI from available players, the rival as AI). Each match plays its
- * league's round, match model and rounds. Stores the matches of all steps and the state after them
- * of every squad player of the clubs that played. In a play-off step only that step's play-off
- * matches are played (s = t), and the same at a cup position with that cup round's matches;
- * `noOwnFixture` means the user has none there (playStage plays it).
+ * league (CALENDAR.nextOwnPosition), every match of the user's country in steps s..t-1 is played in
+ * the background step by step (simulateBackgroundStep, states carried over), then step t with the
+ * user's match (prepareRound: saved lineup or AI from available players, the rival as AI). Each
+ * match plays its league's round, match model and rounds. Stores the matches of all steps and the
+ * state after them of every squad player of the clubs that played; the other countries are only
+ * named (`background.otherCountries`, played by playOtherCountries). In a play-off step only that
+ * step's play-off matches are played (s = t), and the same at a cup position with that cup round's
+ * matches; `noOwnFixture` means the user has none there (playStage plays it).
  * Errors are codes (AppErrorData).
  */
 export function startRound(
@@ -661,19 +874,18 @@ export function startRound(
 	if (input.existing === "live") return fail("matchInProgress");
 	const { clubId } = input;
 	if (clubId === null) return fail("unemployed");
-	const stage = stageStepOf(input);
-	if (stage !== null) return startStageRound(input, clubId, stage);
-	const ownCompetition = input.competitions.find(
-		(c) => c.competitionSeasonId === input.ownCompetitionSeasonId,
-	);
-	if (!ownCompetition || !CALENDAR.isLeaguePosition(input.step)) {
-		return fail("noOwnFixture");
-	}
+	const ownCompetition = ownCompetitionOf(input);
+	if (!ownCompetition) return fail("noOwnFixture");
+	const { country } = ownCompetition;
+	const ownWorld = worldOfCountry(input, country);
+	const stage = stageStepOf(ownWorld);
+	if (stage !== null) return startStageRound(input, clubId, country, stage);
+	if (!CALENDAR.isLeaguePosition(input.step)) return fail("noOwnFixture");
 	const lastStep = CALENDAR.nextOwnPosition(
 		input.step,
 		ownCompetition.totalRounds,
 	);
-	const byStep = leagueFixturesByStep(input, input.step, lastStep);
+	const byStep = leagueFixturesByStep(ownWorld, input.step, lastStep);
 	const ownStep = byStep.get(lastStep) ?? [];
 	const own = ownStep.find(
 		(f) =>
@@ -686,59 +898,42 @@ export function startRound(
 	if (!lineup.ok) return lineup;
 
 	const rng = createRng(input.seed);
-	const model = { ...LIVE_MODEL, match: ownCompetition.matchModel };
-	const options = {
-		tactics: input.tactics,
-		ratingOffsets: input.ratingOffsets,
-		totalRounds: ownCompetition.totalRounds,
-	};
-	const matches: StoredBackgroundMatch[] = [];
-	const appearances: StoredAppearances = {};
-	const store = (
-		step: number,
-		played: BackgroundMatch<EngineFixture>[],
-	): void => {
-		const stored = storedStep(step, played);
-		matches.push(...stored.matches);
-		Object.assign(appearances, stored.appearances);
-	};
-	let states = input.states;
-	for (let step = input.step; step < lastStep; step++) {
-		const played = simulateBackgroundStep(
-			input.squads,
-			states,
-			byStep.get(step) ?? [],
-			rng,
-			model,
-			options,
-		);
-		states = played.states;
-		store(step, played.matches);
-	}
+	const earlier = playSteps(input, byStep, input.step, lastStep - 1, rng);
 	const prepared = prepareRound(
 		input.squads,
-		states,
+		earlier.states,
 		ownStep,
 		clubId,
 		lineup.lineup,
 		rng,
-		model,
-		options,
+		{ ...LIVE_MODEL, match: ownCompetition.matchModel },
+		{
+			tactics: input.tactics,
+			ratingOffsets: input.ratingOffsets,
+			totalRounds: ownCompetition.totalRounds,
+		},
 	);
-	store(lastStep, prepared.background);
+	const last = storedStep(lastStep, prepared.background);
 
 	return {
 		ok: true,
-		row: liveRow(input, prepared, lastStep, ownCompetition.matchModel, {
-			matches,
-			appearances,
-			states: statesOfClubs(
-				input.squads,
-				prepared.states,
-				[...byStep.values()].flat(),
-			),
-			models: modelsOf(input.competitions),
-		}),
+		row: liveRow(
+			input,
+			country,
+			prepared,
+			lastStep,
+			ownCompetition.matchModel,
+			{
+				matches: [...earlier.matches, ...last.matches],
+				appearances: { ...earlier.appearances, ...last.appearances },
+				states: statesOfClubs(
+					input.squads,
+					prepared.states,
+					[...byStep.values()].flat(),
+				),
+				models: modelsOf(ownWorld.competitions),
+			},
+		),
 	};
 }
 
@@ -746,6 +941,7 @@ export function startRound(
 function startStageRound(
 	input: StartInput,
 	clubId: number,
+	country: string,
 	stage: StageStep,
 ): FlowResult<{ row: LiveMatchRow }> {
 	const own = stage.fixtures.find((f) => involves(f, clubId));
@@ -773,7 +969,7 @@ function startStageRound(
 
 	return {
 		ok: true,
-		row: liveRow(input, prepared, input.step, ownModel, {
+		row: liveRow(input, country, prepared, input.step, ownModel, {
 			...storedStep(input.step, prepared.background),
 			states: statesOfClubs(input.squads, prepared.states, stage.fixtures),
 			models: stage.models,
@@ -1566,11 +1762,11 @@ export type RoundResult = {
 };
 
 export type RoundFinish = {
-	/** Every match of the row's steps, the user's first. */
+	/** Every match of the row's steps: the user's, then his country's, then the other countries'. */
 	results: RoundResult[];
 	/** The same matches with clubs, step and kickoff ratings (the user's from his setup). */
 	matches: FinishedMatch[];
-	/** `background.models` of the row; missing in rows started before the coach points. */
+	/** Match models of the countries that played; missing in rows started before the coach points. */
 	models?: StoredBackground["models"];
 	/** Match model of the user's league (`setup.matchModel`); missing in older rows. */
 	ownModel?: MatchModel;
@@ -1706,9 +1902,24 @@ export function previewFinish(
 }
 
 /**
+ * The background matches of the row, the other countries after the user's. Throws when the row names
+ * other countries and `otherBackground` is missing: their matches would be lost.
+ */
+function backgroundOf(row: LiveMatchRow): StoredOtherBackground {
+	const { otherCountries = [] } = row.background;
+	if (otherCountries.length === 0) return row.background;
+	if (!row.otherBackground) {
+		throw new Error(
+			`match-flow: no matches of ${otherCountries.join(", ")} in the live row of game ${row.gameId}`,
+		);
+	}
+	return joinCountries([row.background, row.otherBackground]);
+}
+
+/**
  * What the end of the round writes; only at the end of the match (endOfMatch: 90, or 120 after
- * extra time): every match of the row's steps, the states and the move from the row's first step
- * to the step after the user's match.
+ * extra time): every match of the row's steps, the other countries' included (backgroundOf), the
+ * states and the move from the row's first step to the step after the user's match.
  */
 export function finishRound(row: LiveMatchRow): FlowResult<RoundFinish> {
 	const end = endOfMatch(row);
@@ -1717,22 +1928,21 @@ export function finishRound(row: LiveMatchRow): FlowResult<RoundFinish> {
 	const outcome = live.outcome;
 	if (!outcome) return fail("matchStillRunning");
 
-	const states = new Map(
-		row.background.states.map((s) => [s.playerId, s.state]),
-	);
+	const background = backgroundOf(row);
+	const states = new Map(background.states.map((s) => [s.playerId, s.state]));
 	for (const p of outcome.players) states.set(p.playerId, p.state);
 
 	return {
 		ok: true,
 		results: [
 			resultOf(row.fixtureId, live.score, outcome.extraTime, outcome.penalties),
-			...row.background.matches.map(backgroundResult),
+			...background.matches.map(backgroundResult),
 		],
 		matches: [
 			ownMatch(row, { ...live.score, penalties: outcome.penalties }),
-			...row.background.matches.map(backgroundFinished),
+			...background.matches.map(backgroundFinished),
 		],
-		models: row.background.models,
+		models: background.models,
 		ownModel: row.setup.matchModel,
 		goals: [
 			...numberGoals(
@@ -1751,7 +1961,7 @@ export function finishRound(row: LiveMatchRow): FlowResult<RoundFinish> {
 						: [],
 				),
 			),
-			...backgroundGoals(row.background.matches),
+			...backgroundGoals(background.matches),
 		],
 		states: [...states].map(([playerId, state]) => ({ playerId, state })),
 		appearances: [
@@ -1767,7 +1977,7 @@ export function finishRound(row: LiveMatchRow): FlowResult<RoundFinish> {
 				...statColumns(p.stats),
 				rating: ratingTenths(p.rating),
 			})),
-			...backgroundAppearances(row.background),
+			...backgroundAppearances(background),
 		],
 		played: outcome.players.map((p) => ({
 			playerId: p.playerId,
@@ -1785,11 +1995,44 @@ export function finishRound(row: LiveMatchRow): FlowResult<RoundFinish> {
 }
 
 /**
- * A play-off or cup step without a match of the user: every match of the stage at the step played
- * in the background, written as one step (no live row). `notStagePosition` outside the play-off
- * and cup positions, `stageHasOwnMatch` when the user has a match there (startRound plays it).
+ * The game's position played fully in the background, every country at once (the user's first),
+ * written as one step.
+ */
+function playPosition(input: StartInput): RoundFinish {
+	const { step, seed } = input;
+	const own = ownCompetitionOf(input)?.country;
+	if (own === undefined) {
+		throw new Error(
+			`match-flow: no competition ${input.ownCompetitionSeasonId} in game ${input.gameId}`,
+		);
+	}
+	const played = joinCountries([
+		playCountry(input, own, step, step, createRng(seed)),
+		...otherCountriesOf(input, own, step, step).map((country) =>
+			playCountry(input, country, step, step, countryRng(country, seed)),
+		),
+	]);
+	const from = { seasonNo: input.seasonNo, round: step };
+	return {
+		results: played.matches.map(backgroundResult),
+		matches: played.matches.map(backgroundFinished),
+		models: played.models,
+		goals: backgroundGoals(played.matches),
+		states: played.states,
+		appearances: backgroundAppearances(played),
+		played: [],
+		from,
+		next: nextPosition(from),
+	};
+}
+
+/**
+ * A play-off or cup step without a match of the user: every match of the stage at the step, in every
+ * country, played in the background and written as one step (no live row). `notStagePosition`
+ * outside the play-off and cup positions, `stageHasOwnMatch` when the user has a match there
+ * (startRound plays it).
  * `roundMoved` when `expected` (the position the caller saw) is no longer the game's. Throws when
- * the step has no matches of its stage.
+ * no country has a match of the stage at the step.
  */
 export function playStage(
 	input: StartInput,
@@ -1812,39 +2055,13 @@ export function playStage(
 			`match-flow: no stage matches in step ${input.step} of game ${input.gameId}`,
 		);
 	}
-	const played = simulateBackgroundStep(
-		input.squads,
-		input.states,
-		stage.fixtures,
-		createRng(input.seed),
-		LIVE_MODEL,
-		{
-			tactics: input.tactics,
-			ratingOffsets: input.ratingOffsets,
-			totalRounds: stage.totalRounds,
-		},
-	);
-	const stored = storedStep(input.step, played.matches);
-	const { matches } = stored;
-	const from = { seasonNo: input.seasonNo, round: input.step };
-	return {
-		ok: true,
-		results: matches.map(backgroundResult),
-		matches: matches.map(backgroundFinished),
-		models: stage.models,
-		goals: backgroundGoals(matches),
-		states: statesOfClubs(input.squads, played.states, stage.fixtures),
-		appearances: backgroundAppearances(stored),
-		played: [],
-		from,
-		next: nextPosition(from),
-	};
+	return { ok: true, ...playPosition(input) };
 }
 
 /**
  * One position played fully in the background while the user has no club (the unemployed
  * career): at a play-off or cup position the stage as playStage plays it, at a league position
- * every league fixture of that position (leagueFixturesByStep), written as one step (no live
+ * every league fixture of that position in every country, written as one step (no live
  * row, no user's match: `played` empty, no `ownModel`). `employed` when the user has a club,
  * `seasonOver` at CALENDAR.SEASON_END_POSITION (startSeason opens the next one), `roundMoved`
  * when `expected` is no longer the game's position, `matchInProgress` with a live row.
@@ -1863,30 +2080,5 @@ export function idleStep(
 	if (input.existing === "live") return fail("matchInProgress");
 	if (input.step >= CALENDAR.SEASON_END_POSITION) return fail("seasonOver");
 	if (stageStepOf(input) !== null) return playStage(input, expected);
-	const fixtures = leagueFixturesByStep(input, input.step, input.step).get(
-		input.step,
-	);
-	const played = simulateBackgroundStep(
-		input.squads,
-		input.states,
-		fixtures ?? [],
-		createRng(input.seed),
-		LIVE_MODEL,
-		{ tactics: input.tactics, ratingOffsets: input.ratingOffsets },
-	);
-	const stored = storedStep(input.step, played.matches);
-	const { matches } = stored;
-	const from = { seasonNo: input.seasonNo, round: input.step };
-	return {
-		ok: true,
-		results: matches.map(backgroundResult),
-		matches: matches.map(backgroundFinished),
-		models: modelsOf(input.competitions),
-		goals: backgroundGoals(matches),
-		states: statesOfClubs(input.squads, played.states, fixtures ?? []),
-		appearances: backgroundAppearances(stored),
-		played: [],
-		from,
-		next: nextPosition(from),
-	};
+	return { ok: true, ...playPosition(input) };
 }

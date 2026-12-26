@@ -176,17 +176,21 @@ export async function lockGamePosition(
 
 /**
  * Everything startRound and playStage need except the seed, for the whole world of the game's
- * season: per league its fixtures, rounds and match model, the same for the play-offs once they
- * exist (with the results of their played matches) and for each cup (its drawn rounds, its own
+ * season: per league its country, fixtures, rounds and match model, the same for the play-offs once
+ * they exist (with the results of their played matches) and for each cup (its drawn rounds, its own
  * rounds and model); the squads with attributes from the squad
  * sources of season 1 (loadWorldSquads); the coaching seats' tactics and rating shifts (coach
  * points and the club's league tier in the season, coachOffsetsOf) and the game's player states.
+ * `countryOf` gives the country of a league and its play-off (the registry of career leagues by
+ * default); a cup has the country of its rules.
  * Null when the game is missing; throws AppError `worldNotLoaded` (params.leagues:
  * comma-separated league api ids) when a league of the season has no fixtures.
  */
 export async function loadStartInput(
-	db: Db,
+	db: DbOrTx,
 	gameId: number,
+	countryOf: (leagueApiId: number) => string = (leagueApiId) =>
+		careerLeagueOf(leagueApiId).country,
 ): Promise<Omit<StartInput, "seed"> | null> {
 	const career = await loadCareer(db, gameId);
 	if (!career) return null;
@@ -202,6 +206,7 @@ export async function loadStartInput(
 		}
 		competitions.push({
 			competitionSeasonId: c.competitionSeasonId,
+			country: countryOf(c.leagueApiId),
 			totalRounds,
 			matchModel: await loadSeasonMatchModel(db, c.competitionSeasonId),
 		});
@@ -213,6 +218,7 @@ export async function loadStartInput(
 	for (const c of career.playoffs) {
 		playoffs.push({
 			competitionSeasonId: c.competitionSeasonId,
+			country: countryOf(c.leagueApiId),
 			// All three rounds, also before the final exists.
 			totalRounds: PLAYOFF_ROUNDS,
 			matchModel: await loadSeasonMatchModel(db, c.competitionSeasonId),
@@ -223,6 +229,7 @@ export async function loadStartInput(
 		const id = cupIdOf(c.leagueApiId);
 		cup.push({
 			competitionSeasonId: c.competitionSeasonId,
+			country: CUP_DEFS[id].country,
 			cup: id,
 			// All rounds of the cup, also before the later ones are drawn.
 			totalRounds: CUP_DEFS[id].rounds,

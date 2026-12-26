@@ -9,6 +9,7 @@ import {
 	type Tactic,
 } from "~/engine/tactics";
 import type { Db } from "~/import/api-football/load";
+import type { DbOrTx } from "~/server/db/types";
 
 /** Whether a stored formation id is one of FORMATIONS. */
 export const isFormation = (x: string): x is FormationId =>
@@ -42,7 +43,7 @@ export async function loadCoachTactics(
  * an unemployed coach has no club and no tactic (the formation follows the coach to a new club).
  */
 export async function loadGameCoachTactics(
-	db: Db,
+	db: DbOrTx,
 	gameId: number,
 ): Promise<Map<number, Tactic>> {
 	const rows = await db.execute<{ club_id: number; formation: string }>(
