@@ -1,4 +1,4 @@
-// Write stage of the non-league pool: one transaction per group, everything upserted by natural key
+// Write stage of the generated groups: one transaction per group, everything upserted by natural key
 // (source_key / club_id / league+season+source), so a repeated run changes nothing.
 
 import { and, eq, notInArray, sql } from "drizzle-orm";
@@ -209,7 +209,7 @@ export async function loadPoolGroup(
 			.where(eq(fixture.competitionSeasonId, csId));
 		if (stored?.n !== plan.fixtures.length)
 			throw new Error(
-				`Pool ${plan.group.group}: ${stored?.n} fixtures in the database, expected ${plan.fixtures.length}; rolled back.`,
+				`Group ${plan.group.key}: ${stored?.n} fixtures in the database, expected ${plan.fixtures.length}; rolled back.`,
 			);
 		return {
 			leagueApiId,

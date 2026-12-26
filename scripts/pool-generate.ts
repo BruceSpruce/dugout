@@ -1,6 +1,8 @@
-// Generates the non-league pool of the career world: 2 groups x 24 clubs (England) with squads,
-// coaches and a double round-robin fixture list (season 2024, "generated" version). Deterministic and
-// idempotent: a repeated run changes nothing. Reads club names from the database, no network calls.
+// Generates the leagues of the career world without open data: the English non-league pool (2 groups x
+// 24 clubs), the Spanish tiers 3 and 4 (2 x 20 and 5 x 18 clubs, real names) and the Spanish pool
+// (5 x 18), with squads, coaches and a double round-robin fixture list (season 2024, "generated"
+// version). Deterministic and idempotent: a repeated run changes nothing.
+// Reads club names from the database, no network calls.
 //
 // Run:   npm run pool:generate
 // Needs: DATABASE_URL in .env.

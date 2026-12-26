@@ -1,6 +1,9 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import { POOL_GROUP_SIZE, POOL_GROUPS } from "../world/england";
+import { GENERATED_GROUPS } from "../world/groups";
+import { SPANISH_GROUPS } from "../world/spain";
 import { buildPool, kickoffOf, poolClubNames } from "./pool";
 
 describe("poolClubNames", () => {
@@ -19,8 +22,21 @@ describe("poolClubNames", () => {
 	});
 });
 
-describe("buildPool", () => {
-	const pool = buildPool();
+describe("buildPool, England", () => {
+	const pool = buildPool(new Set(), POOL_GROUPS);
+
+	it("gives the pool every existing database has (names, players, coaches, fixtures)", () => {
+		// Recorded before the generator took other countries. A new value means that a repeated
+		// pool:generate changes the clubs and players of stored careers' source data.
+		const data = pool.map(({ competition, clubs, fixtures }) => ({
+			competition,
+			clubs,
+			fixtures,
+		}));
+		expect(
+			createHash("sha256").update(JSON.stringify(data)).digest("hex"),
+		).toBe("72711b7993f9663aeb4debd440a53c9ac53e5d9c93affe2c4531992c18ba18bf");
+	});
 
 	it("builds both groups with 24 clubs and 552 fixtures each", () => {
 		expect(pool).toHaveLength(POOL_GROUPS.length);
@@ -59,9 +75,11 @@ describe("buildPool", () => {
 	});
 
 	it("is deterministic and avoids taken names", () => {
-		expect(buildPool()).toEqual(pool);
+		expect(buildPool(new Set(), POOL_GROUPS)).toEqual(pool);
 		const taken = new Set(pool.flatMap((p) => p.clubs.map((c) => c.name)));
-		const other = buildPool(taken).flatMap((p) => p.clubs.map((c) => c.name));
+		const other = buildPool(taken, POOL_GROUPS).flatMap((p) =>
+			p.clubs.map((c) => c.name),
+		);
 		expect(other.some((n) => taken.has(n))).toBe(false);
 	});
 
@@ -73,5 +91,113 @@ describe("buildPool", () => {
 			return r.reduce((a, b) => a + b, 0) / r.length;
 		};
 		expect(mean(1)).toBeGreaterThan(mean(POOL_GROUP_SIZE));
+	});
+});
+
+describe("buildPool, every country", () => {
+	const all = buildPool();
+	const spain = all.filter((p) => p.group.country === "Spain");
+	const names = (plans: typeof all) =>
+		plans.flatMap((p) => p.clubs.map((c) => c.name));
+
+	it("builds every group complete, with unique names and source keys", () => {
+		expect(all.map((p) => p.group)).toEqual(GENERATED_GROUPS);
+		for (const { group, clubs, fixtures, competition } of all) {
+			const n = group.size;
+			expect(clubs).toHaveLength(n);
+			expect(fixtures).toHaveLength(n * (n - 1));
+			expect(Math.max(...fixtures.map((f) => f.round))).toBe(2 * (n - 1));
+			expect(new Set(fixtures.map((f) => `${f.homeNr}-${f.awayNr}`)).size).toBe(
+				n * (n - 1),
+			);
+			expect(new Set(fixtures.map((f) => `${f.round}-${f.homeNr}`)).size).toBe(
+				n * (n - 1),
+			);
+			expect(competition.startsOn).toBe("2024-08-10");
+			for (const c of clubs) expect(c.squad).toHaveLength(25);
+		}
+		const unique = (keys: string[]) =>
+			expect(new Set(keys).size).toBe(keys.length);
+		unique(names(all).map((n) => n.toLowerCase()));
+		unique(all.flatMap((p) => p.clubs.map((c) => c.sourceKey)));
+		unique(
+			all.flatMap((p) =>
+				p.clubs.flatMap((c) => c.squad.map((x) => x.sourceKey)),
+			),
+		);
+		unique(all.flatMap((p) => p.fixtures.map((f) => f.sourceKey)));
+	});
+
+	it("ends the Spanish seasons after 38 and 34 weekly rounds", () => {
+		const endsOn = (id: number) =>
+			spain.find((p) => p.group.leagueApiId === id)?.competition.endsOn;
+		expect(endsOn(435)).toBe("2025-04-26");
+		expect(endsOn(879)).toBe("2025-03-29");
+		expect(endsOn(900015)).toBe("2025-03-29");
+	});
+
+	it("keys clubs, players and matches of the Spanish groups", () => {
+		const of = (id: number) => spain.find((p) => p.group.leagueApiId === id);
+		expect(of(435)?.clubs[0]?.sourceKey).toBe("es:435:1");
+		expect(of(435)?.clubs[0]?.squad[0]?.sourceKey).toBe("gen:es:435:1:2024:1");
+		expect(of(435)?.clubs.map((c) => c.name)).toEqual(
+			SPANISH_GROUPS[0]?.clubNames,
+		);
+		expect(of(900015)?.clubs[17]?.sourceKey).toBe("pool:ES-E:18");
+		const f = of(900011)?.fixtures[0];
+		expect(f?.sourceKey).toBe(`pool:ES-A:2024:1:${f?.homeNr}`);
+	});
+
+	it("does not change a group with the groups around it", () => {
+		const groups = (count: number) => GENERATED_GROUPS.slice(0, count);
+		// England alone, the named leagues, and the pool without its last group.
+		for (const count of [2, 9, 13])
+			expect(buildPool(new Set(), groups(count))).toEqual(all.slice(0, count));
+		expect(buildPool(new Set(), SPANISH_GROUPS)).toEqual(spain);
+	});
+
+	it("is the same when its own named clubs are already in the database", () => {
+		const stored = new Set(SPANISH_GROUPS.flatMap((g) => g.clubNames ?? []));
+		expect(buildPool(stored)).toEqual(all);
+	});
+
+	it("never invents a configured name", () => {
+		const pool = SPANISH_GROUPS.filter((g) => !g.clubNames);
+		const invented = names(buildPool(new Set(), pool)).slice(0, 18);
+		const [first] = SPANISH_GROUPS;
+		if (!first) throw new Error("no groups");
+		const clash = { ...first, size: 18, clubNames: invented };
+		const built = names(buildPool(new Set(), [...pool, clash]));
+		expect(new Set(built).size).toBe(built.length);
+	});
+
+	it("rejects a list of names of another length than the group", () => {
+		const [first] = SPANISH_GROUPS;
+		if (!first) throw new Error("no groups");
+		expect(() => buildPool(new Set(), [{ ...first, size: 18 }])).toThrow(
+			"es:435",
+		);
+	});
+
+	it("gives Spanish clubs mostly Spanish players and coaches", () => {
+		const share = (xs: { nationality: string }[]) =>
+			xs.filter((x) => x.nationality === "Spain").length / xs.length;
+		const clubs = spain.flatMap((p) => p.clubs);
+		expect(clubs.every((c) => c.country === "Spain")).toBe(true);
+		expect(share(clubs.flatMap((c) => c.squad))).toBeGreaterThan(0.65);
+		expect(share(clubs.map((c) => c.coach))).toBeGreaterThan(0.6);
+	});
+
+	it("ramps the squads of every group down with the club number", () => {
+		const mean = (squad: { stats: { rating: number | null } }[]) => {
+			const r = squad.flatMap((x) => x.stats.rating ?? []);
+			return r.reduce((a, b) => a + b, 0) / r.length;
+		};
+		for (const { group, clubs } of all) {
+			const third = Math.floor(clubs.length / 3);
+			const part = (from: number, to?: number) =>
+				mean(clubs.slice(from, to).flatMap((c) => c.squad));
+			expect(part(0, third), group.key).toBeGreaterThan(part(-third));
+		}
 	});
 });

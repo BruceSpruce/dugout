@@ -24,10 +24,13 @@ const league = (code: string) => {
 };
 
 describe("OPEN_LEAGUES", () => {
-	it("has 10 leagues with names from league-queue", () => {
-		expect(OPEN_LEAGUES).toHaveLength(10);
+	it("has 11 leagues with names from league-queue", () => {
+		expect(OPEN_LEAGUES).toHaveLength(11);
 		expect(league("en.1").name).toBe("Premier League");
 		expect(league("pt.1").leagueApiId).toBe(94);
+		expect(league("es.2").name).toBe("Segunda División");
+		// Last: the players of the older leagues keep their ids on a fresh database.
+		expect(OPEN_LEAGUES.at(-1)?.leagueApiId).toBe(141);
 	});
 });
 
@@ -43,6 +46,7 @@ describe("normalizeOpenSeason on real files", () => {
 		["fr.1", 18, 34, 306, 0],
 		["nl.1", 18, 34, 306, 0],
 		["pt.1", 18, 34, 306, 0],
+		["es.2", 22, 42, 462, 0],
 	];
 	for (const [code, clubs, rounds, fixtures, skipped] of cases) {
 		it(`${code}: ${clubs}/${rounds}/${fixtures}, skipped ${skipped}`, () => {
@@ -73,6 +77,12 @@ describe("normalizeOpenSeason on real files", () => {
 			expect(f.homeGoals).toBeNull();
 			expect(f.awayGoalsHt).toBeNull();
 		}
+	});
+
+	it("unplayed matches of es.2 are 9 of the last round", () => {
+		const n = normalizeOpenSeason(load("es.2"), league("es.2"), OPEN_SEASON);
+		const ns = n.fixtures.filter((f) => f.status === "NS");
+		expect(ns.map((f) => f.round)).toEqual(new Array(9).fill(42));
 	});
 
 	it("awarded match keeps ft score without ht (de.1)", () => {

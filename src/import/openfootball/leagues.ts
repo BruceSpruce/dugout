@@ -69,6 +69,13 @@ const BASE: Omit<OpenLeague, "name">[] = [
 		country: "Portugal",
 		timeZone: "Europe/Lisbon",
 	},
+	// Last on purpose: on a fresh database the players of the leagues above keep their ids.
+	{
+		code: "es.2",
+		leagueApiId: 141,
+		country: "Spain",
+		timeZone: "Europe/Madrid",
+	},
 ];
 
 // Clubs whose country differs from their league's (Welsh clubs in the English pyramid).

@@ -5,6 +5,7 @@
 import { CAREER_LEAGUES, careerLeagueOf } from "../../engine/career-leagues";
 import type { Tier } from "../../engine/tier-strength";
 import { OPEN_SEASON } from "../openfootball/leagues";
+import type { GeneratedGroup } from "./groups";
 
 /** Career tiers 1-4: API-Football league id per tier. */
 export const CAREER_TIERS: { tier: 1 | 2 | 3 | 4; leagueApiId: number }[] =
@@ -21,32 +22,26 @@ export const POOL_SEASON = OPEN_SEASON;
 /** Calendar year of season `seasonNo` of a game (its start year, as load-transition's yearOf). */
 export const seasonYearOf = (seasonNo: number) => POOL_SEASON + seasonNo - 1;
 
-export type PoolGroup = {
-	/** Letter used in source keys: pool:<group>:<nr>. */
-	group: string;
-	/** leagueApiId outside the API-Football range. */
-	leagueApiId: number;
-	tier: 5;
-	country: "England";
-	name: { pl: string; en: string };
-};
-
 /** Tier and country of a pool group as the career registry has them. */
 function poolLeague(leagueApiId: number) {
 	const { tier, country } = careerLeagueOf(leagueApiId);
-	return { leagueApiId, tier: tier as PoolGroup["tier"], country };
+	return { leagueApiId, tier, country };
 }
 
-export const POOL_GROUPS: PoolGroup[] = [
+export const POOL_GROUPS: GeneratedGroup[] = [
 	{
-		group: "A",
+		key: "pool:A",
 		...poolLeague(900001),
 		name: { pl: "Pula spoza ligi A", en: "Non-League A" },
+		size: POOL_GROUP_SIZE,
+		seed: 20240810,
 	},
 	{
-		group: "B",
+		key: "pool:B",
 		...poolLeague(900002),
 		name: { pl: "Pula spoza ligi B", en: "Non-League B" },
+		size: POOL_GROUP_SIZE,
+		seed: 20240811,
 	},
 ];
 

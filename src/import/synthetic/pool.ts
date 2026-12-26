@@ -1,15 +1,12 @@
-// Non-league pool of the career world: pure builder of clubs, squads, coaches and fixtures per group.
+// Generated leagues of the career world (non-league pools, Spanish tiers 3 and 4): pure builder of
+// clubs, squads, coaches and fixtures per group.
 // No DB, no framework; deterministic from the config and `taken` (names of clubs already in the database).
 // scripts/pool-generate.ts writes the result idempotently by source_key.
 
 import { createRng } from "~/engine/rng";
 import { doubleRoundRobin } from "~/engine/schedule";
-import {
-	POOL_GROUP_SIZE,
-	POOL_GROUPS,
-	POOL_SEASON,
-	type PoolGroup,
-} from "../world/england";
+import { POOL_SEASON } from "../world/england";
+import { GENERATED_GROUPS, type GeneratedGroup } from "../world/groups";
 import {
 	clubBases,
 	type GeneratedCoach,
@@ -17,29 +14,29 @@ import {
 	generateCoach,
 	generateSquad,
 } from "./generate";
-import { POOL_SUFFIXES, POOL_TOWNS } from "./names";
+import { type Country, POOL_CLUB_NAMES } from "./names";
 
 /** First round is played on this day (a Saturday), 15:00 UTC; later rounds weekly. */
 export const POOL_SEASON_START = "2024-08-10";
 const KICKOFF_HOUR_UTC = 15;
 const DAY_MS = 86_400_000;
-const POOL_SEED = 20240810;
+/** Seed of the invented club names of a country. */
+const NAME_SEED = 20240810;
 
 const norm = (s: string) => s.trim().toLowerCase();
 
 /**
- * `count` unique club names "<town> <suffix>", none equal (case-insensitive) to a name in `taken`.
+ * `count` unique invented club names of the country, none equal (case-insensitive) to a name in `taken`.
  * Deterministic from `seed` and `taken`.
  */
 export function poolClubNames(
 	count: number,
 	seed: number,
 	taken: Set<string>,
+	country: Country = "England",
 ): string[] {
 	const blocked = new Set([...taken].map(norm));
-	const all: string[] = [];
-	for (const town of POOL_TOWNS)
-		for (const suffix of POOL_SUFFIXES) all.push(`${town} ${suffix}`);
+	const all = [...(POOL_CLUB_NAMES[country] ?? [])];
 	const rng = createRng(seed);
 	for (let i = all.length - 1; i > 0; i--) {
 		const j = Math.floor(rng() * (i + 1));
@@ -60,7 +57,7 @@ export type PoolClub = {
 	nr: number;
 	sourceKey: string;
 	name: string;
-	country: "England";
+	country: Country;
 	squad: GeneratedPlayer[];
 	coach: GeneratedCoach;
 };
@@ -74,7 +71,7 @@ export type PoolFixture = {
 };
 
 export type PoolGroupPlan = {
-	group: PoolGroup;
+	group: GeneratedGroup;
 	competition: {
 		leagueApiId: number;
 		season: number;
@@ -98,44 +95,81 @@ export function kickoffOf(round: number): Date {
 
 const dayOf = (d: Date) => d.toISOString().slice(0, 10);
 
-/** Whole pool: every group with its clubs (strength ramp by club number), squads, coaches and fixtures. */
+/**
+ * Club names per group: the configured ones, or invented names drawn once per country and dealt in
+ * the order of the groups. An invented name never equals a configured one, whether or not its club
+ * is in the database already.
+ */
+function groupClubNames(
+	groups: readonly GeneratedGroup[],
+	taken: Set<string>,
+): Map<GeneratedGroup, readonly string[]> {
+	const out = new Map<GeneratedGroup, readonly string[]>();
+	const invented = new Map<Country, GeneratedGroup[]>();
+	const blocked = new Set(taken);
+	for (const g of groups) {
+		if (g.clubNames) {
+			if (g.clubNames.length !== g.size)
+				throw new Error(
+					`Group ${g.key}: ${g.clubNames.length} club names, expected ${g.size}`,
+				);
+			out.set(g, g.clubNames);
+			for (const name of g.clubNames) blocked.add(name);
+		} else {
+			invented.set(g.country, [...(invented.get(g.country) ?? []), g]);
+		}
+	}
+	for (const [country, own] of invented) {
+		const count = own.reduce((sum, g) => sum + g.size, 0);
+		const names = poolClubNames(count, NAME_SEED, blocked, country);
+		let from = 0;
+		for (const g of own) {
+			out.set(g, names.slice(from, from + g.size));
+			from += g.size;
+		}
+	}
+	return out;
+}
+
+/**
+ * Every group with its clubs (strength ramp by club number), squads, coaches and fixtures. Squads and
+ * coaches are drawn from the club key and fixtures from the group's seed, so a group does not change
+ * with the groups around it.
+ */
 export function buildPool(
 	taken: Set<string> = new Set(),
-	groups: PoolGroup[] = POOL_GROUPS,
-	size: number = POOL_GROUP_SIZE,
+	groups: readonly GeneratedGroup[] = GENERATED_GROUPS,
 ): PoolGroupPlan[] {
-	const names = poolClubNames(groups.length * size, POOL_SEED, taken);
-	const rounds = 2 * (size - 1);
-	return groups.map((group, gi) => {
-		const keys = Array.from(
-			{ length: size },
-			(_, i) => `pool:${group.group}:${i + 1}`,
-		);
+	const names = groupClubNames(groups, taken);
+	return groups.map((group) => {
+		const { key, country, size } = group;
+		const rounds = 2 * (size - 1);
+		const keys = Array.from({ length: size }, (_, i) => `${key}:${i + 1}`);
 		// Linear strength ramp +1.5 ... -1.5 by club number (no real table: ppg unknown).
 		const bases = clubBases(keys.map((clubKey) => ({ clubKey, ppg: null })));
 		const clubs: PoolClub[] = keys.map((sourceKey, i) => ({
 			nr: i + 1,
 			sourceKey,
-			name: names[gi * size + i] as string,
-			country: "England",
+			name: names.get(group)?.[i] as string,
+			country,
 			squad: generateSquad({
 				clubKey: sourceKey,
-				country: "England",
+				country,
 				base: bases.get(sourceKey) ?? 0,
 				clubMatches: rounds,
 				season: POOL_SEASON,
 			}),
 			coach: generateCoach({
 				clubKey: sourceKey,
-				country: "England",
+				country,
 				season: POOL_SEASON,
 			}),
 		}));
 		const fixtures: PoolFixture[] = doubleRoundRobin(
 			clubs.map((c) => c.nr),
-			POOL_SEED + gi,
+			group.seed,
 		).map((m) => ({
-			sourceKey: `pool:${group.group}:${POOL_SEASON}:${m.round}:${m.homeClubId}`,
+			sourceKey: `${key}:${POOL_SEASON}:${m.round}:${m.homeClubId}`,
 			round: m.round,
 			kickoffAt: kickoffOf(m.round),
 			homeNr: m.homeClubId,
@@ -147,7 +181,7 @@ export function buildPool(
 				leagueApiId: group.leagueApiId,
 				season: POOL_SEASON,
 				name: group.name.en,
-				country: group.country,
+				country,
 				startsOn: dayOf(kickoffOf(1)),
 				endsOn: dayOf(kickoffOf(rounds)),
 				squadSource: "generated",

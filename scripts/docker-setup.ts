@@ -1,5 +1,5 @@
 // Prepares the database before the app starts in Docker: applies the migrations and, when a league
-// of the open data or a pool group has no squads, loads them (open:load, squads:generate,
+// of the open data or a generated group has no squads, loads them (open:load, squads:generate,
 // pool:generate; all idempotent). A database that already has them is only migrated. Makes no
 // network calls.
 //

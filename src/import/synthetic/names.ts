@@ -137,8 +137,10 @@ export const NAME_POOLS: Record<Country, { first: string[]; last: string[] }> =
 		),
 	};
 
-// Non-league pool of the career world: invented club names "<town> <suffix>" from English towns.
-export const POOL_TOWNS: string[] =
+// Non-league pools of the career world: club names invented from towns, "<town> <suffix>" in England
+// and "<prefix> <town>" in Spain. The Spanish towns have no club in the leagues above the pool, so no
+// name can repeat a real club of the game (tested).
+const ENGLISH_TOWNS: string[] =
 	`Ashford Aylesbury Banbury Barnsley Basildon Bedford Bexley Bicester Blyth Bodmin Bolton Boston Bracknell
 Braintree Bridgwater Bromley Buxton Camborne Canterbury Carlisle Chatham Chelmsford Chesham Chester Chippenham
 Clacton Colne Corby Crawley Crewe Dartford Daventry Dereham Dorchester Droitwich Dudley Durham Eastleigh Ely
@@ -150,7 +152,7 @@ Sandbach Selby Shrewsbury Sittingbourne Skelmersdale Slough Solihull Stafford St
 Taunton Tiverton Truro Tunbridge Uxbridge Wantage Warwick Wellingborough Whitby Widnes Wimborne Woking Worksop
 Yeovil`.split(/\s+/);
 
-export const POOL_SUFFIXES: string[] = [
+const ENGLISH_SUFFIXES: string[] = [
 	"Town",
 	"United",
 	"City",
@@ -164,3 +166,42 @@ export const POOL_SUFFIXES: string[] = [
 	"Dynamos",
 	"Villa",
 ];
+
+const SPANISH_TOWNS: string[] =
+	`Adra Albox Alcaudete Alhaurín_el_Grande Almansa Almendralejo Almuñécar Andújar Aracena Aranda_de_Duero
+Aranjuez Archena Arévalo Arnedo Astorga Ayamonte Azuaga Baena Bailén Barbate Baza Béjar Benavente Benicarló
+Betanzos Briviesca Bullas Burela Cabra Cambados Cangas_de_Onís Caravaca Carballo Cariñena Carmona Cazorla
+Cehegín Chiclana Chipiona Ciempozuelos Cieza Ciudad_Rodrigo Cuéllar Daimiel Daroca Denia Écija El_Ejido Estella
+Fraga Frómista Gandía Graus Guadix Haro Hellín Huércal Infiesto Jaca Jódar Jumilla La_Bañeza La_Carolina
+La_Roda Lalín Laviana Lebrija Lepe Lerma Llerena Loja Lorca Lucena Madridejos Manzanares Martos Mazarrón
+Medina_del_Campo Miajadas Mojácar Molina_de_Aragón Monforte Montijo Montilla Monzón Moratalla Motril Mula Nájera
+Navalmoral Nerja Noia Olivenza Olmedo Onda Osuna Palencia Peñafiel Peñaranda Plasencia Priego Puertollano
+Requena Ribadeo Ribadesella Ronda Sabiñánigo Sahagún Sanabria Sangüesa Santoña Sariñena Segorbe Sigüenza Socuéllamos
+Soria Tafalla Tarancón Tarifa Tauste Tineo Tomelloso Toro Trujillo Úbeda Utiel Valdepeñas Vera Verín Villablino
+Villena Vinaròs Viveiro Zafra Zuera`
+		.split(/\s+/)
+		.map((s) => s.replaceAll("_", " "));
+
+const SPANISH_PREFIXES: string[] = [
+	"CD",
+	"UD",
+	"CF",
+	"SD",
+	"AD",
+	"Atlético",
+	"Racing",
+	"Deportivo",
+	"Sporting",
+	"Unión",
+];
+
+/** Every possible pool club name per country, in a fixed order (the draw shuffles it by seed). */
+export const POOL_CLUB_NAMES: Partial<Record<Country, string[]>> = {
+	England: ENGLISH_TOWNS.flatMap((town) =>
+		ENGLISH_SUFFIXES.map((suffix) => `${town} ${suffix}`),
+	),
+	// One name per town, so no two Spanish pool clubs differ only by the prefix.
+	Spain: SPANISH_TOWNS.map(
+		(town, i) => `${SPANISH_PREFIXES[i % SPANISH_PREFIXES.length]} ${town}`,
+	),
+};
