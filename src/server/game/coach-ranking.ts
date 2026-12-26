@@ -149,9 +149,16 @@ export async function loadSeats(tx: DbOrTx, gameId: number, seasonNo: number) {
 		playoff_competition_season_id: number | null;
 		seeded: boolean;
 	}>(
+		// The play-off of the coach's own league (by league, not by tier: another country has the same
+		// tiers) is a scalar subquery, so it can never repeat a seat.
 		sql`select h.id as coach_id, h.club_id, h.points, c.name as club_name,
 				w.competition_season_id, w.tier,
-				p.competition_season_id as playoff_competition_season_id,
+				(select p.competition_season_id
+					from dugout_game_competition p
+					join dugout_competition_season ps on ps.id = p.competition_season_id
+					join dugout_competition_season ls on ls.league_api_id = ps.league_api_id
+					where p.game_id = g.id and p.season_no = ${seasonNo} and p.stage = 'playoff'
+						and ls.id = w.competition_season_id) as playoff_competition_season_id,
 				g.ranking_seeded_at is not null as seeded
 			from dugout_game g
 			join dugout_game_coach h on h.game_id = g.id
@@ -163,9 +170,6 @@ export async function loadSeats(tx: DbOrTx, gameId: number, seasonNo: number) {
 				where gc.game_id = ${gameId} and gc.season_no = ${seasonNo}
 					and gc.stage = 'league'
 			) w on w.club_id = h.club_id
-			left join dugout_game_competition p
-				on p.game_id = g.id and p.season_no = ${seasonNo} and p.stage = 'playoff'
-					and p.tier = w.tier
 			where g.id = ${gameId}`,
 	);
 }

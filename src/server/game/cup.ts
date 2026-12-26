@@ -12,6 +12,7 @@
 import { type SQL, sql } from "drizzle-orm";
 
 import { cupBonus } from "~/engine/board-goal";
+import { careerLeagueOf } from "~/engine/career-leagues";
 import { CUP_RULES, type CupRules, isCupId } from "~/engine/cups";
 import { faCupRng } from "~/engine/fa-cup";
 import { type CupResult, cupRng, cupWinner } from "~/engine/league-cup";
@@ -94,8 +95,9 @@ export const cupSourceKey = (
 	home: number,
 ): string => `game:${gameId}:${seasonNo}:${cup}:cup:${round}:${home}`;
 
-/** A league fixture of the season as the cup reads it: its club tiers and its kickoff. */
+/** A league fixture of the season as the cup reads it: its league's country and tier, its kickoff. */
 export type CupLeagueFixture = {
+	country: string;
 	tier: number;
 	competitionSeasonId: number;
 	round: number;
@@ -113,21 +115,35 @@ export type CupMatch = {
 	sourceKey: string;
 };
 
-/** Clubs of the season's leagues by tier (the tiers of `cup`), from their fixtures. */
+/** Clubs of the leagues of `cup`'s country by tier (the tiers of `cup`), from their fixtures. */
 export function cupClubsByTier(
 	fixtures: CupLeagueFixture[],
 	cup: CupId = LEAGUE_CUP_ID,
 ): Map<number, number[]> {
-	const tiers = CUP_DEFS[cup].tiers;
+	const { country, tiers } = CUP_DEFS[cup];
 	const byTier = new Map<number, Set<number>>();
 	for (const f of fixtures) {
-		if (!tiers.includes(f.tier)) continue;
+		if (f.country !== country || !tiers.includes(f.tier)) continue;
 		const set = byTier.get(f.tier) ?? new Set<number>();
 		set.add(f.homeClubId);
 		set.add(f.awayClubId);
 		byTier.set(f.tier, set);
 	}
 	return new Map([...byTier].map(([tier, clubs]) => [tier, [...clubs]]));
+}
+
+/**
+ * The fixtures whose dates set the kickoffs of `cup`: the leagues of its country in tiers 1-4 (not
+ * the pool's dates).
+ */
+export function cupCalendarFixtures(
+	fixtures: CupLeagueFixture[],
+	cup: CupId,
+): CupLeagueFixture[] {
+	const { country } = CUP_DEFS[cup];
+	return fixtures.filter(
+		(f) => f.country === country && f.tier <= KICKOFF_MAX_TIER,
+	);
 }
 
 /**
@@ -228,6 +244,7 @@ async function loadCupLeagueFixtures(
 	seasonNo: number,
 ): Promise<CupLeagueFixture[]> {
 	const rows = await tx.execute<{
+		league_api_id: number;
 		tier: number;
 		competition_season_id: number;
 		round: number;
@@ -235,21 +252,32 @@ async function loadCupLeagueFixtures(
 		home_club_id: number;
 		away_club_id: number;
 	}>(
-		sql`select gc.tier, f.competition_season_id, f.round, f.kickoff_at, f.home_club_id,
-				f.away_club_id
+		sql`select cs.league_api_id, gc.tier, f.competition_season_id, f.round, f.kickoff_at,
+				f.home_club_id, f.away_club_id
 			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
 			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'league'
 				and gc.tier between 1 and ${MAX_CUP_TIER}`,
 	);
-	return rows.map((r) => ({
-		tier: r.tier,
-		competitionSeasonId: r.competition_season_id,
-		round: r.round,
-		kickoffAt: new Date(r.kickoff_at),
-		homeClubId: r.home_club_id,
-		awayClubId: r.away_club_id,
-	}));
+	// Resolved once per league: there are thousands of fixture rows.
+	const countries = new Map<number, string>();
+	return rows.map((r) => {
+		let country = countries.get(r.league_api_id);
+		if (country === undefined) {
+			country = careerLeagueOf(r.league_api_id).country;
+			countries.set(r.league_api_id, country);
+		}
+		return {
+			country,
+			tier: r.tier,
+			competitionSeasonId: r.competition_season_id,
+			round: r.round,
+			kickoffAt: new Date(r.kickoff_at),
+			homeClubId: r.home_club_id,
+			awayClubId: r.away_club_id,
+		};
+	});
 }
 
 /**
@@ -487,10 +515,7 @@ export async function createCupRound(
 ): Promise<{ home: number; away: number }[]> {
 	const def = CUP_DEFS[cup];
 	const leagueFixtures = await loadCupLeagueFixtures(tx, gameId, seasonNo);
-	// Kickoffs follow the calendar of the leagues of tiers 1-4 (not the pool's dates).
-	const calendarFixtures = leagueFixtures.filter(
-		(f) => f.tier <= KICKOFF_MAX_TIER,
-	);
+	const calendarFixtures = cupCalendarFixtures(leagueFixtures, cup);
 	const kickoffAt = cupKickoff(calendarFixtures, cup, round);
 	let competitionSeasonId: number;
 	if (round === 1) {

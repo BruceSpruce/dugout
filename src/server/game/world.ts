@@ -21,6 +21,9 @@ import { isPlayable, type LeagueAggregate, MIN_SQUAD_SIZE } from "./leagues";
 /** Tier of the League Two clubs a random career starts in. */
 export const START_TIER = 4;
 
+/** Country of those clubs. */
+export const START_COUNTRY: CareerCountry = "England";
+
 /** Tier of the non-league pool groups. */
 export const POOL_TIER = 5;
 

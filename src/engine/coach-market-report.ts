@@ -11,6 +11,7 @@
 // Every club is AI (no human seat).
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
+import { careerLeagueOf } from "./career-leagues";
 import { leagueTable } from "./club-strength";
 import {
 	COACH_MARKET,
@@ -267,9 +268,10 @@ export function simulateMarket(
 		}
 		// Every cup with slots in the calendar, each on its own seed (the League Cup's as before).
 		const upsets = CALENDAR.cups.flatMap((cupId) => {
-			const tiers = CUP_RULES[cupId].tiers;
+			const { country, tiers } = CUP_RULES[cupId];
 			const clubsByTier = new Map<number, number[]>();
 			for (const l of ws.leagues) {
+				if (careerLeagueOf(l.leagueApiId).country !== country) continue;
 				if (!tiers.includes(l.tier)) continue;
 				clubsByTier.set(l.tier, [
 					...(clubsByTier.get(l.tier) ?? []),

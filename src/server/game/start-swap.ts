@@ -12,6 +12,7 @@ import {
 	type AttributeId,
 	type PlayerAttributes,
 } from "~/engine/attributes";
+import { careerLeagueOf } from "~/engine/career-leagues";
 import { ageAt } from "~/engine/player-development";
 import {
 	bottomHalf,
@@ -35,7 +36,7 @@ import {
 } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
 import { loadGameSquads } from "./player-attributes";
-import { POOL_TIER, startPlaces } from "./world";
+import { POOL_TIER, type StartPlace, startPlaces } from "./world";
 
 export type SwapPlayer = {
 	playerId: number;
@@ -59,6 +60,26 @@ export type StartSwapState =
 			leaving: SwapPlayer;
 			candidates: SwapPlayer[];
 	  };
+
+/**
+ * The clubs of the league one tier above the user's league in the same country, with their places;
+ * empty for a club without a place or a country.
+ */
+export function clubsOfLeagueAbove(
+	places: ReadonlyMap<number, StartPlace>,
+	countryOfClub: ReadonlyMap<number, string>,
+	userClubId: number,
+): { clubId: number; position: number }[] {
+	const userTier = places.get(userClubId)?.tier;
+	const country = countryOfClub.get(userClubId);
+	if (userTier === undefined || country === undefined) return [];
+	return [...places]
+		.filter(
+			([clubId, p]) =>
+				p.tier === userTier - 1 && countryOfClub.get(clubId) === country,
+		)
+		.map(([clubId, p]) => ({ clubId, position: p.position }));
+}
 
 /** A saved lineup with `leavingId` replaced by `incomingId` in the same slot (starters and bench). */
 export function replaceLineupId<
@@ -168,18 +189,21 @@ async function currentSwap(
 	const userClubId = human?.clubId ?? null;
 	if (userClubId === null) return CLOSED;
 
-	// Real places of season 1 (as the coach start points); the league one tier above the user's.
+	// Real places of season 1 (as the coach start points); the league one tier above the user's in
+	// his country.
 	const fixtures = await tx.execute<{
 		competition_season_id: number;
+		league_api_id: number;
 		tier: number;
 		home_club_id: number;
 		away_club_id: number;
 		home_goals: number | null;
 		away_goals: number | null;
 	}>(
-		sql`select gc.competition_season_id, gc.tier, f.home_club_id, f.away_club_id,
-				f.home_goals, f.away_goals
+		sql`select gc.competition_season_id, cs.league_api_id, gc.tier, f.home_club_id,
+				f.away_club_id, f.home_goals, f.away_goals
 			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
 			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 			where gc.game_id = ${gameId} and gc.season_no = 1 and gc.stage = 'league'
 				and gc.tier < ${POOL_TIER}`,
@@ -204,10 +228,20 @@ async function currentSwap(
 	);
 	const userTier = places.get(userClubId)?.tier;
 	if (userTier === undefined || userTier <= 1) return CLOSED;
+	// Resolved once per competition: there are thousands of fixture rows.
+	const countries = new Map<number, string>();
+	const countryOfClub = new Map<number, string>();
+	for (const f of fixtures) {
+		let country = countries.get(f.competition_season_id);
+		if (country === undefined) {
+			country = careerLeagueOf(f.league_api_id).country;
+			countries.set(f.competition_season_id, country);
+		}
+		countryOfClub.set(f.home_club_id, country);
+		countryOfClub.set(f.away_club_id, country);
+	}
 	const poolClubs = bottomHalf(
-		[...places]
-			.filter(([, p]) => p.tier === userTier - 1)
-			.map(([clubId, p]) => ({ clubId, position: p.position })),
+		clubsOfLeagueAbove(places, countryOfClub, userClubId),
 	);
 
 	const squads = await loadGameSquads(tx, gameId, [userClubId, ...poolClubs]);

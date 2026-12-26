@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { ATTRIBUTE_IDS, type PlayerAttributes } from "~/engine/attributes";
-import { buildSwapState, replaceLineupId } from "./start-swap";
+import {
+	buildSwapState,
+	clubsOfLeagueAbove,
+	replaceLineupId,
+} from "./start-swap";
 
 describe("replaceLineupId", () => {
 	it("replaces the id in the same slot of starters and bench", () => {
@@ -17,6 +21,46 @@ describe("replaceLineupId", () => {
 	it("leaves a lineup without the id unchanged", () => {
 		const out = replaceLineupId({ starters: [1], bench: [2] }, 7, 9);
 		expect(out).toEqual({ starters: [1], bench: [2] });
+	});
+});
+
+describe("clubsOfLeagueAbove", () => {
+	const place = (tier: number, position: number) => ({
+		tier,
+		position,
+		clubs: 2,
+	});
+	// A foreign country with leagues on the same tiers, listed first.
+	const places = new Map([
+		[91, place(3, 1)],
+		[92, place(3, 2)],
+		[93, place(4, 1)],
+		[1, place(3, 2)],
+		[2, place(3, 1)],
+		[3, place(4, 1)],
+	]);
+	const countryOfClub = new Map([
+		[91, "Elsewhere"],
+		[92, "Elsewhere"],
+		[93, "Elsewhere"],
+		[1, "England"],
+		[2, "England"],
+		[3, "England"],
+	]);
+
+	it("takes only the league one tier above in the user's country", () => {
+		expect(clubsOfLeagueAbove(places, countryOfClub, 3)).toEqual([
+			{ clubId: 1, position: 2 },
+			{ clubId: 2, position: 1 },
+		]);
+		expect(
+			clubsOfLeagueAbove(places, countryOfClub, 93).map((c) => c.clubId),
+		).toEqual([91, 92]);
+	});
+
+	it("is empty at the top of the country and for an unknown club", () => {
+		expect(clubsOfLeagueAbove(places, countryOfClub, 1)).toEqual([]);
+		expect(clubsOfLeagueAbove(places, countryOfClub, 7)).toEqual([]);
 	});
 });
 

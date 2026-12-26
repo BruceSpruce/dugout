@@ -1,6 +1,7 @@
 // DB layer for the round flow: thin SQL, the logic lives in match-flow.ts.
 
 import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
+import { careerLeagueOf } from "~/engine/career-leagues";
 import { EXTRA_TIME_END, FULL_TIME } from "~/engine/live-match";
 import { CALENDAR, type CupId, PLAYOFF_ROUNDS } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
@@ -376,8 +377,12 @@ export async function loadViewContext(
 	const leagueOfClub = new Map<number, number>();
 	let clubs: SeasonClub[];
 	if (cup && cupAt) {
-		const tiers = CUP_DEFS[cupAt.cup].tiers;
-		const leagues = career.competitions.filter((c) => tiers.includes(c.tier));
+		const { country, tiers } = CUP_DEFS[cupAt.cup];
+		const leagues = career.competitions.filter(
+			(c) =>
+				tiers.includes(c.tier) &&
+				careerLeagueOf(c.leagueApiId).country === country,
+		);
 		const perLeague = await Promise.all(
 			leagues.map((c) => loadSeasonClubs(db, c.competitionSeasonId)),
 		);
@@ -405,7 +410,7 @@ export async function loadViewContext(
 	const playoff =
 		CALENDAR.playoffRoundOf(career.step) === null
 			? undefined
-			: career.playoffs.find((c) => c.tier === career.human.tier);
+			: career.playoffs.find((c) => c.leagueApiId === career.human.leagueApiId);
 	return {
 		clubs,
 		leagueOfClub,

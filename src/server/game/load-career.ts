@@ -30,6 +30,7 @@ import {
 	coachSeats,
 	POOL_TIER,
 	pickRandomClub,
+	START_COUNTRY,
 	START_TIER,
 	type WorldCompetition,
 } from "./world";
@@ -394,7 +395,7 @@ export async function createCareer(
 	if (clubId === undefined) {
 		clubId = pickRandomClub(
 			world
-				.filter((c) => c.tier === START_TIER)
+				.filter((c) => c.country === START_COUNTRY && c.tier === START_TIER)
 				.flatMap((c) => c.clubs.map((k) => k.clubId)),
 			input.rng,
 		);

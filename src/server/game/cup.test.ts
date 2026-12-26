@@ -20,6 +20,7 @@ import {
 	CUP_DEFS,
 	type CupFinal,
 	type CupLeagueFixture,
+	cupCalendarFixtures,
 	cupClubsByTier,
 	cupFinalWinner,
 	cupFirstRoundsDue,
@@ -40,11 +41,13 @@ const league = (
 	first: number,
 	clubs: number,
 	rounds: number,
+	country = "England",
 ): CupLeagueFixture[] => {
 	const out: CupLeagueFixture[] = [];
 	for (let r = 1; r <= rounds; r++) {
 		for (let i = 0; i < clubs; i += 2) {
 			out.push({
+				country,
 				tier,
 				competitionSeasonId,
 				round: r,
@@ -81,6 +84,43 @@ describe("cupClubsByTier", () => {
 		const byTier = cupClubsByTier(world(), FA_CUP_ID);
 		expect([...byTier.keys()].sort()).toEqual([1, 2, 3, 4, 5]);
 		expect(byTier.get(5)).toHaveLength(48);
+	});
+});
+
+describe("a league of another country on the same tiers", () => {
+	// Kickoffs between the English ones, so it would move a cup date if it counted.
+	const foreign = [1, 2, 3, 4, 5].flatMap((tier) =>
+		league(tier, 900 + tier, 1000 * tier, 24, 46, "Elsewhere").map((f) => ({
+			...f,
+			kickoffAt: new Date(f.kickoffAt.getTime() + 2 * DAY),
+		})),
+	);
+	const both = [...foreign, ...world()];
+
+	it("adds no participants to a cup", () => {
+		for (const cup of [LEAGUE_CUP_ID, FA_CUP_ID] as const) {
+			expect(cupClubsByTier(both, cup)).toEqual(cupClubsByTier(world(), cup));
+		}
+	});
+
+	it("does not move a cup kickoff", () => {
+		for (const cup of [LEAGUE_CUP_ID, FA_CUP_ID] as const) {
+			const own = cupCalendarFixtures(world(), cup);
+			const mixed = cupCalendarFixtures(both, cup);
+			expect(mixed).toEqual(own);
+			for (let round = 1; round <= CUP_DEFS[cup].rounds; round++) {
+				expect(cupKickoff(mixed, cup, round)).toEqual(
+					cupKickoff(own, cup, round),
+				);
+			}
+		}
+	});
+
+	it("the kickoff fixtures leave the pool out", () => {
+		const tiers = new Set(
+			cupCalendarFixtures(world(), FA_CUP_ID).map((f) => f.tier),
+		);
+		expect([...tiers].sort()).toEqual([1, 2, 3, 4]);
 	});
 });
 

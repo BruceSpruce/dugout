@@ -4,6 +4,7 @@
 // with its own streams.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
+import type { CareerCountry } from "./career-leagues";
 import {
 	FA_CUP_ROUNDS,
 	faCupDraw,
@@ -27,6 +28,8 @@ import { type CupId, FA_CUP_ID, LEAGUE_CUP_ID } from "./world-calendar";
 /** The rules of a cup. */
 export type CupRules = {
 	id: CupId;
+	/** The country whose clubs play the cup. */
+	country: CareerCountry;
 	/** Rounds of the cup (the last one is the final). */
 	rounds: number;
 	/** League tiers whose clubs play the cup (5 = the non-league pool). */
@@ -63,6 +66,7 @@ export type CupRules = {
 /** League Cup (league-cup.ts): tiers 1-4, seeded draws in rounds 1-2. */
 const LEAGUE_CUP_RULES: CupRules = {
 	id: LEAGUE_CUP_ID,
+	country: "England",
 	rounds: LEAGUE_CUP_ROUNDS,
 	tiers: [1, 2, 3, 4],
 	roundSize: cupRoundSize,
@@ -75,6 +79,7 @@ const LEAGUE_CUP_RULES: CupRules = {
 /** FA Cup (fa-cup.ts): tiers 1-4 and the pool, open draw every round. */
 const FA_CUP_RULES: CupRules = {
 	id: FA_CUP_ID,
+	country: "England",
 	rounds: FA_CUP_ROUNDS,
 	tiers: [1, 2, 3, 4, 5],
 	roundSize: faCupRoundSize,
