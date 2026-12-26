@@ -3,10 +3,14 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 
 import { AppError, isAppError } from "~/server/app-error";
-import { gamePlayerMatch } from "~/server/db/schema";
+import { gamePlayerMatch, gamePlayerState } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
-import { insertAppearances, lockGamePosition } from "./load-match";
-import type { RoundAppearance } from "./match-flow";
+import {
+	insertAppearances,
+	lockGamePosition,
+	upsertPlayerStates,
+} from "./load-match";
+import type { RoundAppearance, RoundFinish } from "./match-flow";
 
 type Row = { season_no: number; current_round: number };
 
@@ -198,6 +202,72 @@ describe("insertAppearances", () => {
 		expect(arrays.yellow).toEqual(["f", "t"]);
 		expect(arrays.goals).toEqual(["201", "NULL"]);
 		expect(arrays.rating).toEqual(["68", "NULL"]);
+	});
+
+	it("executes nothing for an empty list", async () => {
+		expect(await write([])).toHaveLength(0);
+	});
+});
+
+describe("upsertPlayerStates", () => {
+	const columns = Object.values(getTableColumns(gamePlayerState));
+
+	// A different number in every column, so a value under the wrong column shows.
+	const state = (
+		playerId: number,
+		over: Partial<RoundFinish["states"][number]["state"]> = {},
+	): RoundFinish["states"][number] => ({
+		playerId,
+		state: {
+			fitness: 87.625,
+			form: -1.375,
+			yellowCount: 3,
+			suspendedFor: 4,
+			injuredFor: 5,
+			...over,
+		},
+	});
+
+	async function write(states: RoundFinish["states"]) {
+		const { tx, statements } = fakeTx([]);
+		await upsertPlayerStates(tx, 7, states);
+		return statements.map((q) => new PgDialect().sqlToQuery(q));
+	}
+
+	it("writes more than 1000 states with one statement of 7 parameters", async () => {
+		const queries = await write(
+			Array.from({ length: 1500 }, (_, i) => state(i + 1)),
+		);
+		expect(queries).toHaveLength(1);
+		expect(queries[0]?.params).toHaveLength(7);
+		for (const p of queries[0]?.params ?? []) {
+			expect(String(p).slice(1, -1).split(",")).toHaveLength(1500);
+		}
+	});
+
+	it("casts each array and overwrites every column outside the key", async () => {
+		const [q] = await write([state(1)]);
+		expect(q?.sql.replace(/\s+/g, " ")).toBe(
+			'insert into "dugout_game_player_state" ("game_id", "player_id", "fitness", "form", "yellow_count", "suspended_for", "injured_for") select * from unnest($1::integer[], $2::integer[], $3::real[], $4::real[], $5::integer[], $6::integer[], $7::integer[]) on conflict ("game_id", "player_id") do update set "fitness" = excluded."fitness", "form" = excluded."form", "yellow_count" = excluded."yellow_count", "suspended_for" = excluded."suspended_for", "injured_for" = excluded."injured_for"',
+		);
+	});
+
+	it("puts every value under its own column, without rounding", async () => {
+		const [q] = await write([
+			state(11),
+			state(12, { fitness: 99.5, form: 0.25, injuredFor: 6 }),
+		]);
+		expect(
+			Object.fromEntries(columns.map((c, i) => [c.name, q?.params[i]])),
+		).toEqual({
+			game_id: "{7,7}",
+			player_id: "{11,12}",
+			fitness: "{87.625,99.5}",
+			form: "{-1.375,0.25}",
+			yellow_count: "{3,3}",
+			suspended_for: "{4,4}",
+			injured_for: "{5,6}",
+		});
 	});
 
 	it("executes nothing for an empty list", async () => {

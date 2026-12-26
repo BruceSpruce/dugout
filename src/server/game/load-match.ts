@@ -1,6 +1,14 @@
 // DB layer for the round flow: thin SQL, the logic lives in match-flow.ts.
 
-import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
+import {
+	and,
+	type Column,
+	eq,
+	getTableColumns,
+	inArray,
+	sql,
+} from "drizzle-orm";
+import type { PgTable } from "drizzle-orm/pg-core";
 import { careerLeagueOf } from "~/engine/career-leagues";
 import { EXTRA_TIME_END, FULL_TIME } from "~/engine/live-match";
 import { CALENDAR, type CupId, PLAYOFF_ROUNDS } from "~/engine/world-calendar";
@@ -453,8 +461,6 @@ export async function claimFinish(
 	return r ? asRow(r) : null;
 }
 
-const STATE_CHUNK = 1000;
-
 /**
  * The inbox message of a cup draw: the user's opponent in the round, or userIn false when his
  * club is not in it (knocked out, not drawn, a pool club outside the cup tiers).
@@ -500,6 +506,29 @@ function arrayElement(v: number | boolean | string | null | undefined): string {
 }
 
 /**
+ * For an `insert ... select * from unnest(...)`: the joined column names of the table and one array
+ * per column, with the values of the rows. Both come from the table's columns, in the same order.
+ */
+function unnestColumns(
+	table: PgTable,
+	rows: Record<string, Parameters<typeof arrayElement>[0]>[],
+) {
+	const columns = Object.entries(getTableColumns(table));
+	const names = sql.join(
+		columns.map(([, c]) => sql.identifier(c.name)),
+		sql`, `,
+	);
+	const arrays = sql.join(
+		columns.map(([key, c]) => {
+			const literal = `{${rows.map((r) => arrayElement(r[key])).join(",")}}`;
+			return sql`${literal}::${sql.raw(c.getSQLType())}[]`;
+		}),
+		sql`, `,
+	);
+	return { names, arrays };
+}
+
+/**
  * Inserts the appearances of a step in one statement, on conflict do nothing. unnest with one
  * array parameter per column instead of one parameter per value (31 per row): measured 58 ms vs
  * 238 ms for 1,888 rows. The columns come from the table, so a new one cannot be missed.
@@ -518,21 +547,7 @@ export async function insertAppearances(
 		...a,
 		red: a.red === "none" ? null : a.red,
 	}));
-	const columns = Object.entries(getTableColumns(t)) as [
-		keyof typeof t.$inferInsert,
-		{ name: string; getSQLType: () => string },
-	][];
-	const names = sql.join(
-		columns.map(([, c]) => sql.identifier(c.name)),
-		sql`, `,
-	);
-	const arrays = sql.join(
-		columns.map(([key, c]) => {
-			const literal = `{${rows.map((r) => arrayElement(r[key])).join(",")}}`;
-			return sql`${literal}::${sql.raw(c.getSQLType())}[]`;
-		}),
-		sql`, `,
-	);
+	const { names, arrays } = unnestColumns(t, rows);
 	const conflict = sql.join(
 		[t.gameId, t.seasonNo, t.fixtureId, t.playerId].map((c) =>
 			sql.identifier(c.name),
@@ -547,8 +562,47 @@ export async function insertAppearances(
 }
 
 /**
+ * Upserts the player states of a step in one statement, unnest with one array parameter per column:
+ * measured 43 ms vs 175 ms for 5,192 states. A stored state is overwritten in every column outside
+ * the key. A player may be in the list only once.
+ */
+export async function upsertPlayerStates(
+	db: DbOrTx,
+	gameId: number,
+	states: RoundFinish["states"],
+): Promise<void> {
+	if (states.length === 0) return;
+	const t = gamePlayerState;
+	const rows: (typeof t.$inferInsert)[] = states.map(({ playerId, state }) => ({
+		gameId,
+		playerId,
+		...state,
+	}));
+	const { names, arrays } = unnestColumns(t, rows);
+	const key: Column[] = [t.gameId, t.playerId];
+	const conflict = sql.join(
+		key.map((c) => sql.identifier(c.name)),
+		sql`, `,
+	);
+	const updates = sql.join(
+		Object.values(getTableColumns(t))
+			.filter((c) => !key.includes(c))
+			.map(
+				(c) =>
+					sql`${sql.identifier(c.name)} = excluded.${sql.identifier(c.name)}`,
+			),
+		sql`, `,
+	);
+	await db.execute(
+		sql`insert into ${t} (${names})
+			select * from unnest(${arrays})
+			on conflict (${conflict}) do update set ${updates}`,
+	);
+}
+
+/**
  * Writes a step (of a live row or of playStage): results, goals and appearances of every match of
- * its steps in `finish.from.seasonNo` (on conflict do nothing), player states (upsert in chunks);
+ * its steps in `finish.from.seasonNo` (on conflict do nothing), player states (upsert);
  * after the last league step yellow cards 0 for every player state of the game and the play-offs
  * with their semi-finals, after the second legs the finals; per cup its round 1 when the range
  * reaches its draw position (cupFirstRoundsDue, not drawn yet), after its round k (not the final)
@@ -596,32 +650,7 @@ export async function writeRoundFinish(
 	}
 	// Appearances too: never an increment, a repeated finish adds no rows.
 	await insertAppearances(db, gameId, finish.from.seasonNo, finish.appearances);
-	for (let i = 0; i < finish.states.length; i += STATE_CHUNK) {
-		const chunk = finish.states.slice(i, i + STATE_CHUNK);
-		await db
-			.insert(gamePlayerState)
-			.values(
-				chunk.map(({ playerId, state }) => ({
-					gameId,
-					playerId,
-					fitness: state.fitness,
-					form: state.form,
-					yellowCount: state.yellowCount,
-					suspendedFor: state.suspendedFor,
-					injuredFor: state.injuredFor,
-				})),
-			)
-			.onConflictDoUpdate({
-				target: [gamePlayerState.gameId, gamePlayerState.playerId],
-				set: {
-					fitness: sql`excluded.fitness`,
-					form: sql`excluded.form`,
-					yellowCount: sql`excluded.yellow_count`,
-					suspendedFor: sql`excluded.suspended_for`,
-					injuredFor: sql`excluded.injured_for`,
-				},
-			});
-	}
+	await upsertPlayerStates(db, gameId, finish.states);
 	if (finish.next.round === CALENDAR.PLAYOFF_POSITIONS.semi1) {
 		// After the upsert above, so the last step's cards do not overwrite the reset. The
 		// play-offs count their own yellow cards; injuries, bans and form carry over.
