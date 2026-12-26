@@ -1,0 +1,15 @@
+# The build context must not hold secrets (.env has a real API key) or local files.
+**/.env*
+.data
+context
+.git
+.claude
+
+node_modules
+.next
+.next-build
+coverage
+*.tsbuildinfo
+
+# No shell script goes into the image: a Windows checkout with CRLF would break it.
+**/*.sh

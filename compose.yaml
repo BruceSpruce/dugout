@@ -1,0 +1,41 @@
+# The whole game with only Docker installed: `docker compose up`, then http://localhost:3000.
+# Development does not use this file (start-database.sh and `npm run dev`).
+# No container name may contain "dugout-postgres": start-database.sh would take it for its own.
+
+name: dugout
+
+services:
+  app:
+    build: .
+    ports:
+      # This machine only: the game has no login.
+      - "127.0.0.1:${DUGOUT_PORT:-3000}:3000"
+    environment:
+      # A literal, never ${DATABASE_URL}: compose would read the developer's .env.
+      # The password is used only inside the compose network; the database has no published port.
+      DATABASE_URL: postgresql://postgres:dugout@db:5432/dugout
+    volumes:
+      - data:/app/.data
+    depends_on:
+      db:
+        condition: service_healthy
+    # The import process of the Data screen is detached: init reaps it.
+    init: true
+
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_PASSWORD: dugout
+      POSTGRES_DB: dugout
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: the temporary server of the first start listens on the unix socket only.
+      test: pg_isready -h 127.0.0.1 -U postgres -d dugout
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  db:
+  data:
