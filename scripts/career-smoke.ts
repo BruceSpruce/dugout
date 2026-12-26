@@ -64,6 +64,10 @@ import {
 	type GoalOutcome,
 	goalFor,
 } from "../src/engine/board-goal";
+import {
+	type CareerCountry,
+	careerLeagueOf,
+} from "../src/engine/career-leagues";
 import type { CoachWindow } from "../src/engine/coach-market";
 import {
 	COACH_POINTS,
@@ -507,16 +511,22 @@ async function checkPlayoffs(
 	return winners;
 }
 
-/** League tier of every club of the season's leagues of `tiers` (default 1-4). */
+/** League tier of every club of the season's leagues of `tiers` (default 1-4), only of `country` when given. */
 async function loadCupTiers(
 	db: DbOrTx,
 	gameId: number,
 	seasonNo: number,
 	tiers: readonly number[] = [1, 2, 3, 4],
+	country?: CareerCountry,
 ): Promise<Map<number, number>> {
-	const rows = await db.execute<{ club_id: number; tier: number }>(
-		sql`select distinct x.club_id, gc.tier
+	const rows = await db.execute<{
+		club_id: number;
+		tier: number;
+		league_api_id: number;
+	}>(
+		sql`select distinct x.club_id, gc.tier, cs.league_api_id
 			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
 			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 			cross join lateral (values (f.home_club_id), (f.away_club_id)) as x(club_id)
 			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'league'
@@ -525,7 +535,15 @@ async function loadCupTiers(
 					sql`, `,
 				)})`,
 	);
-	return new Map(rows.map((r) => [Number(r.club_id), Number(r.tier)]));
+	return new Map(
+		rows
+			.filter(
+				(r) =>
+					country === undefined ||
+					careerLeagueOf(r.league_api_id).country === country,
+			)
+			.map((r) => [Number(r.club_id), Number(r.tier)]),
+	);
 }
 
 /**
@@ -620,7 +638,13 @@ async function checkCup(
 	const clubsOf = (round: number) =>
 		(byRound.get(round) ?? []).flatMap((r) => [r.home_club_id, r.away_club_id]);
 	const winnersOf = (round: number) => (byRound.get(round) ?? []).map(winnerOf);
-	const tiers = await loadCupTiers(db, gameId, seasonNo, def.tiers);
+	const tiers = await loadCupTiers(
+		db,
+		gameId,
+		seasonNo,
+		def.tiers,
+		def.country,
+	);
 	if (cup === LEAGUE_CUP_ID) {
 		const r1 = new Set(clubsOf(1));
 		const r2 = clubsOf(2);
