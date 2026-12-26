@@ -33,6 +33,7 @@ import {
 	exitInTx,
 	finishInTx,
 	idleStepInDb,
+	playOthersInDb,
 	playStageInDb,
 	skipToWindowInDb,
 	startInDb,
@@ -104,15 +105,31 @@ async function mapped<T>(f: () => Promise<T>): Promise<T> {
 	}
 }
 
+/**
+ * Plays the other countries of the started match without holding the answer. A failure costs
+ * nothing but time: the end of the match plays what is missing.
+ */
+function playOthersInBackground(ctx: Ctx, gameId: number): void {
+	playOthersInDb(ctx.db, gameId).catch((e: unknown) => {
+		console.error("match.start: other countries failed", gameId, e);
+	});
+}
+
 export const matchRouter = createTRPCRouter({
-	/** Starts the round (background matches are played now); the live match begins at minute 0. */
+	/**
+	 * Starts the round (the background matches of the user's country are played now, those of other
+	 * countries after the answer is built); the live match begins at minute 0.
+	 */
 	start: publicProcedure
 		.input(z.object({ gameId }))
 		.mutation(async ({ ctx, input }) => {
 			const row = await mapped(() =>
 				startInDb(ctx.db, input.gameId, randomSeed()),
 			);
-			return viewOf(ctx, row);
+			// The view first: the simulation is synchronous and would hold it back.
+			const view = await viewOf(ctx, row);
+			playOthersInBackground(ctx, input.gameId);
+			return view;
 		}),
 
 	/**

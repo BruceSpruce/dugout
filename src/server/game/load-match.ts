@@ -6,6 +6,7 @@ import {
 	eq,
 	getTableColumns,
 	inArray,
+	isNull,
 	sql,
 } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
@@ -52,6 +53,7 @@ import type {
 	RoundFinish,
 	SeasonClub,
 	StartInput,
+	StoredOtherBackground,
 } from "./match-flow";
 import { coachOffsetsOf } from "./ranking";
 
@@ -63,6 +65,7 @@ const asRow = (r: typeof gameLiveMatch.$inferSelect): LiveMatchRow => ({
 	seed: r.seed,
 	setup: r.setup,
 	background: r.background,
+	otherBackground: r.otherBackground,
 	changes: r.changes,
 	minute: r.minute,
 	status: r.status as LiveStatus,
@@ -70,8 +73,8 @@ const asRow = (r: typeof gameLiveMatch.$inferSelect): LiveMatchRow => ({
 
 /**
  * Columns of a live row without `background.states` and `background.appearances` (jsonb minus the
- * keys, cut in Postgres): the clock, changes, exit and the view run on every tick and do not need
- * the world's states or who played.
+ * keys, cut in Postgres) and without `other_background`: the clock, changes, exit and the view run
+ * on every tick and do not need the world's states, who played or the other countries.
  */
 const liteColumns = {
 	gameId: gameLiveMatch.gameId,
@@ -317,8 +320,8 @@ export async function loadStartInput(
 }
 
 /**
- * Writes a new live row, overwriting only a finished one. False when a live match already
- * exists (also under a concurrent start).
+ * Writes a new live row, overwriting only a finished one; the matches of the other countries are
+ * always empty at the start. False when a live match already exists (also under a concurrent start).
  */
 export async function insertLiveRow(
 	db: DbOrTx,
@@ -331,6 +334,7 @@ export async function insertLiveRow(
 		seed: row.seed,
 		setup: row.setup,
 		background: row.background,
+		otherBackground: null,
 		changes: row.changes,
 		minute: row.minute,
 		status: row.status,
@@ -350,6 +354,49 @@ export async function insertLiveRow(
 		})
 		.returning({ gameId: gameLiveMatch.gameId });
 	return written.length > 0;
+}
+
+/**
+ * Adds the matches of the other countries to the live row they were played for (same season,
+ * position and seed), only while it is live and has none. One statement: when the end of the match
+ * holds the row it waits, then finds the row finished. Never touches updated_at, which the abandon
+ * rule counts from. Returns whether the row was written.
+ */
+export async function saveOtherBackground(
+	db: DbOrTx,
+	row: Pick<LiveRowLite, "gameId" | "seasonNo" | "round" | "seed">,
+	other: StoredOtherBackground,
+): Promise<boolean> {
+	const written = await db
+		.update(gameLiveMatch)
+		.set({ otherBackground: other })
+		.where(
+			and(
+				eq(gameLiveMatch.gameId, row.gameId),
+				eq(gameLiveMatch.status, "live"),
+				eq(gameLiveMatch.seasonNo, row.seasonNo),
+				eq(gameLiveMatch.round, row.round),
+				eq(gameLiveMatch.seed, row.seed),
+				isNull(gameLiveMatch.otherBackground),
+			),
+		)
+		.returning({ gameId: gameLiveMatch.gameId });
+	return written.length > 0;
+}
+
+/**
+ * Stores the matches of the other countries in the row the transaction took with claimFinish, so
+ * that the finished row holds the whole round.
+ */
+export async function storeClaimedOtherBackground(
+	tx: DbOrTx,
+	gameId: number,
+	other: StoredOtherBackground,
+): Promise<void> {
+	await tx
+		.update(gameLiveMatch)
+		.set({ otherBackground: other })
+		.where(eq(gameLiveMatch.gameId, gameId));
 }
 
 export async function updateLiveProgress(

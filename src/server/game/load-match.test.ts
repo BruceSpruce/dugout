@@ -1,16 +1,27 @@
 import { getTableColumns, type SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
+import { drizzle } from "drizzle-orm/postgres-js";
+import type postgres from "postgres";
 import { describe, expect, it } from "vitest";
 
+import type { Db } from "~/import/api-football/load";
 import { AppError, isAppError } from "~/server/app-error";
 import { gamePlayerMatch, gamePlayerState } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
 import {
 	insertAppearances,
+	insertLiveRow,
+	loadLiveRow,
 	lockGamePosition,
+	saveOtherBackground,
 	upsertPlayerStates,
 } from "./load-match";
-import type { RoundAppearance, RoundFinish } from "./match-flow";
+import type {
+	LiveMatchRow,
+	RoundAppearance,
+	RoundFinish,
+	StoredOtherBackground,
+} from "./match-flow";
 
 type Row = { season_no: number; current_round: number };
 
@@ -272,5 +283,84 @@ describe("upsertPlayerStates", () => {
 
 	it("executes nothing for an empty list", async () => {
 		expect(await write([])).toHaveLength(0);
+	});
+});
+
+/** Drizzle over a fake connection that answers every query with `rows` and records it. */
+function fakeDb(rows: unknown[][]) {
+	const queries: { sql: string; params: unknown[] }[] = [];
+	const client = {
+		options: { parsers: {}, serializers: {} },
+		unsafe: (text: string, params: unknown[]) => {
+			queries.push({ sql: text, params });
+			return { values: async () => rows };
+		},
+	} as unknown as postgres.Sql;
+	return { db: drizzle(client) as unknown as Db, queries };
+}
+
+describe("other_background of the live row", () => {
+	const other: StoredOtherBackground = {
+		matches: [],
+		appearances: {},
+		states: [],
+	};
+	const row: LiveMatchRow = {
+		gameId: 7,
+		fixtureId: 101,
+		seasonNo: 2,
+		round: 14,
+		seed: 99,
+		setup: {} as LiveMatchRow["setup"],
+		background: { ...other, fromStep: 13, otherCountries: ["Testland"] },
+		otherBackground: other,
+		changes: [],
+		minute: 0,
+		status: "live",
+	};
+
+	it("saveOtherBackground writes only the column, only to the live row it was played for", async () => {
+		const { db, queries } = fakeDb([[7]]);
+		expect(await saveOtherBackground(db, row, other)).toBe(true);
+		expect(queries).toHaveLength(1);
+		const t = '"dugout_game_live_match"';
+		// No updated_at in the set: the abandon rule counts from it.
+		expect(queries[0]?.sql).toBe(
+			`update ${t} set "other_background" = $1 where (${t}."game_id" = $2 and ${t}."status" = $3 and ${t}."season_no" = $4 and ${t}."round" = $5 and ${t}."seed" = $6 and ${t}."other_background" is null) returning "game_id"`,
+		);
+		expect(queries[0]?.params).toEqual([
+			JSON.stringify(other),
+			7,
+			"live",
+			2,
+			14,
+			99,
+		]);
+	});
+
+	it("saveOtherBackground is false when no row matches", async () => {
+		const { db } = fakeDb([]);
+		expect(await saveOtherBackground(db, row, other)).toBe(false);
+	});
+
+	it("insertLiveRow empties the column of a new and of an overwritten row", async () => {
+		const { db, queries } = fakeDb([[7]]);
+		expect(await insertLiveRow(db, row)).toBe(true);
+		const [q] = queries;
+		if (!q) throw new Error("no query");
+		const names = (/\(([^)]*)\) values/.exec(q.sql)?.[1] ?? "").split(", ");
+		const values = (/values \(([^)]*)\)/.exec(q.sql)?.[1] ?? "").split(", ");
+		const paramOf = (placeholder: string | undefined) =>
+			q.params[Number(placeholder?.slice(1)) - 1];
+		expect(paramOf(values[names.indexOf('"other_background"')])).toBeNull();
+		const update = /do update set .*?"other_background" = (\$\d+)/.exec(q.sql);
+		expect(update).not.toBeNull();
+		expect(paramOf(update?.[1])).toBeNull();
+	});
+
+	it("the light read leaves the column out", async () => {
+		const { db, queries } = fakeDb([]);
+		expect(await loadLiveRow(db, 7)).toBeNull();
+		expect(queries[0]?.sql).not.toContain("other_background");
 	});
 });

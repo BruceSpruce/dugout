@@ -30,7 +30,10 @@ import type { TrainingArea, TrainingFocus } from "~/engine/player-development";
 import type { RedCard } from "~/engine/player-state";
 import type { ClubMove } from "~/engine/season-transition";
 import type { InboxKind, InboxMessageParams } from "~/server/game/inbox-model";
-import type { StoredBackground } from "~/server/game/match-flow";
+import type {
+	StoredBackground,
+	StoredOtherBackground,
+} from "~/server/game/match-flow";
 
 export const createTable = pgTableCreator((name) => `dugout_${name}`);
 
@@ -1167,6 +1170,8 @@ export const gameLiveMatch = createTable(
 		seed: integer().notNull(),
 		setup: jsonb().$type<LiveSetup>().notNull(),
 		background: jsonb().$type<StoredBackground>().notNull(),
+		// The matches of `background.otherCountries`; null = not played yet, or no other country.
+		otherBackground: jsonb("other_background").$type<StoredOtherBackground>(),
 		changes: jsonb().$type<LiveChange[]>().notNull(),
 		minute: integer().notNull(),
 		// live | finished

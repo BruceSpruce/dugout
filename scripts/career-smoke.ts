@@ -31,7 +31,7 @@
 // (checkRetired), no raw potential in any answer of the career API (checkPayloads). Deletes the
 // career at the end unless --keep.
 //
-// Run:   npm run career:smoke -- [--steps 65] [--season2-steps 3] [--club <club id>] [--seed 1] [--sack-human] [--keep]
+// Run:   npm run career:smoke -- [--steps 65] [--season2-steps 3] [--club <club id>] [--seed 1] [--sack-human] [--split-country background|interrupted|mixed] [--keep]
 // Needs: DATABASE_URL in .env and a loaded career world (4 leagues + pool).
 // --steps: positions of season 1 to play, up to 65 (CALENDAR: League Cup rounds at 3, 7, 12, 20,
 //          30, 40, 49; FA Cup rounds at 15, 22, 27, 35, 42, 46, 53, 58, 61; 63..65 = play-offs; a
@@ -44,6 +44,15 @@
 //          skips to the season end, starts season 2 (summer window: at least one offer, a step
 //          while it is pending must fail offersPending), accepts the first offer and plays
 //          --season2-steps with the new club.
+// --split-country: both pool groups play as another country (test hook countryOf of the starts and
+//          step writes, never passed by the routers), so the user's live match names it and its
+//          matches wait in game_live_match.other_background. background: playOthersInDb before the
+//          end of every match; interrupted: never (the finish plays them); mixed: in turn before the
+//          end, two at once, concurrently with the finish, never. Checks that nothing of them is
+//          written before the finish, every match once after it, and that a late write changes
+//          nothing; prints the median ms of playOthersInDb and of the finish. The step seeds are the
+//          same in every mode. A user whose club is in the pool has no cup of his country: his cup
+//          matches cannot be played in this mode.
 // Exit:  0 consistency OK, 3 a consistency check failed, 1 error.
 
 import { eq, sql } from "drizzle-orm";
@@ -154,6 +163,7 @@ import { createCareer, loadCareer } from "../src/server/game/load-career";
 import {
 	loadStartInput,
 	lockLiveRow,
+	saveOtherBackground,
 	updateLiveProgress,
 	writeRoundFinish,
 } from "../src/server/game/load-match";
@@ -162,6 +172,7 @@ import {
 	advanceMatch,
 	finishRound,
 	type GamePosition,
+	type LiveMatchRow,
 	type LiveStatus,
 } from "../src/server/game/match-flow";
 import { payTrainingInTx } from "../src/server/game/paid-training";
@@ -179,7 +190,9 @@ import {
 	type FinishSummary,
 	finishInTx,
 	idleStepInDb,
+	playOthersInDb,
 	playStageInDb,
+	type StepHooks,
 	skipToWindowInDb,
 	startInDb,
 } from "../src/server/game/round-tx";
@@ -206,7 +219,7 @@ import {
 } from "../src/server/game/user-transfers";
 
 const USAGE =
-	"Usage: npm run career:smoke -- [--steps 1..65] [--season2-steps 3] [--club <club id>] [--seed 1] [--sack-human] [--keep]";
+	"Usage: npm run career:smoke -- [--steps 1..65] [--season2-steps 3] [--club <club id>] [--seed 1] [--sack-human] [--split-country background|interrupted|mixed] [--keep]";
 
 /** Positions an unemployed human plays one by one (idleStepInDb) before skipping to the window. */
 const IDLE_STEPS = 3;
@@ -239,6 +252,27 @@ function arg(name: string, fallback?: string): string | undefined {
 	const i = process.argv.indexOf(`--${name}`);
 	return i > -1 ? process.argv[i + 1] : fallback;
 }
+
+const SPLIT_MODES = ["background", "interrupted", "mixed"] as const;
+type SplitMode = (typeof SPLIT_MODES)[number];
+/** --split-country as given; undefined without the option. main rejects a value outside SPLIT_MODES. */
+const splitArg = process.argv.includes("--split-country")
+	? (arg("split-country") ?? "")
+	: undefined;
+const splitMode = SPLIT_MODES.find((m) => m === splitArg);
+/** The country of the pool groups with --split-country. */
+const SPLIT_COUNTRY = "Testland";
+const SPLIT_LEAGUES = [900001, 900002];
+const splitCountryOf = (leagueApiId: number): string =>
+	SPLIT_LEAGUES.includes(leagueApiId)
+		? SPLIT_COUNTRY
+		: careerLeagueOf(leagueApiId).country;
+/**
+ * Test hook of --split-country (empty without it). Every start, stage, idle, skip, exit, finish and
+ * world read of the script gets it: all of them must agree on the countries.
+ */
+const COUNTRY_HOOK: Pick<StepHooks, "countryOf"> =
+	splitMode === undefined ? {} : { countryOf: splitCountryOf };
 
 /** Deterministic rng in [0, 1) (mulberry32) for the random club and the step seeds. */
 function rngOf(seed: number): () => number {
@@ -2608,10 +2642,13 @@ async function checkRepeatedSeasonEnd(
 	const before = await digest();
 	const outcomes: string[] = [];
 	try {
-		await playStageInDb(db, gameId, seed, {
-			seasonNo,
-			round: CALENDAR.PLAYOFF_POSITIONS.final,
-		});
+		await playStageInDb(
+			db,
+			gameId,
+			seed,
+			{ seasonNo, round: CALENDAR.PLAYOFF_POSITIONS.final },
+			COUNTRY_HOOK,
+		);
 		outcomes.push("stage: no error");
 	} catch (e) {
 		if (!(e instanceof AppError)) throw e;
@@ -2632,7 +2669,7 @@ async function checkRepeatedSeasonEnd(
 					.update(schema.gameLiveMatch)
 					.set({ status: "live" })
 					.where(eq(schema.gameLiveMatch.gameId, gameId));
-				await finishInTx(tx, gameId);
+				await finishInTx(tx, gameId, COUNTRY_HOOK);
 			});
 			outcomes.push("finish: no error");
 		} catch (e) {
@@ -3817,9 +3854,12 @@ async function tradeHuman(
 		if (view.block !== "transferRequestsPending") fault(`block ${view.block}`);
 		if (settled.kept + settled.sold === 0) {
 			const starts: string[] = [];
-			for (const start of [startInDb, playStageInDb]) {
+			for (const start of [
+				() => startInDb(db, gameId, at.seed, COUNTRY_HOOK),
+				() => playStageInDb(db, gameId, at.seed, undefined, COUNTRY_HOOK),
+			]) {
 				try {
-					await start(db, gameId, at.seed);
+					await start();
 					starts.push("no error");
 				} catch (e) {
 					if (!(e instanceof AppError)) throw e;
@@ -5025,7 +5065,7 @@ async function checkRepeatedWindowWrite(db: Db, check: Check, gameId: number) {
 				.update(schema.gameLiveMatch)
 				.set({ status: "live" })
 				.where(eq(schema.gameLiveMatch.gameId, gameId));
-			await finishInTx(tx, gameId);
+			await finishInTx(tx, gameId, COUNTRY_HOOK);
 		});
 	} catch (e) {
 		if (!(e instanceof AppError)) throw e;
@@ -6169,6 +6209,290 @@ async function checkStartSwaps(
 	check(!done.open, "start swaps closed after finish");
 }
 
+type SplitFixture = { fixtureId: number; country: string };
+
+/**
+ * The league and play-off fixtures of season `seasonNo` played at positions `from`..`to`, with their
+ * country (--split-country). Cups are left out: they belong to the registry's country and have
+ * positions of their own.
+ */
+async function loadSplitFixtures(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+	from: number,
+	to: number,
+): Promise<SplitFixture[]> {
+	const rows = await db.execute<{
+		id: number;
+		round: number;
+		stage: "league" | "playoff";
+		league_api_id: number;
+		total_rounds: number;
+	}>(
+		sql`select f.id, f.round, gc.stage, cs.league_api_id,
+				max(f.round) over (partition by f.competition_season_id)::int as total_rounds
+			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
+			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo}
+				and gc.stage in ('league', 'playoff')`,
+	);
+	return rows
+		.filter((f) => {
+			const position =
+				f.stage === "playoff"
+					? CALENDAR.positionOfPlayoffRound(f.round)
+					: CALENDAR.positionOfLeagueStep(stepOfRound(f.round, f.total_rounds));
+			return position >= from && position <= to;
+		})
+		.map((f) => ({
+			fixtureId: f.id,
+			country: splitCountryOf(f.league_api_id),
+		}));
+}
+
+/**
+ * --split-country: plays the other country of the user's live matches as `mode` says and checks
+ * where its matches are at every point. `started` runs right after a start, its `finish` wraps the
+ * end of the match, `report` prints the checks of the whole run.
+ */
+function splitRun(db: Db, gameId: number, mode: SplitMode) {
+	const faults = {
+		start: [] as string[],
+		early: [] as string[],
+		finish: [] as string[],
+		late: [] as string[],
+		outcome: [] as string[],
+	};
+	/** Live matches, those that name the other country, its matches. */
+	const seen = { rows: 0, named: 0, fixtures: 0 };
+	const ways = ["before", "twice", "with the finish", "never"] as const;
+	const played: Record<(typeof ways)[number], number> = {
+		before: 0,
+		twice: 0,
+		"with the finish": 0,
+		never: 0,
+	};
+	/** Outcomes of playOthersInDb started together with the finish. */
+	const raced = new Map<string, number>();
+	/** Of calls that ran alone. */
+	const othersMs: number[] = [];
+	const finishMs: number[] = [];
+
+	const playOthers = () => playOthersInDb(db, gameId, COUNTRY_HOOK);
+	/** Rows of the fixtures in the result tables. */
+	const written = async (ids: number[]) => {
+		const list = `{${ids.join(",")}}`;
+		const [r] = await db.execute<{
+			results: number;
+			fixtures: number;
+			goals: number;
+			appeared: number;
+		}>(
+			sql`select
+				(select count(*) from dugout_game_result
+					where game_id = ${gameId} and fixture_id = any(${list}::int[]))::int as results,
+				(select count(distinct fixture_id) from dugout_game_result
+					where game_id = ${gameId} and fixture_id = any(${list}::int[]))::int as fixtures,
+				(select count(*) from dugout_game_goal
+					where game_id = ${gameId} and fixture_id = any(${list}::int[]))::int as goals,
+				(select count(distinct fixture_id) from dugout_game_player_match
+					where game_id = ${gameId} and fixture_id = any(${list}::int[]))::int as appeared`,
+		);
+		if (!r) throw new Error("no counts of the other country");
+		return r;
+	};
+	const stored = async () => {
+		const [r] = await db
+			.select({ other: schema.gameLiveMatch.otherBackground })
+			.from(schema.gameLiveMatch)
+			.where(eq(schema.gameLiveMatch.gameId, gameId));
+		return r?.other ?? null;
+	};
+	const rowDigest = async () => {
+		const [r] = await db.execute<{ digest: string }>(
+			sql`select md5(l::text) as digest from dugout_game_live_match l
+				where game_id = ${gameId}`,
+		);
+		return r?.digest ?? "no row";
+	};
+
+	const started = async (row: LiveMatchRow) => {
+		const at = `season ${row.seasonNo} position ${row.round}`;
+		const career = await loadCareer(db, gameId);
+		if (!career) throw new Error("career not loaded");
+		const own = splitCountryOf(career.human.leagueApiId);
+		const due = (
+			await loadSplitFixtures(
+				db,
+				gameId,
+				row.seasonNo,
+				row.background.fromStep,
+				row.round,
+			)
+		).filter((f) => f.country !== own);
+		const ids = due.map((f) => f.fixtureId);
+		const expected = [...new Set(due.map((f) => f.country))].sort().join(",");
+		const names = (row.background.otherCountries ?? []).join(",");
+		seen.rows++;
+		if (ids.length > 0) seen.named++;
+		seen.fixtures += ids.length;
+		if (names !== expected) {
+			faults.start.push(`${at}: names [${names}], due [${expected}]`);
+		}
+		if ((await stored()) !== null) faults.start.push(`${at}: column not empty`);
+		const nothingWritten = async (when: string) => {
+			const w = await written(ids);
+			if (w.results + w.goals + w.appeared > 0) {
+				faults.early.push(
+					`${at} ${when}: ${w.results} results, ${w.goals} goals, ${w.appeared} matches with appearances`,
+				);
+			}
+		};
+		await nothingWritten("after the start");
+
+		const way =
+			mode === "background"
+				? "before"
+				: mode === "interrupted"
+					? "never"
+					: (ways[(seen.named - 1) % ways.length] ?? "before");
+		const expectOutcome = (got: string[], wanted: string[]) => {
+			if (got.join(",") !== wanted.join(",")) {
+				faults.outcome.push(`${at}: ${got.join(",")} (expected ${wanted})`);
+			}
+		};
+
+		const finish = async (
+			end: () => Promise<Timed<FinishSummary>>,
+		): Promise<Timed<FinishSummary>> => {
+			let result: Timed<FinishSummary>;
+			if (ids.length === 0) {
+				// Nothing of another country is due: one light read.
+				if (mode !== "interrupted") {
+					expectOutcome([await playOthers()], ["none"]);
+				}
+				result = await end();
+			} else {
+				played[way]++;
+				if (way === "before") {
+					const t0 = performance.now();
+					const outcome = await playOthers();
+					othersMs.push(performance.now() - t0);
+					expectOutcome([outcome], ["saved"]);
+				} else if (way === "twice") {
+					const both = await Promise.all([playOthers(), playOthers()]);
+					expectOutcome(both.sort(), ["saved", "skipped"]);
+				}
+				if (way === "before" || way === "twice") {
+					if ((await stored()) === null) {
+						faults.outcome.push(`${at}: nothing stored before the finish`);
+					}
+				} else if ((await stored()) !== null) {
+					faults.outcome.push(`${at}: stored without playOthersInDb`);
+				}
+				await nothingWritten("before the finish");
+				if (way === "with the finish") {
+					// In turn both at once (the finish takes the row first) and the finish about when the
+					// other one writes.
+					const delay =
+						played[way] % 2 === 1 ? 0 : Math.round(median(othersMs));
+					const [others, ended] = await Promise.allSettled([
+						playOthers(),
+						(async () => {
+							if (delay > 0) await new Promise((r) => setTimeout(r, delay));
+							return end();
+						})(),
+					]);
+					const outcome =
+						others.status === "fulfilled"
+							? others.value
+							: `failed: ${String(others.reason)}`;
+					raced.set(outcome, (raced.get(outcome) ?? 0) + 1);
+					if (others.status === "rejected") {
+						faults.outcome.push(`${at}, with the finish: ${outcome}`);
+					}
+					if (ended.status === "rejected") throw ended.reason;
+					result = ended.value;
+				} else {
+					result = await end();
+					finishMs.push(result.ms);
+				}
+			}
+
+			const w = await written(ids);
+			const kept = await stored();
+			const keptIds = (kept?.matches ?? [])
+				.map((m) => m.fixtureId)
+				.sort((a, b) => a - b);
+			const dueIds = [...ids].sort((a, b) => a - b);
+			if (
+				w.results !== ids.length ||
+				w.fixtures !== ids.length ||
+				w.appeared !== ids.length ||
+				(kept === null) !== (ids.length === 0) ||
+				keptIds.join(",") !== dueIds.join(",")
+			) {
+				faults.finish.push(
+					`${at}: ${ids.length} matches due, ${w.results} results of ${w.fixtures}, ${w.appeared} with appearances, ${kept === null ? "none" : keptIds.length} in the row`,
+				);
+			}
+
+			// A write that comes after the end finds the row finished.
+			const digest = await rowDigest();
+			const late = await playOthers();
+			const saved = await saveOtherBackground(db, row, {
+				matches: [],
+				appearances: {},
+				states: [],
+			});
+			if (late !== "none" || saved || (await rowDigest()) !== digest) {
+				faults.late.push(
+					`${at}: playOthersInDb ${late}, saveOtherBackground ${saved}`,
+				);
+			}
+			return result;
+		};
+		return { finish };
+	};
+
+	const report = (check: Check) => {
+		const line = (list: string[]) =>
+			list.length === 0
+				? ""
+				: `; ${list.length} wrong: ${list.slice(0, 3).join("; ")}`;
+		check(
+			faults.start.length === 0 && seen.named > 0,
+			`--split-country ${mode}: ${seen.rows} live matches, ${seen.named} name the other country exactly when it plays (${seen.fixtures} matches), nothing stored at the start${line(faults.start)}`,
+		);
+		check(
+			faults.outcome.length === 0,
+			`--split-country ${mode}: other country played ${ways.map((w) => `${w} ${played[w]}`).join(", ")}; with the finish: ${[...raced].map(([k, n]) => `${k} ${n}`).join(", ") || "-"}${line(faults.outcome)}`,
+		);
+		check(
+			faults.early.length === 0,
+			`--split-country ${mode}: no result, goal or appearance of the other country before the finish${line(faults.early)}`,
+		);
+		check(
+			faults.finish.length === 0,
+			`--split-country ${mode}: after the finish every match of the other country has one result, and the row holds them${line(faults.finish)}`,
+		);
+		check(
+			faults.late.length === 0,
+			`--split-country ${mode}: a late write leaves the finished row unchanged${line(faults.late)}`,
+		);
+		const ms = (xs: number[]) =>
+			xs.length === 0
+				? "-"
+				: `median ${median(xs).toFixed(0)} ms, max ${Math.max(...xs).toFixed(0)} (${xs.length})`;
+		console.log(
+			`--split-country ${mode}: playOthersInDb ${ms(othersMs)}; finish of a match with another country ${ms(finishMs)}`,
+		);
+	};
+	return { started, report };
+}
+
 async function main(): Promise<number> {
 	const url = process.env.DATABASE_URL;
 	if (!url) {
@@ -6190,7 +6514,8 @@ async function main(): Promise<number> {
 		season2Steps < 0 ||
 		season2Steps > LAST_LEAGUE_POSITION ||
 		(clubId !== undefined && !Number.isInteger(clubId)) ||
-		!Number.isInteger(seed)
+		!Number.isInteger(seed) ||
+		(splitArg !== undefined && splitMode === undefined)
 	) {
 		console.error(USAGE);
 		return 1;
@@ -6334,8 +6659,9 @@ async function main(): Promise<number> {
 				pendingProbed = true;
 				let outcome = "no error";
 				try {
-					if (pending.employed) await startInDb(db, id, stepSeed());
-					else await idleStepInDb(db, id, stepSeed());
+					if (pending.employed)
+						await startInDb(db, id, stepSeed(), COUNTRY_HOOK);
+					else await idleStepInDb(db, id, stepSeed(), undefined, COUNTRY_HOOK);
 				} catch (e) {
 					if (!(e instanceof AppError)) throw e;
 					outcome = e.code;
@@ -6461,6 +6787,7 @@ async function main(): Promise<number> {
 			);
 		};
 
+		const split = splitMode ? splitRun(db, id, splitMode) : null;
 		const dashboardMs: number[] = [];
 		const clubDashboardMs: number[] = [];
 		const playerDashboardMs: number[] = [];
@@ -6514,14 +6841,20 @@ async function main(): Promise<number> {
 						{ seasonNo, round: step },
 					);
 				}
-				const hooks = { ...sackHook, ...(await forcedRequests(seasonNo)) };
+				const hooks = {
+					...sackHook,
+					...(await forcedRequests(seasonNo)),
+					...COUNTRY_HOOK,
+				};
 				if (
 					idle &&
 					market.idleSteps >= IDLE_STEPS &&
 					played + (CALENDAR.SEASON_END_POSITION - step) <= count
 				) {
 					// Unemployed: the rest of the season up to the next window (or the season end).
-					const skipped = await timed(() => skipToWindowInDb(db, id, stepSeed));
+					const skipped = await timed(() =>
+						skipToWindowInDb(db, id, stepSeed, COUNTRY_HOOK),
+					);
 					const at = await position();
 					console.log(
 						`${`${step}-${at.step - 1}`.padStart(5)}  ${"-".padStart(8)}  ${"-".padStart(7)}  ${skipped.ms.toFixed(0).padStart(9)}  ${String(skipped.q).padStart(8)}  skip to the window: ${skipped.value} positions`,
@@ -6562,7 +6895,13 @@ async function main(): Promise<number> {
 				if (idle) {
 					// Unemployed: one position in the background.
 					finish = await timed(() =>
-						idleStepInDb(db, id, stepSeed(), { seasonNo, round: step }),
+						idleStepInDb(
+							db,
+							id,
+							stepSeed(),
+							{ seasonNo, round: step },
+							COUNTRY_HOOK,
+						),
 					);
 					market.idleSteps++;
 					idleMs.push(finish.ms);
@@ -6603,9 +6942,12 @@ async function main(): Promise<number> {
 					);
 					note = "stage";
 				} else {
-					const started = await timed(() => startInDb(db, id, stepSeed()));
+					const started = await timed(() =>
+						startInDb(db, id, stepSeed(), COUNTRY_HOOK),
+					);
 					start = started;
 					const row = started.value;
+					const others = split ? await split.started(row) : null;
 					if (seasonNo > 1 && !viewChecked) {
 						viewChecked = true;
 						const view = await api.match.view({ gameId: id });
@@ -6647,16 +6989,18 @@ async function main(): Promise<number> {
 							changes: next.changes,
 						});
 					});
-					finish = await timed(() =>
-						dropStaleRowOnRoundMoved(db, id, () =>
-							db.transaction(async (tx) => {
-								if (!leave) return finishInTx(tx, id, hooks);
-								const locked = await lockLiveRow(tx, id);
-								if (!locked) throw new Error("no live row to exit");
-								return exitInTx(tx, id, locked, hooks);
-							}),
-						),
-					);
+					const end = () =>
+						timed(() =>
+							dropStaleRowOnRoundMoved(db, id, () =>
+								db.transaction(async (tx) => {
+									if (!leave) return finishInTx(tx, id, hooks);
+									const locked = await lockLiveRow(tx, id);
+									if (!locked) throw new Error("no live row to exit");
+									return exitInTx(tx, id, locked, hooks);
+								}),
+							),
+						);
+					finish = others ? await others.finish(end) : await end();
 					if (playoffRound !== null || cupRound !== null) {
 						note = leave ? `live, left at ${EXIT_MINUTE}'` : "live";
 						await printOwnStage(
@@ -6669,7 +7013,7 @@ async function main(): Promise<number> {
 						else cupExited = true;
 						let again = "no error";
 						try {
-							await db.transaction((tx) => finishInTx(tx, id));
+							await db.transaction((tx) => finishInTx(tx, id, COUNTRY_HOOK));
 						} catch (e) {
 							if (!isAppError(e, "noMatchToFinish")) throw e;
 							again = e.code;
@@ -7075,9 +7419,11 @@ async function main(): Promise<number> {
 			);
 		}
 
+		split?.report(check);
+
 		// --- consistency of the current season and the coach points ---------------------------
 		// One club per player and >= 11 players per world club (the squads a start plays with).
-		const input = await loadStartInput(db, id);
+		const input = await loadStartInput(db, id, COUNTRY_HOOK.countryOf);
 		if (!input) throw new Error("start input not loaded");
 		const clubsOf = new Map<number, number>();
 		for (const squad of input.squads.values()) {

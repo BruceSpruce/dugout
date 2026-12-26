@@ -1,0 +1,1 @@
+ALTER TABLE "dugout_game_live_match" ADD COLUMN "other_background" jsonb;

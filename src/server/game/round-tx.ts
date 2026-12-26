@@ -1,5 +1,5 @@
 // The round's DB transactions shared by the match router and `career:smoke`: start (world input,
-// startRound, live row), finish, exit, a play-off stage without the user's match, and the idle
+// startRound, live row), the other countries of the live row, finish, exit, a play-off stage without the user's match, and the idle
 // steps of an unemployed human (one position, or up to the next window). Errors are
 // thrown as AppError; the router maps them to tRPC errors.
 
@@ -25,8 +25,11 @@ import { lastUserFormation, saveMatchFormation } from "./last-formation";
 import {
 	claimFinish,
 	insertLiveRow,
+	loadLiveRow,
 	loadStartInput,
 	lockGamePosition,
+	saveOtherBackground,
+	storeClaimedOtherBackground,
 	updateLiveProgress,
 	writeRoundFinish,
 } from "./load-match";
@@ -37,8 +40,10 @@ import {
 	idleStep,
 	type LiveMatchRow,
 	type LiveRowLite,
+	playOtherCountries,
 	playStage,
 	type RoundFinish,
+	type StoredOtherBackground,
 	startRound,
 } from "./match-flow";
 import { loadStartGuard, runAiTraining, startRefusal } from "./paid-training";
@@ -46,12 +51,15 @@ import { stampTrainingSteps } from "./training";
 import { runTransferWindow, type TransferHooks } from "./transfers";
 import { settleBeforeStart } from "./user-transfers";
 
+/** Test hook of every read of the world: the country of a league (default: the career registry). */
+type CountryHook = { countryOf?: (leagueApiId: number) => string };
+
 /** Test hooks of a step write, for career:smoke only (the routers never pass them). */
-export type StepHooks = WindowHooks & TransferHooks;
+export type StepHooks = WindowHooks & TransferHooks & CountryHook;
 
 /**
- * Starts the round: loads the world input, plays the background steps up to the user's match
- * and writes the live row (minute 0). `gameNotFound`, `offersPending` while the human's offers
+ * Starts the round: loads the world input, plays the background steps of the user's country up to
+ * his match and writes the live row (minute 0); the other countries are left to playOthersInDb. `gameNotFound`, `offersPending` while the human's offers
  * wait for his decision, `transferRequestsPending` while players who ask to leave do
  * (settleBeforeStart), a startRound code, or `matchInProgress` when a live match already exists.
  * The input is read outside a transaction, so the live row is inserted under the game row lock at
@@ -63,6 +71,7 @@ export async function startInDb(
 	db: Db,
 	gameId: number,
 	seed: number,
+	hooks: CountryHook = {},
 ): Promise<LiveMatchRow> {
 	// No lock needed: offers appear only at the end of a step write or a season start.
 	await assertNoPendingOffers(db, gameId);
@@ -70,7 +79,7 @@ export async function startInDb(
 	// Before the world input: a session or trade committed in between fails the start, never the
 	// reverse.
 	const before = await loadStartGuard(db, gameId);
-	const data = await loadStartInput(db, gameId);
+	const data = await loadStartInput(db, gameId, hooks.countryOf);
 	if (!data) throw new AppError("gameNotFound");
 	const started = startRound({ ...data, seed });
 	if (!started.ok) throw AppError.from(started.error);
@@ -88,6 +97,36 @@ export async function startInDb(
 		}
 	});
 	return started.row;
+}
+
+/**
+ * Plays the other countries of the live match (`background.otherCountries`) and stores them in its
+ * row, where they wait for the end of the round; the result tables are not touched. `none` when
+ * there is no live match or no other country plays (one light read, nothing else), `skipped` when
+ * the row ended, was replaced or got its matches from another call in the meantime, or the game
+ * moved or is gone. The world is read in one snapshot, so a finish or a deletion of the game during
+ * the read cannot mix two states of it; the simulation and the write run outside that transaction.
+ */
+export async function playOthersInDb(
+	db: Db,
+	gameId: number,
+	hooks: CountryHook = {},
+): Promise<"none" | "saved" | "skipped"> {
+	const row = await loadLiveRow(db, gameId);
+	if (row?.status !== "live" || !row.background.otherCountries?.length) {
+		return "none";
+	}
+	const data = await db.transaction(
+		(tx) => loadStartInput(tx, gameId, hooks.countryOf),
+		{ isolationLevel: "repeatable read", accessMode: "read only" },
+	);
+	if (!data) return "skipped";
+	const played = playOtherCountries(data, row);
+	// Its only refusal: roundMoved.
+	if (!played.ok) return "skipped";
+	return (await saveOtherBackground(db, row, played.other))
+		? "saved"
+		: "skipped";
 }
 
 export type FinishSummary = {
@@ -217,8 +256,30 @@ async function writeStep(
 }
 
 /**
+ * The matches of the row's other countries for its finish: null when it names none, the stored ones,
+ * else (the background work did not get to them) played now and stored in the claimed row. Before
+ * writeStep, which moves the game and changes the states they are played from. `gameNotFound` or
+ * `roundMoved`.
+ */
+async function otherBackgroundOf(
+	tx: DbOrTx,
+	row: LiveMatchRow,
+	hooks: CountryHook,
+): Promise<StoredOtherBackground | null> {
+	if (!row.background.otherCountries?.length) return null;
+	if (row.otherBackground) return row.otherBackground;
+	const data = await loadStartInput(tx, row.gameId, hooks.countryOf);
+	if (!data) throw new AppError("gameNotFound");
+	const played = playOtherCountries(data, row);
+	if (!played.ok) throw AppError.from(played.error);
+	await storeClaimedOtherBackground(tx, row.gameId, played.other);
+	return played.other;
+}
+
+/**
  * The end of the round inside a transaction, shared by finish, exit and settle: conditional
- * takeover of the live row at the end of the match, then the results of every match of the row's
+ * takeover of the live row at the end of the match, the matches of the other countries when they are
+ * still missing (otherBackgroundOf), then the results of every match of the row's
  * steps, player states and the next step (with the play-off matches it needs), then the coach
  * points and the ranking, and the user's last formation change of the match (saveMatchFormation).
  * The live row is taken first (claimFinish), the game row in writeStep.
@@ -231,7 +292,8 @@ export async function finishInTx(
 ): Promise<FinishSummary> {
 	const row = await claimFinish(tx, gameId);
 	if (!row) throw new AppError("noMatchToFinish");
-	const finish = finishRound(row);
+	const otherBackground = await otherBackgroundOf(tx, row, hooks);
+	const finish = finishRound({ ...row, otherBackground });
 	if (!finish.ok) throw AppError.from(finish.error);
 	const summary = await writeStep(tx, gameId, row.round, finish, hooks);
 	// The user's last formation change of the match becomes the default of his next match.
@@ -260,7 +322,7 @@ export async function playStageInDb(
 ): Promise<FinishSummary> {
 	await settleBeforeStart(db, gameId);
 	const before = await loadStartGuard(db, gameId);
-	const data = await loadStartInput(db, gameId);
+	const data = await loadStartInput(db, gameId, hooks.countryOf);
 	if (!data) throw new AppError("gameNotFound");
 	const played = playStage({ ...data, seed }, expected);
 	if (!played.ok) throw AppError.from(played.error);
@@ -284,13 +346,16 @@ export async function idleStepInDb(
 	gameId: number,
 	seed: number,
 	expected?: GamePosition,
+	hooks: StepHooks = {},
 ): Promise<FinishSummary> {
 	await assertNoPendingOffers(db, gameId);
-	const data = await loadStartInput(db, gameId);
+	const data = await loadStartInput(db, gameId, hooks.countryOf);
 	if (!data) throw new AppError("gameNotFound");
 	const played = idleStep({ ...data, seed }, expected);
 	if (!played.ok) throw AppError.from(played.error);
-	return db.transaction((tx) => writeStep(tx, gameId, data.step, played));
+	return db.transaction((tx) =>
+		writeStep(tx, gameId, data.step, played, hooks),
+	);
 }
 
 /**
@@ -303,11 +368,12 @@ export async function skipToWindowInDb(
 	db: Db,
 	gameId: number,
 	seed: () => number,
+	hooks: StepHooks = {},
 ): Promise<number> {
 	await assertNoPendingOffers(db, gameId);
 	let steps = 0;
 	for (;;) {
-		const data = await loadStartInput(db, gameId);
+		const data = await loadStartInput(db, gameId, hooks.countryOf);
 		if (!data) throw new AppError("gameNotFound");
 		if (data.clubId !== null) throw new AppError("employed");
 		if (data.step >= CALENDAR.SEASON_END_POSITION) return steps;
@@ -319,7 +385,9 @@ export async function skipToWindowInDb(
 			},
 		);
 		if (!played.ok) throw AppError.from(played.error);
-		await db.transaction((tx) => writeStep(tx, gameId, data.step, played));
+		await db.transaction((tx) =>
+			writeStep(tx, gameId, data.step, played, hooks),
+		);
 		steps += 1;
 		if ((await countPendingOffers(db, gameId)) > 0) return steps;
 	}
