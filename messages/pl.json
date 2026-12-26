@@ -781,7 +781,7 @@
 		"percent": "{value}%",
 		"savesShort": "{n} obr.",
 		"goalsScored": "Gole: {n}",
-		"impulse": "Impuls po wejściu: +{pct}% przez kilka minut",
+		"impulse": "Impuls po wejściu: teraz +{pct}%, stopniowo gaśnie",
 		"impulseShort": "⚡+{pct}%",
 		"column": {
 			"position": { "short": "Poz.", "full": "Pozycja" },

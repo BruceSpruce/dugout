@@ -255,7 +255,7 @@ export type EventSlot = {
  */
 export type EventSide = {
 	slots: EventSlot[];
-	/** Share of the player's full ability per slot: fatigue, out of position. */
+	/** Share of the player's full ability per slot: fatigue, out of position; a substitute's boost can take it above 1. */
 	condition: Float64Array;
 	weights: Float64Array;
 	totals: Float64Array;

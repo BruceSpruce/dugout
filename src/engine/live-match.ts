@@ -64,7 +64,8 @@ import {
 
 /**
  * In-match fatigue is `state.fitnessCost` per 90 minutes of fitness (live fitness, liveFitness); a
- * player's value is his pre-match value scaled by live / kickoff fitness (liveValue).
+ * player's value is his pre-match value scaled by live / kickoff fitness (liveValue) and, after he
+ * came on, by his boost (`impulse`).
  */
 export type LiveModel = {
 	/** First minute in which the AI coach makes fatigue substitutions. */

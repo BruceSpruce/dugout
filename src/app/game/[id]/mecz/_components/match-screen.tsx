@@ -266,7 +266,7 @@ function GoalBalls({ goals }: { goals: number }) {
 	);
 }
 
-/** A substitute's current boost. */
+/** A substitute's current boost, on a line of its own: next to the name it would squeeze it out of a narrow table. */
 function ImpulseMark({ pct }: { pct: number | null }) {
 	const t = useTranslations("match");
 	if (pct === null) return null;
@@ -274,7 +274,7 @@ function ImpulseMark({ pct }: { pct: number | null }) {
 	return (
 		<span
 			aria-label={label}
-			className="text-success text-2xs ml-1 shrink-0"
+			className="text-success text-2xs block"
 			role="img"
 			title={label}
 		>
@@ -363,9 +363,9 @@ function PlayerRow({
 						/>
 					</span>
 					{cards ? <span className="ml-1 shrink-0">{cards}</span> : null}
-					<ImpulseMark pct={impulse} />
 					<GoalBalls goals={stats?.goals ?? 0} />
 				</span>
+				<ImpulseMark pct={impulse} />
 			</th>
 			<td className={numberCell}>{stats?.assists}</td>
 			<td className={numberCell}>
