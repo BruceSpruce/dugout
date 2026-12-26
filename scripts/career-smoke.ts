@@ -31,8 +31,9 @@
 // (checkRetired), no raw potential in any answer of the career API (checkPayloads). Deletes the
 // career at the end unless --keep.
 //
-// Run:   npm run career:smoke -- [--steps 65] [--season2-steps 3] [--club <club id>] [--seed 1] [--sack-human] [--split-country background|interrupted|mixed] [--keep]
-// Needs: DATABASE_URL in .env and a loaded career world (4 leagues + pool).
+// Run:   npm run career:smoke -- [--steps 65] [--season2-steps 3] [--club <club id>] [--seed 1] [--sack-human] [--split-country background|interrupted|mixed] [--countries England] [--keep]
+// Needs: DATABASE_URL in .env and a loaded career world (every league of CAREER_LEAGUES, or of
+//          --countries).
 // --steps: positions of season 1 to play, up to 65 (CALENDAR: League Cup rounds at 3, 7, 12, 20,
 //          30, 40, 49; FA Cup rounds at 15, 22, 27, 35, 42, 46, 53, 58, 61; 63..65 = play-offs; a
 //          start of the human's league after a pause covers several). 65 reaches the end of the
@@ -53,6 +54,15 @@
 //          nothing; prints the median ms of playOthersInDb and of the finish. The step seeds are the
 //          same in every mode. A user whose club is in the pool has no cup of his country: his cup
 //          matches cannot be played in this mode.
+// --countries: comma-separated countries of the career (test hook of createCareer, never passed by
+//          the routers), England among them; default all. With England alone the smoke plays exactly
+//          what it played before the world had other countries.
+// Timing: at the end one line per measure, TIMING <name>=<ms>: league-step-median-ms (start and
+//          finish of a league step with the user's match, the other countries computed in the
+//          finish), no-user-match-median-ms (a league step played without him: idle steps, and in
+//          a world of several countries also IDLE_PROBE_STEPS, played in a transaction that is
+//          rolled back; England alone gets samples only with --sack-human), create-ms and
+//          season-start-ms.
 // Exit:  0 consistency OK, 3 a consistency check failed, 1 error.
 
 import { eq, sql } from "drizzle-orm";
@@ -74,8 +84,10 @@ import {
 	goalFor,
 } from "../src/engine/board-goal";
 import {
+	CAREER_LEAGUES,
 	type CareerCountry,
 	careerLeagueOf,
+	findCareerLeague,
 } from "../src/engine/career-leagues";
 import type { CoachWindow } from "../src/engine/coach-market";
 import {
@@ -217,9 +229,10 @@ import {
 	loadOpenWindow,
 	sellPlayerInTx,
 } from "../src/server/game/user-transfers";
+import { START_COUNTRY } from "../src/server/game/world";
 
 const USAGE =
-	"Usage: npm run career:smoke -- [--steps 1..65] [--season2-steps 3] [--club <club id>] [--seed 1] [--sack-human] [--split-country background|interrupted|mixed] [--keep]";
+	"Usage: npm run career:smoke -- [--steps 1..65] [--season2-steps 3] [--club <club id>] [--seed 1] [--sack-human] [--split-country background|interrupted|mixed] [--countries England] [--keep]";
 
 /** Positions an unemployed human plays one by one (idleStepInDb) before skipping to the window. */
 const IDLE_STEPS = 3;
@@ -240,7 +253,8 @@ const BELOW: Record<number, number[]> = {
 	41: [42],
 	42: [900001, 900002],
 };
-const LEAGUE_IDS = Object.keys(CAREER_RULES).map(Number) as CareerLeagueId[];
+/** League steps of season 1 measured without the user's match (probeIdleStep): every league plays in them. */
+const IDLE_PROBE_STEPS: readonly number[] = [3, 10, 14, 19, 26, 33, 38, 42];
 /** Position of the last league step of a season. */
 const LAST_LEAGUE_POSITION = CALENDAR.positionOfLeagueStep(WORLD_STEPS);
 /** Postgres array literal of the league positions of a season. */
@@ -273,6 +287,34 @@ const splitCountryOf = (leagueApiId: number): string =>
  */
 const COUNTRY_HOOK: Pick<StepHooks, "countryOf"> =
 	splitMode === undefined ? {} : { countryOf: splitCountryOf };
+
+/** The countries of --countries; undefined = the whole world. main rejects an unknown one and a list without START_COUNTRY. */
+const countriesArg = process.argv.includes("--countries")
+	? (arg("countries") ?? "").split(",")
+	: undefined;
+const isCountry = (x: string): x is CareerCountry =>
+	CAREER_LEAGUES.some((l) => l.country === x);
+const countries = countriesArg?.filter(isCountry);
+/** The leagues the career must have, in the order of the registry. */
+const expectedLeagues = CAREER_LEAGUES.filter(
+	(l) => countries === undefined || countries.includes(l.country),
+).map((l) => l.leagueApiId);
+
+/** The leagues of the career (its season 1), in the order of the registry. */
+async function loadLeagueIds(
+	db: DbOrTx,
+	gameId: number,
+): Promise<CareerLeagueId[]> {
+	const rows = await db.execute<{ league_api_id: number }>(
+		sql`select cs.league_api_id from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
+			where gc.game_id = ${gameId} and gc.season_no = 1 and gc.stage = 'league'`,
+	);
+	const own = new Set(rows.map((r) => r.league_api_id));
+	return CAREER_LEAGUES.filter((l) => own.has(l.leagueApiId)).map(
+		(l) => l.leagueApiId as CareerLeagueId,
+	);
+}
 
 /** Deterministic rng in [0, 1) (mulberry32) for the random club and the step seeds. */
 function rngOf(seed: number): () => number {
@@ -474,7 +516,7 @@ async function checkPlayoffs(
 			order by cs.league_api_id, f.round, f.id`,
 	);
 	const winners = new Map<number, number>();
-	for (const leagueApiId of LEAGUE_IDS) {
+	for (const leagueApiId of await loadLeagueIds(db, gameId)) {
 		const range = CAREER_RULES[leagueApiId].playoff;
 		if (!range) continue;
 		const [from, to] = range;
@@ -1646,12 +1688,13 @@ async function checkTransition(
 	const before = await loadMembership(db, gameId, 1);
 	const after = await loadMembership(db, gameId, 2);
 	const leagueAfter = new Map(after.map((m) => [m.clubId, m.leagueApiId]));
-	const sizes = LEAGUE_IDS.map(
+	const leagueIds = await loadLeagueIds(db, gameId);
+	const sizes = leagueIds.map(
 		(id) => after.filter((m) => m.leagueApiId === id).length,
 	);
 	check(
-		sizes.every((n, i) => n === CAREER_LEAGUE_SIZES[LEAGUE_IDS[i] ?? 39]),
-		`league sizes of season 2 (${LEAGUE_IDS.join("/")}): ${sizes.join("/")}`,
+		sizes.every((n, i) => n === CAREER_LEAGUE_SIZES[leagueIds[i] ?? 39]),
+		`league sizes of season 2 (${leagueIds.join("/")}): ${sizes.join("/")}`,
 	);
 	check(
 		leagueAfter.size === after.length &&
@@ -1662,7 +1705,7 @@ async function checkTransition(
 	const wrong: string[] = [];
 	const moved = { up: 0, down: 0 };
 	const toPool: number[] = [];
-	for (const leagueApiId of LEAGUE_IDS) {
+	for (const leagueApiId of leagueIds) {
 		const table = tables.get(leagueApiId) ?? [];
 		const { promoted, relegated } = CAREER_RULES[leagueApiId];
 		table.forEach((clubId, i) => {
@@ -1720,7 +1763,7 @@ async function checkTransition(
 	);
 	const total = schedules.reduce((n, r) => n + r.fixtures, 0);
 	check(
-		schedules.length === LEAGUE_IDS.length &&
+		schedules.length === leagueIds.length &&
 			schedules.every((r) => {
 				const n = CAREER_LEAGUE_SIZES[r.league_api_id as CareerLeagueId];
 				return r.fixtures === n * (n - 1) && r.pairs === r.fixtures;
@@ -1800,7 +1843,7 @@ async function checkGoals(
 	const elsewhere = rows.filter(
 		(r) => leagueOf.get(r.club_id) !== r.league_api_id,
 	).length;
-	const unordered = LEAGUE_IDS.filter((id) => {
+	const unordered = (await loadLeagueIds(db, gameId)).filter((id) => {
 		const places = rows
 			.filter((r) => r.league_api_id === id)
 			.map((r) => r.expected_place)
@@ -4702,11 +4745,26 @@ async function checkPayloads(
 		"match.view": [api.match.view(g)],
 	};
 	const leaks: string[] = [];
+	// The new-career screen needs the whole world: in a database without the leagues left out by
+	// --countries it must refuse, naming only those.
+	const worldRefused = (e: unknown): boolean => {
+		const cause = e instanceof Error ? e.cause : undefined;
+		if (!isAppError(cause, "worldNotLoaded")) return false;
+		const missing = String(cause.params?.leagues ?? "").split(",");
+		return missing.every(
+			(id) =>
+				findCareerLeague(Number(id)) !== undefined &&
+				!expectedLeagues.includes(Number(id)),
+		);
+	};
+	let refusals = 0;
 	let answers = 0;
 	for (const [name, list] of Object.entries(calls)) {
 		for (const r of await Promise.allSettled(list)) {
-			if (r.status === "rejected") leaks.push(`${name} failed: ${r.reason}`);
-			else {
+			if (r.status === "rejected") {
+				if (name === "game.worldClubs" && worldRefused(r.reason)) refusals++;
+				else leaks.push(`${name} failed: ${r.reason}`);
+			} else {
 				answers++;
 				if (leaksPotential(r.value)) leaks.push(name);
 			}
@@ -4723,7 +4781,7 @@ async function checkPayloads(
 	const stars = lineup.squad.filter((p) => p.potentialStars !== null).length;
 	check(
 		leaks.length === 0 && uncalled.length === 0 && stars > 0,
-		`${label} payloads: ${answers} answers of ${Object.keys(calls).length} queries, ${leaks.length} with a potential key or an error${leaks.length > 0 ? ` (${leaks.join(", ")})` : ""}, ${uncalled.length} queries not checked${uncalled.length > 0 ? ` (${uncalled.join(", ")})` : ""}; stars for ${stars} of ${lineup.squad.length} players of the user's squad`,
+		`${label} payloads: ${answers} answers of ${Object.keys(calls).length} queries, ${leaks.length} with a potential key or an error${leaks.length > 0 ? ` (${leaks.join(", ")})` : ""}, ${uncalled.length} queries not checked${uncalled.length > 0 ? ` (${uncalled.join(", ")})` : ""}${refusals > 0 ? "; new career refused: the leagues left out by --countries are not loaded" : ""}; stars for ${stars} of ${lineup.squad.length} players of the user's squad`,
 	);
 }
 
@@ -6515,7 +6573,9 @@ async function main(): Promise<number> {
 		season2Steps > LAST_LEAGUE_POSITION ||
 		(clubId !== undefined && !Number.isInteger(clubId)) ||
 		!Number.isInteger(seed) ||
-		(splitArg !== undefined && splitMode === undefined)
+		(splitArg !== undefined && splitMode === undefined) ||
+		(countriesArg !== undefined &&
+			(!countriesArg.every(isCountry) || !countriesArg.includes(START_COUNTRY)))
 	) {
 		console.error(USAGE);
 		return 1;
@@ -6552,6 +6612,7 @@ async function main(): Promise<number> {
 					seasonYearOf(1),
 				),
 				rng,
+				countries,
 			}),
 		);
 		const created = creation.value;
@@ -6574,6 +6635,12 @@ async function main(): Promise<number> {
 		);
 		console.log(
 			`createCareer: ${creation.ms.toFixed(0)} ms, ${creation.q} queries`,
+		);
+		const leagueIds = await loadLeagueIds(db, id);
+		check(
+			leagueIds.join() === expectedLeagues.join() &&
+				first.competitions.length === expectedLeagues.length,
+			`leagues of the career: ${leagueIds.join("/")} (expected ${expectedLeagues.join("/")})`,
 		);
 		await checkGoals(db, check, id, 1);
 		const swapsOpened = created.startSwaps;
@@ -6787,6 +6854,50 @@ async function main(): Promise<number> {
 			);
 		};
 
+		/** Times of the league steps of both seasons, with and without the user's match (TIMING lines). */
+		const leagueStepMs: number[] = [];
+		const noMatchMs: number[] = [];
+		let seasonStartMs: number | null = null;
+		const severalCountries =
+			new Set(leagueIds.map((l) => careerLeagueOf(l).country)).size > 1;
+		/**
+		 * The ms of an idle step at the current position, rolled back: an AI coach leads the user's
+		 * club and the human waits without one. The step rng is not used, but ids are taken from the
+		 * sequences, so a career of one country (compared row by row with older code) is never probed.
+		 */
+		const probeIdleStep = async (seasonNo: number, round: number) => {
+			let ms: number | null = null;
+			class Rollback extends Error {}
+			try {
+				await db.transaction(async (tx) => {
+					await tx.execute(
+						sql`update dugout_game_coach set is_human = false where id = ${humanCoachId}`,
+					);
+					await tx.insert(schema.gameCoach).values({
+						gameId: id,
+						clubId: null,
+						isHuman: true,
+						name: "Probe",
+						formation: "4-4-2",
+					});
+					const step = await timed(() =>
+						idleStepInDb(
+							tx as unknown as Db,
+							id,
+							round,
+							{ seasonNo, round },
+							COUNTRY_HOOK,
+						),
+					);
+					ms = step.ms;
+					throw new Rollback();
+				});
+			} catch (e) {
+				if (!(e instanceof Rollback)) throw e;
+			}
+			if (ms !== null) noMatchMs.push(ms);
+		};
+
 		const split = splitMode ? splitRun(db, id, splitMode) : null;
 		const dashboardMs: number[] = [];
 		const clubDashboardMs: number[] = [];
@@ -6886,6 +6997,14 @@ async function main(): Promise<number> {
 									cupAt.cup,
 								)
 							: true;
+				if (
+					severalCountries &&
+					seasonNo === 1 &&
+					!idle &&
+					IDLE_PROBE_STEPS.includes(CALENDAR.leagueStepOf(step) ?? 0)
+				) {
+					await probeIdleStep(seasonNo, step);
+				}
 				const yellowsBefore = cupRound === null ? null : await yellowCounts();
 				let from = step;
 				let to = step;
@@ -7131,6 +7250,9 @@ async function main(): Promise<number> {
 						? cupMs
 						: leagueMs
 				).push((start?.ms ?? 0) + finish.ms);
+				if (CALENDAR.isLeaguePosition(from)) {
+					(idle ? noMatchMs : leagueStepMs).push((start?.ms ?? 0) + finish.ms);
+				}
 				if (cupAt !== null) {
 					const list = cupMsOf.get(cupAt.cup) ?? [];
 					list.push((start?.ms ?? 0) + finish.ms);
@@ -7226,7 +7348,10 @@ async function main(): Promise<number> {
 				db,
 				check,
 				id,
-				LEAGUE_IDS.reduce((n, l) => n + CAREER_LEAGUE_SIZES[l], 0),
+				(await loadLeagueIds(db, id)).reduce(
+					(n, l) => n + CAREER_LEAGUE_SIZES[l],
+					0,
+				),
 			);
 			dashboardMs.push(await checkDashboards(db, check, id, "season 1 end"));
 			clubDashboardMs.push(
@@ -7270,6 +7395,7 @@ async function main(): Promise<number> {
 			const forced = forceWanted();
 			const hooks = await forcedRequests(2);
 			const started = await timed(() => startSeason(db, id, 1, hooks));
+			seasonStartMs = started.ms;
 			const summer = started.value.coachWindow;
 			market.sackedInSummer = summer.sacked.some(
 				(x) => x.coachId === humanCoachId,
@@ -7725,6 +7851,18 @@ async function main(): Promise<number> {
 			console.log(
 				"skipped concurrent playStage: no stage without the user's match in this run",
 			);
+		}
+		for (const [name, ms] of [
+			["league-step", leagueStepMs],
+			["no-user-match", noMatchMs],
+		] as const) {
+			console.log(
+				`TIMING ${name}-median-ms=${median(ms).toFixed(0)} samples=${ms.length}`,
+			);
+		}
+		console.log(`TIMING create-ms=${creation.ms.toFixed(0)}`);
+		if (seasonStartMs !== null) {
+			console.log(`TIMING season-start-ms=${seasonStartMs.toFixed(0)}`);
 		}
 		console.log(ok ? "consistency OK" : "consistency FAILED");
 		return ok ? 0 : 3;

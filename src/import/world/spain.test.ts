@@ -3,6 +3,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { CAREER_LEAGUES, careerLeagueOf } from "../../engine/career-leagues";
+import {
+	CAREER_LEAGUE_SIZES,
+	type CareerLeagueId,
+} from "../../engine/season-transition";
 import { OPEN_LEAGUES, OPEN_SEASON } from "../openfootball/leagues";
 import {
 	normalizeOpenSeason,
@@ -52,6 +57,25 @@ describe("the generated leagues of Spain", () => {
 			expect(g.clubNames?.length, g.key).toBe(
 				g.tier === 5 ? undefined : g.size,
 			);
+	});
+
+	it("have the countries, tiers and sizes of the career registry", () => {
+		for (const g of GENERATED_GROUPS) {
+			const { country, tier } = careerLeagueOf(g.leagueApiId);
+			expect([g.country, g.tier], g.key).toEqual([country, tier]);
+			expect(g.size, g.key).toBe(
+				CAREER_LEAGUE_SIZES[g.leagueApiId as CareerLeagueId],
+			);
+		}
+	});
+
+	it("complete the Spanish leagues of the registry with La Liga and Segunda", () => {
+		const open = OPEN_LEAGUES.filter((l) => l.country === "Spain");
+		expect(
+			CAREER_LEAGUES.filter((l) => l.country === "Spain").map(
+				(l) => l.leagueApiId,
+			),
+		).toEqual([...open, ...SPANISH_GROUPS].map((l) => l.leagueApiId));
 	});
 
 	it("name 130 clubs, all different from each other and from es.1 and es.2", () => {

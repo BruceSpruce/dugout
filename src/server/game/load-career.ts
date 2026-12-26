@@ -5,6 +5,11 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import type { PlayerAttributes } from "~/engine/attributes";
+import {
+	type CareerCountry,
+	countryRank,
+	findCareerLeague,
+} from "~/engine/career-leagues";
 import { START_SWAPS } from "~/engine/start-swap";
 import type { Db } from "~/import/api-football/load";
 import { AppError, type AppErrorData, appError } from "~/server/app-error";
@@ -65,7 +70,7 @@ export type Career = {
 		/** Whether the game has its start points (dugout_game.ranking_seeded_at set). */
 		seeded: boolean;
 	};
-	/** The leagues of the current season (no play-offs), by tier then competition season id. */
+	/** The leagues of the current season (no play-offs), by country, tier, then competition season id. */
 	competitions: CareerCompetition[];
 	/** The play-off competitions of the current season (none before its last league step). */
 	playoffs: CareerCompetition[];
@@ -130,6 +135,7 @@ export async function loadCareer(
 		rows.map((r) => ({
 			...r,
 			competitionSeasonId: r.competition_season_id,
+			country: findCareerLeague(r.league_api_id)?.country,
 			hasClub:
 				lastClubLeagues === null
 					? r.is_human_league
@@ -141,6 +147,10 @@ export async function loadCareer(
 	const ofStage = (stage: "league" | "playoff" | "cup"): CareerCompetition[] =>
 		rows
 			.filter((r) => r.stage === stage)
+			// Stable: within a country the order of the query (tier, competition season id).
+			.sort(
+				(a, b) => countryRank(a.league_api_id) - countryRank(b.league_api_id),
+			)
 			.map((r) => ({
 				tier: r.tier,
 				competitionSeasonId: r.competition_season_id,
@@ -311,15 +321,17 @@ export type WorldClubs = (WorldCompetition & {
 
 /**
  * The world a new career would play, each competition with its clubs (alphabetical) and their
- * global coach; `worldNotLoaded` when a world league has no playable version.
+ * global coach; `worldNotLoaded` when a world league has no playable version. `countries` narrows
+ * the world (test hook of createCareer).
  */
 export async function loadWorldClubs(
 	db: Db,
+	countries?: readonly CareerCountry[],
 ): Promise<
 	{ ok: true; world: WorldClubs } | { ok: false; error: AppErrorData }
 > {
 	const aggregates = await loadLeagueAggregates(db);
-	const built = buildWorld(aggregates);
+	const built = buildWorld(aggregates, countries);
 	if (!built.ok) return { ok: false, error: built.error };
 	const nameOf = new Map(
 		aggregates.map((a) => [a.competitionSeasonId, a.name]),
@@ -370,10 +382,10 @@ export async function loadWorldClubs(
 
 /**
  * Creates a career in one transaction: the game, the world of season 1 (game_competition), a
- * coaching seat for every club of the world, the human's at `clubId` (a club of tiers 1-4) or at a
- * random League Two club, the attributes of the world's players (dugout_game_player_attributes),
+ * coaching seat for every club of the world, the human's at `clubId` (a club of tiers 1-4 of
+ * START_COUNTRY) or at a random League Two club, the attributes of the world's players (dugout_game_player_attributes),
  * the seats' start points and ranking and their goals of season 1.
- * `clubNotInWorld` for a club outside tiers 1-4, `worldSquadTooSmall` when a club of the world
+ * `clubNotInWorld` for a club outside those tiers and that country, `worldSquadTooSmall` when a club of the world
  * keeps fewer than 11 players after the world's player assignment.
  */
 export async function createCareer(
@@ -382,20 +394,27 @@ export async function createCareer(
 		clubId?: number;
 		coach: { name: string; nationality: string; birthDate: string };
 		rng: () => number;
+		/**
+		 * Test hook (career:smoke --countries, never passed by the routers): the career has only the
+		 * leagues of these countries, START_COUNTRY among them.
+		 */
+		countries?: readonly CareerCountry[];
 	},
 ): Promise<
 	| { ok: true; gameId: number; clubId: number; startSwaps: boolean }
 	| { ok: false; error: AppErrorData }
 > {
-	const loaded = await loadWorldClubs(db);
+	const loaded = await loadWorldClubs(db, input.countries);
 	if (!loaded.ok) return loaded;
 	const { world } = loaded;
-	const playable = world.filter((c) => c.tier < POOL_TIER);
+	const playable = world.filter(
+		(c) => c.country === START_COUNTRY && c.tier < POOL_TIER,
+	);
 	let clubId = input.clubId;
 	if (clubId === undefined) {
 		clubId = pickRandomClub(
-			world
-				.filter((c) => c.country === START_COUNTRY && c.tier === START_TIER)
+			playable
+				.filter((c) => c.tier === START_TIER)
 				.flatMap((c) => c.clubs.map((k) => k.clubId)),
 			input.rng,
 		);

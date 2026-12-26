@@ -1,5 +1,6 @@
 // Season summary and game history: pure functions over the game's own results, no DB.
 
+import { countryRank } from "~/engine/career-leagues";
 import type { FixtureResult, TableRow } from "~/engine/club-strength";
 import { leagueStats } from "~/engine/season";
 import { type ClubMove, transitionWorld } from "~/engine/season-transition";
@@ -270,7 +271,7 @@ export type SummaryPlayoff = {
 };
 
 export type SeasonTransition = {
-	/** Final table of every league of the season's world, by tier. */
+	/** Final table of every league of the season's world, by country, then tier. */
 	tables: { leagueApiId: number; tier: number; table: TableRow[] }[];
 	/** Promotions and relegations; empty for a season without decided play-offs. */
 	moves: (ClubMove & { name: string })[];
@@ -296,7 +297,12 @@ export function seasonTransition(
 			tier: tierOf(leagueApiId),
 			table,
 		}))
-		.sort((a, b) => a.tier - b.tier || a.leagueApiId - b.leagueApiId);
+		.sort(
+			(a, b) =>
+				countryRank(a.leagueApiId) - countryRank(b.leagueApiId) ||
+				a.tier - b.tier ||
+				a.leagueApiId - b.leagueApiId,
+		);
 	const playoffResults = playoffResultsOf(outcome.playoffs);
 	const decided = PLAYOFF_LEAGUES.every((leagueApiId) =>
 		playoffResults.some(
@@ -362,7 +368,7 @@ export type SeasonLeagueEnd = {
 };
 
 export type SeasonOverview = {
-	/** Every league of the season's world, by tier. */
+	/** Every league of the season's world, by country, then tier. */
 	leagues: SeasonLeagueEnd[];
 	/** False for a season without decided play-offs: nobody moved. */
 	hasMoves: boolean;

@@ -40,7 +40,7 @@ function careerZones(leagueApiId: CareerLeagueId): Range[] {
 }
 
 const ZONES: Record<number, Range[]> = {
-	// Championship, League One, League Two and the non-league pool groups
+	// Every league of the career world
 	...Object.fromEntries(
 		Object.keys(CAREER_RULES).map((key): [string, Range[]] => [
 			key,
@@ -49,13 +49,8 @@ const ZONES: Record<number, Range[]> = {
 	),
 	// Premier League: European places on top of the career rules
 	39: [[1, 5, "ucl"], [6, 6, "uel"], [7, 7, "uecl"], ...careerZones(39)],
-	// La Liga
-	140: [
-		[1, 5, "ucl"],
-		[6, 7, "uel"],
-		[8, 8, "uecl"],
-		[18, 20, "relegation"],
-	],
+	// La Liga: European places on top of the career rules (no relegation in the game yet)
+	140: [[1, 5, "ucl"], [6, 7, "uel"], [8, 8, "uecl"], ...careerZones(140)],
 	// Bundesliga
 	78: [
 		[1, 4, "ucl"],

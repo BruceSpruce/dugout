@@ -1,7 +1,7 @@
 // The world calendar of a career: every league of the world plays its season in WORLD_STEPS
 // steps. A league with R <= WORLD_STEPS rounds plays round r in step ceil(r * WORLD_STEPS / R), so
 // it pauses in WORLD_STEPS - R steps and plays its last round in the last step, like every other
-// league. A "position" is the place in the season (dugout_game.current_round): the league steps
+// league. A league of 34 rounds has its own pauses (PAUSES), to play before every cup round. A "position" is the place in the season (dugout_game.current_round): the league steps
 // with cup rounds inserted after some of them (calendarOf), then the play-offs and the season end.
 // Pure module: no imports outside src/engine/.
 
@@ -23,26 +23,40 @@ const checkRounds = (totalRounds: number) => {
 	}
 };
 
+/**
+ * Steps without a match, for the numbers of rounds whose even spread would pause in the step of a
+ * cup slot (CUP_SLOTS): 34 rounds would pause in 16, 20, 31, 39 and 43, so those five pauses come
+ * one step later.
+ */
+const PAUSES: Readonly<Record<number, readonly number[]>> = {
+	34: [1, 4, 8, 12, 17, 21, 24, 27, 32, 35, 40, 44],
+};
+
+/** Step of round r at index r - 1, for the numbers of rounds in PAUSES. */
+const PAUSED_STEPS = new Map(
+	Object.entries(PAUSES).map(([totalRounds, pauses]) => [
+		Number(totalRounds),
+		Array.from({ length: WORLD_STEPS }, (_, i) => i + 1).filter(
+			(step) => !pauses.includes(step),
+		),
+	]),
+);
+
 /** World step of round `round` (1..totalRounds) of a league with `totalRounds` rounds. */
 export function stepOfRound(round: number, totalRounds: number): number {
 	checkRounds(totalRounds);
-	return Math.ceil((round * WORLD_STEPS) / totalRounds);
+	return (
+		PAUSED_STEPS.get(totalRounds)?.[round - 1] ??
+		Math.ceil((round * WORLD_STEPS) / totalRounds)
+	);
 }
 
 /** Rounds a league with `totalRounds` rounds plays in world step `step` (0 or 1 of them). */
 export function roundsAtStep(step: number, totalRounds: number): number[] {
-	checkRounds(totalRounds);
-	// The smallest round whose step is >= `step`; it plays in `step` or later.
-	const r = Math.max(1, Math.ceil(((step - 1) * totalRounds) / WORLD_STEPS));
-	const rounds: number[] = [];
-	for (
-		let x = r;
-		x <= totalRounds && stepOfRound(x, totalRounds) <= step;
-		x++
-	) {
-		if (stepOfRound(x, totalRounds) === step) rounds.push(x);
-	}
-	return rounds;
+	const round = roundAtStep(step, totalRounds);
+	return round <= totalRounds && stepOfRound(round, totalRounds) === step
+		? [round]
+		: [];
 }
 
 /**
@@ -80,9 +94,9 @@ export const FA_CUP_ID = 45;
 export type CupId = typeof LEAGUE_CUP_ID | typeof FA_CUP_ID;
 
 /**
- * League steps after which the League Cup rounds 1..7 are played. Leagues of 38 and 46 rounds
- * play in each of these steps (PL pauses in 1, 6, 12, 18, 24, 29, 35, 41), so a live league row
- * never has to cover a cup round.
+ * League steps after which the League Cup rounds 1..7 are played. Leagues of 34, 38, 42 and 46
+ * rounds play in each of these steps (PL pauses in 1, 6, 12, 18, 24, 29, 35, 41), so a live league
+ * row never has to cover a cup round.
  */
 export const LEAGUE_CUP_AFTER_LEAGUE_STEPS: readonly number[] = [
 	2, 5, 9, 15, 22, 30, 36,
@@ -90,7 +104,7 @@ export const LEAGUE_CUP_AFTER_LEAGUE_STEPS: readonly number[] = [
 
 /**
  * League steps after which the FA Cup rounds 1..9 (Q, R1-R5, QF, SF, F) are played; distinct
- * from the League Cup slots and played by leagues of 38 and 46 rounds (calendar tests).
+ * from the League Cup slots and played by leagues of 34, 38, 42 and 46 rounds (calendar tests).
  */
 export const FA_CUP_AFTER_LEAGUE_STEPS: readonly number[] = [
 	11, 16, 20, 26, 31, 34, 39, 43, 45,
@@ -157,7 +171,7 @@ export type WorldCalendar = {
 	/**
 	 * The nearest league position >= `position` (a league position) at which a league with
 	 * `ownTotalRounds` rounds plays. It never crosses a cup position: throws when the league has
-	 * no match before the next cup round (calendar tests prove it cannot happen for 38 and 46).
+	 * no match before the next cup round (calendar tests prove it cannot happen for 34, 38, 42, 46).
 	 */
 	nextOwnPosition(position: number, ownTotalRounds: number): number;
 };

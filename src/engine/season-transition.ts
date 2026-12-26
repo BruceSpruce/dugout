@@ -1,12 +1,37 @@
 // The end of a career season: promotion and relegation rules of the career world (England,
-// 2024/25), the playoff pairs and the leagues of the next season. The league table zones are
+// 2024/25; the Spanish leagues keep their clubs for now), the playoff pairs and the leagues of the
+// next season. The league table zones are
 // derived from these rules (src/server/game/league-zones.ts).
 // Pure module: no imports outside src/engine/.
 
+import { CAREER_LEAGUES, careerLeagueOf } from "./career-leagues";
 import { createRng } from "./rng";
 
-/** League ids of the career world: four tiers (API-Football) and the pool groups A and B. */
-export type CareerLeagueId = 39 | 40 | 41 | 42 | 900001 | 900002;
+/**
+ * League ids of the career world: the tiers of England and its pool groups A and B, then those of
+ * Spain (La Liga, Segunda, 2 + 5 Federación groups, 5 pool groups).
+ */
+export type CareerLeagueId =
+	| 39
+	| 40
+	| 41
+	| 42
+	| 900001
+	| 900002
+	| 140
+	| 141
+	| 435
+	| 436
+	| 875
+	| 876
+	| 877
+	| 878
+	| 879
+	| 900011
+	| 900012
+	| 900013
+	| 900014
+	| 900015;
 
 export type LeagueRules = {
 	/** Places from the top that go up directly. */
@@ -17,6 +42,9 @@ export type LeagueRules = {
 	relegated: number;
 };
 
+/** A league every club stays in. */
+const CLOSED: LeagueRules = { promoted: 0, relegated: 0 };
+
 export const CAREER_RULES: Record<CareerLeagueId, LeagueRules> = {
 	39: { promoted: 0, relegated: 3 },
 	40: { promoted: 2, playoff: [3, 6], relegated: 3 },
@@ -24,6 +52,20 @@ export const CAREER_RULES: Record<CareerLeagueId, LeagueRules> = {
 	42: { promoted: 3, playoff: [4, 7], relegated: 2 },
 	900001: { promoted: 1, relegated: 0 },
 	900002: { promoted: 1, relegated: 0 },
+	140: CLOSED,
+	141: CLOSED,
+	435: CLOSED,
+	436: CLOSED,
+	875: CLOSED,
+	876: CLOSED,
+	877: CLOSED,
+	878: CLOSED,
+	879: CLOSED,
+	900011: CLOSED,
+	900012: CLOSED,
+	900013: CLOSED,
+	900014: CLOSED,
+	900015: CLOSED,
 };
 
 /** Clubs per league; promotion and relegation keep it. */
@@ -34,10 +76,24 @@ export const CAREER_LEAGUE_SIZES: Record<CareerLeagueId, number> = {
 	42: 24,
 	900001: 24,
 	900002: 24,
+	140: 20,
+	141: 22,
+	435: 20,
+	436: 20,
+	875: 18,
+	876: 18,
+	877: 18,
+	878: 18,
+	879: 18,
+	900011: 18,
+	900012: 18,
+	900013: 18,
+	900014: 18,
+	900015: 18,
 };
 
-/** Top tier first. */
-const LEAGUES: CareerLeagueId[] = [39, 40, 41, 42, 900001, 900002];
+/** By country (England first), top tier first. */
+const LEAGUES = CAREER_LEAGUES.map((l) => l.leagueApiId as CareerLeagueId);
 
 /** The league a promoted club goes to. */
 const ABOVE: Partial<Record<CareerLeagueId, CareerLeagueId>> = {
@@ -66,7 +122,10 @@ export type ClubMove = {
 };
 
 export type TransitionInput = {
-	/** Final table per league: club ids, champion first. */
+	/**
+	 * Final table per league: club ids, champion first. The English leagues are required; another
+	 * league without a table is not in this world (a career from before its country).
+	 */
 	tables: Record<number, number[]>;
 	/** Playoff winner per league with a playoff (40, 41, 42). */
 	playoffWinners: Record<number, number>;
@@ -77,7 +136,7 @@ export type TransitionInput = {
 export type Transition = {
 	/** Clubs of every league next season, by ascending club id. */
 	leagues: Record<number, number[]>;
-	/** By the league left (top tier first), then by final table place. */
+	/** By the league left (country, then top tier first), then by final table place. */
 	moves: ClubMove[];
 };
 
@@ -97,7 +156,12 @@ function tableOf(
 
 /** Promotions and relegations of the whole world; deterministic for the same input. */
 export function transitionWorld(input: TransitionInput): Transition {
-	const all = LEAGUES.flatMap((id) => tableOf(input.tables, id));
+	const world = LEAGUES.filter(
+		(id) =>
+			input.tables[id] !== undefined ||
+			careerLeagueOf(id).country === "England",
+	);
+	const all = world.flatMap((id) => tableOf(input.tables, id));
 	if (new Set(all).size !== all.length) {
 		throw new Error("season-transition: a club is in two table places");
 	}
@@ -107,7 +171,7 @@ export function transitionWorld(input: TransitionInput): Transition {
 	const groups = createRng(input.seed)() < 0.5 ? [a, b] : [b, a];
 
 	const moves: ClubMove[] = [];
-	for (const from of LEAGUES) {
+	for (const from of world) {
 		const table = tableOf(input.tables, from);
 		const { promoted, playoff, relegated } = CAREER_RULES[from];
 		const up = ABOVE[from];
@@ -136,7 +200,7 @@ export function transitionWorld(input: TransitionInput): Transition {
 
 	const moved = new Set(moves.map((m) => m.clubId));
 	const leagues: Record<number, number[]> = {};
-	for (const id of LEAGUES) {
+	for (const id of world) {
 		leagues[id] = [
 			...tableOf(input.tables, id).filter((clubId) => !moved.has(clubId)),
 			...moves.filter((m) => m.to === id).map((m) => m.clubId),

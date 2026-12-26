@@ -2,6 +2,7 @@
 // promotions and relegations and the seeds of the next season. Pure functions, no DB; the SQL
 // layer is load-transition.ts.
 
+import { CAREER_LEAGUES } from "~/engine/career-leagues";
 import { leagueTable, type TableRow } from "~/engine/club-strength";
 import { deriveSeed } from "~/engine/live-match";
 import {
@@ -156,9 +157,9 @@ export function transitionInputOf(
 }
 
 /** The leagues of the career world with a promotion play-off. */
-export const PLAYOFF_LEAGUES: number[] = Object.entries(CAREER_RULES)
-	.filter(([, rules]) => rules.playoff)
-	.map(([id]) => Number(id));
+export const PLAYOFF_LEAGUES: number[] = CAREER_LEAGUES.map(
+	(l) => l.leagueApiId,
+).filter((id) => CAREER_RULES[id as CareerLeagueId].playoff);
 
 /** A match to be created: its round and clubs. */
 export type NewMatch = { round: number; home: number; away: number };

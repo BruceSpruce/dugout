@@ -40,7 +40,7 @@ import {
 import { loadSeasonInput } from "../src/server/engine-input/season-input";
 import {
 	POOL_TIER,
-	WORLD_LEAGUES,
+	REPORT_LEAGUES,
 	worldSquads,
 } from "../src/server/game/world";
 
@@ -52,7 +52,7 @@ function arg(name: string, fallback?: string): string | undefined {
 	return i > -1 ? process.argv[i + 1] : fallback;
 }
 
-/** --promotion: the whole career world of one season, one club per player as in the game. */
+/** --promotion: the English career leagues of one season, one club per player as in the game. */
 async function runPromotion(
 	url: string,
 	opts: {
@@ -66,7 +66,7 @@ async function runPromotion(
 	try {
 		const db = drizzle(conn, { schema });
 		const leagues: PromotionLeague[] = [];
-		for (const { tier, leagueApiId } of WORLD_LEAGUES) {
+		for (const { tier, leagueApiId } of REPORT_LEAGUES) {
 			const id = await findCompetitionSeason(
 				db,
 				leagueApiId,

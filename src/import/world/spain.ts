@@ -227,7 +227,7 @@ const POOL_LETTERS = ["A", "B", "C", "D", "E"];
 
 /**
  * All of them have country Spain, FC Andorra too: it plays in the Spanish pyramid. Countries and
- * tiers are literals because these leagues are not in the career registry.
+ * tiers equal the career registry (tested).
  */
 export const SPANISH_GROUPS: GeneratedGroup[] = [
 	...FEDERATION_LEAGUES.map((l) => ({

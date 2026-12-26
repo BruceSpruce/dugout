@@ -136,7 +136,7 @@ import {
 	loadTransferMarket,
 	sellPlayerInTx,
 } from "~/server/game/user-transfers";
-import { POOL_TIER } from "~/server/game/world";
+import { POOL_TIER, START_COUNTRY } from "~/server/game/world";
 
 const gameNotFound = () => appTRPCError("NOT_FOUND", appError("gameNotFound"));
 const MAX_INT = 2147483647;
@@ -221,11 +221,13 @@ async function startSwapAction(run: () => Promise<void>): Promise<void> {
 }
 
 export const gameRouter = createTRPCRouter({
-	/** Clubs of tiers 1-4 of the career world (by tier) with their coach; worldNotLoaded otherwise. */
+	/** Clubs of tiers 1-4 of START_COUNTRY (by tier), where a career can start, with their coach; worldNotLoaded otherwise. */
 	worldClubs: publicProcedure.query(async ({ ctx }) => {
 		const loaded = await loadWorldClubs(ctx.db);
 		if (!loaded.ok) throw appTRPCError("NOT_FOUND", loaded.error);
-		return loaded.world.filter((c) => c.tier < POOL_TIER);
+		return loaded.world.filter(
+			(c) => c.country === START_COUNTRY && c.tier < POOL_TIER,
+		);
 	}),
 
 	/**

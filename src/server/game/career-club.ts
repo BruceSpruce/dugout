@@ -2,6 +2,9 @@
 // spell (an unemployed human), the league the round screen shows, and his club of each season
 // (history, season summary, development). Pure functions, no DB.
 
+import type { CareerCountry } from "~/engine/career-leagues";
+import { START_COUNTRY } from "./world";
+
 /** A spell of the human at a club (dugout_game_coach_spell). */
 export type SpellRow = {
 	clubId: number;
@@ -34,14 +37,16 @@ export type CareerLeagueRow = {
 	stage: "league" | "playoff" | "cup";
 	tier: number;
 	competitionSeasonId: number;
+	/** Country of the league; undefined for a cup. */
+	country: CareerCountry | undefined;
 	/** The fixtures include the human's club (employed) or the club of his last spell (unemployed). */
 	hasClub: boolean;
 };
 
 /**
  * The league the career shows: the league (stage `league`) whose fixtures include the club; for an
- * unemployed human without such a league the top league (lowest tier, then competition season
- * id). Undefined when an employed human's club is in no league or the season has no league.
+ * unemployed human without such a league the top league of START_COUNTRY (lowest tier, then
+ * competition season id). Undefined when an employed human's club is in no league or the season has no league.
  */
 export function viewedLeague<T extends CareerLeagueRow>(
 	rows: T[],
@@ -55,7 +60,7 @@ export function viewedLeague<T extends CareerLeagueRow>(
 		);
 	const own = leagues.find((r) => r.hasClub);
 	if (own || employed) return own;
-	return leagues[0];
+	return leagues.find((r) => r.country === START_COUNTRY) ?? leagues[0];
 }
 
 /** A season row of the human (dugout_game_coach_season): his club in that season. */

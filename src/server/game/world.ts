@@ -21,13 +21,13 @@ import { isPlayable, type LeagueAggregate, MIN_SQUAD_SIZE } from "./leagues";
 /** Tier of the League Two clubs a random career starts in. */
 export const START_TIER = 4;
 
-/** Country of those clubs. */
+/** Country of those clubs, and of every club a career can start at. */
 export const START_COUNTRY: CareerCountry = "England";
 
 /** Tier of the non-league pool groups. */
 export const POOL_TIER = 5;
 
-/** Every competition of the career world: tiers 1-4, then the pool groups (tier 5). */
+/** Every competition of the career world, by country: tiers 1-4, then the pool groups (tier 5). */
 export const WORLD_LEAGUES: {
 	country: CareerCountry;
 	tier: Tier;
@@ -50,6 +50,14 @@ export function pickWorldVersion(
 	);
 }
 
+/**
+ * The leagues of START_COUNTRY: the world of the balance reports (world-input.ts,
+ * calibration:report --promotion), which measure England only.
+ */
+export const REPORT_LEAGUES = WORLD_LEAGUES.filter(
+	(l) => l.country === START_COUNTRY,
+);
+
 export type WorldCompetition = {
 	country: CareerCountry;
 	tier: Tier;
@@ -64,12 +72,17 @@ export type WorldResult =
 /**
  * The world of a new career from the loaded competition seasons: one version per world league
  * of the world season (WORLD_LEAGUES order). `worldNotLoaded` with the leagueApiIds of the
- * leagues that have no playable version (param `leagues`, comma separated).
+ * leagues that have no playable version (param `leagues`, comma separated). `countries` (default
+ * all) narrows the world before the missing leagues are counted.
  */
-export function buildWorld(available: LeagueAggregate[]): WorldResult {
+export function buildWorld(
+	available: LeagueAggregate[],
+	countries?: readonly CareerCountry[],
+): WorldResult {
 	const competitions: WorldCompetition[] = [];
 	const missing: number[] = [];
 	for (const league of WORLD_LEAGUES) {
+		if (countries && !countries.includes(league.country)) continue;
 		const picked = pickWorldVersion(
 			available.filter(
 				(a) => a.leagueApiId === league.leagueApiId && a.season === POOL_SEASON,
@@ -307,19 +320,21 @@ export type SeedSeat = {
 	clubId: number;
 	isHuman: boolean;
 	clubName: string;
-	/** club.source_key; pool clubs are "pool:<group>:<nr>". */
+	/** club.source_key; clubs of the generated groups are "pool:<group>:<nr>" or "es:<league>:<nr>". */
 	sourceKey: string | null;
 };
 
-const POOL_KEY = /^pool:[^:]+:(\d+)$/;
+/** The club number (its strength rank) in the source key of a club of a generated group. */
+const GROUP_KEY = /^(?:pool|es):[^:]+:(\d+)$/;
 
 /** Where a club starts a career: its place among the `clubs` of its competition. */
 export type StartPlace = { tier: number; position: number; clubs: number };
 
 /**
- * Start place of every club of the fixtures. Position in tiers 1-4: the table of the played
- * fixtures (a club without one is last); in the pool: the club number of its source key, the
- * strength ramp of the pool (no key = last). Positions can repeat (several clubs last).
+ * Start place of every club of the fixtures. Position in a league with results: the table of the
+ * played fixtures (a club without one is last); in the pool and any other league without results:
+ * the club number of its source key, the strength ramp of the generated groups (no key = last).
+ * Positions can repeat (several clubs last).
  */
 export function startPlaces(
 	seats: Pick<SeedSeat, "clubId" | "clubName" | "sourceKey">[],
@@ -356,9 +371,9 @@ export function startPlaces(
 			).map((r) => [r.clubId, r.position]),
 		);
 		for (const clubId of clubIds) {
-			const nr = POOL_KEY.exec(seatOf.get(clubId)?.sourceKey ?? "")?.[1];
+			const nr = GROUP_KEY.exec(seatOf.get(clubId)?.sourceKey ?? "")?.[1];
 			const position =
-				tier === POOL_TIER
+				tier === POOL_TIER || results.length === 0
 					? nr === undefined
 						? undefined
 						: Number(nr)

@@ -6,6 +6,7 @@
 import { sql } from "drizzle-orm";
 
 import { previousPlacesAfterMoves } from "~/engine/board-goal";
+import { byCareerLeague } from "~/engine/career-leagues";
 import { seasonFixtures } from "~/engine/schedule";
 import { type Transition, transitionWorld } from "~/engine/season-transition";
 import { CALENDAR } from "~/engine/world-calendar";
@@ -36,30 +37,28 @@ import {
 
 /**
  * The leagues of season `seasonNo` of a game with their fixtures (a double round-robin per
- * league, seeded by game, season and league), from the transition of the season before.
+ * league, seeded by game, season and league), from the transition of the season before; in the order
+ * of the career leagues.
  */
 export function newSeasonPlans(
 	gameId: number,
 	seasonNo: number,
 	leagues: Transition["leagues"],
 ): GameCompetitionPlan[] {
-	return Object.entries(leagues).map(([key, clubIds]) => {
-		const leagueApiId = Number(key);
-		return {
-			leagueApiId,
-			tier: careerTierOf(leagueApiId),
+	return byCareerLeague(leagues).map(([leagueApiId, clubIds]) => ({
+		leagueApiId,
+		tier: careerTierOf(leagueApiId),
+		seasonNo,
+		stage: "league",
+		matches: seasonFixtures(
+			clubIds,
+			scheduleSeed(gameId, seasonNo, leagueApiId),
 			seasonNo,
-			stage: "league",
-			matches: seasonFixtures(
-				clubIds,
-				scheduleSeed(gameId, seasonNo, leagueApiId),
-				seasonNo,
-			).map((m) => ({
-				...m,
-				sourceKey: leagueSourceKey(gameId, seasonNo, leagueApiId, m),
-			})),
-		};
-	});
+		).map((m) => ({
+			...m,
+			sourceKey: leagueSourceKey(gameId, seasonNo, leagueApiId, m),
+		})),
+	}));
 }
 
 export type SeasonStart = {

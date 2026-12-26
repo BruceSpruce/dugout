@@ -10,9 +10,11 @@ import {
 	type GameCompetitionRow,
 	pickRandomClub,
 	pickWorldVersion,
+	REPORT_LEAGUES,
 	type SeedFixture,
 	type SeedSeat,
 	squadSourcesOf,
+	startPlaces,
 	startRanking,
 	WORLD_LEAGUES,
 	type WorldSquadEntry,
@@ -93,7 +95,7 @@ describe("pickWorldVersion", () => {
 });
 
 describe("buildWorld", () => {
-	it("returns the 4 tiers and 2 pool groups in world order", () => {
+	it("returns the tiers and pool groups in world order, England first", () => {
 		const world = buildWorld(fullWorld());
 		expect(world.ok).toBe(true);
 		if (!world.ok) return;
@@ -104,9 +106,42 @@ describe("buildWorld", () => {
 			[4, 42],
 			[5, 900001],
 			[5, 900002],
+			[1, 140],
+			[2, 141],
+			[3, 435],
+			[3, 436],
+			[4, 875],
+			[4, 876],
+			[4, 877],
+			[4, 878],
+			[4, 879],
+			[5, 900011],
+			[5, 900012],
+			[5, 900013],
+			[5, 900014],
+			[5, 900015],
 		]);
-		expect(world.competitions.map((c) => c.competitionSeasonId)).toEqual([
-			101, 102, 103, 104, 105, 106,
+		expect(world.competitions.map((c) => c.competitionSeasonId)).toEqual(
+			Array.from({ length: 20 }, (_, i) => 101 + i),
+		);
+	});
+
+	it("is missing the leagues of the other country when they are not loaded", () => {
+		const england = fullWorld().slice(0, 6);
+		const world = buildWorld(england);
+		expect(!world.ok && world.missing).toHaveLength(14);
+		// The test hook narrows the world before the missing leagues are counted.
+		const only = buildWorld(england, ["England"]);
+		expect(only.ok && only.competitions.map((c) => c.leagueApiId)).toEqual([
+			39, 40, 41, 42, 900001, 900002,
+		]);
+		const spoiled = buildWorld(england.slice(1), ["England"]);
+		expect(!spoiled.ok && spoiled.missing).toEqual([39]);
+	});
+
+	it("leaves the balance reports with England", () => {
+		expect(REPORT_LEAGUES.map((l) => l.leagueApiId)).toEqual([
+			39, 40, 41, 42, 900001, 900002,
 		]);
 	});
 
@@ -127,7 +162,7 @@ describe("buildWorld", () => {
 		const world = buildWorld([
 			...fullWorld().filter((a) => a.leagueApiId !== 41),
 			agg({ competitionSeasonId: 300, leagueApiId: 41, season: 2023 }),
-			agg({ competitionSeasonId: 301, leagueApiId: 140 }),
+			agg({ competitionSeasonId: 301, leagueApiId: 78 }),
 		]);
 		expect(world.ok).toBe(false);
 		if (world.ok) return;
@@ -281,7 +316,7 @@ describe("squadSourcesOf", () => {
 	});
 
 	it("throws for a league outside the career", () => {
-		expect(() => squadSourcesOf([row({ leagueApiId: 140 })])).toThrow("140");
+		expect(() => squadSourcesOf([row({ leagueApiId: 78 })])).toThrow("78");
 	});
 
 	it("leaves out play-offs, later seasons and competitions of a game", () => {
@@ -486,6 +521,20 @@ describe("startRanking", () => {
 		expect(out.get(101)?.points).toBeCloseTo((4 * 2) / 3, 12);
 		expect(out.get(103)?.points).toBeCloseTo(4 / 3, 12);
 		expect([102, 101, 103].map((c) => out.get(c)?.rank)).toEqual([1, 2, 3]);
+	});
+
+	it("liga bez wynikow: miejsce = numer klubu z sourceKey grupy es:", () => {
+		const seats = [
+			seat(1, { sourceKey: "es:435:3" }),
+			seat(2, { sourceKey: "es:435:1" }),
+			seat(3, { sourceKey: "es:435:2" }),
+		];
+		const fixtures = [f(7, 3, 1, 2), f(7, 3, 3, 1)];
+		const places = startPlaces(seats, fixtures);
+		expect([1, 2, 3].map((c) => places.get(c)?.position)).toEqual([3, 1, 2]);
+		// With results the table decides.
+		const played = startPlaces(seats, [f(7, 3, 1, 2, 2, 0), f(7, 3, 3, 1)]);
+		expect([1, 2, 3].map((c) => played.get(c)?.position)).toEqual([1, 2, 3]);
 	});
 
 	it("gracz startuje z 0 i jest za trenerami AI; rangi 1..N", () => {

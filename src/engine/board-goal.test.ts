@@ -265,6 +265,21 @@ describe("goalLadder", () => {
 		}
 	});
 
+	it("scales the ladder of the Spanish leagues to their size", () => {
+		const scaled = (upperHalf: number, midTable: number) => [
+			["title", 1],
+			["topSix", 6],
+			["upperHalf", upperHalf],
+			["midTable", midTable],
+		];
+		for (const id of [140, 435, 436])
+			expect(ladder(id)).toEqual(scaled(10, 15));
+		expect(ladder(141)).toEqual(scaled(11, 17));
+		for (const id of [875, 879, 900011, 900015]) {
+			expect(ladder(id)).toEqual(scaled(9, 14));
+		}
+	});
+
 	it("agrees with the rules of the season transition", () => {
 		for (const id of LEAGUES) {
 			const rules = CAREER_RULES[id];

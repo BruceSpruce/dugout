@@ -3,7 +3,7 @@
 
 import type { Tier } from "./tier-strength";
 
-export type CareerCountry = "England";
+export type CareerCountry = "England" | "Spain";
 
 export type CareerLeague = {
 	/** API-Football league id; the pool groups use ids outside its range. */
@@ -12,7 +12,7 @@ export type CareerLeague = {
 	tier: Tier;
 };
 
-/** By country, then tier; this order drives the random draws of a career, keep it. */
+/** By country (England first), then tier; this order drives the random draws of a career, keep it. */
 export const CAREER_LEAGUES: readonly CareerLeague[] = [
 	{ leagueApiId: 39, country: "England", tier: 1 },
 	{ leagueApiId: 40, country: "England", tier: 2 },
@@ -20,6 +20,20 @@ export const CAREER_LEAGUES: readonly CareerLeague[] = [
 	{ leagueApiId: 42, country: "England", tier: 4 },
 	{ leagueApiId: 900001, country: "England", tier: 5 },
 	{ leagueApiId: 900002, country: "England", tier: 5 },
+	{ leagueApiId: 140, country: "Spain", tier: 1 },
+	{ leagueApiId: 141, country: "Spain", tier: 2 },
+	{ leagueApiId: 435, country: "Spain", tier: 3 },
+	{ leagueApiId: 436, country: "Spain", tier: 3 },
+	{ leagueApiId: 875, country: "Spain", tier: 4 },
+	{ leagueApiId: 876, country: "Spain", tier: 4 },
+	{ leagueApiId: 877, country: "Spain", tier: 4 },
+	{ leagueApiId: 878, country: "Spain", tier: 4 },
+	{ leagueApiId: 879, country: "Spain", tier: 4 },
+	{ leagueApiId: 900011, country: "Spain", tier: 5 },
+	{ leagueApiId: 900012, country: "Spain", tier: 5 },
+	{ leagueApiId: 900013, country: "Spain", tier: 5 },
+	{ leagueApiId: 900014, country: "Spain", tier: 5 },
+	{ leagueApiId: 900015, country: "Spain", tier: 5 },
 ];
 
 /** Undefined for a league outside the career world. */
@@ -36,4 +50,26 @@ export function careerLeagueOf(leagueApiId: number): CareerLeague {
 		throw new Error(`league ${leagueApiId} is not a career league`);
 	}
 	return league;
+}
+
+/**
+ * The entries of a record keyed by league api id in the order of CAREER_LEAGUES. Object.entries
+ * sorts integer keys, which would put La Liga (140) before the English pool (900001). Throws for a
+ * key outside the career world.
+ */
+export function byCareerLeague<T>(
+	record: Readonly<Record<number, T>>,
+): [leagueApiId: number, value: T][] {
+	for (const key of Object.keys(record)) careerLeagueOf(Number(key));
+	return CAREER_LEAGUES.flatMap(({ leagueApiId }): [number, T][] => {
+		const value = record[leagueApiId];
+		return value === undefined ? [] : [[leagueApiId, value]];
+	});
+}
+
+/** Place of a league's country in CAREER_LEAGUES (England 0); last for a league outside the world. */
+export function countryRank(leagueApiId: number): number {
+	const countries = [...new Set(CAREER_LEAGUES.map((l) => l.country))];
+	const country = findCareerLeague(leagueApiId)?.country;
+	return country === undefined ? countries.length : countries.indexOf(country);
 }

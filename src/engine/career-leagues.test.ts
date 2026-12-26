@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import {
+	byCareerLeague,
 	CAREER_LEAGUES,
 	careerLeagueOf,
+	countryRank,
 	findCareerLeague,
 } from "./career-leagues";
 
 describe("CAREER_LEAGUES", () => {
-	it("lists the leagues of England with their tiers, in draw order", () => {
+	it("lists the leagues of England, then of Spain, with their tiers, in draw order", () => {
 		expect(
 			CAREER_LEAGUES.map((l) => [l.leagueApiId, l.country, l.tier]),
 		).toEqual([
@@ -17,6 +19,20 @@ describe("CAREER_LEAGUES", () => {
 			[42, "England", 4],
 			[900001, "England", 5],
 			[900002, "England", 5],
+			[140, "Spain", 1],
+			[141, "Spain", 2],
+			[435, "Spain", 3],
+			[436, "Spain", 3],
+			[875, "Spain", 4],
+			[876, "Spain", 4],
+			[877, "Spain", 4],
+			[878, "Spain", 4],
+			[879, "Spain", 4],
+			[900011, "Spain", 5],
+			[900012, "Spain", 5],
+			[900013, "Spain", 5],
+			[900014, "Spain", 5],
+			[900015, "Spain", 5],
 		]);
 	});
 
@@ -50,10 +66,34 @@ describe("careerLeagueOf", () => {
 	});
 
 	it("throws for a league outside the career", () => {
-		// 140: an imported league without a career; 48: a cup, not a league.
-		for (const id of [140, 48]) {
+		// 78: an imported league without a career; 48: a cup, not a league.
+		for (const id of [78, 48]) {
 			expect(findCareerLeague(id)).toBeUndefined();
 			expect(() => careerLeagueOf(id)).toThrow(String(id));
 		}
+	});
+});
+
+describe("byCareerLeague", () => {
+	it("keeps the order of the registry, not of the integer keys", () => {
+		const record = { 900001: "a", 140: "b", 39: "c", 900011: "d" };
+		expect(byCareerLeague(record)).toEqual([
+			[39, "c"],
+			[900001, "a"],
+			[140, "b"],
+			[900011, "d"],
+		]);
+	});
+
+	it("throws for a league outside the career", () => {
+		expect(() => byCareerLeague({ 39: 1, 78: 1 })).toThrow("78");
+	});
+});
+
+describe("countryRank", () => {
+	it("puts England first and a league outside the career last", () => {
+		expect([39, 900002, 140, 900015, 48].map(countryRank)).toEqual([
+			0, 0, 1, 1, 2,
+		]);
 	});
 });

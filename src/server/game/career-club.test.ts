@@ -80,7 +80,14 @@ describe("viewedLeague", () => {
 		tier: number,
 		competitionSeasonId: number,
 		hasClub = false,
-	): CareerLeagueRow => ({ stage, tier, competitionSeasonId, hasClub });
+		country: CareerLeagueRow["country"] = "England",
+	): CareerLeagueRow => ({
+		stage,
+		tier,
+		competitionSeasonId,
+		country,
+		hasClub,
+	});
 
 	it("liga klubu, nie baraze ani puchar", () => {
 		const rows = [
@@ -102,6 +109,18 @@ describe("viewedLeague", () => {
 		expect(viewedLeague(rows, true)).toBeUndefined();
 		expect(viewedLeague(rows, false)?.competitionSeasonId).toBe(11);
 		expect(viewedLeague([row("cup", 1, 48)], false)).toBeUndefined();
+	});
+
+	it("bezrobotny bez historii: liga kraju startu, chocby inna miala nizsze id", () => {
+		const rows = [
+			row("league", 1, 5, false, "Spain"),
+			row("league", 2, 20),
+			row("league", 1, 11),
+		];
+		expect(viewedLeague(rows, false)?.competitionSeasonId).toBe(11);
+		// The league of his last club wins, whatever its country.
+		const spain = [...rows, row("league", 2, 6, true, "Spain")];
+		expect(viewedLeague(spain, false)?.competitionSeasonId).toBe(6);
 	});
 });
 

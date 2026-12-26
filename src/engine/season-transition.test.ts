@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { CAREER_LEAGUES } from "./career-leagues";
 import {
 	CAREER_LEAGUE_SIZES,
 	CAREER_RULES,
@@ -143,6 +144,53 @@ describe("transitionWorld", () => {
 		const none = input();
 		delete none.playoffWinners[42];
 		expect(() => transitionWorld(none)).toThrow(/league 42/);
+	});
+});
+
+describe("transitionWorld with Spain", () => {
+	const SPAIN = CAREER_LEAGUES.filter((l) => l.country === "Spain").map(
+		(l) => l.leagueApiId as CareerLeagueId,
+	);
+	/** Club ids of Spain, apart from the English ones. */
+	const spanish = (id: CareerLeagueId) =>
+		Array.from(
+			{ length: CAREER_LEAGUE_SIZES[id] },
+			(_, i) => 10_000 + 100 * SPAIN.indexOf(id) + 50 - i,
+		);
+	const both = (seed = 1): TransitionInput => ({
+		...input(seed),
+		tables: {
+			...input(seed).tables,
+			...Object.fromEntries(SPAIN.map((id) => [id, spanish(id)])),
+		},
+	});
+
+	it("keeps the clubs of every Spanish league", () => {
+		const { leagues, moves } = transitionWorld(both());
+		expect(Object.keys(leagues)).toHaveLength(20);
+		for (const id of SPAIN) {
+			expect(leagues[id]).toEqual(spanish(id).sort((x, y) => x - y));
+		}
+		expect(moves.some((m) => SPAIN.includes(m.from))).toBe(false);
+	});
+
+	it("gives England the same moves with Spain and without it", () => {
+		for (const seed of SEEDS) {
+			const alone = transitionWorld(input(seed));
+			const { leagues, moves } = transitionWorld(both(seed));
+			expect(moves).toEqual(alone.moves);
+			for (const id of LEAGUES) expect(leagues[id]).toEqual(alone.leagues[id]);
+			expect(Object.keys(alone.leagues)).toHaveLength(LEAGUES.length);
+		}
+	});
+
+	it("still needs every English league, and a whole table of a Spanish one", () => {
+		const missing = both();
+		delete missing.tables[41];
+		expect(() => transitionWorld(missing)).toThrow(/league 41/);
+		const short = both();
+		short.tables[141] = spanish(141).slice(1);
+		expect(() => transitionWorld(short)).toThrow(/league 141/);
 	});
 });
 

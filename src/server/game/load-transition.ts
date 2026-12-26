@@ -27,6 +27,9 @@ import {
 
 const WEEK_MS = 7 * 86_400_000;
 
+/** Fixtures per insert statement: a season of the whole world is over 7,000 of them, near the 65k parameter limit. */
+const INSERT_CHUNK = 5000;
+
 /** One season of a game: its league matches, play-off matches, results and clubs. */
 export type SeasonOutcome = {
 	/** League fixtures of the season's league competitions. */
@@ -316,7 +319,7 @@ const dayOf = (d: Date) => d.toISOString().slice(0, 10);
 
 /**
  * Creates competitions of a game: the competition_season rows (squad_source "game" for a league,
- * "game_playoff" for play-offs), their game_competition rows and all their fixtures in one insert.
+ * "game_playoff" for play-offs), their game_competition rows and all their fixtures, in chunks.
  * Rows that exist already are left alone (competitions by their unique key, fixtures by
  * source_key).
  */
@@ -386,10 +389,10 @@ export async function insertGameCompetitions(
 			});
 		}
 	}
-	if (fixtures.length > 0) {
+	for (let i = 0; i < fixtures.length; i += INSERT_CHUNK) {
 		await tx
 			.insert(fixture)
-			.values(fixtures)
+			.values(fixtures.slice(i, i + INSERT_CHUNK))
 			.onConflictDoNothing({ target: fixture.sourceKey });
 	}
 }

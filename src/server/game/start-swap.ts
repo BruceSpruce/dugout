@@ -212,11 +212,15 @@ async function currentSwap(
 		...new Set(fixtures.flatMap((f) => [f.home_club_id, f.away_club_id])),
 	];
 	const names = await tx
-		.select({ id: club.id, name: club.name })
+		.select({ id: club.id, name: club.name, sourceKey: club.sourceKey })
 		.from(club)
 		.where(inArray(club.id, fixtureClubs.length > 0 ? fixtureClubs : [0]));
 	const places = startPlaces(
-		names.map((n) => ({ clubId: n.id, clubName: n.name, sourceKey: null })),
+		names.map((n) => ({
+			clubId: n.id,
+			clubName: n.name,
+			sourceKey: n.sourceKey,
+		})),
 		fixtures.map((f) => ({
 			competitionSeasonId: f.competition_season_id,
 			tier: f.tier,

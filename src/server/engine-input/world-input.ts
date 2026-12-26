@@ -1,5 +1,5 @@
-// Engine input of the world reports (development:report, market:report): every league of the
-// career world (39-42 and the pool groups) at season POOL_SEASON, one club per player as in the
+// Engine input of the world reports (development:report, market:report): the English leagues of the
+// career world (39-42 and the pool groups, REPORT_LEAGUES) at season POOL_SEASON, one club per player as in the
 // game, attributes from the source league's tier, the coaches' tactics and birth dates. Read-only.
 
 import { sql } from "drizzle-orm";
@@ -19,7 +19,7 @@ import {
 	type SquadSource,
 } from "~/server/engine-input/competition-season";
 import { loadSeasonInput } from "~/server/engine-input/season-input";
-import { POOL_TIER, WORLD_LEAGUES, worldSquads } from "~/server/game/world";
+import { POOL_TIER, REPORT_LEAGUES, worldSquads } from "~/server/game/world";
 
 export type WorldInput = {
 	input: DevelopmentReportInput;
@@ -37,7 +37,7 @@ export async function loadWorldInput(
 	source?: SquadSource,
 ): Promise<WorldInput> {
 	const loaded = [];
-	for (const { tier, leagueApiId } of WORLD_LEAGUES) {
+	for (const { tier, leagueApiId } of REPORT_LEAGUES) {
 		const id = await findCompetitionSeason(
 			db,
 			leagueApiId,

@@ -94,6 +94,20 @@ const POOL_LADDER: GoalRung[] = [
 	rung("midTable", 18),
 ];
 
+/**
+ * The ladder of a Spanish league, scaled to its size. Temporary: until these leagues have promotion
+ * and relegation there is no rung for them.
+ */
+const spanishLadder = (id: CareerLeagueId): GoalRung[] => {
+	const size = CAREER_LEAGUE_SIZES[id];
+	return [
+		rung("title", 1),
+		rung("topSix", 6),
+		rung("upperHalf", size / 2),
+		rung("midTable", Math.round(size * 0.75)),
+	];
+};
+
 const LADDERS: Record<CareerLeagueId, GoalRung[]> = {
 	39: [
 		rung("title", 1),
@@ -108,6 +122,20 @@ const LADDERS: Record<CareerLeagueId, GoalRung[]> = {
 	42: divisionLadder(42),
 	900001: POOL_LADDER,
 	900002: POOL_LADDER,
+	140: spanishLadder(140),
+	141: spanishLadder(141),
+	435: spanishLadder(435),
+	436: spanishLadder(436),
+	875: spanishLadder(875),
+	876: spanishLadder(876),
+	877: spanishLadder(877),
+	878: spanishLadder(878),
+	879: spanishLadder(879),
+	900011: spanishLadder(900011),
+	900012: spanishLadder(900012),
+	900013: spanishLadder(900013),
+	900014: spanishLadder(900014),
+	900015: spanishLadder(900015),
 };
 
 /** The rungs of a league of the career world, hardest first; throws for another league. */

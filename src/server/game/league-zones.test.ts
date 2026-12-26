@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { CAREER_LEAGUES } from "~/engine/career-leagues";
 import {
 	CAREER_LEAGUE_SIZES,
 	CAREER_RULES,
 	type CareerLeagueId,
 } from "~/engine/season-transition";
-import { CAREER_TIERS, POOL_GROUPS } from "~/import/world/england";
 
 import { type ZoneKind, zoneOf, zonesFor } from "./league-zones";
 
@@ -20,7 +20,10 @@ describe("zoneOf", () => {
 			[42, 24, "pppoo oo... ..... ..... ..xx"],
 			[900001, 24, "p.... ..... ..... ..... ...."],
 			[900002, 24, "p.... ..... ..... ..... ...."],
-			[140, 20, "ccccc eek.. ..... ..xxx"],
+			// No relegation in the game yet: the Spanish leagues keep their clubs.
+			[140, 20, "ccccc eek.. ..... ....."],
+			[141, 22, "..... ..... ..... ..... .."],
+			[900011, 18, "..... ..... ..... ..."],
 			[78, 18, "cccce k.... ..... rxx"],
 			[135, 20, "cccce k.... ..... ..xxx"],
 			[61, 18, "cccce k.... ..... rxx"],
@@ -55,7 +58,9 @@ describe("zones of the career world", () => {
 	const ids = Object.keys(CAREER_RULES).map(Number) as CareerLeagueId[];
 
 	it("has rules for exactly the leagues of the world", () => {
-		const world = [...CAREER_TIERS, ...POOL_GROUPS].map((l) => l.leagueApiId);
+		const world = CAREER_LEAGUES.map((l) => l.leagueApiId).sort(
+			(a, b) => a - b,
+		);
 		expect(ids).toEqual(world);
 		expect(Object.keys(CAREER_LEAGUE_SIZES).map(Number)).toEqual(world);
 	});

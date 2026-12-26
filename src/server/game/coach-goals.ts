@@ -19,6 +19,7 @@ import {
 	seasonBonuses,
 	squadScore,
 } from "~/engine/board-goal";
+import { byCareerLeague } from "~/engine/career-leagues";
 import { deriveSeed } from "~/engine/live-match";
 import {
 	CAREER_RULES,
@@ -107,8 +108,7 @@ export function seasonGoalPlan(
 	const coachOf = new Map(input.seats.map((s) => [s.clubId, s.coachId]));
 	const rows: SeasonGoalRow[] = [];
 	const held: HeldClubGoal[] = [];
-	for (const [key, clubIds] of Object.entries(input.leagues)) {
-		const leagueApiId = Number(key);
+	for (const [leagueApiId, clubIds] of byCareerLeague(input.leagues)) {
 		const places = expectedPlaces({
 			clubs: clubIds.map((clubId) => {
 				const previousPlace = input.previousPlaces.get(clubId);

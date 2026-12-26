@@ -47,6 +47,31 @@ describe("world-calendar", () => {
 		}
 	});
 
+	it("34 kolejki: wlasne pauzy, bez krokow terminow pucharow; kazda kolejka raz", () => {
+		const played = ALL_STEPS.map((s) => roundsAtStep(s, 34));
+		expect(ALL_STEPS.filter((s) => played[s - 1]?.length === 0)).toEqual([
+			1, 4, 8, 12, 17, 21, 24, 27, 32, 35, 40, 44,
+		]);
+		expect(played.flat()).toEqual(Array.from({ length: 34 }, (_, i) => i + 1));
+		for (const s of ALL_STEPS) {
+			for (const r of roundsAtStep(s, 34)) expect(stepOfRound(r, 34)).toBe(s);
+			expect(stepOfRound(roundAtStep(s, 34), 34)).toBe(nextOwnStep(s, 34));
+		}
+	});
+
+	it("inne liczby kolejek: kolejka r w kroku ceil(46 r / R), jak przed liga 34", () => {
+		for (const total of [38, 42, 46]) {
+			const steps = Array.from({ length: total }, (_, i) =>
+				Math.ceil(((i + 1) * 46) / total),
+			);
+			expect(steps.map((_, i) => stepOfRound(i + 1, total))).toEqual(steps);
+			for (const s of ALL_STEPS) {
+				const r = steps.indexOf(s) + 1;
+				expect(roundsAtStep(s, total)).toEqual(r === 0 ? [] : [r]);
+			}
+		}
+	});
+
 	it("ostatnia kolejka kazdej ligi wypada w kroku 46", () => {
 		for (let r = 1; r <= 46; r++) {
 			expect(stepOfRound(r, r)).toBe(46);
@@ -153,8 +178,8 @@ describe("pozycje sezonu z pucharem (league-cup p1)", () => {
 		expect(() => CUP.positionOfLeagueStep(47)).toThrow();
 	});
 
-	it("liga 38 i 46 kolejek gra W kroku kazdego slotu pucharu", () => {
-		for (const rounds of [38, 46]) {
+	it("liga 34, 38, 42 i 46 kolejek gra W kroku kazdego slotu pucharu", () => {
+		for (const rounds of [34, 38, 42, 46]) {
 			for (const s of LEAGUE_CUP_AFTER_LEAGUE_STEPS) {
 				expect(
 					roundsAtStep(s, rounds),
@@ -164,10 +189,10 @@ describe("pozycje sezonu z pucharem (league-cup p1)", () => {
 		}
 	});
 
-	it("liga 38 i 46 kolejek: nextOwnPosition z kazdej pozycji ligi nie rzuca i nie przekracza pucharu", () => {
+	it("liga 34, 38, 42 i 46 kolejek: nextOwnPosition z kazdej pozycji ligi nie rzuca i nie przekracza pucharu", () => {
 		const leaguePositions = POSITIONS.filter((p) => CUP.isLeaguePosition(p));
 		expect(leaguePositions).toHaveLength(WORLD_STEPS);
-		for (const rounds of [38, 46]) {
+		for (const rounds of [34, 38, 42, 46]) {
 			for (const p of leaguePositions) {
 				const s = CUP.leagueStepOf(p) ?? 0;
 				const next = CUP.nextOwnPosition(p, rounds);
@@ -353,8 +378,8 @@ describe("kalendarz dwoch pucharow (fa-cup p1)", () => {
 		}
 	});
 
-	it("liga 38 i 46 kolejek gra w kroku kazdego slotu obu pucharow", () => {
-		for (const rounds of [38, 46]) {
+	it("liga 34, 38, 42 i 46 kolejek gra w kroku kazdego slotu obu pucharow", () => {
+		for (const rounds of [34, 38, 42, 46]) {
 			for (const cup of CUP_IDS) {
 				for (const s of CUP_SLOTS[cup]) {
 					expect(
@@ -366,10 +391,10 @@ describe("kalendarz dwoch pucharow (fa-cup p1)", () => {
 		}
 	});
 
-	it("liga 38 i 46 kolejek: nextOwnPosition nie przekracza pozycji pucharu", () => {
+	it("liga 34, 38, 42 i 46 kolejek: nextOwnPosition nie przekracza pozycji pucharu", () => {
 		const leaguePositions = POSITIONS.filter((p) => FULL.isLeaguePosition(p));
 		expect(leaguePositions).toHaveLength(WORLD_STEPS);
-		for (const rounds of [38, 46]) {
+		for (const rounds of [34, 38, 42, 46]) {
 			for (const p of leaguePositions) {
 				const s = FULL.leagueStepOf(p) ?? 0;
 				const next = FULL.nextOwnPosition(p, rounds);
