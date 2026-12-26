@@ -63,6 +63,37 @@ The game is available in English and Polish, in a light or dark theme (switches 
 - English and Polish.
 - Optional real squads: the Data screen downloads them with your own API-Football key.
 
+## Play with Docker
+
+You need only Docker with Compose, and the source code of this repository: `git clone` it or download the ZIP from GitHub. In its folder run:
+
+```bash
+docker compose up                 # builds the game on the first run, then http://localhost:3000
+```
+
+The first run needs the internet (base images, npm packages, a font) and takes a few minutes; then the game loads its open data once and works offline. The database lives in a Docker volume, so careers survive a restart. The port is open on your machine only, because the game has no login.
+
+```bash
+docker compose stop               # stop (or Ctrl+C); `docker compose up` continues
+docker compose down -v            # remove the game with ALL careers
+```
+
+When port 3000 is taken, put the line `DUGOUT_PORT=3001` into a file named `.env` in the same folder and open that port instead.
+
+To upgrade, back up the database, get the new source code and build again; the start applies the migrations and keeps your careers (see [Upgrading](#upgrading) for what each version changes):
+
+```bash
+docker compose up -d db
+docker compose exec db pg_dump -U postgres -f /tmp/backup.sql dugout
+docker compose cp db:/tmp/backup.sql dugout-backup.sql
+git pull
+docker compose up --build
+```
+
+Real squads work here too: open the Data screen and see [Real squads](#real-squads-optional). On Windows use Docker Desktop; it should not need a WSL shell, but nobody has tested it yet.
+
+The rest of this file is about running the game from source, for development.
+
 ## Requirements
 
 - Node.js 20.6+ and npm

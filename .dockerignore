@@ -9,6 +9,8 @@ node_modules
 .next
 .next-build
 coverage
+# Database backups in the root folder (not drizzle/*.sql).
+/*.sql
 *.tsbuildinfo
 
 # No shell script goes into the image: a Windows checkout with CRLF would break it.
