@@ -351,6 +351,30 @@ export function worldTransitionOf(
 	return { tables: input.tables, ...transitionWorld(input) };
 }
 
+/**
+ * Reserve teams that went down only because their senior team did, from a place that keeps a club
+ * up: their coaches are not blamed (no relegation penalty, no risk of the sack for it). One that
+ * finished in a relegation place would have gone down anyway.
+ */
+export function blamelessRelegations({
+	tables,
+	dragged,
+}: Pick<
+	ReturnType<typeof worldTransitionOf>,
+	"tables" | "dragged"
+>): Set<number> {
+	return new Set(
+		dragged
+			.filter(
+				({ clubId, leagueApiId }) =>
+					(tables[leagueApiId] ?? []).indexOf(clubId) <
+					CAREER_LEAGUE_SIZES[leagueApiId] -
+						CAREER_RULES[leagueApiId].relegated,
+			)
+			.map((d) => d.clubId),
+	);
+}
+
 /** The leagues of the career world with a promotion play-off. */
 export const PLAYOFF_LEAGUES: number[] = CAREER_LEAGUES.map(
 	(l) => l.leagueApiId,

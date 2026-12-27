@@ -2921,6 +2921,9 @@ async function checkEvaluation(
 	);
 	const wrongMoves: string[] = [];
 	let wrongOutcomes = 0;
+	/** Reserve teams sent down from a safe place, and those of them (or others) charged wrongly. */
+	let unblamed = 0;
+	const wronglyCharged: number[] = [];
 	for (const r of rows) {
 		const rules = CAREER_RULES[r.league_api_id as CareerLeagueId];
 		const table = tables.get(r.league_api_id) ?? [];
@@ -2954,7 +2957,20 @@ async function checkEvaluation(
 			wonPlayoff: won,
 		});
 		if (r.outcome !== outcome) wrongOutcomes++;
+		if (move === "relegated") {
+			const free =
+				(spain?.dragged.has(r.club_id) ?? false) &&
+				place <= table.length - rules.relegated;
+			if (free) unblamed++;
+			// A coach without points pays nothing either, so only a charge can be wrong there.
+			if (free ? Number(r.move_delta) !== 0 : Number(r.move_delta) > 0)
+				wronglyCharged.push(r.club_id);
+		}
 	}
+	check(
+		wronglyCharged.length === 0,
+		`season ${seasonNo} relegation penalties: ${unblamed} coaches of reserve teams sent down from a safe place pay nothing; wrong: ${wronglyCharged.join(", ") || "-"}`,
+	);
 	check(
 		wrongMoves.length === 0,
 		`season ${seasonNo} final places and moves match the tables and play-off winners: ${rows.filter((r) => r.move !== null).length} moves${wrongMoves.length > 0 ? `; wrong: ${wrongMoves.join(", ")}` : ""}`,

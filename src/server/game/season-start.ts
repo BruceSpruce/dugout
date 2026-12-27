@@ -28,6 +28,7 @@ import {
 } from "./load-transition";
 import { runTransferWindow, type TransferHooks } from "./transfers";
 import {
+	blamelessRelegations,
 	leagueSourceKey,
 	scheduleSeed,
 	transitionSeed,
@@ -101,10 +102,12 @@ export async function startSeasonInTx(
 	const finished = at.season_no;
 	const next = finished + 1;
 
-	const { tables, leagues, moves } = worldTransitionOf(
+	const transition = worldTransitionOf(
 		await loadSeasonOutcome(tx, gameId, finished),
 		transitionSeed(gameId, finished),
 	);
+	const { tables, leagues, moves } = transition;
+	const blameless = blamelessRelegations(transition);
 	const plans = newSeasonPlans(gameId, next, leagues);
 	await insertGameCompetitions(
 		tx,
@@ -120,7 +123,9 @@ export async function startSeasonInTx(
 	const coachWindow = await runCoachWindow(tx, gameId, next, "summer", {
 		position: 1,
 		relegated: new Set(
-			moves.filter((m) => m.kind === "relegated").map((m) => m.clubId),
+			moves
+				.filter((m) => m.kind === "relegated" && !blameless.has(m.clubId))
+				.map((m) => m.clubId),
 		),
 	});
 	if (coachWindow.sacked.length > 0) {

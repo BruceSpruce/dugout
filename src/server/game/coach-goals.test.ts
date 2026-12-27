@@ -81,9 +81,15 @@ const movesOf = (winner = 4): ClubMove[] =>
 		...[22, 23, 24].map((clubId) => ({ clubId, kind: "relegated" as const })),
 	].map((m) => ({ ...m, from: LEAGUE, to: m.kind === "relegated" ? 41 : 39 }));
 
-const evaluate = (rows: EvaluationRow[], points = 10_000, winner?: number) =>
+const evaluate = (
+	rows: EvaluationRow[],
+	points = 10_000,
+	winner?: number,
+	blameless: ReadonlySet<number> = new Set(),
+) =>
 	evaluationsOf({
 		moves: movesOf(winner),
+		blameless,
 		outcome: outcomeOf(winner),
 		rows,
 		points: new Map(rows.map((r) => [r.coachId, points])),
@@ -128,6 +134,17 @@ describe("evaluationsOf", () => {
 			move: "relegated",
 		});
 		expect(e?.moveDelta).toBeCloseTo(-300);
+		expect(e?.goalDelta).toBeCloseTo(-180);
+	});
+
+	it("takes nothing for a relegation the coach is not blamed for", () => {
+		const [e] = evaluate(
+			[row(22, "survival", "midTable")],
+			10_000,
+			undefined,
+			new Set([22]),
+		);
+		expect(e).toMatchObject({ move: "relegated", moveDelta: 0 });
 		expect(e?.goalDelta).toBeCloseTo(-180);
 	});
 
@@ -284,6 +301,19 @@ describe("goalView", () => {
 			}),
 		);
 		expect(view.result).toMatchObject({ ...deltas, cut: true });
+	});
+
+	it("does not call a penalty cut when a relegation was not the coach's fault", () => {
+		const view = goalView(
+			record({
+				finalPlace: 8,
+				outcome: "exceeded",
+				move: "relegated",
+				goalDelta: 60 * bonus.exceeded,
+				moveDelta: 0,
+			}),
+		);
+		expect(view.result).toMatchObject({ move: "relegated", cut: false });
 	});
 
 	it("throws for a goal outside the league's ladder", () => {

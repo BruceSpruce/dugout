@@ -22,6 +22,7 @@ import {
 import { byCareerLeague } from "~/engine/career-leagues";
 import { deriveSeed } from "~/engine/live-match";
 import {
+	CAREER_LEAGUE_SIZES,
 	CAREER_RULES,
 	type CareerLeagueId,
 	type ClubMove,
@@ -35,6 +36,7 @@ import {
 	scorerBonusPlayers,
 } from "./scorer-bonus";
 import {
+	blamelessRelegations,
 	finalTables,
 	playoffResultsOf,
 	promotionWinners,
@@ -261,7 +263,8 @@ export type SeasonEvaluation = {
  * final table of its league (finalTables), its move (from `moves`, those of the world's transition:
  * the place alone does not tell it in Spain), the goal outcome and the bonuses in stakes of the
  * league's tier. A promotion from below the direct places counts for the goal like a won promotion
- * play-off; the play-out against relegation does not. `points` are the points
+ * play-off; the play-out against relegation does not. A relegation of a club in `blameless`
+ * (blamelessRelegations) costs its coach nothing. `points` are the points
  * by coach id before the bonuses (after the season's last matches): a penalty is cut against them.
  * Throws for a row whose club is not in its league's table, or without a tier or points.
  */
@@ -270,6 +273,7 @@ export function evaluationsOf(input: {
 	rows: EvaluationRow[];
 	points: Map<number, number>;
 	moves: ClubMove[];
+	blameless: ReadonlySet<number>;
 }): SeasonEvaluation[] {
 	const { fixtures, results, playoffs, clubs, tiers } = input.outcome;
 	const tables = finalTables(results, fixtures, clubs);
@@ -309,7 +313,12 @@ export function evaluationsOf(input: {
 				finalPlace,
 				outcome,
 				move,
-				...seasonBonuses({ tier, outcome, move, points }),
+				...seasonBonuses({
+					tier,
+					outcome,
+					move: input.blameless.has(clubId) ? null : move,
+					points,
+				}),
 			};
 		});
 }
@@ -340,9 +349,14 @@ export async function evaluateSeasonGoals(
 	);
 	if (rows.length === 0) return 0;
 	const outcome = await loadSeasonOutcome(tx, gameId, seasonNo);
+	const transition = worldTransitionOf(
+		outcome,
+		transitionSeed(gameId, seasonNo),
+	);
 	const evaluations = evaluationsOf({
 		outcome,
-		moves: worldTransitionOf(outcome, transitionSeed(gameId, seasonNo)).moves,
+		moves: transition.moves,
+		blameless: blamelessRelegations(transition),
 		rows: rows.map((r) => ({
 			coachId: r.coach_id,
 			clubId: r.club_id,
@@ -480,6 +494,12 @@ export function goalView(
 	};
 	const isCut = (stored: number, nominal: number) =>
 		nominal < 0 && stored - nominal > CUT_TOLERANCE;
+	// No penalty at all, not a cut one: blamelessRelegations.
+	const blameless =
+		moveDelta === 0 &&
+		finalPlace !== null &&
+		finalPlace <=
+			CAREER_LEAGUE_SIZES[leagueApiId as CareerLeagueId] - rules.relegated;
 	return {
 		goal: target(record.goal),
 		extraGoal: target(record.extraGoal),
@@ -504,7 +524,9 @@ export function goalView(
 						moveDelta,
 						cut:
 							isCut(goalDelta, points[outcome]) ||
-							(move === "relegated" && isCut(moveDelta, points.relegated)),
+							(move === "relegated" &&
+								!blameless &&
+								isCut(moveDelta, points.relegated)),
 					},
 		extra: {
 			cupDelta: record.cupDelta,

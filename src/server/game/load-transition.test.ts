@@ -14,6 +14,7 @@ import {
 	summaryPlayoffs,
 } from "./season-summary";
 import {
+	blamelessRelegations,
 	playoffLadders,
 	playoffResultsOf,
 	playoffStageIn,
@@ -285,6 +286,7 @@ describe("a reserve team held back", () => {
 		const [evaluation] = evaluationsOf({
 			outcome,
 			moves,
+			blameless: new Set(),
 			rows: [
 				{
 					coachId: 5,
@@ -298,6 +300,20 @@ describe("a reserve team held back", () => {
 			points: new Map([[5, 1000]]),
 		});
 		expect(evaluation).toMatchObject({ finalPlace: 1, move: null });
+	});
+
+	it.each([
+		{ place: 8, blameless: true },
+		{ place: 18, blameless: false },
+	])("sent down from place $place, its coach is blameless: $blameless", (c) => {
+		const s = finished(undefined, (w) => {
+			w.place(RESERVE.key, c.place);
+			w.place(RESERVE.senior, 20);
+		});
+		const transition = worldTransitionOf(s.outcome(), SEED);
+		const clubId = s.id(RESERVE.key);
+		expect(transition.dragged.map((d) => d.clubId)).toContain(clubId);
+		expect(blamelessRelegations(transition).has(clubId)).toBe(c.blameless);
 	});
 
 	it("the summary names it with its senior team and what it lost", () => {
