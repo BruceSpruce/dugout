@@ -595,29 +595,80 @@ export async function loadPlayerGoals(
 	}));
 }
 
+/** The club of a season, one per season. */
+type SeasonClub = { seasonNo: number; clubId: number };
+
+/** The goal rows of the clubs he finished the seasons with (`clubs`), not of those he left; by season. */
+export function finalClubGoals<T extends SeasonClub>(
+	goals: readonly T[],
+	clubs: readonly SeasonClub[],
+): Map<number, T> {
+	const clubOf = new Map(clubs.map((c) => [c.seasonNo, c.clubId]));
+	return new Map(
+		goals
+			.filter((r) => r.clubId === clubOf.get(r.seasonNo))
+			.map((r) => [r.seasonNo, r]),
+	);
+}
+
+/** A season row of any coach, as clubMovesOf reads it. */
+export type ClubMoveRow = SeasonClub & {
+	leftPosition: number | null;
+	outcome: GoalOutcome | null;
+	move: ClubMove["kind"] | null;
+};
+
 /**
- * The move of a club in a season from its evaluated season row, whoever coached it at the end, for
- * each of `clubs`; a club without an evaluated row is left out. One club per season; by season.
+ * The move of each of `clubs` from its evaluated season row, whoever coached the club at the end (a
+ * row left during the season is never evaluated); a club without such a row is left out. By season.
  */
+export function clubMovesOf(
+	rows: readonly ClubMoveRow[],
+	clubs: readonly SeasonClub[],
+): Map<number, { move: ClubMove["kind"] | null }> {
+	const evaluated = rows.filter(
+		(r) => r.leftPosition === null && r.outcome !== null,
+	);
+	return new Map(
+		[...finalClubGoals(evaluated, clubs)].map(([seasonNo, { move }]) => [
+			seasonNo,
+			{ move },
+		]),
+	);
+}
+
+/** clubMovesOf for the season rows of the game. */
 export async function loadClubMoves(
 	db: DbOrTx,
 	gameId: number,
-	clubs: readonly { seasonNo: number; clubId: number }[],
+	clubs: readonly SeasonClub[],
 ): Promise<Map<number, { move: ClubMove["kind"] | null }>> {
 	if (clubs.length === 0) return new Map();
 	const rows = await db.execute<{
 		season_no: number;
+		club_id: number;
+		left_position: number | null;
+		outcome: GoalOutcome | null;
 		move: ClubMove["kind"] | null;
 	}>(
-		sql`select s.season_no, s.move
+		sql`select s.season_no, s.club_id, s.left_position, s.outcome, s.move
 			from dugout_game_coach_season s
 			join (values ${sql.join(
 				clubs.map((c) => sql`(${c.seasonNo}::int, ${c.clubId}::int)`),
 				sql`, `,
 			)}) as v(season_no, club_id) on v.season_no = s.season_no and v.club_id = s.club_id
-			where s.game_id = ${gameId} and s.left_position is null and s.outcome is not null`,
+			where s.game_id = ${gameId}`,
 	);
-	return new Map(rows.map((r) => [r.season_no, { move: r.move }]));
+	return clubMovesOf(
+		rows.map((r) => ({
+			seasonNo: r.season_no,
+			clubId: r.club_id,
+			leftPosition: r.left_position,
+			outcome: r.outcome,
+			move: r.move,
+		})),
+		clubs,
+	);
 }
 
 /** The view of a coach's goal of one season (default: the player's); null without a row. */

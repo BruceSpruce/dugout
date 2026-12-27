@@ -25,6 +25,7 @@ import { isFormation } from "~/server/engine-input/coaches";
 import { loadClubDashboard } from "~/server/game/club-dashboard";
 import { loadCoachDashboard } from "~/server/game/coach-dashboard";
 import {
+	finalClubGoals,
 	loadClubMoves,
 	loadPlayerGoal,
 	loadPlayerGoals,
@@ -804,11 +805,7 @@ export const gameRouter = createTRPCRouter({
 			const leagueOf = new Map(leagues.map((l) => [l.seasonNo, l]));
 			const goals = await loadPlayerGoals(ctx.db, input.gameId);
 			// The goal of the club he finished the season with, not of one he left in the winter.
-			const goalOf = new Map(
-				goals
-					.filter((r) => r.clubId === leagueOf.get(r.seasonNo)?.clubId)
-					.map((r) => [r.seasonNo, r]),
-			);
+			const goalOf = finalClubGoals(goals, leagues);
 			// Of the same club, also when another coach finished the season with it.
 			const moveOf = await loadClubMoves(ctx.db, input.gameId, leagues);
 			const history = gameHistory({
@@ -836,7 +833,7 @@ export const gameRouter = createTRPCRouter({
 						/** The user's board objective and its outcome; null without one. */
 						goal: goalOf.get(s.seasonNo)?.goal ?? null,
 						outcome: goalOf.get(s.seasonNo)?.outcome ?? null,
-						/** The club's move after the season; null = a season without play-offs. */
+						/** The club's move after the season; null = unknown (see historyMove). */
 						move:
 							clubId === null
 								? null

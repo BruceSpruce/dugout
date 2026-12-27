@@ -505,7 +505,7 @@ export async function developWorld(
 			group by player_id`,
 	);
 	const seats = await loadSeats(tx, gameId, seasonNo);
-	// The human's current club (S-17 never moves him; null only if he were unemployed).
+	// The human's current club (maybe in another country; null while he is unemployed).
 	const [human] = await tx.execute<{ club_id: number | null }>(
 		sql`select club_id from dugout_game_coach where game_id = ${gameId} and is_human`,
 	);

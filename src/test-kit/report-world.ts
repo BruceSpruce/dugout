@@ -7,7 +7,11 @@ import {
 	type PlayerAttributes,
 	type Position,
 } from "~/engine/attributes";
-import { type CareerCountry, careerLeagueOf } from "~/engine/career-leagues";
+import {
+	byCareerLeague,
+	type CareerCountry,
+	careerLeagueOf,
+} from "~/engine/career-leagues";
 import type { DevelopmentReportInput } from "~/engine/development-report";
 import type { CareerLeagueId } from "~/engine/season-transition";
 import { spanishClubDataOf } from "~/server/game/transition";
@@ -34,8 +38,8 @@ export function reportWorld(
 	);
 	const squads = new Map<number, PlayerAttributes[]>();
 	const birthDates = new Map<number, string | null>();
-	const leagues = Object.entries(season.tables)
-		.map(([id, table]) => ({ ...careerLeagueOf(Number(id)), table }))
+	const leagues = byCareerLeague(season.tables)
+		.map(([id, table]) => ({ ...careerLeagueOf(id), table }))
 		.map(({ leagueApiId, tier, table }) => {
 			table.forEach((clubId, k) => {
 				const level = levels.get(clubId) ?? 80 - tier * 8 - k * 0.5;

@@ -179,12 +179,12 @@ You can also run it by hand: `npm run daily:fetch`. It uses the key from `.env` 
 | `npm run calibration:report -- --league 39 --season 2024` | Simulated seasons compared with real league statistics             |
 | `npm run attributes:report -- --league 39 --season 2024`  | Player attributes and club strength                                |
 | `npm run development:report`                              | Multi-season world run with and without player development         |
-| `npm run market:report`                                   | Multi-season world run with the coach windows (sackings)           |
+| `npm run market:report`                                   | Seasons of England and Spain with the coach windows (sackings)     |
 | `npm run training:report`                                 | Multi-season world run with and without paid training (balance)    |
 | `npm run transfers:report [-- --trader]`                  | Seasons with and without paid training and transfers (balance)     |
 | `npm run generations:report`                              | 20 seasons with and without retirements and academies (balance)    |
 | `npm run live:calibration -- --league 39 --season 2024`   | Live matches with AI on both sides compared with real statistics   |
-| `npm run career:smoke [-- --sack-human]`                  | Create a career, play it through and check consistency             |
+| `npm run career:smoke [-- --sack-human]` (or `--abroad`)  | Create a career, play it through and check consistency             |
 | `npm run db:generate` then `npm run db:migrate`           | Schema changes (SQL migrations in `drizzle/`)                      |
 
 ## Tests and checks

@@ -3,8 +3,11 @@ import { describe, expect, it } from "vitest";
 import { BOARD_GOAL } from "~/engine/board-goal";
 import type { ClubMove } from "~/engine/season-transition";
 import {
+	type ClubMoveRow,
+	clubMovesOf,
 	type EvaluationRow,
 	evaluationsOf,
+	finalClubGoals,
 	type GoalRecord,
 	goalView,
 } from "./coach-goals";
@@ -318,5 +321,51 @@ describe("goalView", () => {
 
 	it("throws for a goal outside the league's ladder", () => {
 		expect(() => goalView(record({ goal: "europe" }))).toThrow("no goal");
+	});
+});
+
+describe("the club of the season's end", () => {
+	const row = (over: Partial<ClubMoveRow>): ClubMoveRow => ({
+		seasonNo: 1,
+		clubId: 7,
+		leftPosition: null,
+		outcome: "failed",
+		move: "relegated",
+		...over,
+	});
+
+	it("the move comes from the row of the coach who took the club over", () => {
+		// Sacked in the winter: his own row was left and never evaluated.
+		const own = row({ leftPosition: 32, outcome: null, move: null });
+		const successor = row({});
+		for (const rows of [
+			[own, successor],
+			[successor, own],
+		]) {
+			expect(clubMovesOf(rows, [{ seasonNo: 1, clubId: 7 }])).toEqual(
+				new Map([[1, { move: "relegated" }]]),
+			);
+		}
+	});
+
+	it("no move without an evaluated row, nor from another club or season", () => {
+		const rows = [
+			row({ leftPosition: 32, outcome: null, move: null }),
+			row({ clubId: 8, move: "promoted" }),
+			row({ seasonNo: 2, move: "promoted" }),
+			row({ seasonNo: 3, outcome: "met", move: null }),
+		];
+		const clubs = [1, 3].map((seasonNo) => ({ seasonNo, clubId: 7 }));
+		expect(clubMovesOf(rows, clubs)).toEqual(new Map([[3, { move: null }]]));
+	});
+
+	it("the goal is that of the last club, not of the one left in the winter", () => {
+		// loadPlayerGoals: the row he holds first, then the clubs he left.
+		const goals = [
+			{ seasonNo: 1, clubId: 70, goal: "survival" },
+			{ seasonNo: 1, clubId: 7, goal: "promotion" },
+		];
+		const of = finalClubGoals(goals, [{ seasonNo: 1, clubId: 70 }]);
+		expect(of.get(1)?.goal).toBe("survival");
 	});
 });

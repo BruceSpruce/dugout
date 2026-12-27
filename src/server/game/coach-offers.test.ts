@@ -107,6 +107,28 @@ describe("remainingVacancies", () => {
 			}),
 		).toEqual([]);
 	});
+
+	it("vacancies with a replace offer at home: only the vacancies stay open", () => {
+		const home = offer({
+			clubId: 50,
+			tier: 4,
+			kind: "replace",
+			replacedCoachId: 70,
+		});
+		const abroad = [
+			offer({ clubId: 90, tier: 4 }),
+			offer({ clubId: 91, tier: 4 }),
+		];
+		const open = (accepted: PendingOffer | null) =>
+			remainingVacancies({
+				pending: [...abroad, home],
+				accepted,
+				humanClub: null,
+			}).map((v) => v.clubId);
+		expect(open(home)).toEqual([90, 91]);
+		// The coach of the home club keeps his job.
+		expect(open(abroad[0] as PendingOffer)).toEqual([91]);
+	});
 });
 
 describe("decisionMoved", () => {
