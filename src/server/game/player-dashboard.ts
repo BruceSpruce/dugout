@@ -18,7 +18,7 @@ import {
 	freshState,
 	type PlayerState,
 } from "~/engine/player-state";
-import type { CupId } from "~/engine/world-calendar";
+import type { CupId, PlayoffStage } from "~/engine/world-calendar";
 import { nationalityCode } from "~/i18n/nationality";
 import type { Db } from "~/import/api-football/load";
 import { cupIdOf } from "./cup";
@@ -29,6 +29,7 @@ import { prospectStars } from "./generations";
 import { type UnavailableReason, unavailableReason } from "./lineup";
 import { playerFromRow, type StoredAttributesRow } from "./player-attributes";
 import { loadTransfers, type TransferRow } from "./transfer-history";
+import { playoffStageIn } from "./transition";
 
 export const LAST_MATCHES = 10;
 
@@ -45,6 +46,8 @@ export type PlayerMatchRow = {
 	stage: "league" | "playoff" | "cup";
 	/** The cup of a cup match (competition_season.league_api_id); null outside the cups. */
 	cup: CupId | null;
+	/** The stage of a play-off match, by the country of its competition; null elsewhere. */
+	playoffStage: PlayoffStage | null;
 	/** fixture.round (league round, play-off round or the round of its cup). */
 	round: number;
 	home: boolean;
@@ -171,6 +174,8 @@ export type LastMatch = {
 	stage: "league" | "playoff" | "cup";
 	/** The cup of a cup match; null outside the cups. */
 	cup: CupId | null;
+	/** The stage of a play-off match, by the country of its competition; null elsewhere. */
+	playoffStage: PlayoffStage | null;
 	round: number;
 	/** The club he played for: not always his current one. */
 	clubId: number;
@@ -216,6 +221,7 @@ export function lastMatches(
 				fixtureId: m.fixtureId,
 				stage: m.stage,
 				cup: m.cup,
+				playoffStage: m.playoffStage,
 				round: m.round,
 				clubId: m.clubId,
 				clubName: m.clubName,
@@ -607,6 +613,8 @@ export async function loadPlayerDashboard(
 			club_name: string;
 			stage: "league" | "playoff" | "cup";
 			cup: number | null;
+			league_api_id: number;
+			squad_source: string;
 			round: number;
 			home: boolean;
 			opponent_id: number;
@@ -633,7 +641,7 @@ export async function loadPlayerDashboard(
 		}>(
 			sql`select pm.season_no, pm.step, pm.fixture_id, pm.club_id, mc.name as club_name,
 						gc.stage, case when gc.stage = 'cup' then cs.league_api_id end as cup,
-						f.round, (f.home_club_id = pm.club_id) as home,
+						cs.league_api_id, cs.squad_source, f.round, (f.home_club_id = pm.club_id) as home,
 						o.id as opponent_id, o.name as opponent_name,
 						r.home_goals, r.away_goals, r.extra_time, r.home_pens, r.away_pens,
 						pm.minutes, pm.yellow, (pm.red is not null) as red, pm.goals, pm.assists, pm.shots,
@@ -746,6 +754,10 @@ export async function loadPlayerDashboard(
 			clubName: r.club_name,
 			stage: r.stage,
 			cup: r.cup === null ? null : cupIdOf(Number(r.cup)),
+			playoffStage:
+				r.stage === "playoff"
+					? playoffStageIn(r.league_api_id, r.squad_source, r.round)
+					: null,
 			round: r.round,
 			home: r.home,
 			opponentClubId: r.opponent_id,

@@ -28,13 +28,18 @@ export const ZONE_KINDS: ZoneKind[] = [
 
 type Range = [from: number, to: number, kind: ZoneKind];
 
-/** Promotion and relegation zones of a career world league, from the rules the game plays. */
+/**
+ * Promotion and relegation zones of a career world league, from the rules the game plays: the places
+ * alone. The best sixth places of the Spanish pool are compared across its groups, so no place of one
+ * table stands for them.
+ */
 function careerZones(leagueApiId: CareerLeagueId): Range[] {
-	const { promoted, playoff, relegated } = CAREER_RULES[leagueApiId];
+	const { promoted, playoff, relegated, playout } = CAREER_RULES[leagueApiId];
 	const size = CAREER_LEAGUE_SIZES[leagueApiId];
 	const ranges: Range[] = [];
 	if (promoted > 0) ranges.push([1, promoted, "promotion"]);
 	if (playoff) ranges.push([...playoff, "promotionPlayoff"]);
+	if (playout) ranges.push([...playout, "relegationPlayoff"]);
 	if (relegated > 0) ranges.push([size - relegated + 1, size, "relegation"]);
 	return ranges;
 }

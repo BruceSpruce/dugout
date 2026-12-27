@@ -8,10 +8,15 @@ import {
 	spanishFinalCompetitions,
 	spanishSemiCompetitions,
 } from "./load-transition";
-import { seasonOverview, seasonTransition } from "./season-summary";
+import {
+	seasonOverview,
+	seasonTransition,
+	summaryPlayoffs,
+} from "./season-summary";
 import {
 	playoffLadders,
 	playoffResultsOf,
+	playoffStageIn,
 	playoffsDecided,
 	promotionWinners,
 	spanishOutcomesOf,
@@ -135,6 +140,41 @@ describe("the outcomes of Spain's ties", () => {
 		expect(
 			spanishOutcomesOf(playoffResultsOf(s.playoffs)).semis.slice(0, 2),
 		).toEqual([s.at(141, 3), s.at(141, 4)]);
+	});
+
+	it("the summary marks the ties decided by the higher place, not those with a shootout", () => {
+		const s = new CareerSeason();
+		s.play(semisOf(s), (m) =>
+			m.leagueApiId === 141
+				? level({ extraTime: m.round === 2 })
+				: m.leagueApiId === 875
+					? level(
+							m.round === 2
+								? { extraTime: true, penalties: { home: 4, away: 2 } }
+								: {},
+						)
+					: undefined,
+		);
+		const marks = summaryPlayoffs(s.playoffs, s.outcome().clubs).map((l) => [
+			l.leagueApiId,
+			l.squadSource,
+			l.semis.map((t) => t.byPosition),
+		]);
+		expect(marks.slice(0, 2)).toEqual([
+			[141, "game_playoff", [true, true]],
+			[435, "game_playoff", [false, false]],
+		]);
+		expect(marks.filter(([id]) => id === 875)).toEqual([
+			[875, "game_playoff", [false, false]],
+			[875, "game_playout", [false, false]],
+		]);
+	});
+
+	it("the stage of a match comes from the country and kind of its competition", () => {
+		expect(playoffStageIn(40, "game_playoff", 3)).toBe("final");
+		expect(playoffStageIn(141, "game_playoff", 3)).toBe("final1");
+		expect(playoffStageIn(875, "game_playoff", 1)).toBe("semi1");
+		expect(playoffStageIn(875, "game_playout", 1)).toBe("playout1");
 	});
 
 	it("without extra time or a shootout a level tie is an error", () => {

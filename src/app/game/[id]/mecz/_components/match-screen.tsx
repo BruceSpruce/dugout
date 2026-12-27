@@ -16,7 +16,11 @@ import {
 	type Role,
 	type Style,
 } from "~/engine/tactics";
-import { CALENDAR, type CupId } from "~/engine/world-calendar";
+import {
+	CALENDAR,
+	type CupId,
+	type PlayoffStage,
+} from "~/engine/world-calendar";
 import { appErrorOf, type ErrorKey, errorText } from "~/i18n/error-text";
 import { cupKeyOf, cupRoundKey, isStyle, STYLE_IDS } from "~/i18n/labels";
 import type { MatchViewPlayerStats } from "~/server/game/match-flow";
@@ -658,6 +662,9 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 			cup: tleague(cupKeyOf(cup)),
 			round: tcup(cupRoundKey(cup, round)),
 		});
+	/** "Play-offs: <stage>", or the play-out against relegation. */
+	const playoffHeader = (stage: PlayoffStage) =>
+		tp("label", { id: stage, stage: tp(`stage.${stage}`) });
 	const tr = useTranslations("ranking");
 	const format = useFormatter();
 	const utils = api.useUtils();
@@ -949,7 +956,9 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 				<h1 className="text-2xl font-extrabold">
 					{screen?.cup && screen.cup.round !== null
 						? cupHeader(screen.cup.cup, screen.cup.round)
-						: tm("title")}
+						: screen?.playoffs?.stage
+							? playoffHeader(screen.playoffs.stage)
+							: tm("title")}
 				</h1>
 				<p>{tm("noMatch")}</p>
 				{/* Disabled until the transfer window is known: starting would close it. */}
@@ -1155,6 +1164,11 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 							{view.cup ? (
 								<div className="text-muted-foreground text-sm">
 									{cupHeader(view.cup.cup, view.cup.round)}
+								</div>
+							) : null}
+							{view.playoffStage ? (
+								<div className="text-muted-foreground text-sm">
+									{playoffHeader(view.playoffStage)}
 								</div>
 							) : null}
 							{view.neutral ? (

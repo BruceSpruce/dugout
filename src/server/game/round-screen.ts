@@ -9,6 +9,8 @@ import {
 	isSingleFinal,
 	LEAGUE_CUP_ID,
 	lastLeagueStepOf,
+	type PlayoffStage,
+	playoffStageOf,
 	revealPosition,
 	roundAtStep,
 } from "~/engine/world-calendar";
@@ -22,7 +24,7 @@ import {
 	type Standings,
 	type StandingsGoal,
 } from "./standings";
-import type { PlayoffMatch } from "./transition";
+import type { PlayoffMatch, PlayoffSource } from "./transition";
 
 /** A world competition of the season (a league tab). */
 export type RoundScreenTab = {
@@ -146,8 +148,13 @@ export type RoundScreen = {
 		/** League round; in the play-offs the play-off round. */
 		round: number;
 	} | null;
-	/** The play-off stage at a play-off position with the ladders of the user's country; null otherwise. */
-	playoffs: { stage: PlayoffStage; ladders: SummaryPlayoff[] } | null;
+	/**
+	 * The play-offs from their first position to the season end; null otherwise. `stage` = what the
+	 * user's country plays at this position (his own match when he has one: it can be the play-out),
+	 * null while its league still runs. `ladders` = the play-offs of every country that has them by
+	 * now; another country's results only of the positions before this one.
+	 */
+	playoffs: { stage: PlayoffStage | null; ladders: SummaryPlayoff[] } | null;
 	/**
 	 * One cup (`cup`, screenCupOf: the cup played at this position, else the cup of the latest cup
 	 * position before it, else the next one): `round` = its round played at this position (null at
@@ -228,14 +235,15 @@ export type RoundScreen = {
 		}[];
 	} | null;
 	/**
-	 * The positions after a play-off round: the matches of the play-off stage before the current one (semi-final first legs,
-	 * second legs, finals) per league of the user's country, in place of `previousRound`; null in other steps and when
-	 * that stage has no matches (a season without play-offs).
+	 * The positions after a play-off round of the shown league's country: the matches of the play-off stage before the current
+	 * one (semi-final first legs, second legs, finals) per competition of that country, in place of `previousRound`; null in
+	 * other steps and when that stage has no matches (a season without play-offs).
 	 */
 	previousPlayoff: {
 		stage: PlayoffStage;
 		leagues: {
 			leagueApiId: number;
+			squadSource: PlayoffSource;
 			matches: {
 				home: string;
 				away: string;
@@ -269,15 +277,40 @@ export type CupMatchView = {
 	awayLeagueApiId: number | null;
 };
 
-/** The play-off rounds in order: both semi-final legs and the final (`round.playoffs.stage.*`). */
-const PLAYOFF_STAGES = ["semi1", "semi2", "final"] as const;
-export type PlayoffStage = (typeof PLAYOFF_STAGES)[number];
-
-/** The play-off matches of the user's country: the countries play their rounds at other positions. */
-const ownPlayoffs = (input: RoundScreenInput) =>
+/** The play-off matches of one country: the countries play their rounds at other positions. */
+const playoffsOf = (input: RoundScreenInput, country: string) =>
 	input.playoffs.filter(
-		(m) => careerLeagueOf(m.leagueApiId).country === countryOf(input),
+		(m) => careerLeagueOf(m.leagueApiId).country === country,
 	);
+
+/** The play-offs of the screen (see RoundScreen.playoffs). */
+function playoffsAt(input: RoundScreenInput): RoundScreen["playoffs"] {
+	if (input.currentStep >= CALENDAR.SEASON_END_POSITION) return null;
+	const { clubId, currentStep } = input;
+	const country = countryOf(input);
+	const round = CALENDAR.playoffRoundOf(currentStep, country);
+	const own = playoffsOf(input, country).find(
+		(m) =>
+			m.round === round &&
+			clubId !== null &&
+			(m.homeClubId === clubId || m.awayClubId === clubId),
+	);
+	const stage =
+		round === null
+			? null
+			: playoffStageOf(round, country, own?.squadSource === "game_playout");
+	// A country plays in the background of the user's match: nothing of it shows before he is done.
+	const revealed = input.playoffs.map((m) => {
+		const theirs = careerLeagueOf(m.leagueApiId).country;
+		return theirs === country ||
+			CALENDAR.positionOfPlayoffRound(m.round, theirs) < currentStep
+			? m
+			: { ...m, result: null };
+	});
+	return stage === null && revealed.length === 0
+		? null
+		: { stage, ladders: summaryPlayoffs(revealed, input.playoffClubs) };
+}
 
 /** The user's country: that of the league the career shows. */
 const countryOf = (input: Pick<RoundScreenInput, "leagueApiId">) =>
@@ -290,8 +323,6 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 
 	const country = countryOf(input);
 	const playoffRound = CALENDAR.playoffRoundOf(input.currentStep, country);
-	const stage =
-		playoffRound === null ? undefined : PLAYOFF_STAGES[playoffRound - 1];
 
 	const cup = cupOf(input);
 	const view = input.view;
@@ -362,12 +393,7 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 					? nextLeagueMatch(input, nameOf)
 					: nextPlayoffMatch(input, playoffRound),
 		previousPlayoff: previousPlayoffOf(input),
-		playoffs: stage
-			? {
-					stage,
-					ladders: summaryPlayoffs(ownPlayoffs(input), input.playoffClubs),
-				}
-			: null,
+		playoffs: playoffsAt(input),
 		...shown,
 	};
 }
@@ -526,30 +552,31 @@ function cupNextMatch(
 }
 
 /**
- * The play-off stage played at the position before the current one (CALENDAR.playoffRoundOf) with
- * its played matches per league; null when that position is no play-off or the stage has none.
+ * The play-off stage the shown league's country played at the position before the current one
+ * (CALENDAR.playoffRoundOf) with its played matches per competition; null when that position is no
+ * play-off there or the stage has none.
  */
 function previousPlayoffOf(
 	input: RoundScreenInput,
 ): RoundScreen["previousPlayoff"] {
-	const round = CALENDAR.playoffRoundOf(
-		input.currentStep - 1,
-		countryOf(input),
-	);
-	const stage = round === null ? undefined : PLAYOFF_STAGES[round - 1];
+	const country = countryOf(input.view ?? input);
+	const round = CALENDAR.playoffRoundOf(input.currentStep - 1, country);
+	const stage = round === null ? null : playoffStageOf(round, country);
 	if (round === null || !stage) return null;
 	const names = new Map(input.playoffClubs.map((c) => [c.clubId, c.name]));
 	const nameOf = (id: number) => names.get(id) ?? `#${id}`;
 	const leagues = new Map<
-		number,
-		NonNullable<RoundScreen["previousPlayoff"]>["leagues"][number]["matches"]
+		string,
+		NonNullable<RoundScreen["previousPlayoff"]>["leagues"][number]
 	>();
-	for (const m of ownPlayoffs(input).sort(
+	for (const m of playoffsOf(input, country).sort(
 		(a, b) => a.fixtureId - b.fixtureId,
 	)) {
 		if (m.round !== round || !m.result) continue;
-		const list = leagues.get(m.leagueApiId) ?? [];
-		list.push({
+		const { leagueApiId, squadSource } = m;
+		const key = `${leagueApiId}:${squadSource}`;
+		const own = leagues.get(key) ?? { leagueApiId, squadSource, matches: [] };
+		own.matches.push({
 			home: nameOf(m.homeClubId),
 			away: nameOf(m.awayClubId),
 			homeClubId: m.homeClubId,
@@ -559,14 +586,16 @@ function previousPlayoffOf(
 			extraTime: m.result.extraTime,
 			...(m.result.penalties ? { penalties: m.result.penalties } : {}),
 		});
-		leagues.set(m.leagueApiId, list);
+		leagues.set(key, own);
 	}
 	if (leagues.size === 0) return null;
 	return {
 		stage,
-		leagues: [...leagues]
-			.sort(([a], [b]) => a - b)
-			.map(([leagueApiId, matches]) => ({ leagueApiId, matches })),
+		leagues: [...leagues.values()].sort(
+			(a, b) =>
+				a.leagueApiId - b.leagueApiId ||
+				a.squadSource.localeCompare(b.squadSource),
+		),
 	};
 }
 

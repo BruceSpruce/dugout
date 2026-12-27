@@ -64,7 +64,9 @@ import {
 	type CupId,
 	type CupRound,
 	isSingleFinal,
+	type PlayoffStage,
 	playoffRoundsOf,
+	playoffStageOf,
 	stepOfRound,
 } from "~/engine/world-calendar";
 import { type AppErrorData, appError } from "~/server/app-error";
@@ -1291,6 +1293,8 @@ export type MatchView = {
 	endMinute: number;
 	/** Play-off match (world step after the league): the round ends a stage, not a league round. */
 	playoff: boolean;
+	/** The stage of a play-off match, the play-out against relegation included; null elsewhere. */
+	playoffStage: PlayoffStage | null;
 	/** Cup match: its cup and round; null outside the cup positions. */
 	cup: {
 		cup: CupId;
@@ -1412,6 +1416,8 @@ export function matchView(
 	leagueApiId: number | null = null,
 	competitionSeasonId: number | null = null,
 	leagueOfClub: ReadonlyMap<number, number> = new Map(),
+	/** The user's match belongs to the play-out against relegation. */
+	playout = false,
 ): MatchView {
 	const names = new Map(clubs.map((c) => [c.clubId, c.name]));
 	const club = (clubId: number): ClubName => ({
@@ -1597,9 +1603,9 @@ export function matchView(
 	const cupRound = cupAt?.round ?? null;
 	const country =
 		leagueApiId === null ? undefined : findCareerLeague(leagueApiId)?.country;
-	const playoff =
-		country !== undefined &&
-		CALENDAR.playoffRoundOf(row.round, country) !== null;
+	const playoffRound =
+		country === undefined ? null : CALENDAR.playoffRoundOf(row.round, country);
+	const playoff = playoffRound !== null;
 	const played = playoff
 		? results
 		: [...results.filter((r) => !roundFixtures.has(r.fixtureId)), ...current];
@@ -1684,6 +1690,10 @@ export function matchView(
 				? FULL_TIME
 				: EXTRA_TIME_END,
 		playoff,
+		playoffStage:
+			country === undefined || playoffRound === null
+				? null
+				: playoffStageOf(playoffRound, country, playout),
 		cup:
 			cupAt === null
 				? null

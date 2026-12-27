@@ -37,7 +37,8 @@ import { DevelopmentPanel } from "./development-panel";
 import { groupByCountry, openingLeague } from "./league-countries";
 import { LeagueTable } from "./league-table";
 import { LeagueTabs } from "./league-tabs";
-import { PlayoffLadders } from "./playoff-ladders";
+import { playoffCards } from "./playoff-cards";
+import { PlayoffCardTitle, PlayoffLadders } from "./playoff-ladders";
 import { RankingStrip } from "./ranking-strip";
 import { RoundResults } from "./round-results";
 import { PlayStageButton, StartSeasonButton } from "./season-actions";
@@ -147,6 +148,8 @@ export function RoundDashboard({
 
 	const { nextMatch, previousRound, previousPlayoff, playoffs, ranking, cup } =
 		screen;
+	/** What the user's country plays of its play-offs at this position; null while its league runs. */
+	const stage = playoffs?.stage ?? null;
 	/** The cup round played at this position; null at the league and play-off positions. */
 	const cupRound = cup?.round ?? null;
 	/** The name of a round of the screen's cup. */
@@ -182,7 +185,7 @@ export function RoundDashboard({
 		) : null;
 	/** The cup round after the user's next league match, shown only outside cup and play-off positions. */
 	const upcoming =
-		screen.upcomingCup && cupRound === null && !playoffs
+		screen.upcomingCup && cupRound === null && stage === null
 			? screen.upcomingCup
 			: null;
 	const watchUpcomingDraw =
@@ -254,10 +257,11 @@ export function RoundDashboard({
 				round: cupRoundName(cupRound),
 			});
 		}
-		if (playoffs) {
+		if (stage !== null) {
 			return t("playoffs.header", {
 				season: screen.seasonNo,
-				stage: t(`playoffs.stage.${playoffs.stage}`),
+				id: stage,
+				stage: t(`playoffs.stage.${stage}`),
 			});
 		}
 		return t("seasonRound", {
@@ -285,12 +289,12 @@ export function RoundDashboard({
 				date,
 			});
 		}
-		if (playoffs) {
+		if (stage !== null) {
 			return t("playoffs.fixture", {
 				opponent: m.opponent,
 				venue: m.neutral ? "neutral" : m.home ? "home" : "away",
 				date,
-				stage: t(`playoffs.stage.${playoffs.stage}`),
+				stage: t(`playoffs.stage.${stage}`),
 			});
 		}
 		return t("fixture", {
@@ -314,12 +318,19 @@ export function RoundDashboard({
 		</p>
 	) : null;
 
+	/** The shown league is over: its country has reached its play-offs or the season end. */
+	const shownLeagueOver =
+		atSeasonEnd ||
+		CALENDAR.playoffRoundOf(
+			screen.step,
+			careerLeagueOf(screen.league.leagueApiId).country,
+		) !== null;
 	const tableTab: TabItem = {
 		id: "table",
 		label: t("tabs.table"),
 		content: (
 			<div className="flex flex-col gap-2 text-sm">
-				{playoffs || atSeasonEnd ? (
+				{shownLeagueOver ? (
 					<h2 className="text-base font-bold">{t("playoffs.finalTable")}</h2>
 				) : null}
 				<CountryTabs
@@ -376,16 +387,16 @@ export function RoundDashboard({
 								stage: t(`playoffs.stage.${previousPlayoff.stage}`),
 							})}
 						</h2>
-						{previousPlayoff.leagues.map((l) => {
-							const key = leagueKeyOf(l.leagueApiId);
-							return (
-								<div className="mb-2" key={l.leagueApiId}>
-									<h3 className="text-muted-foreground font-semibold">
-										{key ? tl(key) : String(l.leagueApiId)}
-									</h3>
-									<RoundResults
-										gameId={gameId}
-										matches={l.matches.map((m) => ({
+						{playoffCards(previousPlayoff.leagues).map((card) => (
+							<div className="mb-2" key={card.key}>
+								<h3 className="text-muted-foreground font-semibold">
+									<PlayoffCardTitle card={card} />
+								</h3>
+								<RoundResults
+									gameId={gameId}
+									matches={card.items
+										.flatMap((l) => l.matches)
+										.map((m) => ({
 											...m,
 											note: [
 												m.extraTime ? t("playoffs.aet") : null,
@@ -394,11 +405,10 @@ export function RoundDashboard({
 												.filter((x) => x !== null)
 												.join(", "),
 										}))}
-										userClubId={userClubId}
-									/>
-								</div>
-							);
-						})}
+									userClubId={userClubId}
+								/>
+							</div>
+						))}
 					</>
 				) : previousRound ? (
 					<RoundResults
@@ -619,7 +629,7 @@ export function RoundDashboard({
 										>
 											{live
 												? t("backToMatch")
-												: playoffs || cupRound !== null
+												: stage !== null || cupRound !== null
 													? t("playoffs.toMatch")
 													: t("playMatch")}
 										</Link>
@@ -644,7 +654,7 @@ export function RoundDashboard({
 									{watchDraw}
 								</div>
 							</>
-						) : playoffs ? (
+						) : stage !== null ? (
 							<>
 								<p className="mb-2">{t("playoffs.noOwnMatch")}</p>
 								<PlayStageButton
@@ -684,8 +694,9 @@ export function RoundDashboard({
 					/>
 				) : null}
 
-				{playoffs ? (
+				{playoffs && playoffs.ladders.length > 0 ? (
 					<PlayoffLadders
+						country={screen.country}
 						gameId={gameId}
 						ladders={playoffs.ladders}
 						userClubId={userClubId}

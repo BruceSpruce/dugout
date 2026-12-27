@@ -1,7 +1,7 @@
 "use client";
 
 // The country picker above a list of leagues. A career of one country has nothing to pick: its
-// content is shown alone.
+// content is shown alone. In a career of several countries a list with only one of them still names it.
 
 import { useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import { Tabs } from "~/components/ui/tabs";
 import type { CareerCountry } from "~/engine/career-leagues";
 import { nationalityCode, nationalityLabel } from "~/i18n/nationality";
+import { useSeveralCountries } from "./tier-name";
 
 export function CountryTabs({
 	countries,
@@ -27,9 +28,10 @@ export function CountryTabs({
 }) {
 	const locale = useLocale();
 	const tn = useTranslations("player.nation");
+	const several = useSeveralCountries();
 	const [first, ...others] = countries;
 	if (!first) return null;
-	if (others.length === 0) return first.content;
+	if (others.length === 0 && !several) return first.content;
 	const name = (country: CareerCountry) =>
 		nationalityLabel(nationalityCode(country), locale, {
 			"GB-ENG": tn("GB-ENG"),

@@ -253,6 +253,7 @@ const fixture = (over: Partial<FixtureRow> = {}): FixtureRow => ({
 	fixtureId: ++id,
 	stage: "league",
 	cup: over.stage === "cup" ? 48 : null,
+	playoffStage: null,
 	round: 1,
 	country: "England",
 	totalRounds: 46,

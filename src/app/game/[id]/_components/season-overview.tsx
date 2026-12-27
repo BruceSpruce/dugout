@@ -1,11 +1,15 @@
 // The end of a season across the world: champions, promotions and relegations of every league (one
-// country at a time), the user's league of the next season and the play-off ladders. Shared by the
+// country at a time) with its play-off ladders and the user's league of the next season. Shared by the
 // end-of-season screen and the season summary. No state: renders on the server.
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Panel } from "~/components/ui/panel";
-import { careerLeagueOf } from "~/engine/career-leagues";
+import {
+	CAREER_LEAGUES,
+	type CareerCountry,
+	careerLeagueOf,
+} from "~/engine/career-leagues";
 import { leagueKeyOf } from "~/i18n/labels";
 import type {
 	SeasonOverview as Overview,
@@ -14,6 +18,13 @@ import type {
 import { CountryTabs } from "./country-tabs";
 import { groupByCountry } from "./league-countries";
 import { PlayoffLadders } from "./playoff-ladders";
+
+/** Leagues on the tier of a league, in its country. */
+const groupsOfTier = (leagueApiId: number): number => {
+	const { country, tier } = careerLeagueOf(leagueApiId);
+	return CAREER_LEAGUES.filter((l) => l.country === country && l.tier === tier)
+		.length;
+};
 
 export function SeasonOverview({
 	seasonNo,
@@ -59,8 +70,37 @@ export function SeasonOverview({
 		</span>
 	);
 	const country = careerLeagueOf(leagueApiId).country;
-	const ownPlayoffs = playoffs.filter(
-		(p) => careerLeagueOf(p.leagueApiId).country === country,
+	const countries = groupByCountry(overview.leagues);
+	const heldBack = overview.leagues.flatMap((l) =>
+		l.blocked.filter((b) => b.lost === "playoffWin").map((b) => b.clubId),
+	);
+	const ladders = (of: CareerCountry) => {
+		const own = playoffs.filter(
+			(p) => careerLeagueOf(p.leagueApiId).country === of,
+		);
+		return own.length > 0 ? (
+			<PlayoffLadders
+				gameId={gameId}
+				heldBack={heldBack}
+				ladders={own}
+				picker={false}
+				userClubId={userClubId}
+			/>
+		) : null;
+	};
+	/** A reserve team and why its season ended otherwise, naming its senior team. */
+	const reserve = (
+		c: Overview["leagues"][number]["dragged"][number],
+		reason:
+			| "dragged"
+			| `lost.${Overview["leagues"][number]["blocked"][number]["lost"]}`,
+	) => (
+		<span className="basis-full" key={c.clubId}>
+			{t.rich(reason, {
+				club: () => club(c),
+				senior: () => club(c.senior),
+			})}
+		</span>
 	);
 	const line = (label: string, clubs: React.ReactNode[]) =>
 		clubs.length > 0 ? (
@@ -89,14 +129,17 @@ export function SeasonOverview({
 				{line(
 					t("relegated"),
 					l.relegated.map((c) =>
-						// The pool groups are drawn, so say where each club goes.
-						club(
-							c,
-							new Set(l.relegated.map((x) => x.to)).size > 1
-								? ` (→ ${leagueName(c.to)})`
-								: "",
-						),
+						// A tier of several groups: say which one each club goes to.
+						club(c, groupsOfTier(c.to) > 1 ? ` (→ ${leagueName(c.to)})` : ""),
 					),
+				)}
+				{line(
+					t("blocked"),
+					l.blocked.map((c) => reserve(c, `lost.${c.lost}`)),
+				)}
+				{line(
+					t("reserves"),
+					l.dragged.map((c) => reserve(c, "dragged")),
 				)}
 			</dl>
 		</Panel>
@@ -118,21 +161,20 @@ export function SeasonOverview({
 					</p>
 				) : null}
 				<CountryTabs
-					countries={groupByCountry(overview.leagues).map((c) => ({
+					countries={countries.map((c) => ({
 						country: c.country,
-						content: c.leagues.map(leagueEnd),
+						content: (
+							<>
+								{c.leagues.map(leagueEnd)}
+								{countries.length > 1 ? ladders(c.country) : null}
+							</>
+						),
 					}))}
 					defaultValue={country}
 					panelClassName="flex flex-col gap-3"
 				/>
 			</section>
-			{ownPlayoffs.length > 0 ? (
-				<PlayoffLadders
-					gameId={gameId}
-					ladders={ownPlayoffs}
-					userClubId={userClubId}
-				/>
-			) : null}
+			{countries.length > 1 ? null : ladders(country)}
 		</>
 	);
 }

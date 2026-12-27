@@ -23,7 +23,7 @@ describe("zoneOf", () => {
 			[140, 20, "ccccc eek.. ..... ..xxx"],
 			[141, 22, "ppooo o.... ..... ...xx xx"],
 			[435, 20, "poooo ..... ..... xxxxx"],
-			[875, 18, "poooo ..... ...xx xxx"],
+			[875, 18, "poooo ..... ..rxx xxx"],
 			[900011, 18, "ppppp ..... ..... ..."],
 			[78, 18, "cccce k.... ..... rxx"],
 			[135, 20, "cccce k.... ..... ..xxx"],
@@ -68,7 +68,7 @@ describe("zones of the career world", () => {
 
 	it.each(ids)("league %i: zones equal CAREER_RULES", (id) => {
 		const size = CAREER_LEAGUE_SIZES[id];
-		const { promoted, playoff, relegated } = CAREER_RULES[id];
+		const { promoted, playoff, relegated, playout } = CAREER_RULES[id];
 		const zones = zonesFor(id, size);
 		const places = (kind: ZoneKind) =>
 			zones.flatMap((z, i) => (z === kind ? [i + 1] : []));
@@ -78,6 +78,9 @@ describe("zones of the career world", () => {
 		expect(places("promotion")).toEqual(range(1, promoted));
 		expect(places("promotionPlayoff")).toEqual(
 			playoff ? range(...playoff) : [],
+		);
+		expect(places("relegationPlayoff")).toEqual(
+			playout ? range(...playout) : [],
 		);
 		expect(places("relegation")).toEqual(range(size - relegated + 1, size));
 	});

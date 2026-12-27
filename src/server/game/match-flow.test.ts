@@ -594,6 +594,39 @@ describe("matchView: formationPreview", () => {
 	});
 });
 
+describe("matchView: play-off stage", () => {
+	const stageAt = (round: number, league: number, playout = false) => {
+		const w = world();
+		const row = atMinute(started(baseInput(w)), 10);
+		const view = matchView(
+			{ ...row, round },
+			w.clubs,
+			[],
+			league,
+			null,
+			new Map(),
+			playout,
+		);
+		return [view.playoff, view.playoffStage];
+	};
+
+	it("by the country of the user's league; the play-out by its own name", () => {
+		expect(stageAt(62, 40)).toEqual([false, null]);
+		expect([63, 64, 65].map((p) => stageAt(p, 40)[1])).toEqual([
+			"semi1",
+			"semi2",
+			"final",
+		]);
+		expect([62, 63, 64, 65].map((p) => stageAt(p, 141)[1])).toEqual([
+			"semi1",
+			"semi2",
+			"final1",
+			"final2",
+		]);
+		expect(stageAt(63, 875, true)).toEqual([true, "playout2"]);
+	});
+});
+
 describe("matchView: formationStrength", () => {
 	const formations = Object.keys(FORMATIONS) as FormationId[];
 

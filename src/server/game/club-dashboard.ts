@@ -19,7 +19,12 @@ import {
 	type PlayerState,
 } from "~/engine/player-state";
 import type { ClubMove } from "~/engine/season-transition";
-import { CALENDAR, type CupId, stepOfRound } from "~/engine/world-calendar";
+import {
+	CALENDAR,
+	type CupId,
+	type PlayoffStage,
+	stepOfRound,
+} from "~/engine/world-calendar";
 import { nationalityCode } from "~/i18n/nationality";
 import type { Db } from "~/import/api-football/load";
 import {
@@ -62,6 +67,7 @@ import {
 	loadTransfers,
 	type TransferRow,
 } from "./transfer-history";
+import { playoffStageIn } from "./transition";
 
 export const TOP_LEADERS = 3;
 /** Minimum of rated appearances to enter the rating leaders. */
@@ -286,6 +292,8 @@ export type FixtureRow = {
 	stage: "league" | "playoff" | "cup";
 	/** The cup of a cup fixture (competition_season.league_api_id); null outside the cups. */
 	cup: CupId | null;
+	/** The stage of a play-off fixture, by the country of its competition; null elsewhere. */
+	playoffStage: PlayoffStage | null;
 	round: number;
 	/** Country of the club's league (positions of league and play-off fixtures); ignored for the cup. */
 	country: string;
@@ -309,6 +317,8 @@ export type ClubFixture = {
 	stage: "league" | "playoff" | "cup";
 	/** The cup of a cup fixture; null outside the cups. */
 	cup: CupId | null;
+	/** The stage of a play-off fixture, by the country of its competition; null elsewhere. */
+	playoffStage: PlayoffStage | null;
 	round: number;
 	/** Position (CALENDAR): of the league step stepOfRound(round, totalRounds, country), of the cup round or of the play-off round. */
 	step: number;
@@ -358,6 +368,7 @@ export function clubFixtures(
 				fixtureId: r.fixtureId,
 				stage: r.stage,
 				cup: r.cup,
+				playoffStage: r.playoffStage,
 				round: r.round,
 				step:
 					r.stage === "league"
@@ -702,6 +713,8 @@ async function loadClubFixtures(
 			fixture_id: number;
 			stage: "playoff" | "cup";
 			cup: number | null;
+			league_api_id: number;
+			squad_source: string;
 			round: number;
 			kickoff_at: Date;
 			home_club_id: number;
@@ -709,7 +722,8 @@ async function loadClubFixtures(
 			opponent_name: string;
 		}>(
 			sql`select f.id as fixture_id, gc.stage,
-					case when gc.stage = 'cup' then cs.league_api_id end as cup, f.round, f.kickoff_at,
+					case when gc.stage = 'cup' then cs.league_api_id end as cup,
+					cs.league_api_id, cs.squad_source, f.round, f.kickoff_at,
 					f.home_club_id, f.away_club_id, o.name as opponent_name
 				from dugout_game_competition gc
 				join dugout_competition_season cs on cs.id = gc.competition_season_id
@@ -760,6 +774,7 @@ async function loadClubFixtures(
 			fixtureId: f.fixtureId,
 			stage: "league",
 			cup: null,
+			playoffStage: null,
 			round: f.round,
 			country,
 			totalRounds: league.totalRounds,
@@ -776,6 +791,10 @@ async function loadClubFixtures(
 			fixtureId: f.fixture_id,
 			stage: f.stage,
 			cup: f.cup === null ? null : cupIdOf(Number(f.cup)),
+			playoffStage:
+				f.stage === "playoff"
+					? playoffStageIn(f.league_api_id, f.squad_source, f.round)
+					: null,
 			round: f.round,
 			country,
 			totalRounds: 0,

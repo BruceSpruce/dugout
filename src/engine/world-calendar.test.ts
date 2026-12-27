@@ -16,6 +16,7 @@ import {
 	lastLeagueStepOf,
 	nextOwnStep,
 	playoffRoundsOf,
+	playoffStageOf,
 	revealPosition,
 	roundAtStep,
 	roundsAtStep,
@@ -668,5 +669,40 @@ describe("calendar of a country (spain-promotion-relegation p2)", () => {
 				expect(() => CALENDAR.positionOfPlayoffRound(bad, country)).toThrow();
 			}
 		}
+	});
+});
+
+describe("playoffStageOf", () => {
+	const stages = (country: string, playout = false) =>
+		[0, 1, 2, 3, 4, 5].map((r) => playoffStageOf(r, country, playout));
+
+	it("names the rounds of each country, null outside them", () => {
+		expect(stages("England")).toEqual([
+			null,
+			"semi1",
+			"semi2",
+			"final",
+			null,
+			null,
+		]);
+		expect(stages("Spain")).toEqual([
+			null,
+			"semi1",
+			"semi2",
+			"final1",
+			"final2",
+			null,
+		]);
+	});
+
+	it("the play-out has two legs and no final", () => {
+		expect(stages("Spain", true)).toEqual([
+			null,
+			"playout1",
+			"playout2",
+			null,
+			null,
+			null,
+		]);
 	});
 });

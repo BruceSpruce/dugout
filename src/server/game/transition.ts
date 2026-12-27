@@ -31,7 +31,9 @@ import {
 import {
 	isSingleFinal,
 	PLAYOFF_ROUNDS,
+	type PlayoffStage,
 	playoffRoundsOf,
+	playoffStageOf,
 } from "~/engine/world-calendar";
 import {
 	SPANISH_GROUP_CENTRES,
@@ -64,6 +66,14 @@ export type ClubRef = {
  * against relegation (Spain). Both can hang under the same league id.
  */
 export type PlayoffSource = "game_playoff" | "game_playout";
+
+/** The stage of play-off round `round` of a competition, by the country of its league; null for none. */
+export const playoffStageIn = (
+	leagueApiId: number,
+	squadSource: string,
+	round: number,
+): PlayoffStage | null =>
+	playoffStageOf(round, countryOf(leagueApiId), squadSource === "game_playout");
 
 /**
  * A play-off match of a season. Rounds 1 and 2 = the legs of the semi-finals (or of the play-out);

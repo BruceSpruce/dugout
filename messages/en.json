@@ -423,15 +423,28 @@
 		},
 		"seasonEnd": "Season {season} · Season over",
 		"playoffs": {
-			"header": "Season {season} · Play-offs: {stage}",
+			"header": "Season {season} · {id, select, playout1 {Relegation play-off, first leg} playout2 {Relegation play-off, second leg} other {Play-offs: {stage}}}",
+			"label": "{id, select, playout1 {Relegation play-off, first leg} playout2 {Relegation play-off, second leg} other {Play-offs: {stage}}}",
 			"title": "Promotion play-offs",
 			"stage": {
 				"semi1": "semi-final, first leg",
 				"semi2": "semi-final, second leg",
-				"final": "final"
+				"final": "final",
+				"final1": "final, first leg",
+				"final2": "final, second leg",
+				"playout1": "relegation play-off, first leg",
+				"playout2": "relegation play-off, second leg"
 			},
 			"semis": "Semi-finals",
 			"final": "Final",
+			"finals": "Finals",
+			"path": "Primera Federación, path {path}",
+			"segundaFederacion": "Segunda Federación",
+			"playout": {
+				"title": "Relegation play-off: Segunda Federación",
+				"note": "The winners on aggregate stay up, the losers go down.",
+				"safe": "Safe: {club}"
+			},
 			"fixture": "{opponent} ({venue, select, home {home} away {away} other {neutral venue}}) — {date}, {stage}",
 			"toMatch": "Go to the match",
 			"noOwnMatch": "Your club does not play in this stage.",
@@ -443,8 +456,11 @@
 			"aggregate": "Aggregate: {home} {homeGoals}:{awayGoals} {away}",
 			"toFinal": "Through to the final: {club}",
 			"promoted": "Promoted: {club}",
+			"wonHeldBack": "Won the final, reserve team not allowed up: {club}",
+			"byPosition": "through on league position",
 			"neutral": "neutral venue",
-			"finalPending": "The second legs decide who meets in the final."
+			"finalPending": "The second legs decide who meets in the final.",
+			"finalsPending": "The second legs decide who meets in the finals."
 		},
 		"cup": {
 			"button": "Cups",
@@ -865,6 +881,14 @@
 			"promoted": "Promoted",
 			"playoff": "Play-off winners",
 			"relegated": "Relegated",
+			"blocked": "Held back",
+			"lost": {
+				"promotion": "<club></club>: reserve team denied direct promotion because of its senior team (<senior></senior>)",
+				"playoffPlace": "<club></club>: reserve team denied a play-off place because of its senior team (<senior></senior>)",
+				"playoffWin": "<club></club>: reserve team won the play-offs but cannot go up because of its senior team (<senior></senior>)"
+			},
+			"reserves": "Reserves down",
+			"dragged": "<club></club>: the senior team (<senior></senior>) drops to the reserves' tier, so the reserves go down too",
 			"next": "Your club in season {season}: {league} ({move})",
 			"champions": "League champions"
 		},

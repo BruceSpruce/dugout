@@ -451,6 +451,8 @@ export async function loadViewContext(
 	competitionSeasonId: number;
 	/** Club id -> league api id of the cup's tiers; filled at a cup position only. */
 	leagueOfClub: Map<number, number>;
+	/** The user's match at this position belongs to the play-out against relegation. */
+	playout: boolean;
 } | null> {
 	const career = await loadCareer(db, gameId);
 	if (!career) return null;
@@ -508,6 +510,10 @@ export async function loadViewContext(
 		clubs,
 		leagueOfClub,
 		leagueApiId: career.human.leagueApiId,
+		playout: career.playoffs.some(
+			(c) =>
+				c.competitionSeasonId === playoffId && c.squadSource === "game_playout",
+		),
 		competitionSeasonId:
 			cup?.competitionSeasonId ?? playoffId ?? career.human.competitionSeasonId,
 		results: rows.map((r) => ({

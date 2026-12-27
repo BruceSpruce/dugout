@@ -66,6 +66,34 @@ const seasonOf = (country: string): CountrySeason =>
 export const isSingleFinal = (round: number, country: string): boolean =>
 	round === playoffRoundsOf(country) && round % 2 === 1;
 
+/**
+ * What a play-off match is: a leg of a semi-final, the single final (England), a leg of a two-legged
+ * one (Spain) or a leg of the play-out against relegation (`round.playoffs.stage.*`).
+ */
+export type PlayoffStage =
+	| "semi1"
+	| "semi2"
+	| "final"
+	| "final1"
+	| "final2"
+	| "playout1"
+	| "playout2";
+
+/**
+ * The stage of play-off round `round` of a country, `playout` = in its play-out against relegation
+ * (two rounds); null for a round it does not have.
+ */
+export function playoffStageOf(
+	round: number,
+	country: string,
+	playout = false,
+): PlayoffStage | null {
+	if (playout) return (["playout1", "playout2"] as const)[round - 1] ?? null;
+	if (round > playoffRoundsOf(country)) return null;
+	if (isSingleFinal(round, country)) return "final";
+	return (["semi1", "semi2", "final1", "final2"] as const)[round - 1] ?? null;
+}
+
 /** The last league step of a country (46 without its own entry). */
 export const lastLeagueStepOf = (country: string): number =>
 	seasonOf(country).lastStep;

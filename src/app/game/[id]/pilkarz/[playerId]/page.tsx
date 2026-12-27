@@ -29,8 +29,6 @@ const OUTCOME_CLASS = {
 	L: "text-danger",
 } as const;
 
-const PLAYOFF_STAGES = ["semi1", "semi2", "final"] as const;
-
 export default async function PlayerDashboardPage({
 	params,
 	searchParams,
@@ -389,7 +387,6 @@ export default async function PlayerDashboardPage({
 														: "L"
 													: "D"
 										: null;
-									const stage = PLAYOFF_STAGES[m.round - 1];
 									return (
 										<tr
 											className="border-border border-t"
@@ -398,8 +395,8 @@ export default async function PlayerDashboardPage({
 											<td className={tdRight}>{m.seasonNo}</td>
 											<td className={td}>
 												{m.stage === "playoff"
-													? stage
-														? tp(`stage.${stage}`)
+													? m.playoffStage
+														? tp(`stage.${m.playoffStage}`)
 														: tp("title")
 													: m.stage === "cup" && m.cup !== null
 														? t("last.cupRoundValue", {

@@ -599,14 +599,117 @@ describe("buildRoundScreen: play-off steps (season-transition p6)", () => {
 		expect(s.nextMatch).toBeNull();
 	});
 
-	it("Spain's play-offs stay out of the screen of a user in England", () => {
-		const spain = [
-			match(2000, 141, 1, 21, 22, [1, 0]),
-			match(2001, 141, 2, 22, 21, [1, 0]),
-		];
+	// Spain's rounds 1-4 are played at positions 62-65, England's 1-3 at 63-65.
+	const spain = [
+		match(2000, 141, 1, 21, 22, [1, 0]),
+		match(2001, 141, 2, 22, 21, [2, 0]),
+		match(2002, 141, 3, 21, 23, [3, 0]),
+	];
+
+	it("a user in England sees Spain's play-offs beside his own", () => {
 		const shown = at(P.semi2, [...semis, ...spain]);
-		expect(shown.playoffs).toEqual(at(P.semi2, semis).playoffs);
-		expect(shown.previousPlayoff).toEqual(at(P.semi2, semis).previousPlayoff);
+		const alone = at(P.semi2, semis);
+		expect(shown.playoffs?.stage).toBe("semi2");
+		expect(shown.playoffs?.ladders.slice(0, 2)).toEqual(
+			alone.playoffs?.ladders,
+		);
+		expect(shown.playoffs?.ladders.map((l) => l.leagueApiId)).toEqual([
+			40, 41, 141,
+		]);
+		// The last results stay those of the league shown: England's here.
+		expect(shown.previousPlayoff).toEqual(alone.previousPlayoff);
+	});
+
+	it("Spain's results show only once the user has played that position", () => {
+		const legs = (step: number) =>
+			at(step, spain)
+				.playoffs?.ladders.flatMap((l) => [
+					...l.semis.flatMap((s) => s.legs),
+					...(l.finalTie?.legs ?? []),
+				])
+				.map((m) => m.result !== null);
+		expect(legs(LAST)).toEqual([false, false, false]);
+		expect(legs(P.semi1)).toEqual([true, false, false]);
+		expect(legs(P.semi2)).toEqual([true, true, false]);
+		expect(legs(P.final)).toEqual([true, true, true]);
+		// Nothing derived from a hidden leg either.
+		const [ladder] = at(P.semi1, spain).playoffs?.ladders ?? [];
+		expect(ladder?.semis[0]).toMatchObject({
+			aggregate: { home: 1, away: 0 },
+			winnerClubId: null,
+			byPosition: false,
+		});
+	});
+
+	it("the last league position in England: Spain's ladders without a stage of the user", () => {
+		const s = at(LAST, spain.map(unplayed));
+		expect(s.playoffs?.stage).toBeNull();
+		expect(s.playoffs?.ladders).toHaveLength(1);
+	});
+
+	it("previousPlayoff follows the country of the league shown", () => {
+		const screen = buildRoundScreen({
+			...base,
+			currentStep: P.semi1,
+			currentRound: 4,
+			playoffs: [
+				...semis.map(unplayed),
+				...spain,
+				{ ...match(2003, 875, 1, 2, 3, [0, 0]), squadSource: "game_playout" },
+				match(2004, 875, 1, 1, 4, [0, 0]),
+			],
+			playoffClubs,
+			view: {
+				competitionSeasonId: 60,
+				leagueApiId: 141,
+				totalRounds: 3,
+				clubs,
+				fixtures,
+				results: [],
+				goals: [],
+			},
+		});
+		expect(screen.previousPlayoff?.stage).toBe("semi1");
+		expect(
+			screen.previousPlayoff?.leagues.map((l) => [
+				l.leagueApiId,
+				l.squadSource,
+				l.matches.length,
+			]),
+		).toEqual([
+			[141, "game_playoff", 1],
+			[875, "game_playoff", 1],
+			[875, "game_playout", 1],
+		]);
+	});
+
+	it("a user in Spain: the stage names of his country, the play-out as such", () => {
+		const stage = (step: number, clubId: number | null) =>
+			buildRoundScreen({
+				...base,
+				leagueApiId: 875,
+				clubId,
+				currentStep: step,
+				currentRound: 4,
+				playoffs: [
+					match(2100, 875, 1, 3, 4),
+					{ ...match(2101, 875, 1, 1, 2), squadSource: "game_playout" },
+					{ ...match(2102, 875, 2, 2, 1), squadSource: "game_playout" },
+				],
+				playoffClubs,
+			}).playoffs?.stage;
+		expect([62, 63, 64, 65].map((step) => stage(step, 3))).toEqual([
+			"semi1",
+			"semi2",
+			"final1",
+			"final2",
+		]);
+		expect([62, 63, 64].map((step) => stage(step, 1))).toEqual([
+			"playout1",
+			"playout2",
+			"final1",
+		]);
+		expect(stage(62, null)).toBe("semi1");
 	});
 
 	it("a user in Spain: his own round, the final is played home and away", () => {

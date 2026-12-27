@@ -265,6 +265,8 @@ export type SummaryPlayoffTie = {
 	aggregate: { home: number; away: number } | null;
 	/** Null until both legs are played. */
 	winnerClubId: number | null;
+	/** Level after extra time and no shootout: the club placed higher went through (Spain). */
+	byPosition: boolean;
 };
 
 export type SummaryPlayoff = {
@@ -372,11 +374,18 @@ export function summaryPlayoffs(
 		away: club(m.awayClubId),
 		result: m.result,
 	});
-	const tie = (t: PlayoffTie): SummaryPlayoffTie => ({
-		legs: t.legs.map(match),
-		aggregate: aggregateOf(t.legs),
-		winnerClubId: t.winnerClubId,
-	});
+	const tie = (t: PlayoffTie): SummaryPlayoffTie => {
+		const aggregate = aggregateOf(t.legs);
+		return {
+			legs: t.legs.map(match),
+			aggregate,
+			winnerClubId: t.winnerClubId,
+			byPosition:
+				t.winnerClubId !== null &&
+				aggregate?.home === aggregate?.away &&
+				!t.legs[1]?.result?.penalties,
+		};
+	};
 	return playoffLadders(matches).map((l) => ({
 		leagueApiId: l.leagueApiId,
 		squadSource: l.squadSource,

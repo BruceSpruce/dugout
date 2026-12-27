@@ -71,6 +71,7 @@ async function viewOf(ctx: Ctx, row: LiveRowLite) {
 		context.leagueApiId,
 		context.competitionSeasonId,
 		context.leagueOfClub,
+		context.playout,
 	);
 	return {
 		...view,

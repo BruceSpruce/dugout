@@ -5703,6 +5703,42 @@ async function checkPayloads(
 	);
 }
 
+/**
+ * What the round screen sends of Spain's play-offs at position `step`: every match of the positions
+ * already played with its result, and no result, winner or pair of this position and the later ones.
+ */
+async function checkPlayoffReveal(
+	api: ReturnType<typeof createCaller>,
+	check: Check,
+	gameId: number,
+	step: number,
+	label: string,
+) {
+	const { playoffs } = await api.game.roundScreen({ gameId });
+	const spain = (playoffs?.ladders ?? []).filter(
+		(l) => careerLeagueOf(l.leagueApiId).country === "Spain",
+	);
+	const ties = spain.flatMap((l) => [
+		...l.semis,
+		...(l.finalTie ? [l.finalTie] : []),
+	]);
+	const at = (round: number) => CALENDAR.positionOfPlayoffRound(round, "Spain");
+	const legs = ties.flatMap((t) => t.legs);
+	const wrong = legs.filter((m) => (m.result !== null) !== at(m.round) < step);
+	const early = ties.filter(
+		(t) => t.winnerClubId !== null && t.legs.some((m) => at(m.round) >= step),
+	);
+	const finals = spain.filter((l) => l.finalTie).length;
+	const expected = step >= at(3) ? 8 : 0;
+	check(
+		spain.length === 9 &&
+			wrong.length === 0 &&
+			early.length === 0 &&
+			finals === expected,
+		`${label}: the round screen shows ${spain.length}/9 Spanish play-off competitions, ${legs.length} matches, ${wrong.length} with a result too early or missing, ${early.length} winners too early, ${finals}/${expected} finals`,
+	);
+}
+
 type MoveRow = {
 	season_no: number;
 	window: "summer" | "winter";
@@ -7951,6 +7987,12 @@ async function main(): Promise<number> {
 				const cupAt = CALENDAR.cupAt(step);
 				const cupRound = cupAt?.round ?? null;
 				await cupDrawTimingAt(db, id, drawTiming);
+				const spanishPlayoffs =
+					expectedLeagues.includes(141) &&
+					CALENDAR.playoffRoundOf(step, "Spain") !== null;
+				if (spanishPlayoffs) {
+					await checkPlayoffReveal(api, check, id, step, `position ${step}`);
+				}
 				const userClub = await humanClub();
 				const idle = userClub === null;
 				await trainHuman(db, id, training, { seasonNo, round: step });
@@ -8078,6 +8120,15 @@ async function main(): Promise<number> {
 					start = started;
 					const row = started.value;
 					const others = split ? await split.started(row) : null;
+					if (spanishPlayoffs) {
+						await checkPlayoffReveal(
+							api,
+							check,
+							id,
+							step,
+							`position ${step}, live match`,
+						);
+					}
 					if (seasonNo > 1 && !viewChecked) {
 						viewChecked = true;
 						const view = await api.match.view({ gameId: id });

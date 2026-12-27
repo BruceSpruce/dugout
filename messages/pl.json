@@ -423,15 +423,28 @@
 		},
 		"seasonEnd": "Sezon {season} · Koniec sezonu",
 		"playoffs": {
-			"header": "Sezon {season} · Baraże: {stage}",
+			"header": "Sezon {season} · {id, select, playout1 {Baraż o utrzymanie, 1. mecz} playout2 {Baraż o utrzymanie, rewanż} other {Baraże: {stage}}}",
+			"label": "{id, select, playout1 {Baraż o utrzymanie, 1. mecz} playout2 {Baraż o utrzymanie, rewanż} other {Baraże: {stage}}}",
 			"title": "Baraże o awans",
 			"stage": {
 				"semi1": "półfinał, 1. mecz",
 				"semi2": "półfinał, rewanż",
-				"final": "finał"
+				"final": "finał",
+				"final1": "finał, 1. mecz",
+				"final2": "finał, rewanż",
+				"playout1": "baraż o utrzymanie, 1. mecz",
+				"playout2": "baraż o utrzymanie, rewanż"
 			},
 			"semis": "Półfinały",
 			"final": "Finał",
+			"finals": "Finały",
+			"path": "Primera Federación, ścieżka {path}",
+			"segundaFederacion": "Segunda Federación",
+			"playout": {
+				"title": "Baraż o utrzymanie: Segunda Federación",
+				"note": "Zwycięzcy dwumeczów utrzymują się, przegrani spadają.",
+				"safe": "Utrzymanie: {club}"
+			},
 			"fixture": "{opponent} ({venue, select, home {u siebie} away {na wyjeździe} other {boisko neutralne}}) — {date}, {stage}",
 			"toMatch": "Do meczu",
 			"noOwnMatch": "Twój klub nie gra w tym etapie.",
@@ -443,8 +456,11 @@
 			"aggregate": "Dwumecz: {home} {homeGoals}:{awayGoals} {away}",
 			"toFinal": "W finale: {club}",
 			"promoted": "Awans: {club}",
+			"wonHeldBack": "Zwycięzca finału, rezerwy bez prawa awansu: {club}",
+			"byPosition": "awans dzięki wyższemu miejscu",
 			"neutral": "boisko neutralne",
-			"finalPending": "Parę finału wyłonią rewanże."
+			"finalPending": "Parę finału wyłonią rewanże.",
+			"finalsPending": "Pary finałów wyłonią rewanże."
 		},
 		"cup": {
 			"button": "Puchary",
@@ -865,6 +881,14 @@
 			"promoted": "Awans",
 			"playoff": "Awans z baraży",
 			"relegated": "Spadek",
+			"blocked": "Bez awansu",
+			"lost": {
+				"promotion": "<club></club>: rezerwy tracą bezpośredni awans przez pierwszą drużynę (<senior></senior>)",
+				"playoffPlace": "<club></club>: rezerwy tracą miejsce w barażach przez pierwszą drużynę (<senior></senior>)",
+				"playoffWin": "<club></club>: rezerwy wygrały baraże, ale nie awansują przez pierwszą drużynę (<senior></senior>)"
+			},
+			"reserves": "Spadek rezerw",
+			"dragged": "<club></club>: pierwsza drużyna (<senior></senior>) spada na poziom rezerw, więc rezerwy spadają niżej",
 			"next": "Twój klub w sezonie {season}: {league} ({move})",
 			"champions": "Mistrzowie"
 		},

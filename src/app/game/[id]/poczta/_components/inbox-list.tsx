@@ -9,7 +9,7 @@ import { Button } from "~/components/ui/button";
 import { Pagination } from "~/components/ui/pagination";
 import { useFitPageSize } from "~/components/ui/use-fit-page-size";
 import { useTable } from "~/components/ui/use-table";
-import { CALENDAR } from "~/engine/world-calendar";
+import { CALENDAR, playoffStageOf } from "~/engine/world-calendar";
 import { cupKeyOf, cupRoundKey } from "~/i18n/labels";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { useTierName } from "../../_components/tier-name";
@@ -96,10 +96,11 @@ export function InboxList({
 		}
 		const playoff = CALENDAR.playoffRoundOf(m.position, query.data.country);
 		if (playoff !== null) {
-			const stage = (["semi1", "semi2", "final"] as const)[playoff - 1];
+			const stage = playoffStageOf(playoff, query.data.country);
 			if (stage) {
 				return tround("playoffs.header", {
 					season: m.seasonNo,
+					id: stage,
 					stage: tround(`playoffs.stage.${stage}`),
 				});
 			}

@@ -282,7 +282,12 @@ export default async function ClubDashboardPage({
 															cup: tl(cupKeyOf(f.cup)),
 															round: tcup(cupRoundKey(f.cup, f.round)),
 														})
-													: f.step}
+													: f.playoffStage
+														? tp("label", {
+																id: f.playoffStage,
+																stage: tp(`stage.${f.playoffStage}`),
+															})
+														: f.step}
 											</td>
 											<td className={td}>
 												{f.home ? t("fixtures.home") : t("fixtures.away")}
