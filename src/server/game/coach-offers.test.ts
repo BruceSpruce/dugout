@@ -9,7 +9,6 @@ import {
 	nextMoveSeq,
 	type PendingOffer,
 	remainingVacancies,
-	vacancyCountry,
 } from "./coach-offers";
 
 const offer = (
@@ -185,6 +184,7 @@ describe("the chain of the decision", () => {
 		[3, league(2, "England")],
 		[11, league(1, "Spain")],
 		[12, league(2, "Spain")],
+		[13, league(1, "Spain")],
 	]);
 	const coach = (coachId: number, clubId: number | null, points: number) => ({
 		coachId,
@@ -201,44 +201,69 @@ describe("the chain of the decision", () => {
 		coach(110, 11, 8000),
 		coach(120, 12, 7000),
 	];
-	const lastClubs = new Map([
-		[40, 2],
-		[50, 12],
-	]);
-
-	it("is of the one country of the vacancies", () => {
-		const at = (...ids: number[]) => ids.map((clubId) => ({ clubId, tier: 1 }));
-		expect(vacancyCountry(at(1, 3), clubs)).toBe("England");
-		expect(vacancyCountry(at(11), clubs)).toBe("Spain");
-		expect(() => vacancyCountry(at(1, 11), clubs)).toThrow("one country");
-		expect(() => vacancyCountry(at(99), clubs)).toThrow("one country");
+	it("takes candidates and medians of every country, never the human", () => {
+		const { unemployed, employed, tierMedians } = chainCandidates(
+			coaches,
+			clubs,
+		);
+		expect(unemployed).toEqual([
+			{ coachId: 40, points: 200 },
+			{ coachId: 50, points: 9000 },
+		]);
+		expect(employed.map((c) => c.coachId)).toEqual([100, 20, 110, 120]);
+		expect(tierMedians).toEqual({ 1: 8000, 2: 500 });
+		expect(
+			chainCandidates(
+				coaches.map((c) => (c.coachId === 40 ? { ...c, isHuman: true } : c)),
+				clubs,
+			).unemployed,
+		).toEqual([{ coachId: 50, points: 9000 }]);
+		expect(() => chainCandidates([coach(1, 99, 0)], clubs)).toThrow("club 99");
 	});
 
-	it("takes candidates and medians of that country alone", () => {
-		const england = chainCandidates({
-			country: "England",
-			coaches,
-			lastClubs,
-			clubs,
-		});
-		expect(england.unemployed).toEqual([{ coachId: 40, points: 200 }]);
-		expect(england.employed.map((c) => c.coachId)).toEqual([100, 20]);
-		expect(england.tierMedians).toEqual({ 2: 400 });
-		const spain = chainCandidates({
-			country: "Spain",
-			coaches,
-			lastClubs,
-			clubs,
-		});
-		expect(spain.unemployed).toEqual([{ coachId: 50, points: 9000 }]);
-		expect(spain.tierMedians).toEqual({ 1: 8000, 2: 7000 });
-		// The far better coaches of Spain do not come to the vacancy.
-		expect(
-			hiringChain({
-				vacancies: [{ clubId: 1, tier: 1 }],
-				...england,
-				newCoachPoints,
-			}).map((h) => h.coachId),
-		).toEqual([40]);
+	const decide = (accepted: PendingOffer | null, pending: PendingOffer[]) =>
+		hiringChain({
+			vacancies: remainingVacancies({
+				pending,
+				accepted,
+				humanClub: { clubId: 3, tier: 2 },
+			}),
+			...chainCandidates(
+				// After the decision's own moves: the human holds the club he took.
+				coaches.map((c) =>
+					c.isHuman && accepted ? { ...c, clubId: accepted.clubId } : c,
+				),
+				clubs,
+			),
+			newCoachPoints,
+			moved: decisionMoved([], accepted, 100),
+		}).map((h) => [h.clubId, h.coachId, h.from]);
+
+	// Clubs 1 and 13 have no coach: both were offered to the human.
+	const offers = [
+		offer({ clubId: 1, tier: 1 }),
+		offer({ clubId: 13, tier: 1 }),
+	];
+
+	it("declining offers of two countries fills both vacancies from the whole world", () => {
+		expect(decide(null, offers)).toEqual([
+			[1, 50, "unemployed"],
+			// Poached from the Spanish tier 2: his club is filled in the same chain.
+			[13, 120, { clubId: 12 }],
+			[12, 40, "unemployed"],
+		]);
+	});
+
+	it("leaving England for Spain opens the English club beside the vacancies left", () => {
+		const accepted = offers[1] as PendingOffer;
+		expect(decide(accepted, offers)).toEqual([
+			[1, 50, "unemployed"],
+			[3, 40, "unemployed"],
+		]);
+		// The other way round: he takes the English club, the Spanish vacancy stays open.
+		expect(decide(offers[0] as PendingOffer, offers)).toEqual([
+			[13, 50, "unemployed"],
+			[3, 40, "unemployed"],
+		]);
 	});
 });

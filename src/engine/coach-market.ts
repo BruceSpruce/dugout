@@ -6,8 +6,12 @@
 // in the same window) or with a new coach. The human coach is sacked by the same criteria when the
 // caller passes a separate rng for him (humanRng; AI draws stay as they are), is never poached, and
 // gets his own offers from `humanOffers`.
+// Hiring knows tiers only: the caller sacks per country (each on its own draws) and passes the
+// vacancies and coaches of every country together. Countries matter only to the choice of the
+// human's offers.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
+import { CAREER_COUNTRIES, type CareerCountry } from "./career-leagues";
 import { seedPoints } from "./coach-points";
 import type { Rng } from "./rng";
 
@@ -129,7 +133,12 @@ export function newCoachPoints(tier: number): number {
 	return seedPoints({ tier, position: Math.round((clubs * 3) / 4), clubs });
 }
 
-export type Vacancy = { clubId: number; tier: number };
+export type Vacancy = {
+	clubId: number;
+	tier: number;
+	/** Country of the club; read by `humanOffers` only. */
+	country?: CareerCountry;
+};
 
 export type HireSource = "unemployed" | { clubId: number } | "new";
 
@@ -246,15 +255,51 @@ export type HumanOffer = {
 export const MAX_HUMAN_OFFERS = 3;
 
 /**
- * The offers of the human coach in a window.
+ * Vacancies in the order in which they become offers: best tier first; within a tier the countries
+ * take turns, `homeCountry` first and then in the order of CAREER_COUNTRIES (every tier starts anew);
+ * within a country by club id. With one country, or none given: tier, then club id.
+ */
+function offerOrder(
+	vacancies: readonly Vacancy[],
+	homeCountry: CareerCountry | undefined,
+): Vacancy[] {
+	const rank = (c: CareerCountry | undefined) =>
+		c === undefined
+			? CAREER_COUNTRIES.length
+			: c === homeCountry
+				? -1
+				: CAREER_COUNTRIES.indexOf(c);
+	const turns = new Map<string, number>();
+	return [...vacancies]
+		.sort((a, b) => a.clubId - b.clubId)
+		.map((v) => {
+			const key = `${v.tier}|${v.country ?? ""}`;
+			const turn = turns.get(key) ?? 0;
+			turns.set(key, turn + 1);
+			return { v, turn };
+		})
+		.sort(
+			(a, b) =>
+				a.v.tier - b.v.tier ||
+				a.turn - b.turn ||
+				rank(a.v.country) - rank(b.v.country),
+		)
+		.map(({ v }) => v);
+}
+
+/**
+ * The offers of the human coach in a window, at most 3, vacancies in the order of `offerOrder`.
  * - employed (not sacked in this window): vacancies of tier <= `humanTier` when his points are >=
- *   poachMinShare x the median of the vacancy's tier (no median = no offer); best tier first, then
- *   club id, at most 3.
+ *   poachMinShare x the median of the vacancy's tier (no median = no offer).
  * - unemployed: target tier = the highest tier (lowest number) whose median he reaches by
- *   poachMinShare (tiers without a median are skipped; none = 5). Vacancies of tier >= target, best
- *   tier first, at most 3. Without one: a single `replace` offer, the club of the `replaceable` AI
- *   coach with the lowest points (tie: lower coach id) of the target tier, else of the next lower
- *   tier up to 5; none = no offers.
+ *   poachMinShare (tiers without a median are skipped; none = 5). Vacancies of tier >= target.
+ *   Without one: a single `replace` offer, the club of the `replaceable` AI coach with the lowest
+ *   points (tie: lower coach id) of the target tier, else of the next lower tier up to 5; clubs of
+ *   `homeCountry` first (all those tiers), then any; none = no offers.
+ *   He cannot decline everything, so with `homeCountry` one offer is always from there if possible:
+ *   when the first 3 vacancies hold none of it, only 2 of them are offered, and the last place goes
+ *   to the first vacancy of `homeCountry`, else to its `replace` offer. The vacancies chosen do not
+ *   depend on `replaceable`, so the caller can hold them before the hiring chain and ask again after.
  */
 export function humanOffers(input: {
 	status: "employed" | "unemployed";
@@ -267,10 +312,12 @@ export function humanOffers(input: {
 		clubId: number;
 		tier: number;
 		points: number;
+		country?: CareerCountry;
 	}[];
+	/** Country of the human's club, while unemployed of his last club. */
+	homeCountry?: CareerCountry;
 }): HumanOffer[] {
-	const byOrder = (a: Vacancy, b: Vacancy) =>
-		a.tier - b.tier || a.clubId - b.clubId;
+	const { homeCountry } = input;
 	const qualifies = (tier: number) => {
 		const med = input.tierMedians[tier];
 		return (
@@ -286,9 +333,10 @@ export function humanOffers(input: {
 	if (input.status === "employed") {
 		const humanTier = input.humanTier;
 		if (humanTier === null) return [];
-		return input.vacancies
-			.filter((v) => v.tier <= humanTier && qualifies(v.tier))
-			.sort(byOrder)
+		return offerOrder(
+			input.vacancies.filter((v) => v.tier <= humanTier && qualifies(v.tier)),
+			homeCountry,
+		)
 			.slice(0, MAX_HUMAN_OFFERS)
 			.map(asOffer);
 	}
@@ -299,35 +347,52 @@ export function humanOffers(input: {
 			break;
 		}
 	}
-	const open = input.vacancies
-		.filter((v) => v.tier >= target)
-		.sort(byOrder)
-		.slice(0, MAX_HUMAN_OFFERS);
-	if (open.length > 0) return open.map(asOffer);
-	for (let tier = target; tier <= 5; tier++) {
-		let best: (typeof input.replaceable)[number] | null = null;
-		for (const r of input.replaceable) {
-			if (r.tier !== tier) continue;
-			if (
-				!best ||
-				r.points < best.points ||
-				(r.points === best.points && r.coachId < best.coachId)
-			) {
-				best = r;
+	/** The `replace` offer among the coaches of `country` (undefined = of any). */
+	const replaceOffer = (country: CareerCountry | undefined): HumanOffer[] => {
+		for (let tier = target; tier <= 5; tier++) {
+			let best: (typeof input.replaceable)[number] | null = null;
+			for (const r of input.replaceable) {
+				if (r.tier !== tier) continue;
+				if (country !== undefined && r.country !== country) continue;
+				if (
+					!best ||
+					r.points < best.points ||
+					(r.points === best.points && r.coachId < best.coachId)
+				) {
+					best = r;
+				}
+			}
+			if (best) {
+				return [
+					{
+						clubId: best.clubId,
+						tier,
+						kind: "replace",
+						replacedCoachId: best.coachId,
+					},
+				];
 			}
 		}
-		if (best) {
-			return [
-				{
-					clubId: best.clubId,
-					tier,
-					kind: "replace",
-					replacedCoachId: best.coachId,
-				},
-			];
-		}
+		return [];
+	};
+	const open = offerOrder(
+		input.vacancies.filter((v) => v.tier >= target),
+		homeCountry,
+	);
+	const first = open.slice(0, MAX_HUMAN_OFFERS);
+	const isHome = (v: Vacancy) => v.country === homeCountry;
+	if (first.length > 0 && (homeCountry === undefined || first.some(isHome))) {
+		return first.map(asOffer);
 	}
-	return [];
+	const abroad = first.slice(0, MAX_HUMAN_OFFERS - 1).map(asOffer);
+	const homeVacancy = open.find(isHome);
+	if (abroad.length > 0 && homeVacancy) {
+		return [...abroad, asOffer(homeVacancy)];
+	}
+	const home = replaceOffer(homeCountry);
+	return abroad.length > 0 || home.length > 0
+		? [...abroad, ...home]
+		: replaceOffer(undefined);
 }
 
 /** Median of `xs` (0 for none). */

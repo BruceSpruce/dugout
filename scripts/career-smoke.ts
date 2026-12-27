@@ -5797,10 +5797,11 @@ function marketSummary(moves: MoveRow[]): string[] {
 }
 
 /**
- * No market of the career so far crosses a border: a hired coach had his last club before the move in
- * the country of the new one (from his spells; a new coach had none, and nobody else is without one),
- * the club he was poached from is of it too, every offer of the user came from the country of his
- * last club before it, and both clubs of every transfer are of one country.
+ * The borders in the markets of the career so far. The coach market is one for all countries: only the
+ * source of a hire is checked (`new` when, and only when, the coach had no club before the move, from
+ * his spells) and that every club hiring, left or offered is in a league of the career; the hires and
+ * the user's offers from another country than the coach's last club are counted, and printed in a
+ * career of several countries. Both clubs of every transfer must be of one country.
  */
 async function checkBorders(
 	db: DbOrTx,
@@ -5833,15 +5834,24 @@ async function checkBorders(
 			.at(-1)?.club_id;
 	const hired = moves.filter((m) => m.kind === "hired");
 	const badHires = hired.filter((m) => {
-		const country = countryOf(m.club_id);
 		const last = clubBefore(m.coach_id, m.season_no, m.position);
 		return (
-			country === undefined ||
+			countryOf(m.club_id) === undefined ||
 			(m.source === "new") !== (last === undefined) ||
-			(last !== undefined && countryOf(last) !== country) ||
-			(m.from_club_id !== null && countryOf(m.from_club_id) !== country)
+			(m.from_club_id !== null && m.from_club_id !== last)
 		);
 	});
+	/** "from -> to" when the club is in another country than the coach's last one before the move. */
+	const crossing = (m: {
+		coach_id: number;
+		club_id: number;
+		season_no: number;
+		position: number;
+	}): string[] => {
+		const from = countryOf(clubBefore(m.coach_id, m.season_no, m.position));
+		const to = countryOf(m.club_id);
+		return from === undefined || from === to ? [] : [`${from} -> ${to}`];
+	};
 	const offers = await db.execute<{
 		coach_id: number;
 		club_id: number;
@@ -5853,13 +5863,7 @@ async function checkBorders(
 			join dugout_game_coach h on h.game_id = o.game_id and h.is_human
 			where o.game_id = ${gameId}`,
 	);
-	const badOffers = offers.filter((o) => {
-		const last = clubBefore(o.coach_id, o.season_no, o.position);
-		return (
-			countryOf(o.club_id) === undefined ||
-			countryOf(o.club_id) !== countryOf(last)
-		);
-	});
+	const badOffers = offers.filter((o) => countryOf(o.club_id) === undefined);
 	const transfers = await loadTransferLedger(db, gameId);
 	const badTransfers = transfers.filter(
 		(t) =>
@@ -5874,8 +5878,15 @@ async function checkBorders(
 		badHires.length === 0 &&
 			badOffers.length === 0 &&
 			badTransfers.length === 0,
-		`${label}: nobody crosses a border: ${badHires.length} of ${hired.length} hires (${per(hired.map((m) => m.club_id))}), ${badOffers.length} of ${offers.length} offers (${per(offers.map((o) => o.club_id))}), ${badTransfers.length} of ${transfers.length} transfers (${per(transfers.map((t) => t.to_club_id))})`,
+		`${label}: markets and countries: ${badHires.length} of ${hired.length} hires with a wrong source or club (${per(hired.map((m) => m.club_id))}), ${badOffers.length} of ${offers.length} offers of an unknown club (${per(offers.map((o) => o.club_id))}), ${badTransfers.length} of ${transfers.length} transfers between two countries (${per(transfers.map((t) => t.to_club_id))})`,
 	);
+	if (new Set([...leagues.values()].map((l) => l.country)).size > 1) {
+		const count = (xs: string[]) =>
+			`${xs.length}${xs.length === 0 ? "" : ` (${[...new Set(xs)].map((x) => `${x} ${xs.filter((y) => y === x).length}`).join(", ")})`}`;
+		console.log(
+			`${label}: cross-border hires ${count(hired.flatMap(crossing))} of ${hired.length}, cross-border offers ${count(offers.flatMap(crossing))} of ${offers.length}`,
+		);
+	}
 }
 
 /**
@@ -5888,8 +5899,8 @@ async function checkBorders(
  * per club; every spell start after the career start, every closed spell and every move match each
  * other; every ledger row lies in a spell of its coach at its club; the season rows of `seasonNo`
  * have exactly one open row per league club (its current coach in the current season), and one row
- * left in the winter per club a coach left then. No move, offer or transfer joins two countries
- * (checkBorders). Prints the windows' moves.
+ * left in the winter per club a coach left then. The sources of the hires are right and
+ * no transfer joins two countries (checkBorders). Prints the windows' moves.
  */
 async function checkCoachMarket(
 	db: DbOrTx,
@@ -7720,6 +7731,20 @@ async function main(): Promise<number> {
 			);
 			return h?.club_id ?? null;
 		};
+		/** Country of the human's club, while unemployed of his last one. */
+		const humanCountry = async (): Promise<CareerCountry> => {
+			const [h] = await db.execute<{ club_id: number | null }>(
+				sql`select s.club_id from dugout_game_coach_spell s
+					join dugout_game_coach h on h.id = s.coach_id
+					where s.game_id = ${id} and h.is_human
+					order by s.from_season desc, s.from_position desc limit 1`,
+			);
+			const club = h?.club_id ?? null;
+			const league =
+				club === null ? null : (await loadClubLeagues(db, id, 1)).get(club);
+			if (!league) throw new Error("no country of the human");
+			return league.country;
+		};
 		const [humanRow] = await db.execute<{ id: number }>(
 			sql`select id from dugout_game_coach where game_id = ${id} and is_human`,
 		);
@@ -7999,7 +8024,8 @@ async function main(): Promise<number> {
 			const sackHook =
 				sackHuman && seasonNo === 1 ? { forceSackHuman: true } : {};
 			while (played < count && step < CALENDAR.SEASON_END_POSITION) {
-				const playoffRound = CALENDAR.playoffRoundOf(step, START_COUNTRY);
+				const country = await humanCountry();
+				const playoffRound = CALENDAR.playoffRoundOf(step, country);
 				const cupAt = CALENDAR.cupAt(step);
 				const cupRound = cupAt?.round ?? null;
 				await cupDrawTimingAt(db, id, drawTiming);
@@ -8336,7 +8362,7 @@ async function main(): Promise<number> {
 						? cupMs
 						: leagueMs
 				).push((start?.ms ?? 0) + finish.ms);
-				if (CALENDAR.isLeaguePosition(from, START_COUNTRY)) {
+				if (CALENDAR.isLeaguePosition(from, country)) {
 					(idle ? noMatchMs : leagueStepMs).push((start?.ms ?? 0) + finish.ms);
 				}
 				if (cupAt !== null) {

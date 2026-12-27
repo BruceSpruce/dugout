@@ -444,6 +444,115 @@ describe("humanOffers", () => {
 	});
 });
 
+describe("humanOffers of several countries", () => {
+	const tierMedians = { 1: 1000, 2: 600, 3: 400, 4: 200, 5: 100 };
+	const en = (clubId: number, tier: number) => ({
+		clubId,
+		tier,
+		country: "England" as const,
+	});
+	const es = (clubId: number, tier: number) => ({
+		clubId,
+		tier,
+		country: "Spain" as const,
+	});
+	const offers = (over: Partial<Parameters<typeof humanOffers>[0]>) =>
+		humanOffers({
+			status: "employed",
+			humanTier: 4,
+			points: 5000,
+			vacancies: [],
+			tierMedians,
+			replaceable: [],
+			homeCountry: "England",
+			...over,
+		}).map((o) => [o.clubId, o.kind]);
+	const clubs = (over: Partial<Parameters<typeof humanOffers>[0]>) =>
+		offers(over).map(([clubId]) => clubId);
+
+	it("one country or none given: tier, then club id", () => {
+		const vacancies = [en(9, 2), en(7, 1), en(3, 2), en(2, 1)];
+		expect(clubs({ vacancies })).toEqual([2, 7, 3]);
+		expect(clubs({ vacancies, homeCountry: "Spain" })).toEqual([2, 7, 3]);
+		expect(
+			clubs({
+				vacancies: vacancies.map(({ clubId, tier }) => ({ clubId, tier })),
+				homeCountry: undefined,
+			}),
+		).toEqual([2, 7, 3]);
+	});
+
+	it("countries take turns within a tier, the home country first", () => {
+		const vacancies = [es(102, 2), es(101, 2), en(3, 2), en(2, 2), en(1, 2)];
+		expect(clubs({ vacancies })).toEqual([1, 101, 2]);
+		expect(clubs({ vacancies, homeCountry: "Spain" })).toEqual([101, 1, 102]);
+	});
+
+	it("every tier starts anew with the home country, a better tier goes first", () => {
+		expect(
+			clubs({ vacancies: [en(1, 1), es(101, 2), en(2, 2), en(3, 2)] }),
+		).toEqual([1, 2, 101]);
+		expect(
+			clubs({
+				vacancies: [en(1, 3), es(101, 1), es(102, 1), es(103, 2)],
+			}),
+		).toEqual([101, 102, 103]);
+	});
+
+	it("unemployed: without a home vacancy in the first 3, the last place is kept for home", () => {
+		const abroad = [es(101, 1), es(102, 1), es(103, 2)];
+		const replaceable = [
+			{ coachId: 11, clubId: 1, tier: 3, points: 50, country: "England" },
+			{ coachId: 12, clubId: 2, tier: 3, points: 40, country: "England" },
+			{ coachId: 13, clubId: 104, tier: 1, points: 1, country: "Spain" },
+		] as const;
+		const idle = {
+			status: "unemployed" as const,
+			humanTier: null,
+			replaceable: [...replaceable],
+		};
+		// A home vacancy further down.
+		expect(
+			offers({ ...idle, vacancies: [...abroad, en(6, 4), en(5, 4)] }),
+		).toEqual([
+			[101, "vacancy"],
+			[102, "vacancy"],
+			[5, "vacancy"],
+		]);
+		// None: the home replace offer; the same vacancies before anybody replaceable is known.
+		expect(offers({ ...idle, vacancies: abroad })).toEqual([
+			[101, "vacancy"],
+			[102, "vacancy"],
+			[2, "replace"],
+		]);
+		expect(clubs({ ...idle, vacancies: abroad, replaceable: [] })).toEqual([
+			101, 102,
+		]);
+		// A human from Spain needs nothing kept.
+		expect(clubs({ ...idle, vacancies: abroad, homeCountry: "Spain" })).toEqual(
+			[101, 102, 103],
+		);
+		// A home vacancy above his target tier does not qualify.
+		expect(
+			offers({ ...idle, points: 200, vacancies: [en(1, 1), es(101, 4)] }),
+		).toEqual([
+			[101, "vacancy"],
+			[2, "replace"],
+		]);
+	});
+
+	it("unemployed: a replace offer alone comes from home, from abroad only without one", () => {
+		const replaceable = [
+			{ coachId: 13, clubId: 104, tier: 1, points: 1, country: "Spain" },
+			{ coachId: 11, clubId: 1, tier: 4, points: 50, country: "England" },
+		] as const;
+		const of = (r: readonly (typeof replaceable)[number][]) =>
+			offers({ status: "unemployed", humanTier: null, replaceable: [...r] });
+		expect(of(replaceable)).toEqual([[1, "replace"]]);
+		expect(of(replaceable.slice(0, 1))).toEqual([[104, "replace"]]);
+	});
+});
+
 describe("helpers", () => {
 	it("median and longest loss run", () => {
 		expect(median([])).toBe(0);

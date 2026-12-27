@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { COACH_MARKET, newCoachPoints } from "~/engine/coach-market";
+import { hashString } from "~/engine/rng";
 import {
 	coachCountries,
 	coachWindowSeed,
 	planCoachWindow,
-	planWorldWindow,
 	type WindowLedgerRow,
+	type WindowPlan,
 	type WindowSeat,
 	windowInputs,
 } from "./coach-market";
@@ -65,14 +66,23 @@ const world = (perTier = 6): WindowSeat[] =>
 		),
 	);
 
+/** Spanish clubs and coaches of the tests have ids from 1000 on. */
+const countryOfId = (id: number) => (id >= 1000 ? "Spain" : "England");
+
 const plan = (
 	over: Partial<Parameters<typeof planCoachWindow>[0]> = {},
-): ReturnType<typeof planCoachWindow> =>
+): WindowPlan =>
 	planCoachWindow({
 		gameId: 7,
 		seasonNo: 1,
 		window: "winter",
-		country: "England",
+		countryOf: new Map(
+			[...(over.seats ?? world()), ...(over.unemployed ?? [])].map((c) => [
+				c.coachId,
+				countryOfId(c.coachId),
+			]),
+		),
+		countryOfClub: countryOfId,
 		year: 2025,
 		seats: world(),
 		ledger: [],
@@ -434,144 +444,300 @@ describe("coachCountries", () => {
 	});
 });
 
-describe("planWorldWindow", () => {
-	/** The Spanish world: clubs 1000 above the English ones, coaches with far more points. */
+/** A plan as one line: sackings | hires (new coaches by number and points) | offers. */
+const summary = (p: WindowPlan) =>
+	[
+		p.sacked.map((x) => `${x.clubId}:${x.reason}`),
+		p.hires.map((h) => {
+			const coach =
+				"new" in h.coach
+					? `${h.coach.new.clubKey.split(":").at(-1)}(${h.coach.new.points})`
+					: h.coach.coachId;
+			return `${h.clubId}<${coach}${h.fromClubId === null ? "" : `@${h.fromClubId}`}`;
+		}),
+		p.offers.map(
+			(o) =>
+				`${o.clubId}:${o.kind}${o.replacedCoachId === null ? "" : `:${o.replacedCoachId}`}`,
+		),
+	]
+		.map((part) => part.join(" "))
+		.join(" | ");
+
+/** The human leads the tier-2 club 200 (coach 300). */
+const withHuman = (points: number) =>
+	world().map((s) => (s.clubId === 200 ? { ...s, isHuman: true, points } : s));
+
+describe("the window of England alone", () => {
+	// Written down from the code that planned every country apart: a change here would change every
+	// career with England alone. `digest` covers 40 seasons, winter and summer.
+	const linesOf = (
+		seats: WindowSeat[],
+		unemployed: { coachId: number; points: number; isHuman?: boolean }[],
+		loses: (s: WindowSeat) => boolean = () => true,
+	) =>
+		(["winter", "summer"] as const).flatMap((window) =>
+			Array.from({ length: 40 }, (_, i) =>
+				summary(
+					plan({
+						seasonNo: i + 1,
+						window,
+						seats,
+						unemployed,
+						ledger: seats
+							.filter(loses)
+							.flatMap((s) => losses(s.coachId, s.clubId, 10)),
+					}),
+				),
+			),
+		);
+	const digest = (lines: string[]) => hashString(lines.join("\n"));
+
+	it("an employed human: sackings, chain and offers as before", () => {
+		const lines = linesOf(withHuman(10_000), [{ coachId: 1, points: 50 }]);
+		expect(lines[6]).toBe(
+			"101:losses 202:losses 205:losses 402:losses | 402<605@505 505<1 | 101:vacancy 202:vacancy 205:vacancy",
+		);
+		expect(digest(lines)).toBe(3993521168);
+	});
+
+	it("an unemployed human: vacancies, else a replace offer, as before", () => {
+		const lines = linesOf(
+			world(),
+			[{ coachId: 1, points: 150, isHuman: true }],
+			(s) => s.tier === 1 || s.tier === 4,
+		);
+		expect(lines[0]).toBe(" |  | 400:replace:500");
+		expect(lines[5]).toBe(
+			"100:losses 400:losses 404:losses | 100<305@205 205<405@305 305<505@405 405<605@505 505<31(1.1666666666666667) | 400:vacancy 404:vacancy",
+		);
+		expect(digest(lines)).toBe(3646245809);
+	});
+
+	it("new coaches: numbers and points as before", () => {
+		const lines = linesOf(
+			withHuman(300).map((s) => ({ ...s, points: 1000 / 100 ** s.tier })),
+			[],
+		);
+		expect(lines[2]).toBe(
+			"103:losses 105:losses 202:losses 203:losses 305:losses | 103<31(1200) 105<32(1200) 305<33(116.66666666666667) | 202:vacancy 203:vacancy",
+		);
+		expect(digest(lines)).toBe(581620176);
+	});
+});
+
+describe("the window of two countries", () => {
+	/** The Spanish world: ids 1000 above the English ones, each coach half a point better. */
 	const spain = world().map((s) => ({
 		...s,
 		clubId: s.clubId + 1000,
 		coachId: s.coachId + 1000,
-		points: s.points + 5000,
+		points: s.points + 0.5,
 	}));
-	const isSpanish = (id: number) => id >= 1000;
-	const england = world().map((s) =>
-		s.clubId === 200 ? { ...s, isHuman: true, points: 10_000 } : s,
-	);
-	/** One unemployed coach per country, the Spaniard better than every coach of England. */
-	const idle = [
-		{ coachId: 1, points: 50 },
-		{ coachId: 1001, points: 50_000 },
-	];
+	const england = withHuman(10_000);
+	const both = [...england, ...spain];
+	const isSpanish = (id: number) => countryOfId(id) === "Spain";
+	/** Everybody but the human loses: about lossRunSackChance of tiers 1-4 go. */
 	const windowOf = (
 		seasonNo: number,
 		seats: WindowSeat[],
-		over: Partial<Parameters<typeof planWorldWindow>[0]> = {},
-	) => {
-		const unemployed = over.unemployed ?? idle;
-		return planWorldWindow({
-			gameId: 7,
+		over: Partial<Parameters<typeof planCoachWindow>[0]> = {},
+	) =>
+		plan({
 			seasonNo,
-			window: "winter",
-			year: 2025,
 			seats,
-			// Everybody but the human loses: about lossRunSackChance of tiers 1-4 go.
 			ledger: seats
 				.filter((s) => !s.isHuman)
 				.flatMap((s) => losses(s.coachId, s.clubId, 10)),
 			ledgerTiers: new Map(seats.map((s) => [s.clubId, s.tier])),
+			unemployed: [
+				{ coachId: 1, points: 50 },
+				{ coachId: 1001, points: 60 },
+			],
 			coachCount: 100,
 			...over,
-			unemployed,
-			countryOf: new Map(
-				[...seats, ...unemployed].map((c) => [
-					c.coachId,
-					isSpanish(c.coachId) ? "Spain" : "England",
-				]),
-			),
 		});
-	};
-	const movers = (hires: { coach: object }[]) =>
-		hires.flatMap((h) =>
-			"coachId" in h.coach ? [h.coach.coachId as number] : [],
-		);
+	const seasons = Array.from({ length: 30 }, (_, i) => i + 1);
 
-	it("no move and no offer crosses the border", () => {
-		let [hires, offers, spaniard] = [0, 0, 0];
-		for (let seasonNo = 1; seasonNo <= 30; seasonNo++) {
-			const [en, es, ...others] = windowOf(seasonNo, [...england, ...spain]);
-			if (!en || !es) throw new Error("a country without a plan");
-			expect(others).toEqual([]);
-			for (const [plan, home] of [
-				[en, false],
-				[es, true],
-			] as const) {
-				const ids = [
-					...plan.sacked.flatMap((x) => [x.coachId, x.clubId]),
-					...movers(plan.hires),
-					...plan.hires.flatMap((h) => [h.clubId, h.fromClubId ?? h.clubId]),
-					...plan.offers.map((o) => o.clubId),
-				];
-				expect(ids.every((id) => isSpanish(id) === home)).toBe(true);
+	it("coaches cross the border both ways, nobody is hired twice, every vacancy is filled or offered", () => {
+		const crossed = { toSpain: 0, toEngland: 0 };
+		for (const seasonNo of seasons) {
+			const p = windowOf(seasonNo, both);
+			const movers = p.hires.flatMap((h) =>
+				"coachId" in h.coach ? [h.coach.coachId] : [],
+			);
+			expect(new Set(movers).size).toBe(movers.length);
+			for (const x of p.sacked) expect(movers).not.toContain(x.coachId);
+			const left = [
+				...p.sacked.map((x) => x.clubId),
+				...p.hires.flatMap((h) => (h.fromClubId === null ? [] : h.fromClubId)),
+			];
+			expect(
+				[
+					...p.hires.map((h) => h.clubId),
+					...p.offers.map((o) => o.clubId),
+				].sort(),
+			).toEqual(left.sort());
+			// A club is taken only after its coach left it: sacked, or hired earlier in the chain.
+			const free = new Set(p.sacked.map((x) => x.clubId));
+			for (const h of p.hires) {
+				expect(free.has(h.clubId)).toBe(true);
+				if (h.fromClubId !== null) free.add(h.fromClubId);
+				if (!("coachId" in h.coach)) continue;
+				if (isSpanish(h.coach.coachId) === isSpanish(h.clubId)) continue;
+				crossed[isSpanish(h.clubId) ? "toSpain" : "toEngland"]++;
 			}
-			// Spanish vacancies of his tier and above are there, but not for him.
-			expect(es.offers).toEqual([]);
-			hires += en.hires.length;
-			offers += en.offers.length;
-			if (movers(es.hires).includes(1001)) spaniard++;
 		}
-		expect(hires).toBeGreaterThan(0);
-		expect(offers).toBeGreaterThan(0);
-		expect(spaniard).toBeGreaterThan(0);
+		expect(crossed.toSpain).toBeGreaterThan(0);
+		expect(crossed.toEngland).toBeGreaterThan(0);
 	});
 
-	it("an unemployed human gets offers of the country of his last club alone", () => {
-		const seats = [...world(), ...spain];
-		for (const [coachId, home] of [
-			[1, false],
-			[1001, true],
-		] as const) {
-			let offers = 0;
-			for (let seasonNo = 1; seasonNo <= 10; seasonNo++) {
-				const plans = windowOf(seasonNo, seats, {
-					unemployed: [{ coachId, points: 300, isHuman: true }],
-				});
-				const own = plans.flatMap((p) => p.offers);
-				expect(own.every((o) => isSpanish(o.clubId) === home)).toBe(true);
-				offers += own.length;
-			}
-			expect(offers).toBeGreaterThan(0);
+	it("the human is judged once and gets at most 3 offers, from both countries", () => {
+		const offered = { England: 0, Spain: 0 };
+		let sackings = 0;
+		for (const seasonNo of seasons) {
+			const p = windowOf(seasonNo, both, {
+				ledger: both.flatMap((s) => losses(s.coachId, s.clubId, 10)),
+			});
+			const own = p.sacked.filter((x) => x.coachId === 300);
+			expect(own.length).toBeLessThanOrEqual(1);
+			sackings += own.length;
+			expect(p.offers.length).toBeLessThanOrEqual(3);
+			if (own.length > 0) expect(p.offers).toEqual([]);
+			for (const o of p.offers) offered[countryOfId(o.clubId)]++;
 		}
+		expect(sackings).toBeGreaterThan(0);
+		expect(offered.England).toBeGreaterThan(0);
+		expect(offered.Spain).toBeGreaterThan(0);
 	});
 
-	it("England's sackings, moves, points and offers are the same with and without Spain", () => {
-		for (let seasonNo = 1; seasonNo <= 30; seasonNo++) {
-			const [alone, ...none] = windowOf(seasonNo, england);
-			expect(none).toEqual([]);
-			// England is planned first, whatever the order of the coaches.
-			const [en] = windowOf(seasonNo, [...spain, ...england]);
-			expect(en).toEqual(alone);
+	it("England's sackings are the same with and without Spain, and come first", () => {
+		for (const seasonNo of seasons) {
+			const alone = windowOf(seasonNo, england).sacked;
+			const { sacked } = windowOf(seasonNo, [...spain, ...england]);
+			expect(sacked.slice(0, alone.length)).toEqual(alone);
+			expect(sacked.slice(alone.length).every((x) => isSpanish(x.clubId))).toBe(
+				true,
+			);
 		}
 	});
 
-	it("numbers the new coaches through the countries, each mostly from his club's country", () => {
+	it("numbers the new coaches along the chain, each mostly from the country of his club", () => {
 		// Nobody can be hired: no unemployed, and the lower tiers are far below the medians.
 		const poor = (s: WindowSeat) => ({ ...s, points: 1000 / 100 ** s.tier });
-		const keys: number[] = [];
-		const nationalities: Record<"en" | "es", (string | null)[]> = {
-			en: [],
-			es: [],
+		const nationalities: Record<string, (string | null)[]> = {
+			England: [],
+			Spain: [],
 		};
-		for (let seasonNo = 1; seasonNo <= 20; seasonNo++) {
-			const [en, es] = windowOf(
+		for (const seasonNo of seasons) {
+			const { hires } = windowOf(
 				seasonNo,
 				[...world().map(poor), ...spain.map(poor)],
 				{ unemployed: [], coachCount: 100 * seasonNo },
 			);
-			const created = (p: typeof en) =>
-				(p?.hires ?? []).flatMap((h) =>
-					"new" in h.coach ? [h.coach.new] : [],
+			hires.forEach((h, i) => {
+				if (!("new" in h.coach)) throw new Error("not a new coach");
+				expect(h.coach.new.clubKey).toBe(
+					`game:7:coach:${100 * seasonNo + i + 1}`,
 				);
-			const both = [...created(en), ...created(es)];
-			expect(both.map((c) => c.clubKey)).toEqual(
-				both.map((_, i) => `game:7:coach:${100 * seasonNo + i + 1}`),
-			);
-			keys.push(both.length);
-			nationalities.en.push(...created(en).map((c) => c.nationality));
-			nationalities.es.push(...created(es).map((c) => c.nationality));
+				nationalities[countryOfId(h.clubId)]?.push(h.coach.new.nationality);
+			});
 		}
-		expect(Math.max(...keys)).toBeGreaterThan(1);
-		const share = (xs: (string | null)[], country: string) =>
-			xs.filter((x) => x === country).length / xs.length;
-		expect(share(nationalities.en, "England")).toBeGreaterThan(0.5);
-		expect(share(nationalities.es, "Spain")).toBeGreaterThan(0.5);
+		for (const [country, own] of Object.entries(nationalities)) {
+			expect(
+				own.filter((x) => x === country).length / own.length,
+			).toBeGreaterThan(0.5);
+		}
+	});
+
+	it("an unemployed human always has an offer from the country of his last club", () => {
+		const seats = [...world(), ...spain];
+		for (const [coachId, home] of [
+			[1, "England"],
+			[1001, "Spain"],
+		] as const) {
+			const kinds = new Set<string>();
+			for (const seasonNo of seasons) {
+				const p = windowOf(seasonNo, seats, {
+					unemployed: [{ coachId, points: 300, isHuman: true }],
+					// Only the other country loses matches: hardly any vacancy at home.
+					ledger: seats
+						.filter((s) => countryOfId(s.clubId) !== home)
+						.flatMap((s) => losses(s.coachId, s.clubId, 10)),
+				});
+				expect(p.offers.length).toBeLessThanOrEqual(3);
+				const own = p.offers.filter((o) => countryOfId(o.clubId) === home);
+				expect(own.length).toBeGreaterThan(0);
+				for (const o of p.offers) {
+					kinds.add(`${countryOfId(o.clubId) === home}:${o.kind}`);
+					const hire = p.hires.find((h) => h.clubId === o.clubId);
+					expect(hire).toBeUndefined();
+					// The coach a replace offer displaces did not move in the chain.
+					expect(
+						p.hires.some(
+							(h) =>
+								"coachId" in h.coach && h.coach.coachId === o.replacedCoachId,
+						),
+					).toBe(false);
+				}
+			}
+			expect(kinds).toContain("true:replace");
+			expect(kinds).toContain("false:vacancy");
+			expect(kinds).not.toContain("false:replace");
+		}
+	});
+
+	describe("forceOfferFrom (smoke hook)", () => {
+		const forced = (
+			over: Partial<Parameters<typeof planCoachWindow>[0]> = {},
+		) => plan({ seats: both, forceOfferFrom: "Spain", ...over });
+
+		it("sacks an AI coach of his tier there when nothing is vacant and offers his club", () => {
+			// Points far below every median.
+			const seats = [...withHuman(0), ...spain];
+			const base = plan({ seats });
+			expect(base.sacked).toEqual([]);
+			const p = forced({ seats });
+			expect(p.sacked).toEqual([
+				{ coachId: 1300, clubId: 1200, reason: "random" },
+			]);
+			expect(p.offers).toEqual([
+				{ clubId: 1200, tier: 2, kind: "vacancy", replacedCoachId: null },
+			]);
+			expect(p.hires).toEqual([]);
+		});
+
+		it("never sacks the human, keeps the other sackings and the limit of 3", () => {
+			const ledger = both.flatMap((s) => losses(s.coachId, s.clubId, 10));
+			let suppressed = 0;
+			for (const points of [0, 10_000]) {
+				const seats = [...withHuman(points), ...spain];
+				for (const seasonNo of seasons) {
+					const base = windowOf(seasonNo, seats, { ledger });
+					const p = windowOf(seasonNo, seats, {
+						ledger,
+						forceOfferFrom: "Spain",
+						forceSackHuman: true,
+					});
+					const ai = base.sacked.filter((x) => x.coachId !== 300);
+					suppressed += base.sacked.length - ai.length;
+					expect(p.sacked).toEqual(expect.arrayContaining(ai));
+					expect(p.sacked.some((x) => x.coachId === 300)).toBe(false);
+					expect(p.sacked.length).toBeLessThanOrEqual(ai.length + 1);
+					expect(p.offers.length).toBeLessThanOrEqual(3);
+					expect(
+						p.offers.some((o) => o.kind === "vacancy" && isSpanish(o.clubId)),
+					).toBe(true);
+				}
+			}
+			expect(suppressed).toBeGreaterThan(0);
+		});
+
+		it("leaves an unemployed human alone", () => {
+			const over = {
+				seats: [...world(), ...spain],
+				unemployed: [{ coachId: 1, points: 300, isHuman: true }],
+			};
+			expect(forced(over)).toEqual(plan(over));
+		});
 	});
 });
