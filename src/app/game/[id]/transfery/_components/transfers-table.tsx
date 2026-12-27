@@ -10,6 +10,7 @@ import { useTable } from "~/components/ui/use-table";
 import type { TransferRow } from "~/server/game/transfer-history";
 import { amountFormat } from "../../_components/points-format";
 import { POSITION_RANK } from "../../_components/position-rank";
+import { useTierName } from "../../_components/tier-name";
 
 export type TransferColumn =
 	| "player"
@@ -63,7 +64,7 @@ export function TransfersTable({
 }) {
 	const t = useTranslations("transfers");
 	const tpos = useTranslations("labels.position");
-	const tr = useTranslations("ranking.tier");
+	const tierName = useTierName();
 	const format = useFormatter();
 	const table = useTable(rows, { accessors: ACCESSORS, pageSize: 10 });
 
@@ -73,7 +74,7 @@ export function TransfersTable({
 				{name}
 			</Link>
 			<span className="text-muted-foreground block text-xs">
-				{tr(String(tier) as "1")}
+				{tierName(tier)}
 			</span>
 		</>
 	);

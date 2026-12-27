@@ -23,7 +23,10 @@ export const POSITION_IDS: readonly Position[] = [
 	"Attacker",
 ];
 
-/** leagueApiIds of the career world: `career.league.<id>` and `round.leagueTab.<id>` names. */
+/**
+ * leagueApiIds of the career world (every league of CAREER_LEAGUES): `career.league.<id>`,
+ * `career.leagueShort.<id>` and `round.leagueTab.<id>` names.
+ */
 export const LEAGUE_KEYS = [
 	"39",
 	"40",
@@ -31,6 +34,20 @@ export const LEAGUE_KEYS = [
 	"42",
 	"900001",
 	"900002",
+	"140",
+	"141",
+	"435",
+	"436",
+	"875",
+	"876",
+	"877",
+	"878",
+	"879",
+	"900011",
+	"900012",
+	"900013",
+	"900014",
+	"900015",
 ] as const;
 export type LeagueKey = (typeof LEAGUE_KEYS)[number];
 
@@ -60,17 +77,12 @@ export function leagueKeyOf(leagueApiId: number | string): LeagueKey | null {
 		: null;
 }
 
-const LEAGUE_SHORT_KEYS = ["39", "40", "41", "42", "900001", "900002"] as const;
-
-/** The `career.leagueShort` key of a league id (four tiers and the two pool groups); null for a cup or none. */
+/** The `career.leagueShort` key of a league id (every career league); null for a cup or none. */
 export function leagueShortKeyOf(
 	leagueApiId: number | string | null | undefined,
-): (typeof LEAGUE_SHORT_KEYS)[number] | null {
+): LeagueKey | null {
 	if (leagueApiId === null || leagueApiId === undefined) return null;
-	const id = String(leagueApiId).trim();
-	return (LEAGUE_SHORT_KEYS as readonly string[]).includes(id)
-		? (id as (typeof LEAGUE_SHORT_KEYS)[number])
-		: null;
+	return leagueKeyOf(leagueApiId);
 }
 
 const CUP_ROUND_KEYS = {

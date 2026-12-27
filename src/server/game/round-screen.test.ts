@@ -378,8 +378,8 @@ describe("buildRoundScreen: zakladki lig swiata (career-world-l2 p4)", () => {
 	it("liga gracza: zakladki z wlasna, podswietlony klub gracza, strefy PL", () => {
 		const s = buildRoundScreen(world);
 		expect(s.tabs).toEqual([
-			{ ...competitions[0], own: true },
-			{ ...competitions[1], own: false },
+			{ ...competitions[0], country: "England", own: true },
+			{ ...competitions[1], country: "England", own: false },
 		]);
 		expect(s.league).toEqual({
 			competitionSeasonId: 10,
@@ -427,6 +427,21 @@ describe("buildRoundScreen: zakladki lig swiata (career-world-l2 p4)", () => {
 		expect(s.round).toBe(2);
 		expect(s.nextMatch).toMatchObject({ fixtureId: 3, opponent: "Charlie" });
 		expect(s.tabs.find((x) => x.own)?.competitionSeasonId).toBe(10);
+	});
+
+	it("zakladka niesie kraj swojej ligi", () => {
+		const s = buildRoundScreen({
+			...world,
+			competitions: [
+				...competitions,
+				{ competitionSeasonId: 50, leagueApiId: 140, tier: 1 },
+			],
+		});
+		expect(s.tabs.map((x) => [x.leagueApiId, x.country, x.own])).toEqual([
+			[39, "England", true],
+			[42, "England", false],
+			[140, "Spain", false],
+		]);
 	});
 
 	it("inna liga w kroku 1: brak poprzedniej kolejki, tabela zerowa", () => {

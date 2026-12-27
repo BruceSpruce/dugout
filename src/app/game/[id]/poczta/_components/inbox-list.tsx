@@ -12,6 +12,7 @@ import { useTable } from "~/components/ui/use-table";
 import { CALENDAR } from "~/engine/world-calendar";
 import { cupKeyOf, cupRoundKey } from "~/i18n/labels";
 import { api, type RouterOutputs } from "~/trpc/react";
+import { useTierName } from "../../_components/tier-name";
 
 type Inbox = RouterOutputs["game"]["inbox"];
 type Item = Inbox["messages"][number];
@@ -33,7 +34,7 @@ export function InboxList({
 	const tround = useTranslations("round");
 	const tgoal = useTranslations("goal.outcome");
 	const tmove = useTranslations("history.move");
-	const ttier = useTranslations("ranking.tier");
+	const tierName = useTierName();
 	const format = useFormatter();
 	const router = useRouter();
 	const utils = api.useUtils();
@@ -146,10 +147,7 @@ export function InboxList({
 		}
 		if (m.kind === "seasonEnd" && "tier" in p) {
 			const club = m.clubNames[p.clubId] ?? String(p.clubId);
-			const tier =
-				p.tier >= 1 && p.tier <= 5
-					? ttier(String(p.tier) as "1" | "2" | "3" | "4" | "5")
-					: String(p.tier);
+			const tier = tierName(p.tier);
 			const lines = [
 				p.place === null
 					? t("seasonEnd.bodyNoPlace", { club, tier })

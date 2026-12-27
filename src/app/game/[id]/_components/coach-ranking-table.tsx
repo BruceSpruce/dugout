@@ -23,7 +23,7 @@ import {
 	effectFormat,
 	roundPoints,
 } from "./points-format";
-import { tierKeyOf } from "./ranking-tiers";
+import { useTierName } from "./tier-name";
 
 type SortKey =
 	| "rank"
@@ -102,6 +102,7 @@ export function CoachRankingTable({
 		"GB-WLS": tn("GB-WLS"),
 		"GB-NIR": tn("GB-NIR"),
 	};
+	const tierName = useTierName();
 	const points = (x: number) =>
 		format.number(roundPoints(x), { maximumFractionDigits: 1 });
 
@@ -210,7 +211,6 @@ export function CoachRankingTable({
 					</thead>
 					<tbody>
 						{table.rows.map((r) => {
-							const tier = tierKeyOf(r.tier);
 							const code = nationalityCode(r.nationality);
 							const flag = flagEmoji(code);
 							return (
@@ -271,11 +271,7 @@ export function CoachRankingTable({
 									</td>
 									{tierColumn ? (
 										<td className={`${left} whitespace-nowrap`}>
-											{r.clubId === null
-												? "–"
-												: tier
-													? t(`tier.${tier}`)
-													: r.tier}
+											{r.clubId === null ? "–" : tierName(r.tier)}
 										</td>
 									) : null}
 									<td className={right}>

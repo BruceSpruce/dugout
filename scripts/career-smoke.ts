@@ -4789,6 +4789,7 @@ async function checkPayloads(
 	const calls: Record<string, Promise<unknown>[]> = {
 		"game.worldClubs": [api.game.worldClubs()],
 		"game.list": [api.game.list()],
+		"game.countries": [api.game.countries(g)],
 		"game.startSwap": [api.game.startSwap(g)],
 		"game.offers": [api.game.offers(g)],
 		"game.roundScreen": [api.game.roundScreen(g)],

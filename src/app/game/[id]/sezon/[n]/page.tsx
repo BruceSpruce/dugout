@@ -135,6 +135,7 @@ export default async function SeasonSummaryPage({
 
 			<SeasonOverview
 				gameId={gameId}
+				leagueApiId={data.leagueApiId}
 				overview={data.overview}
 				playoffs={data.playoffs}
 				seasonNo={data.seasonNo}

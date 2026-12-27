@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
+import type { ReactNode } from "react";
 import { buttonClass } from "~/components/ui/button";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { Panel } from "~/components/ui/panel";
@@ -14,6 +15,7 @@ import {
 	windowKey,
 } from "~/server/game/transfer-history";
 import { api } from "~/trpc/server";
+import { TierName } from "../_components/tier-name";
 import { TransferMarket } from "./_components/transfer-market";
 import { TransfersTable } from "./_components/transfers-table";
 
@@ -55,14 +57,13 @@ export default async function TransfersPage({
 	const t = await getTranslations("transfers");
 	const te = await getTranslations();
 	const tc = await getTranslations("common");
-	const tr = await getTranslations("ranking.tier");
 
 	const current = pickWindow(data.windows, okno);
 	const tier = pickTier(liga);
 	const rows = current ? transfersOfTier(current.rows, tier) : [];
 	const choice = (
 		key: string,
-		label: string,
+		label: ReactNode,
 		selected: boolean,
 		window: string,
 		league: number | null,
@@ -104,7 +105,7 @@ export default async function TransfersPage({
 					{TRANSFER_TIERS.map((n) =>
 						choice(
 							String(n),
-							tr(String(n) as "1"),
+							<TierName tier={n} />,
 							tier === n,
 							windowKey(current),
 							n,

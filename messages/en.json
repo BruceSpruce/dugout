@@ -338,7 +338,21 @@
 			"48": "League Cup",
 			"45": "FA Cup",
 			"900001": "Non-League A",
-			"900002": "Non-League B"
+			"900002": "Non-League B",
+			"140": "La Liga",
+			"141": "Segunda División",
+			"435": "Primera Federación Group 1",
+			"436": "Primera Federación Group 2",
+			"875": "Segunda Federación Group 1",
+			"876": "Segunda Federación Group 2",
+			"877": "Segunda Federación Group 3",
+			"878": "Segunda Federación Group 4",
+			"879": "Segunda Federación Group 5",
+			"900011": "Spanish Non-League A",
+			"900012": "Spanish Non-League B",
+			"900013": "Spanish Non-League C",
+			"900014": "Spanish Non-League D",
+			"900015": "Spanish Non-League E"
 		},
 		"leagueShort": {
 			"39": "PL",
@@ -346,7 +360,21 @@
 			"41": "L1",
 			"42": "L2",
 			"900001": "NLA",
-			"900002": "NLB"
+			"900002": "NLB",
+			"140": "LL",
+			"141": "SD",
+			"435": "PF1",
+			"436": "PF2",
+			"875": "SF1",
+			"876": "SF2",
+			"877": "SF3",
+			"878": "SF4",
+			"879": "SF5",
+			"900011": "ES-A",
+			"900012": "ES-B",
+			"900013": "ES-C",
+			"900014": "ES-D",
+			"900015": "ES-E"
 		}
 	},
 	"round": {
@@ -377,7 +405,21 @@
 			"41": "League One",
 			"42": "League Two",
 			"900001": "Pool A",
-			"900002": "Pool B"
+			"900002": "Pool B",
+			"140": "La Liga",
+			"141": "Segunda",
+			"435": "Primera Fed. 1",
+			"436": "Primera Fed. 2",
+			"875": "Segunda Fed. 1",
+			"876": "Segunda Fed. 2",
+			"877": "Segunda Fed. 3",
+			"878": "Segunda Fed. 4",
+			"879": "Segunda Fed. 5",
+			"900011": "Pool ES-A",
+			"900012": "Pool ES-B",
+			"900013": "Pool ES-C",
+			"900014": "Pool ES-D",
+			"900015": "Pool ES-E"
 		},
 		"seasonEnd": "Season {season} · Season over",
 		"playoffs": {
@@ -492,6 +534,12 @@
 			"4": "League Two",
 			"5": "Pool",
 			"0": "No club"
+		},
+		"level": {
+			"1": "Tier 1",
+			"2": "Tier 2",
+			"3": "Tier 3",
+			"4": "Tier 4"
 		},
 		"notYet": "The ranking appears after the next round is finished.",
 		"noClub": "No club"

@@ -18,6 +18,7 @@ import type {
 } from "~/server/game/user-transfers";
 import { api } from "~/trpc/react";
 import { amountFormat } from "../../_components/points-format";
+import { useTierName } from "../../_components/tier-name";
 import { balanceAfter } from "./market-view";
 
 /**
@@ -108,7 +109,7 @@ export function Confirm({
 	);
 }
 
-/** Name of a club and its league. */
+/** Name of a club and its tier. */
 export function ClubCell({
 	gameId,
 	clubId,
@@ -120,14 +121,14 @@ export function ClubCell({
 	name: string;
 	tier: number;
 }) {
-	const tr = useTranslations("ranking.tier");
+	const tierName = useTierName();
 	return (
 		<>
 			<Link className="hover:underline" href={`/game/${gameId}/klub/${clubId}`}>
 				{name}
 			</Link>
 			<span className="text-muted-foreground block text-xs">
-				{tr(String(tier) as "1")}
+				{tierName(tier)}
 			</span>
 		</>
 	);

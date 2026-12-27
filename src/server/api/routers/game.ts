@@ -72,6 +72,7 @@ import {
 import {
 	createCareer,
 	loadCareer,
+	loadCareerCountries,
 	loadCareerList,
 	loadWorldClubs,
 } from "~/server/game/load-career";
@@ -265,6 +266,11 @@ export const gameRouter = createTRPCRouter({
 		}),
 
 	list: publicProcedure.query(({ ctx }) => loadCareerList(ctx.db)),
+
+	/** The countries of the career's leagues (the tier names depend on it); [] for an unknown game. */
+	countries: publicProcedure
+		.input(z.object({ gameId }))
+		.query(({ ctx, input }) => loadCareerCountries(ctx.db, input.gameId)),
 
 	/** The start swap to decide next (`open: false` when none); NOT_FOUND `gameNotFound`. */
 	startSwap: publicProcedure

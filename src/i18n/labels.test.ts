@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { CAREER_LEAGUES } from "~/engine/career-leagues";
 import { CUP_RULES } from "~/engine/cups";
 import { FA_CUP_ID, LEAGUE_CUP_ID } from "~/engine/world-calendar";
 import en from "../../messages/en.json";
@@ -10,6 +11,7 @@ import {
 	cupKeyOf,
 	cupKeyOfLeague,
 	cupRoundKey,
+	LEAGUE_KEYS,
 	leagueKeyOf,
 	leagueShortKeyOf,
 } from "./labels";
@@ -57,6 +59,28 @@ describe("cupRoundKey", () => {
 		expect(cupRoundKey(LEAGUE_CUP_ID, 0)).toBe("rounds.48.1");
 		expect(cupRoundKey(LEAGUE_CUP_ID, 9)).toBe("rounds.48.7");
 		expect(cupRoundKey(FA_CUP_ID, 9)).toBe("rounds.45.9");
+	});
+});
+
+describe("league keys", () => {
+	it("are the leagues of the career world", () => {
+		expect([...LEAGUE_KEYS]).toEqual(
+			CAREER_LEAGUES.map((l) => String(l.leagueApiId)),
+		);
+	});
+
+	it("give every league its own full, short and tab name in both languages", () => {
+		for (const messages of [pl, en]) {
+			for (const names of [
+				messages.career.league,
+				messages.career.leagueShort,
+				messages.round.leagueTab,
+			] as Record<string, string>[]) {
+				const of = CAREER_LEAGUES.map((l) => names[String(l.leagueApiId)]);
+				expect(of.every(Boolean)).toBe(true);
+				expect(new Set(of).size).toBe(CAREER_LEAGUES.length);
+			}
+		}
 	});
 });
 

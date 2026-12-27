@@ -6,6 +6,7 @@ import { api } from "~/trpc/server";
 import { CoachRankingTable } from "../_components/coach-ranking-table";
 import { LeagueTabs } from "../_components/league-tabs";
 import { TIER_KEYS, tierKeyOf } from "../_components/ranking-tiers";
+import { TierName } from "../_components/tier-name";
 
 export const dynamic = "force-dynamic";
 
@@ -48,7 +49,7 @@ export default async function RankingPage({
 		{ href: path, label: t("allTiers"), active: tier === null },
 		...TIER_KEYS.map((k) => ({
 			href: `${path}?poziom=${k}`,
-			label: t(`tier.${k}`),
+			label: <TierName tier={k} />,
 			active: tier === k,
 		})),
 	];

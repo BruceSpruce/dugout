@@ -7,3 +7,17 @@ export type TierKey = (typeof TIER_KEYS)[number];
 export function tierKeyOf(tier: number | string): TierKey | null {
 	return TIER_KEYS.find((k) => k === String(tier)) ?? null;
 }
+
+/**
+ * The `ranking.*` message key of a tier's name: the league of the tier while the career has one
+ * country, a neutral level ("Tier 1") when several countries share the tiers; null for anything
+ * else. The pool and "no club" read the same in both.
+ */
+export function tierLabelKey(tier: number | string, severalCountries: boolean) {
+	const key = tierKeyOf(tier);
+	if (key === null) return null;
+	if (!severalCountries || key === "5" || key === "0") {
+		return `tier.${key}` as const;
+	}
+	return `level.${key}` as const;
+}

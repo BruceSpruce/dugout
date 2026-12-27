@@ -2,10 +2,11 @@
 // lives in the URL (`?liga=<competitionSeasonId>`), so switching reloads the server page.
 
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import { pillClass } from "./pill";
 
-export type LeagueTab = { href: string; label: string; active: boolean };
+export type LeagueTab = { href: string; label: ReactNode; active: boolean };
 
 export function LeagueTabs({
 	label,

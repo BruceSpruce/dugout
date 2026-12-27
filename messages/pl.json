@@ -338,7 +338,21 @@
 			"48": "Puchar Ligi",
 			"45": "Puchar Anglii",
 			"900001": "Pula spoza ligi A",
-			"900002": "Pula spoza ligi B"
+			"900002": "Pula spoza ligi B",
+			"140": "La Liga",
+			"141": "Segunda División",
+			"435": "Primera Federación gr. 1",
+			"436": "Primera Federación gr. 2",
+			"875": "Segunda Federación gr. 1",
+			"876": "Segunda Federación gr. 2",
+			"877": "Segunda Federación gr. 3",
+			"878": "Segunda Federación gr. 4",
+			"879": "Segunda Federación gr. 5",
+			"900011": "Hiszpańska pula spoza ligi A",
+			"900012": "Hiszpańska pula spoza ligi B",
+			"900013": "Hiszpańska pula spoza ligi C",
+			"900014": "Hiszpańska pula spoza ligi D",
+			"900015": "Hiszpańska pula spoza ligi E"
 		},
 		"leagueShort": {
 			"39": "PL",
@@ -346,7 +360,21 @@
 			"41": "L1",
 			"42": "L2",
 			"900001": "PA",
-			"900002": "PB"
+			"900002": "PB",
+			"140": "LL",
+			"141": "SD",
+			"435": "PF1",
+			"436": "PF2",
+			"875": "SF1",
+			"876": "SF2",
+			"877": "SF3",
+			"878": "SF4",
+			"879": "SF5",
+			"900011": "ES-A",
+			"900012": "ES-B",
+			"900013": "ES-C",
+			"900014": "ES-D",
+			"900015": "ES-E"
 		}
 	},
 	"round": {
@@ -377,7 +405,21 @@
 			"41": "League One",
 			"42": "League Two",
 			"900001": "Pula A",
-			"900002": "Pula B"
+			"900002": "Pula B",
+			"140": "La Liga",
+			"141": "Segunda",
+			"435": "Primera Fed. 1",
+			"436": "Primera Fed. 2",
+			"875": "Segunda Fed. 1",
+			"876": "Segunda Fed. 2",
+			"877": "Segunda Fed. 3",
+			"878": "Segunda Fed. 4",
+			"879": "Segunda Fed. 5",
+			"900011": "Pula ES-A",
+			"900012": "Pula ES-B",
+			"900013": "Pula ES-C",
+			"900014": "Pula ES-D",
+			"900015": "Pula ES-E"
 		},
 		"seasonEnd": "Sezon {season} · Koniec sezonu",
 		"playoffs": {
@@ -492,6 +534,12 @@
 			"4": "League Two",
 			"5": "Pula",
 			"0": "Bez klubu"
+		},
+		"level": {
+			"1": "Poziom 1",
+			"2": "Poziom 2",
+			"3": "Poziom 3",
+			"4": "Poziom 4"
 		},
 		"notYet": "Ranking pojawi się po zakończeniu najbliższej kolejki.",
 		"noClub": "Bez klubu"

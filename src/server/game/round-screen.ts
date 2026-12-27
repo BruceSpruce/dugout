@@ -1,5 +1,6 @@
 // Round screen model: pure function, no DB. Uses only the game's own results.
 
+import { type CareerCountry, careerLeagueOf } from "~/engine/career-leagues";
 import { CUP_RULES } from "~/engine/cups";
 import type { LiveChange } from "~/engine/live-match";
 import {
@@ -51,7 +52,7 @@ export type RoundScreenInput = {
 	coach: { coachId: number; name: string };
 	/** Competition season of the user's league. */
 	competitionSeasonId: number;
-	/** World competitions of the current season, by tier (the league tabs). */
+	/** World competitions of the current season, by country, then tier (the league tabs). */
 	competitions: RoundScreenTab[];
 	/** The league picked in the tabs when it is not the user's; null = the user's league. */
 	view: LeagueViewInput | null;
@@ -114,8 +115,8 @@ export type RoundScreenInput = {
 export type RoundScreen = {
 	/** Null while the user is unemployed. */
 	clubId: number | null;
-	/** League tabs (the season's world competitions, by tier); `own` = the user's league. */
-	tabs: (RoundScreenTab & { own: boolean })[];
+	/** League tabs (the season's world competitions, by country, then tier); `own` = the user's league. */
+	tabs: (RoundScreenTab & { country: CareerCountry; own: boolean })[];
 	/** The league of the table and the last results; `own` = the user's league. */
 	league: { competitionSeasonId: number; leagueApiId: number; own: boolean };
 	/** Club highlighted in the table: the user's in his league, none in another one. */
@@ -300,6 +301,7 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 		clubId,
 		tabs: input.competitions.map((c) => ({
 			...c,
+			country: careerLeagueOf(c.leagueApiId).country,
 			own: c.competitionSeasonId === input.competitionSeasonId,
 		})),
 		league: view

@@ -6,13 +6,15 @@
 // scrolling inside); below one column with the page scrolling.
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useEffect, useOptimistic, useState, useTransition } from "react";
 
 import { Button, buttonClass } from "~/components/ui/button";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { Panel } from "~/components/ui/panel";
 import { type TabItem, Tabs } from "~/components/ui/tabs";
+import { type CareerCountry, careerLeagueOf } from "~/engine/career-leagues";
 import { START_SWAPS } from "~/engine/start-swap";
 import { CALENDAR, type CupId } from "~/engine/world-calendar";
 import { errorText } from "~/i18n/error-text";
@@ -28,9 +30,11 @@ import { isStaleMatchView } from "../mecz/_components/leave";
 import { BoardGoal } from "./board-goal";
 import { CoachOffers } from "./coach-offers";
 import { CoachRankingTable } from "./coach-ranking-table";
+import { CountryTabs } from "./country-tabs";
 import { CupDrawLive } from "./cup-draw-live";
 import { CupFinalSummary, CupMatches } from "./cup-round";
 import { DevelopmentPanel } from "./development-panel";
+import { groupByCountry, openingLeague } from "./league-countries";
 import { LeagueTable } from "./league-table";
 import { LeagueTabs } from "./league-tabs";
 import { PlayoffLadders } from "./playoff-ladders";
@@ -84,6 +88,7 @@ export function RoundDashboard({
 	const te = useTranslations();
 	const format = useFormatter();
 	const utils = api.useUtils();
+	const router = useRouter();
 
 	const input = { gameId, competitionSeasonId };
 	// The newer of the server render and the cache wins: a fresh render (navigation) is painted over
@@ -208,17 +213,35 @@ export function RoundDashboard({
 			date: formatDate(own.kickoffAt),
 		});
 	};
-	const tabs = screen.tabs.map((x) => {
+	type ScreenTab = RoundScreenData["tabs"][number];
+	// The user's league without the parameter (the default tab).
+	const leagueHref = (x: ScreenTab) =>
+		x.own ? `/game/${gameId}` : `/game/${gameId}?liga=${x.competitionSeasonId}`;
+	const leagueTab = (x: ScreenTab) => {
 		const key = leagueKeyOf(x.leagueApiId);
 		return {
-			// The user's league without the parameter (the default tab).
-			href: x.own
-				? `/game/${gameId}`
-				: `/game/${gameId}?liga=${x.competitionSeasonId}`,
+			href: leagueHref(x),
 			label: key ? t(`leagueTab.${key}`) : String(x.leagueApiId),
 			active: x.competitionSeasonId === screen.league.competitionSeasonId,
 		};
-	});
+	};
+	const countries = groupByCountry(screen.tabs);
+	// The country follows from the league shown; picking one opens its league in the URL, and the
+	// picker answers at once while that league loads.
+	const [country, showCountry] = useOptimistic<CareerCountry>(
+		careerLeagueOf(screen.league.leagueApiId).country,
+	);
+	const [switching, startSwitch] = useTransition();
+	const pickCountry = (next: CareerCountry) => {
+		const league = openingLeague(
+			countries.find((c) => c.country === next)?.leagues ?? [],
+		);
+		if (next === country || !league) return;
+		startSwitch(() => {
+			showCountry(next);
+			router.push(leagueHref(league), { scroll: false });
+		});
+	};
 	// Time zone comes from the request config (Europe/Warsaw) through the client provider.
 	const formatDate = (d: Date) =>
 		format.dateTime(d, { dateStyle: "medium", timeStyle: "short" });
@@ -299,14 +322,28 @@ export function RoundDashboard({
 				{playoffs || atSeasonEnd ? (
 					<h2 className="text-base font-bold">{t("playoffs.finalTable")}</h2>
 				) : null}
-				<LeagueTabs label={t("leagues")} tabs={tabs} />
-				<LeagueTable
-					gameId={gameId}
-					key={screen.league.competitionSeasonId}
-					standings={screen.standings}
-					userClubId={screen.highlightClubId}
-					zones={screen.zones}
+				<CountryTabs
+					countries={countries.map((c) => ({
+						country: c.country,
+						content: (
+							<LeagueTabs
+								label={t("leagues")}
+								tabs={c.leagues.map(leagueTab)}
+							/>
+						),
+					}))}
+					onValueChange={pickCountry}
+					value={country}
 				/>
+				<div aria-busy={switching} className={switching ? "opacity-50" : ""}>
+					<LeagueTable
+						gameId={gameId}
+						key={screen.league.competitionSeasonId}
+						standings={screen.standings}
+						userClubId={screen.highlightClubId}
+						zones={screen.zones}
+					/>
+				</div>
 			</div>
 		),
 	};
@@ -532,6 +569,7 @@ export function RoundDashboard({
 						{finished ? (
 							<SeasonOverview
 								gameId={gameId}
+								leagueApiId={finished.leagueApiId}
 								overview={finished.overview}
 								playoffs={finished.playoffs}
 								seasonNo={finished.seasonNo}

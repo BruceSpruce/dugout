@@ -6,6 +6,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 
 import type { PlayerAttributes } from "~/engine/attributes";
 import {
+	CAREER_COUNTRIES,
 	type CareerCountry,
 	countryRank,
 	findCareerLeague,
@@ -175,6 +176,25 @@ export async function loadCareer(
 		playoffs: ofStage("playoff"),
 		cup: ofStage("cup"),
 	};
+}
+
+/** The countries with a league in the game's current season (CAREER_COUNTRIES order); [] for an unknown game. */
+export async function loadCareerCountries(
+	db: DbOrTx,
+	gameId: number,
+): Promise<CareerCountry[]> {
+	const rows = await db.execute<{ league_api_id: number }>(
+		sql`select cs.league_api_id
+			from dugout_game g
+			join dugout_game_competition gc on gc.game_id = g.id and gc.season_no = g.season_no
+				and gc.stage = 'league'
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
+			where g.id = ${gameId}`,
+	);
+	const found = new Set(
+		rows.map((r) => findCareerLeague(r.league_api_id)?.country),
+	);
+	return CAREER_COUNTRIES.filter((c) => found.has(c));
 }
 
 /**

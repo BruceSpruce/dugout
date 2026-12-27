@@ -13,6 +13,7 @@ import { TRANSFER_TIERS } from "~/server/game/transfer-history";
 import type { TransferMarketView } from "~/server/game/user-transfers";
 import { deltaClass, deltaFormat } from "../../_components/points-format";
 import { POSITION_RANK } from "../../_components/position-rank";
+import { useSeveralCountries, useTierName } from "../../_components/tier-name";
 import {
 	filterMarket,
 	gainOver,
@@ -68,7 +69,9 @@ export function BuyTab({
 }) {
 	const t = useTranslations("transfers");
 	const tl = useTranslations("labels");
-	const tr = useTranslations("ranking.tier");
+	const tr = useTranslations("ranking");
+	const tierName = useTierName();
+	const several = useSeveralCountries();
 	const tc = useTranslations("common.potential");
 	const format = useFormatter();
 	const points = usePoints();
@@ -123,7 +126,7 @@ export function BuyTab({
 					</select>
 				</label>
 				<label className="text-muted-foreground flex flex-col gap-1">
-					{t("market.league")}
+					{several ? tr("col.tier") : t("market.league")}
 					<select
 						className={selectClass}
 						onChange={(e) =>
@@ -136,7 +139,7 @@ export function BuyTab({
 						<option value="">{t("allLeagues")}</option>
 						{TRANSFER_TIERS.map((n) => (
 							<option key={n} value={n}>
-								{tr(String(n) as "1")}
+								{tierName(n)}
 							</option>
 						))}
 					</select>
