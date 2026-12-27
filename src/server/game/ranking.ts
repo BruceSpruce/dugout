@@ -24,7 +24,7 @@ export type SeatRow = {
 	/** League api id of that competition (its country decides which positions are play-offs). */
 	league_api_id: number | null;
 	tier: number | null;
-	/** Play-off competition of the club's league in the season; missing or null = none. */
+	/** Play-off competition of the club's match at the written position; missing or null = none. */
 	playoff_competition_season_id?: number | null;
 };
 
@@ -70,7 +70,8 @@ export type PointsFinish = Pick<RoundFinish, "matches" | "models" | "ownModel">;
  * The input of pointsOfWrite for the matches of `finish`: the user's match (no competition in the
  * row) gets its home club's one (after the league steps of its country: the play-off competition; at a cup
  * position: the competition of the cup played there, from `cups`) and the model it was started
- * with. A match of a play-off competition counts with the tier of its league and `playoff: true`;
+ * with. A match of a play-off competition (the one its clubs' seats name) counts with the tier of
+ * its clubs and `playoff: true`;
  * a match of any cup competition (`cups`: the season's cup competitions by cup) with its own
  * `tier`, the higher tier (lower number) of the two clubs' leagues (the pool = 5). `models` holds only what the row knows; the
  * caller adds the missing ones. The luck seed comes from the game and the season, so the preview

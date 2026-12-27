@@ -5,6 +5,7 @@
 
 import { type SQL, sql } from "drizzle-orm";
 
+import { CAREER_COUNTRIES } from "~/engine/career-leagues";
 import { pointsOfWrite, rankCoaches } from "~/engine/coach-points";
 import { FULL_TIME, playLive } from "~/engine/live-match";
 import { CALENDAR } from "~/engine/world-calendar";
@@ -14,6 +15,7 @@ import type { DbOrTx } from "~/server/db/types";
 import { loadSeasonMatchModel } from "~/server/engine-input/competition-season";
 import { evaluateSeasonGoals } from "./coach-goals";
 import { awardCupBonus, CUP_DEFS, loadCupCompetitionIds } from "./cup";
+import { leaguesLiteral } from "./load-transition";
 import {
 	type LiveRowLite,
 	previewFinish,
@@ -130,15 +132,46 @@ export async function seedCoachPoints(
 	return startPlaces(seedSeats, seedFixtures);
 }
 
+/** loadSeats: the play-off competition of the match of club `h.club_id` at a position (null: none). */
+function playoffAt(seasonNo: number, position: number | undefined): SQL {
+	const rounds = CAREER_COUNTRIES.flatMap((country) => {
+		const round =
+			position === undefined
+				? null
+				: CALENDAR.playoffRoundOf(position, country);
+		return round === null
+			? []
+			: [
+					sql`(ps.league_api_id = any(${leaguesLiteral(country)}::int[]) and f.round = ${round})`,
+				];
+	});
+	if (rounds.length === 0) return sql`null::int`;
+	return sql`(select p.competition_season_id
+		from dugout_game_competition p
+		join dugout_competition_season ps on ps.id = p.competition_season_id
+		join dugout_fixture f on f.competition_season_id = p.competition_season_id
+		where p.game_id = g.id and p.season_no = ${seasonNo} and p.stage = 'playoff'
+			and (f.home_club_id = h.club_id or f.away_club_id = h.club_id)
+			and (${sql.join(rounds, sql` or `)})
+		order by p.competition_season_id
+		limit 1)`;
+}
+
 /**
  * Every employed coach of a game (the current coach of each club: the inner join on the club
  * leaves the unemployed out on purpose, they play no matches) with his points, his club's league
- * competition and tier in `seasonNo`, the
- * play-off competition of that league (null before it exists), and whether the game has its start
- * points. Cup rows are never joined (a season has one per cup: they would duplicate the seats);
- * the cup competitions come from loadCupCompetitionIds.
+ * competition and tier in `seasonNo`, the play-off competition of his club's match at `position`
+ * (from the fixtures: in Spain it can hang under another league; null without such a match or
+ * without `position`), and whether the game has its start points. Cup rows are never joined (a
+ * season has one per cup: they would duplicate the seats); the cup competitions come from
+ * loadCupCompetitionIds.
  */
-export async function loadSeats(tx: DbOrTx, gameId: number, seasonNo: number) {
+export async function loadSeats(
+	tx: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+	position?: number,
+) {
 	return tx.execute<{
 		coach_id: number;
 		club_id: number;
@@ -150,18 +183,12 @@ export async function loadSeats(tx: DbOrTx, gameId: number, seasonNo: number) {
 		playoff_competition_season_id: number | null;
 		seeded: boolean;
 	}>(
-		// The play-off of the coach's own league (by league, not by tier: another country has the same
-		// tiers) is a scalar subquery, so it can never repeat a seat.
+		// The play-off is a scalar subquery of one row, so it can never repeat a seat.
 		sql`select h.id as coach_id, h.club_id, h.points, c.name as club_name,
 				w.competition_season_id,
 				(select l.league_api_id from dugout_competition_season l
 					where l.id = w.competition_season_id) as league_api_id, w.tier,
-				(select p.competition_season_id
-					from dugout_game_competition p
-					join dugout_competition_season ps on ps.id = p.competition_season_id
-					join dugout_competition_season ls on ls.league_api_id = ps.league_api_id
-					where p.game_id = g.id and p.season_no = ${seasonNo} and p.stage = 'playoff'
-						and ls.id = w.competition_season_id) as playoff_competition_season_id,
+				${playoffAt(seasonNo, position)} as playoff_competition_season_id,
 				g.ranking_seeded_at is not null as seeded
 			from dugout_game g
 			join dugout_game_coach h on h.game_id = g.id
@@ -221,7 +248,7 @@ export async function previewCoachPoints(
 		? playLive(row.setup, row.seed, row.changes, row.minute)
 		: null;
 	if (knockout && !knockout.finished) return null;
-	const seats = await loadSeats(db, row.gameId, row.seasonNo);
+	const seats = await loadSeats(db, row.gameId, row.seasonNo, row.round);
 	if (!seats[0]?.seeded) return null;
 	const input = await loadPointsInput(
 		db,
@@ -354,10 +381,12 @@ export async function applyCoachPoints(
 	finish: RoundFinish,
 ): Promise<void> {
 	const { seasonNo } = finish.from;
-	let seats = await loadSeats(tx, gameId, seasonNo);
+	// A write at a play-off position of any country covers that position only.
+	const at = finish.from.round;
+	let seats = await loadSeats(tx, gameId, seasonNo, at);
 	if (seats[0] && !seats[0].seeded) {
 		await seedCoachPoints(tx, gameId);
-		seats = await loadSeats(tx, gameId, seasonNo);
+		seats = await loadSeats(tx, gameId, seasonNo, at);
 	}
 	const { deltas } = pointsOfWrite(
 		await loadPointsInput(tx, gameId, seasonNo, seats, finish),

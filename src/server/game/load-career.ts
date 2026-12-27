@@ -30,6 +30,7 @@ import { seedCoachPoints } from "./coach-ranking";
 import { loadLeagueAggregates } from "./leagues";
 import { loadSeasonClubs } from "./load-round-screen";
 import { loadGameSquads, snapshotWorldAttributes } from "./player-attributes";
+import type { PlayoffSource } from "./transition";
 import {
 	buildWorld,
 	type CareerStage,
@@ -74,8 +75,11 @@ export type Career = {
 	};
 	/** The leagues of the current season (no play-offs), by country, tier, then competition season id. */
 	competitions: CareerCompetition[];
-	/** The play-off competitions of the current season (none before its last league step). */
-	playoffs: CareerCompetition[];
+	/**
+	 * The play-off competitions of the current season (none before the last league step of their
+	 * country); Spain's play-out shares its league id with a promotion play-off.
+	 */
+	playoffs: (CareerCompetition & { squadSource: PlayoffSource })[];
 	/**
 	 * The cups of the current season, one row per cup (`leagueApiId` = the cup id; a cup is missing
 	 * before its first round is drawn). Never part of `competitions`: their fixtures are not league
@@ -106,11 +110,12 @@ export async function loadCareer(
 		tier: number;
 		competition_season_id: number;
 		league_api_id: number;
+		squad_source: string;
 		is_human_league: boolean;
 	}>(
 		sql`select g.season_no, g.current_round, h.id as coach_id, h.club_id, h.name as coach_name,
 				h.points, g.ranking_seeded_at is not null as seeded,
-				gc.stage, gc.tier, gc.competition_season_id, cs.league_api_id,
+				gc.stage, gc.tier, gc.competition_season_id, cs.league_api_id, cs.squad_source,
 				exists (
 					select 1 from dugout_fixture f
 					where f.competition_season_id = gc.competition_season_id
@@ -146,18 +151,18 @@ export async function loadCareer(
 		employed,
 	);
 	if (!own) return null;
-	const ofStage = (stage: "league" | "playoff" | "cup"): CareerCompetition[] =>
+	const rowsOf = (stage: "league" | "playoff" | "cup") =>
 		rows
 			.filter((r) => r.stage === stage)
 			// Stable: within a country the order of the query (tier, competition season id).
 			.sort(
 				(a, b) => countryRank(a.league_api_id) - countryRank(b.league_api_id),
-			)
-			.map((r) => ({
-				tier: r.tier,
-				competitionSeasonId: r.competition_season_id,
-				leagueApiId: r.league_api_id,
-			}));
+			);
+	const competitionOf = (r: (typeof rows)[number]): CareerCompetition => ({
+		tier: r.tier,
+		competitionSeasonId: r.competition_season_id,
+		leagueApiId: r.league_api_id,
+	});
 	return {
 		gameId,
 		seasonNo: first.season_no,
@@ -173,9 +178,12 @@ export async function loadCareer(
 			points: Number(first.points ?? 0),
 			seeded: first.seeded,
 		},
-		competitions: ofStage("league"),
-		playoffs: ofStage("playoff"),
-		cup: ofStage("cup"),
+		competitions: rowsOf("league").map(competitionOf),
+		playoffs: rowsOf("playoff").map((r) => ({
+			...competitionOf(r),
+			squadSource: r.squad_source as PlayoffSource,
+		})),
+		cup: rowsOf("cup").map(competitionOf),
 	};
 }
 

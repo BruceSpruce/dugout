@@ -11,6 +11,11 @@ import {
 	tieWinner,
 	transitionWorld,
 } from "./season-transition";
+import {
+	type SpanishInput,
+	spanishFinals,
+	spanishSemis,
+} from "./spanish-transition";
 
 const LEAGUES: CareerLeagueId[] = [39, 40, 41, 42, 900001, 900002];
 
@@ -157,30 +162,74 @@ describe("transitionWorld with Spain", () => {
 			{ length: CAREER_LEAGUE_SIZES[id] },
 			(_, i) => 10_000 + 100 * SPAIN.indexOf(id) + 50 - i,
 		);
+	/** Without reserve teams, every club at one spot; the away club of a first leg wins the tie. */
+	const spain = (seed: number): NonNullable<TransitionInput["spain"]> => {
+		const spot = { lat: 40, lon: -3 };
+		const own: SpanishInput = {
+			tables: Object.fromEntries(
+				SPAIN.map((id) => [
+					id,
+					spanish(id).map((clubId, i) => ({
+						clubId,
+						points: 90 - i,
+						goalDiff: 0,
+						goalsFor: 30,
+					})),
+				]),
+			),
+			seniors: new Map(),
+			locations: new Map(SPAIN.flatMap(spanish).map((c) => [c, spot])),
+			centres: Object.fromEntries(SPAIN.map((id) => [id, spot])),
+			seed,
+		};
+		const ties = spanishSemis(own);
+		const won = (kind: string) =>
+			ties.filter((t) => t.kind === kind).map((t) => t.away);
+		const semis = won("semi");
+		return {
+			input: own,
+			outcomes: {
+				semis,
+				finals: spanishFinals(own, semis).map((t) => t.away),
+				playout: won("playout"),
+			},
+		};
+	};
 	const both = (seed = 1): TransitionInput => ({
 		...input(seed),
 		tables: {
 			...input(seed).tables,
 			...Object.fromEntries(SPAIN.map((id) => [id, spanish(id)])),
 		},
+		spain: spain(seed),
 	});
 
-	it("keeps the clubs of every Spanish league", () => {
+	it("keeps the sizes, every club in one league of its own country", () => {
 		const { leagues, moves } = transitionWorld(both());
 		expect(Object.keys(leagues)).toHaveLength(20);
 		for (const id of SPAIN) {
-			expect(leagues[id]).toEqual(spanish(id).sort((x, y) => x - y));
+			expect(leagues[id]).toHaveLength(CAREER_LEAGUE_SIZES[id]);
 		}
-		expect(moves.some((m) => SPAIN.includes(m.from))).toBe(false);
+		expect(
+			SPAIN.flatMap((id) => leagues[id] ?? []).sort((x, y) => x - y),
+		).toEqual(SPAIN.flatMap(spanish).sort((x, y) => x - y));
+		// 3, 4, 10 and 27 clubs down and up.
+		const own = moves.filter((m) => SPAIN.includes(m.from));
+		expect(own.filter((m) => m.kind === "relegated")).toHaveLength(44);
+		expect(own.filter((m) => m.kind !== "relegated")).toHaveLength(44);
+		expect(own.every((m) => SPAIN.includes(m.to))).toBe(true);
 	});
 
 	it("gives England the same moves with Spain and without it", () => {
 		for (const seed of SEEDS) {
 			const alone = transitionWorld(input(seed));
 			const { leagues, moves } = transitionWorld(both(seed));
-			expect(moves).toEqual(alone.moves);
+			expect(moves.filter((m) => LEAGUES.includes(m.from))).toEqual(
+				alone.moves,
+			);
 			for (const id of LEAGUES) expect(leagues[id]).toEqual(alone.leagues[id]);
 			expect(Object.keys(alone.leagues)).toHaveLength(LEAGUES.length);
+			expect([alone.blocked, alone.dragged]).toEqual([[], []]);
 		}
 	});
 
@@ -191,6 +240,11 @@ describe("transitionWorld with Spain", () => {
 		const short = both();
 		short.tables[141] = spanish(141).slice(1);
 		expect(() => transitionWorld(short)).toThrow(/league 141/);
+	});
+
+	it("needs Spain's play-offs and club data with its tables", () => {
+		const { spain: _spain, ...rest } = both();
+		expect(() => transitionWorld(rest)).toThrow(/Spain/);
 	});
 });
 
@@ -258,6 +312,16 @@ describe("tieWinner", () => {
 	it("decides a level tie on the second leg's shootout", () => {
 		expect(tieWinner(first(1, 0), second(1, 0, { home: 5, away: 4 }))).toBe(3);
 		expect(tieWinner(first(1, 0), second(1, 0, { home: 2, away: 4 }))).toBe(6);
+	});
+
+	it("gives a level tie after extra time without a shootout to the second leg's home club", () => {
+		const after = { ...second(1, 0), extraTime: true };
+		expect(tieWinner(first(1, 0), after)).toBe(3);
+		// A shootout still decides, and without extra time it stays an error.
+		expect(
+			tieWinner(first(1, 0), { ...after, penalties: { home: 2, away: 4 } }),
+		).toBe(6);
+		expect(() => tieWinner(first(1, 0), second(1, 0))).toThrow(/shootout/);
 	});
 
 	it("throws for legs that do not swap the clubs and a drawn shootout", () => {

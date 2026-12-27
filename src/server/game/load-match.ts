@@ -7,10 +7,15 @@ import {
 	getTableColumns,
 	inArray,
 	isNull,
+	or,
 	sql,
 } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
-import { careerLeagueOf } from "~/engine/career-leagues";
+import {
+	CAREER_COUNTRIES,
+	type CareerCountry,
+	careerLeagueOf,
+} from "~/engine/career-leagues";
 import { EXTRA_TIME_END, FULL_TIME } from "~/engine/live-match";
 import { CALENDAR, type CupId, playoffRoundsOf } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
@@ -37,9 +42,18 @@ import {
 } from "./cup";
 import { insertMessage, loadHumanClubId } from "./inbox";
 import { loadPlayerStates } from "./lineup";
-import { loadCareer, loadTotalRounds, loadWorldSquads } from "./load-career";
+import {
+	loadCareer,
+	loadCareerCountries,
+	loadTotalRounds,
+	loadWorldSquads,
+} from "./load-career";
 import { loadSeasonClubs } from "./load-round-screen";
-import { createPlayoffFinals, createPlayoffSemis } from "./load-transition";
+import {
+	createPlayoffFinals,
+	createPlayoffSemis,
+	leaguesLiteral,
+} from "./load-transition";
 import type {
 	CupFlowCompetition,
 	FlowCompetition,
@@ -56,6 +70,7 @@ import type {
 	StoredOtherBackground,
 } from "./match-flow";
 import { coachOffsetsOf } from "./ranking";
+import { SEED_SUFFIX } from "./transition";
 
 const asRow = (r: typeof gameLiveMatch.$inferSelect): LiveMatchRow => ({
 	gameId: r.gameId,
@@ -223,8 +238,9 @@ export async function loadStartInput(
 		playoffs.push({
 			competitionSeasonId: c.competitionSeasonId,
 			country,
-			// Every round, also before the final exists.
-			totalRounds: playoffRoundsOf(country),
+			// Every round, also before the final exists; a play-out is one two-legged tie.
+			totalRounds:
+				c.squadSource === "game_playout" ? 2 : playoffRoundsOf(country),
 			matchModel: await loadSeasonMatchModel(db, c.competitionSeasonId),
 		});
 	}
@@ -270,8 +286,11 @@ export async function loadStartInput(
 		home_club_id: number;
 		away_club_id: number;
 		competition_season_id: number;
+		seed_decides: boolean;
 	}>(
-		sql`select id, round, home_club_id, away_club_id, competition_season_id from dugout_fixture
+		sql`select id, round, home_club_id, away_club_id, competition_season_id,
+				coalesce(source_key like ${`%${SEED_SUFFIX}`}, false) as seed_decides
+			from dugout_fixture
 			where competition_season_id in (${sql.join(
 				ids.map((id) => sql`${id}`),
 				sql`, `,
@@ -283,6 +302,7 @@ export async function loadStartInput(
 		homeClubId: f.home_club_id,
 		awayClubId: f.away_club_id,
 		competitionSeasonId: f.competition_season_id,
+		...(f.seed_decides ? { seedDecides: true } : {}),
 	}));
 	const [saved] = await db
 		.select({
@@ -416,7 +436,8 @@ export async function updateLiveProgress(
 /**
  * Clubs of the human's league and the game's results of the current season (for the live table);
  * `competitionSeasonId` is the competition of the "other matches": the human's league, in the
- * play-off steps the play-off of that league, at a cup position the cup played there (then `clubs`
+ * play-off steps the play-off competition holding his match (in Spain it can hang under another
+ * league), at a cup position the cup played there (then `clubs`
  * holds every club of the cup's tiers, pool included for the FA Cup, so the other cup matches have
  * names; matchView shows no table there).
  */
@@ -470,21 +491,25 @@ export async function loadViewContext(
 			where r.game_id = ${gameId} and r.season_no = ${career.seasonNo}
 				and f.competition_season_id = ${career.human.competitionSeasonId}`,
 	);
-	const playoff =
-		CALENDAR.playoffRoundOf(
-			career.step,
-			careerLeagueOf(career.human.leagueApiId).country,
-		) === null
+	const playoffRound = CALENDAR.playoffRoundOf(
+		career.step,
+		careerLeagueOf(career.human.leagueApiId).country,
+	);
+	const playoffId =
+		playoffRound === null || career.human.clubId === null
 			? undefined
-			: career.playoffs.find((c) => c.leagueApiId === career.human.leagueApiId);
+			: await loadPlayoffOfClub(
+					db,
+					career.playoffs.map((c) => c.competitionSeasonId),
+					career.human.clubId,
+					playoffRound,
+				);
 	return {
 		clubs,
 		leagueOfClub,
 		leagueApiId: career.human.leagueApiId,
 		competitionSeasonId:
-			cup?.competitionSeasonId ??
-			playoff?.competitionSeasonId ??
-			career.human.competitionSeasonId,
+			cup?.competitionSeasonId ?? playoffId ?? career.human.competitionSeasonId,
 		results: rows.map((r) => ({
 			fixtureId: r.fixture_id,
 			homeClubId: r.home_club_id,
@@ -493,6 +518,28 @@ export async function loadViewContext(
 			awayGoals: r.away_goals,
 		})),
 	};
+}
+
+/** The competition of `competitionIds` in which the club plays round `round`; undefined = none. */
+async function loadPlayoffOfClub(
+	db: DbOrTx,
+	competitionIds: number[],
+	clubId: number,
+	round: number,
+): Promise<number | undefined> {
+	if (competitionIds.length === 0) return undefined;
+	const [row] = await db
+		.select({ id: fixture.competitionSeasonId })
+		.from(fixture)
+		.where(
+			and(
+				inArray(fixture.competitionSeasonId, competitionIds),
+				eq(fixture.round, round),
+				or(eq(fixture.homeClubId, clubId), eq(fixture.awayClubId, clubId)),
+			),
+		)
+		.limit(1);
+	return row?.id;
 }
 
 /**
@@ -659,11 +706,70 @@ export async function upsertPlayerStates(
 }
 
 /**
+ * What a write entering a play-off round of a country prepares: before its round 1 (after its last
+ * league step) yellow cards 0 for its players and its first play-off matches, before round 3 its
+ * finals. The countries enter their play-offs at different positions.
+ */
+async function enterPlayoffRounds(
+	db: DbOrTx,
+	gameId: number,
+	{ from, next }: Pick<RoundFinish, "from" | "next">,
+): Promise<void> {
+	const entered = CAREER_COUNTRIES.map((country) => ({
+		country,
+		round: CALENDAR.playoffRoundOf(next.round, country),
+	})).filter(({ round }) => round === 1 || round === 3);
+	if (entered.length === 0) return;
+	const countries = await loadCareerCountries(db, gameId);
+	for (const { country, round } of entered) {
+		if (!countries.includes(country)) continue;
+		if (round === 3) {
+			await createPlayoffFinals(db, gameId, from.seasonNo, country);
+			continue;
+		}
+		// After the upsert of the states, so the last step's cards do not overwrite the reset. The
+		// play-offs count their own yellow cards; injuries, bans and form carry over.
+		await resetYellowCards(
+			db,
+			gameId,
+			from.seasonNo,
+			countries.length === 1 ? null : country,
+		);
+		await createPlayoffSemis(db, gameId, from.seasonNo, country);
+	}
+}
+
+/** Yellow cards 0 for every player of the game, or of the clubs in the leagues of `country`. */
+async function resetYellowCards(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+	country: CareerCountry | null,
+): Promise<void> {
+	const ofCountry =
+		country === null
+			? sql``
+			: sql` and player_id in (
+				select a.player_id from dugout_game_player_attributes a
+				where a.game_id = ${gameId} and a.club_id in (
+					select f.home_club_id
+					from dugout_game_competition gc
+					join dugout_competition_season cs on cs.id = gc.competition_season_id
+					join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+					where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'league'
+						and cs.league_api_id = any(${leaguesLiteral(country)}::int[])))`;
+	await db.execute(
+		sql`update dugout_game_player_state set yellow_count = 0
+			where game_id = ${gameId}${ofCountry}`,
+	);
+}
+
+/**
  * Writes a step (of a live row or of playStage): results, goals and appearances of every match of
  * its steps in `finish.from.seasonNo` (on conflict do nothing), player states (upsert);
- * after the last league step yellow cards 0 for every player state of the game and the play-offs
- * with their semi-finals, after the second legs the finals; per cup its round 1 when the range
- * reaches its draw position (cupFirstRoundsDue, not drawn yet), after its round k (not the final)
+ * what the play-offs of a country need at the position after it (enterPlayoffRounds); per cup its
+ * round 1 when the range reaches its draw position (cupFirstRoundsDue, not drawn yet), after its
+ * round k (not the final)
  * round k + 1; then moves the game to `finish.next` guarded by
  * `finish.from` (the step it started at).
  */
@@ -709,18 +815,7 @@ export async function writeRoundFinish(
 	// Appearances too: never an increment, a repeated finish adds no rows.
 	await insertAppearances(db, gameId, finish.from.seasonNo, finish.appearances);
 	await upsertPlayerStates(db, gameId, finish.states);
-	if (finish.next.round === CALENDAR.PLAYOFF_POSITIONS.semi1) {
-		// After the upsert above, so the last step's cards do not overwrite the reset. The
-		// play-offs count their own yellow cards; injuries, bans and form carry over.
-		await db.execute(
-			sql`update dugout_game_player_state set yellow_count = 0
-				where game_id = ${gameId}`,
-		);
-		await createPlayoffSemis(db, gameId, finish.from.seasonNo);
-	}
-	if (finish.next.round === CALENDAR.PLAYOFF_POSITIONS.final) {
-		await createPlayoffFinals(db, gameId, finish.from.seasonNo);
-	}
+	await enterPlayoffRounds(db, gameId, finish);
 	// Each cup: round 1 in the write whose range reaches its draw position (one position before
 	// the cup position; a career saved there before it was drawn gets it in the write entering the
 	// cup position), every later round in the write of the round before (after its results above,

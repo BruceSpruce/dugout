@@ -4,6 +4,7 @@
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
 import type { PlayerAttributes } from "./attributes";
+import { findCareerLeague } from "./career-leagues";
 import { bestEleven, lineupStrength } from "./club-strength";
 import { COACH_POINTS, matchWeight } from "./coach-points";
 import { deriveSeed } from "./live-match";
@@ -73,9 +74,14 @@ const playoffs = (id: CareerLeagueId) => {
 	return rung("playoffs", places[1]);
 };
 
-/** The last place above the relegation places. */
-const survival = (id: CareerLeagueId) =>
-	rung("survival", CAREER_LEAGUE_SIZES[id] - CAREER_RULES[id].relegated);
+/** The last safe place: above the relegation places and the play-off against relegation. */
+const survival = (id: CareerLeagueId) => {
+	const { relegated, playout } = CAREER_RULES[id];
+	return rung(
+		"survival",
+		playout ? playout[0] - 1 : CAREER_LEAGUE_SIZES[id] - relegated,
+	);
+};
 
 /** The ladder of a Football League division (Championship, League One, League Two). */
 const divisionLadder = (id: CareerLeagueId): GoalRung[] => [
@@ -94,19 +100,30 @@ const POOL_LADDER: GoalRung[] = [
 	rung("midTable", 18),
 ];
 
-/**
- * The ladder of a Spanish league, scaled to its size. Temporary: until these leagues have promotion
- * and relegation there is no rung for them.
- */
-const spanishLadder = (id: CareerLeagueId): GoalRung[] => {
-	const size = CAREER_LEAGUE_SIZES[id];
-	return [
-		rung("title", 1),
-		rung("topSix", 6),
-		rung("upperHalf", size / 2),
-		rung("midTable", Math.round(size * 0.75)),
-	];
-};
+/** Primera Federación (tier 3): one direct promotion, so the title is that rung. */
+const primeraFederacion = (id: CareerLeagueId): GoalRung[] => [
+	rung("title", 1),
+	playoffs(id),
+	rung("upperHalf", 10),
+	rung("midTable", 13),
+	survival(id),
+];
+
+/** Segunda Federación (tier 4), with a play-off against relegation. */
+const segundaFederacion = (id: CareerLeagueId): GoalRung[] => [
+	rung("title", 1),
+	playoffs(id),
+	rung("upperHalf", 9),
+	survival(id),
+];
+
+/** A Spanish pool group: nobody goes down. */
+const spanishPool = (id: CareerLeagueId): GoalRung[] => [
+	rung("title", 1),
+	promotion(id),
+	rung("upperHalf", 9),
+	rung("midTable", 14),
+];
 
 const LADDERS: Record<CareerLeagueId, GoalRung[]> = {
 	39: [
@@ -122,20 +139,34 @@ const LADDERS: Record<CareerLeagueId, GoalRung[]> = {
 	42: divisionLadder(42),
 	900001: POOL_LADDER,
 	900002: POOL_LADDER,
-	140: spanishLadder(140),
-	141: spanishLadder(141),
-	435: spanishLadder(435),
-	436: spanishLadder(436),
-	875: spanishLadder(875),
-	876: spanishLadder(876),
-	877: spanishLadder(877),
-	878: spanishLadder(878),
-	879: spanishLadder(879),
-	900011: spanishLadder(900011),
-	900012: spanishLadder(900012),
-	900013: spanishLadder(900013),
-	900014: spanishLadder(900014),
-	900015: spanishLadder(900015),
+	140: [
+		rung("title", 1),
+		rung("topFour", 4),
+		rung("europe", 8),
+		rung("upperHalf", 10),
+		rung("midTable", 14),
+		survival(140),
+	],
+	141: [
+		rung("title", 1),
+		promotion(141),
+		playoffs(141),
+		rung("upperHalf", 11),
+		rung("midTable", 16),
+		survival(141),
+	],
+	435: primeraFederacion(435),
+	436: primeraFederacion(436),
+	875: segundaFederacion(875),
+	876: segundaFederacion(876),
+	877: segundaFederacion(877),
+	878: segundaFederacion(878),
+	879: segundaFederacion(879),
+	900011: spanishPool(900011),
+	900012: spanishPool(900012),
+	900013: spanishPool(900013),
+	900014: spanishPool(900014),
+	900015: spanishPool(900015),
 };
 
 /** The rungs of a league of the career world, hardest first; throws for another league. */
@@ -269,8 +300,18 @@ export function previousPlacesAfterMoves(input: {
 }
 
 /**
+ * Whether two seasons were played at the same level: in the same league, in Spain in the same tier
+ * (its clubs change their regional group from season to season).
+ */
+function sameLevel(a: number, b: number): boolean {
+	if (a === b) return true;
+	const [x, y] = [findCareerLeague(a), findCareerLeague(b)];
+	return x?.country === "Spain" && y?.country === "Spain" && x.tier === y.tier;
+}
+
+/**
  * The goal of a season: the hardest rung below the title whose place covers the expected place, else
- * the easiest one. After a success (last season met or exceeded, in the same league) one rung harder,
+ * the easiest one. After a success (last season met or exceeded, at the same level) one rung harder,
  * still below the title; it does not add up over the seasons. The extra goal is the rung directly
  * above the goal.
  */
@@ -288,7 +329,7 @@ export function goalFor(input: {
 	const { previous } = input;
 	if (
 		previous &&
-		previous.leagueApiId === input.leagueApiId &&
+		sameLevel(previous.leagueApiId, input.leagueApiId) &&
 		previous.outcome !== "failed"
 	) {
 		index = Math.max(1, index - 1);
@@ -301,7 +342,8 @@ export function goalFor(input: {
 
 /**
  * The evaluation of a season's goals from the league table place (play-off matches do not change
- * it): the title needs place 1, any other rung its place or a won play-off. Throws for a goal that
+ * it): the title needs place 1, any other rung its place or a promotion won outside it (`wonPlayoff`:
+ * a won promotion play-off, or a promotion from a place below the direct ones). Throws for a goal that
  * is not on the league's ladder.
  */
 export function evaluateGoal(input: {

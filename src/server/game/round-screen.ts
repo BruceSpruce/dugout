@@ -6,9 +6,9 @@ import type { LiveChange } from "~/engine/live-match";
 import {
 	CALENDAR,
 	type CupId,
+	isSingleFinal,
 	LEAGUE_CUP_ID,
 	lastLeagueStepOf,
-	playoffRoundsOf,
 	revealPosition,
 	roundAtStep,
 } from "~/engine/world-calendar";
@@ -146,7 +146,7 @@ export type RoundScreen = {
 		/** League round; in the play-offs the play-off round. */
 		round: number;
 	} | null;
-	/** The play-off stage at a play-off position with every league's ladder; null otherwise. */
+	/** The play-off stage at a play-off position with the ladders of the user's country; null otherwise. */
 	playoffs: { stage: PlayoffStage; ladders: SummaryPlayoff[] } | null;
 	/**
 	 * One cup (`cup`, screenCupOf: the cup played at this position, else the cup of the latest cup
@@ -229,7 +229,7 @@ export type RoundScreen = {
 	} | null;
 	/**
 	 * The positions after a play-off round: the matches of the play-off stage before the current one (semi-final first legs,
-	 * second legs, finals) per league, in place of `previousRound`; null in other steps and when
+	 * second legs, finals) per league of the user's country, in place of `previousRound`; null in other steps and when
 	 * that stage has no matches (a season without play-offs).
 	 */
 	previousPlayoff: {
@@ -272,6 +272,12 @@ export type CupMatchView = {
 /** The play-off rounds in order: both semi-final legs and the final (`round.playoffs.stage.*`). */
 const PLAYOFF_STAGES = ["semi1", "semi2", "final"] as const;
 export type PlayoffStage = (typeof PLAYOFF_STAGES)[number];
+
+/** The play-off matches of the user's country: the countries play their rounds at other positions. */
+const ownPlayoffs = (input: RoundScreenInput) =>
+	input.playoffs.filter(
+		(m) => careerLeagueOf(m.leagueApiId).country === countryOf(input),
+	);
 
 /** The user's country: that of the league the career shows. */
 const countryOf = (input: Pick<RoundScreenInput, "leagueApiId">) =>
@@ -359,7 +365,7 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 		playoffs: stage
 			? {
 					stage,
-					ladders: summaryPlayoffs(input.playoffs, input.playoffClubs),
+					ladders: summaryPlayoffs(ownPlayoffs(input), input.playoffClubs),
 				}
 			: null,
 		...shown,
@@ -538,7 +544,7 @@ function previousPlayoffOf(
 		number,
 		NonNullable<RoundScreen["previousPlayoff"]>["leagues"][number]["matches"]
 	>();
-	for (const m of [...input.playoffs].sort(
+	for (const m of ownPlayoffs(input).sort(
 		(a, b) => a.fixtureId - b.fixtureId,
 	)) {
 		if (m.round !== round || !m.result) continue;
@@ -621,7 +627,7 @@ function nextPlayoffMatch(
 			input.playoffClubs.find((c) => c.clubId === opponentId)?.name ??
 			`#${opponentId}`,
 		home,
-		neutral: round === playoffRoundsOf(countryOf(input)),
+		neutral: isSingleFinal(round, countryOf(input)),
 		kickoffAt: next.kickoffAt,
 		round,
 	};

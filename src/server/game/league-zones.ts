@@ -49,7 +49,7 @@ const ZONES: Record<number, Range[]> = {
 	),
 	// Premier League: European places on top of the career rules
 	39: [[1, 5, "ucl"], [6, 6, "uel"], [7, 7, "uecl"], ...careerZones(39)],
-	// La Liga: European places on top of the career rules (no relegation in the game yet)
+	// La Liga: European places on top of the career rules
 	140: [[1, 5, "ucl"], [6, 7, "uel"], [8, 8, "uecl"], ...careerZones(140)],
 	// Bundesliga
 	78: [

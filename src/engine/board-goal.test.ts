@@ -265,19 +265,74 @@ describe("goalLadder", () => {
 		}
 	});
 
-	it("scales the ladder of the Spanish leagues to their size", () => {
-		const scaled = (upperHalf: number, midTable: number) => [
-			["title", 1],
-			["topSix", 6],
-			["upperHalf", upperHalf],
-			["midTable", midTable],
-		];
-		for (const id of [140, 435, 436])
-			expect(ladder(id)).toEqual(scaled(10, 15));
-		expect(ladder(141)).toEqual(scaled(11, 17));
-		for (const id of [875, 879, 900011, 900015]) {
-			expect(ladder(id)).toEqual(scaled(9, 14));
+	it("has a ladder per Spanish tier", () => {
+		const rungs = (...places: [string, number][]) => places;
+		expect(ladder(140)).toEqual(
+			rungs(
+				["title", 1],
+				["topFour", 4],
+				["europe", 8],
+				["upperHalf", 10],
+				["midTable", 14],
+				["survival", 17],
+			),
+		);
+		expect(ladder(141)).toEqual(
+			rungs(
+				["title", 1],
+				["promotion", 2],
+				["playoffs", 6],
+				["upperHalf", 11],
+				["midTable", 16],
+				["survival", 18],
+			),
+		);
+		for (const id of [435, 436]) {
+			expect(ladder(id)).toEqual(
+				rungs(
+					["title", 1],
+					["playoffs", 5],
+					["upperHalf", 10],
+					["midTable", 13],
+					["survival", 15],
+				),
+			);
 		}
+		// Place 13 plays the play-out: 12 is the last safe one.
+		for (const id of [875, 876, 877, 878, 879]) {
+			expect(ladder(id)).toEqual(
+				rungs(
+					["title", 1],
+					["playoffs", 5],
+					["upperHalf", 9],
+					["survival", 12],
+				),
+			);
+		}
+		for (const id of [900011, 900015]) {
+			expect(ladder(id)).toEqual(
+				rungs(
+					["title", 1],
+					["promotion", 5],
+					["upperHalf", 9],
+					["midTable", 14],
+				),
+			);
+		}
+	});
+
+	it("a success last season counts in the same tier in Spain, in the same league in England", () => {
+		const goal = (leagueApiId: number, last: number) =>
+			goalFor({
+				leagueApiId,
+				expectedPlace: 11,
+				previous: { leagueApiId: last, goal: "survival", outcome: "met" },
+			}).goal;
+		expect(goal(875, 875)).toBe("upperHalf");
+		expect(goal(875, 879)).toBe("upperHalf");
+		expect(goal(875, 435)).toBe("survival");
+		expect(goal(875, 42)).toBe("survival");
+		expect(goal(900001, 900001)).not.toBe(goal(900001, 900002));
 	});
 
 	it("agrees with the rules of the season transition", () => {

@@ -346,6 +346,7 @@ describe("seasonMove", () => {
 			seasonNo: 1,
 			fixtureId: 1,
 			leagueApiId: 40,
+			squadSource: "game_playoff",
 			round: 3,
 			homeClubId: 3,
 			awayClubId: 5,
@@ -379,6 +380,7 @@ describe("historyMove", () => {
 			seasonNo: 1,
 			fixtureId: 1,
 			leagueApiId: 40,
+			squadSource: "game_playoff",
 			round: 3,
 			homeClubId: 3,
 			awayClubId: 5,
@@ -393,6 +395,21 @@ describe("historyMove", () => {
 		expect(move(3, 5)).toBe("playoff");
 		expect(move(5, 3)).toBe("stayed");
 		expect(move(9, 24)).toBe("relegated");
+	});
+
+	it("takes the stored move of an evaluated season", () => {
+		const at = {
+			seasonNo: 1,
+			leagueApiId: 875,
+			position: 1,
+			clubId: 7,
+			finals,
+		};
+		// A reserve team held back in place 1, and one sent down from place 9.
+		expect(historyMove({ ...at, stored: { move: null } })).toBe("stayed");
+		expect(
+			historyMove({ ...at, position: 9, stored: { move: "relegated" } }),
+		).toBe("relegated");
 	});
 
 	it("unknown for a season played without play-offs", () => {
@@ -423,6 +440,9 @@ describe("seasonOverview", () => {
 			{ clubId: 8, name: "Hotel", from: 42, to: 900002, kind: "relegated" },
 			{ clubId: 9, name: "India", from: 42, to: 900001, kind: "relegated" },
 		],
+		nextLeagues: { 39: [1, 3], 40: [5], 41: [4], 900001: [9], 900002: [8] },
+		blocked: [],
+		dragged: [],
 		playoffs: [],
 	};
 
@@ -434,10 +454,12 @@ describe("seasonOverview", () => {
 			tier: 2,
 			champion: "Alfa",
 			promoted: [{ clubId: 1, name: "Alfa" }],
-			playoff: { clubId: 3, name: "Charlie" },
+			playoff: [{ clubId: 3, name: "Charlie" }],
 			relegated: [{ clubId: 4, name: "Delta", to: 41 }],
+			blocked: [],
+			dragged: [],
 		});
-		expect(o.leagues[1]?.playoff).toBeNull();
+		expect(o.leagues[1]?.playoff).toEqual([]);
 		expect(o.leagues[1]?.relegated.map((c) => c.to)).toEqual([900002, 900001]);
 	});
 

@@ -2432,6 +2432,7 @@ describe("transitionInputOf (season-transition p5)", () => {
 		penalties?: { home: number; away: number },
 	): PlayoffResult => ({
 		leagueApiId,
+		squadSource: "game_playoff",
 		round: 3,
 		homeClubId,
 		awayClubId,
@@ -2497,6 +2498,7 @@ describe("transitionInputOf (season-transition p5)", () => {
 		const played: PlayoffMatch[] = semis.map((m, i) => ({
 			fixtureId: 50 + i,
 			leagueApiId: 40,
+			squadSource: "game_playoff",
 			round: m.round,
 			homeClubId: m.home,
 			awayClubId: m.away,
@@ -3199,6 +3201,88 @@ describe("kraje w tle (background-countries p1)", () => {
 			expect(errorOf(playStage(input))).toEqual({ code: "notStagePosition" });
 			const idle = done(idleStep({ ...input, clubId: null }));
 			expect(idle.results.map((r) => r.fixtureId)).toEqual([500, 30, 31]);
+		});
+
+		/** Both legs of Spain's ties and of its final at position `step`; England plays nothing. */
+		const spanishStage = (
+			step: number,
+			playoffResults: StartInput["playoffResults"],
+		) => {
+			const input = withSpain({ step, clubId: null, playoffResults });
+			const legs = [
+				[40, 2, 32, 31],
+				[41, 2, 34, 33],
+				[50, 3, 31, 33],
+				[51, 4, 33, 31],
+			] as const;
+			return {
+				...input,
+				fixtures: [
+					...input.fixtures.filter(
+						(f) =>
+							f.competitionSeasonId !== PO_HOME &&
+							(f.competitionSeasonId !== PO_FAR || f.round === 1),
+					),
+					...legs.map(([fixtureId, round, homeClubId, awayClubId]) => ({
+						fixtureId,
+						round,
+						homeClubId,
+						awayClubId,
+						competitionSeasonId: PO_FAR,
+					})),
+				],
+			};
+		};
+		const spanishOf = (input: StartInput) =>
+			done(idleStep(input)).results.filter((r) =>
+				[30, 31, 40, 41, 50, 51].includes(r.fixtureId),
+			);
+
+		it("final Hiszpanii: pierwszy mecz bez dogrywki, rewanz z wynikiem pierwszego", () => {
+			const seeds = Array.from({ length: 40 }, (_, i) => i + 1);
+			const first = seeds.flatMap((seed) =>
+				spanishOf({ ...spanishStage(64, []), seed }),
+			);
+			expect(first.map((r) => r.fixtureId)).toEqual(seeds.map(() => 50));
+			expect(first.some((r) => r.homeGoals === r.awayGoals)).toBe(true);
+			expect(first.some((r) => r.extraTime || r.homePens !== undefined)).toBe(
+				false,
+			);
+			// 9:0 in the first leg: the second one never reaches extra time.
+			const [second] = spanishOf(
+				spanishStage(65, [{ fixtureId: 50, homeGoals: 9, awayGoals: 0 }]),
+			);
+			expect(second?.fixtureId).toBe(51);
+			expect(second?.extraTime ?? false).toBe(false);
+			expect(() => idleStep(spanishStage(65, []))).toThrow();
+		});
+
+		it("rewanz: rzuty karne tylko tam, gdzie nie decyduje rozstawienie", () => {
+			const level = [{ fixtureId: 50, homeGoals: 1, awayGoals: 1 }];
+			// One world for both: new squads would play other matches.
+			const base = spanishStage(65, level);
+			const play = (seedDecides?: true) => {
+				const input = {
+					...base,
+					fixtures: base.fixtures.map((x) =>
+						seedDecides ? { ...x, seedDecides } : x,
+					),
+				};
+				return Array.from({ length: 100 }, (_, i) =>
+					spanishOf({ ...input, seed: i + 1 }),
+				).flat();
+			};
+			const seeded = play(true);
+			const open = play();
+			expect(open.some((r) => r.homePens !== undefined)).toBe(true);
+			expect(seeded.some((r) => r.homePens !== undefined)).toBe(false);
+			// The same matches, only without the shootout.
+			const levelAfter = (r: (typeof seeded)[number]) =>
+				r.extraTime && r.homeGoals === r.awayGoals;
+			expect(seeded.filter(levelAfter).length).toBeGreaterThan(0);
+			expect(seeded.filter(levelAfter).map((r) => r.homeGoals)).toEqual(
+				open.filter(levelAfter).map((r) => r.homeGoals),
+			);
 		});
 
 		it("Hiszpania bez rozgrywek barazowych: pozycje 62-65 bez jej meczow", () => {

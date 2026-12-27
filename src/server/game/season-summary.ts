@@ -3,8 +3,9 @@
 import { countryRank } from "~/engine/career-leagues";
 import type { FixtureResult, TableRow } from "~/engine/club-strength";
 import { leagueStats } from "~/engine/season";
-import { type ClubMove, transitionWorld } from "~/engine/season-transition";
-import { CALENDAR, PLAYOFF_ROUNDS } from "~/engine/world-calendar";
+import type { ClubMove } from "~/engine/season-transition";
+import type { BlockedReserve } from "~/engine/spanish-transition";
+import { CALENDAR } from "~/engine/world-calendar";
 import { type CupFinal, cupFinalWinner } from "./cup";
 import type { PlayoffFinal, SeasonOutcome } from "./load-transition";
 import { buildStandings } from "./standings";
@@ -13,11 +14,13 @@ import {
 	finalTables,
 	finalWinner,
 	moveOfClub,
-	PLAYOFF_LEAGUES,
 	type PlayoffMatch,
+	type PlayoffSource,
+	type PlayoffTie,
 	playoffLadders,
 	playoffResultsOf,
-	transitionInputOf,
+	playoffsDecided,
+	worldTransitionOf,
 } from "./transition";
 
 type Club = { clubId: number; name: string };
@@ -247,7 +250,7 @@ export const completedBefore = (at: { seasonNo: number; step: number }) =>
 /** A play-off match of the season summary with the clubs' names. */
 export type SummaryPlayoffMatch = {
 	fixtureId: number;
-	/** 1, 2 = the semi-final legs, 3 = the final. */
+	/** 1, 2 = the semi-final legs, then the final: 3 (England) or its legs 3 and 4 (Spain). */
 	round: number;
 	home: Club;
 	away: Club;
@@ -265,16 +268,32 @@ export type SummaryPlayoffTie = {
 };
 
 export type SummaryPlayoff = {
+	/** The league holding the competition; in Spain its clubs can come from another group. */
 	leagueApiId: number;
+	/** `game_playout` = against relegation: `semis` are its ties and no final follows. */
+	squadSource: PlayoffSource;
 	semis: SummaryPlayoffTie[];
+	/** The final of one match (England). */
 	final: (SummaryPlayoffMatch & { winnerClubId: number | null }) | null;
+	/** The two-legged final (Spain). */
+	finalTie: SummaryPlayoffTie | null;
 };
+
+/** A Spanish reserve team whose season ended otherwise because of its senior team. */
+export type SummaryReserve = Club & { leagueApiId: number; senior: Club };
 
 export type SeasonTransition = {
 	/** Final table of every league of the season's world, by country, then tier. */
 	tables: { leagueApiId: number; tier: number; table: TableRow[] }[];
 	/** Promotions and relegations; empty for a season without decided play-offs. */
 	moves: (ClubMove & { name: string })[];
+	/** Clubs of every league next season, by league api id; empty like `moves`. */
+	nextLeagues: Record<number, number[]>;
+	/** Reserve teams that missed a promotion because of their senior team, and what they missed. */
+	blocked: (SummaryReserve & { lost: BlockedReserve["lost"] })[];
+	/** Reserve teams sent down because their senior team came down to their tier. */
+	dragged: SummaryReserve[];
+	/** The play-offs of every country. */
 	playoffs: SummaryPlayoff[];
 };
 
@@ -303,20 +322,33 @@ export function seasonTransition(
 				a.tier - b.tier ||
 				a.leagueApiId - b.leagueApiId,
 		);
-	const playoffResults = playoffResultsOf(outcome.playoffs);
-	const decided = PLAYOFF_LEAGUES.every((leagueApiId) =>
-		playoffResults.some(
-			(r) => r.leagueApiId === leagueApiId && r.round === PLAYOFF_ROUNDS,
-		),
-	);
-	const moves = decided
-		? transitionWorld(
-				transitionInputOf(results, fixtures, playoffResults, clubs, seed),
-			).moves
-		: [];
+	const next = playoffsDecided(
+		playoffResultsOf(outcome.playoffs),
+		tables.map((t) => t.leagueApiId),
+	)
+		? worldTransitionOf(outcome, seed)
+		: null;
+	const reserve = (r: {
+		clubId: number;
+		leagueApiId: number;
+		seniorClubId: number;
+	}): SummaryReserve => ({
+		...club(r.clubId),
+		leagueApiId: r.leagueApiId,
+		senior: club(r.seniorClubId),
+	});
 	return {
 		tables,
-		moves: moves.map((m) => ({ ...m, name: club(m.clubId).name })),
+		moves: (next?.moves ?? []).map((m) => ({
+			...m,
+			name: club(m.clubId).name,
+		})),
+		nextLeagues: next?.leagues ?? {},
+		blocked: (next?.blocked ?? []).map((b) => ({
+			...reserve(b),
+			lost: b.lost,
+		})),
+		dragged: (next?.dragged ?? []).map(reserve),
 		playoffs: summaryPlayoffs(outcome.playoffs, clubs),
 	};
 }
@@ -340,17 +372,20 @@ export function summaryPlayoffs(
 		away: club(m.awayClubId),
 		result: m.result,
 	});
+	const tie = (t: PlayoffTie): SummaryPlayoffTie => ({
+		legs: t.legs.map(match),
+		aggregate: aggregateOf(t.legs),
+		winnerClubId: t.winnerClubId,
+	});
 	return playoffLadders(matches).map((l) => ({
 		leagueApiId: l.leagueApiId,
-		semis: l.semis.map((t) => ({
-			legs: t.legs.map(match),
-			aggregate: aggregateOf(t.legs),
-			winnerClubId: t.winnerClubId,
-		})),
+		squadSource: l.squadSource,
+		semis: l.semis.map(tie),
 		final: l.final && {
 			...match(l.final),
 			winnerClubId: l.final.winnerClubId,
 		},
+		finalTie: l.finalTie && tie(l.finalTie),
 	}));
 }
 
@@ -361,10 +396,16 @@ export type SeasonLeagueEnd = {
 	champion: string;
 	/** Promoted directly from the table, by final place. */
 	promoted: Club[];
-	/** The play-off winner; null for a league without a play-off. */
-	playoff: Club | null;
+	/**
+	 * Promoted through the play-offs, by final place; in Spain a group can have several of them or
+	 * none. Empty for a league without a play-off.
+	 */
+	playoff: Club[];
 	/** Relegated, by final place, with the league each one goes to. */
 	relegated: (Club & { to: number })[];
+	/** Its reserve teams held back or sent down because of their senior team (Spain). */
+	blocked: SeasonTransition["blocked"];
+	dragged: SeasonTransition["dragged"];
 };
 
 export type SeasonOverview = {
@@ -385,6 +426,10 @@ export function seasonOverview(
 	const { moves } = transition;
 	const hasMoves = moves.length > 0;
 	const own = moves.find((m) => m.clubId === userClubId);
+	// From the new leagues: a Spanish club can stay in its tier and still change its group.
+	const nextLeague = Object.entries(transition.nextLeagues).find(
+		([, clubIds]) => userClubId !== null && clubIds.includes(userClubId),
+	);
 	const club = ({ clubId, name }: (typeof moves)[number]): Club => ({
 		clubId,
 		name,
@@ -392,22 +437,27 @@ export function seasonOverview(
 	return {
 		leagues: transition.tables.map(({ leagueApiId, tier, table }) => {
 			const left = moves.filter((m) => m.from === leagueApiId);
-			const playoff = left.find((m) => m.kind === "playoff");
 			return {
 				leagueApiId,
 				tier,
 				champion: table[0]?.name ?? "",
 				promoted: left.filter((m) => m.kind === "promoted").map(club),
-				playoff: playoff ? club(playoff) : null,
+				playoff: left.filter((m) => m.kind === "playoff").map(club),
 				relegated: left
 					.filter((m) => m.kind === "relegated")
 					.map((m) => ({ ...club(m), to: m.to })),
+				blocked: transition.blocked.filter(
+					(b) => b.leagueApiId === leagueApiId,
+				),
+				dragged: transition.dragged.filter(
+					(d) => d.leagueApiId === leagueApiId,
+				),
 			};
 		}),
 		hasMoves,
 		next: hasMoves
 			? {
-					leagueApiId: own?.to ?? userLeagueApiId,
+					leagueApiId: nextLeague ? Number(nextLeague[0]) : userLeagueApiId,
 					move: own?.kind ?? "stayed",
 				}
 			: null,
@@ -415,15 +465,16 @@ export function seasonOverview(
 }
 
 /**
- * How the user's club moved after a completed season: from its place in his league and the
- * play-off finals of the game. Null = it stayed, also in a season played without play-offs.
+ * How the user's club moved after a completed season without an evaluated goal: from its place in
+ * his league and the play-off finals of the game (England only, see moveOfClub). Null = it stayed,
+ * also in a season played without play-offs.
  */
 export function seasonMove(input: {
 	seasonNo: number;
 	leagueApiId: number;
 	position: number;
 	clubId: number;
-	/** Played finals of the game (any season and league). */
+	/** Played finals of the game (any season and league), as loadPlayoffFinals reads them. */
 	finals: PlayoffFinal[];
 }): ClubMove["kind"] | null {
 	const finals = input.finals.filter((f) => f.seasonNo === input.seasonNo);
@@ -438,13 +489,17 @@ export function seasonMove(input: {
 export type HistoryMove = ClubMove["kind"] | "stayed";
 
 /**
- * seasonMove with the two meanings of its null apart: `stayed` in a season decided with
- * play-offs, null (unknown, no moves) in a season played without them.
+ * The move the evaluation of the season stored (`stored`: the user's evaluated season row), else
+ * seasonMove; the two meanings of null apart: `stayed` in a season decided with play-offs, null
+ * (unknown, no moves) in a season played without them.
  */
 export function historyMove(
-	input: Parameters<typeof seasonMove>[0],
+	input: Parameters<typeof seasonMove>[0] & {
+		stored?: { move: ClubMove["kind"] | null };
+	},
 ): HistoryMove | null {
 	if (!input.finals.some((f) => f.seasonNo === input.seasonNo)) return null;
+	if (input.stored) return input.stored.move ?? "stayed";
 	return seasonMove(input) ?? "stayed";
 }
 

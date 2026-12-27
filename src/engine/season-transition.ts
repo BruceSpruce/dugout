@@ -1,11 +1,19 @@
-// The end of a career season: promotion and relegation rules of the career world (England,
-// 2024/25; the Spanish leagues keep their clubs for now), the playoff pairs and the leagues of the
-// next season. The league table zones are
+// The end of a career season: promotion and relegation rules of the career world (2024/25), the
+// English playoff pairs and the leagues of the next season. Spain has rules of its own (reserve
+// teams, regional groups): spanish-transition.ts works out its part. The league table zones are
 // derived from these rules (src/server/game/league-zones.ts).
 // Pure module: no imports outside src/engine/.
 
-import { CAREER_LEAGUES, careerLeagueOf } from "./career-leagues";
+import { CAREER_LEAGUES } from "./career-leagues";
 import { createRng } from "./rng";
+import {
+	type BlockedReserve,
+	type DraggedReserve,
+	SPANISH_RULES,
+	type SpanishInput,
+	type SpanishOutcomes,
+	spanishTransition,
+} from "./spanish-transition";
 
 /**
  * League ids of the career world: the tiers of England and its pool groups A and B, then those of
@@ -40,10 +48,20 @@ export type LeagueRules = {
 	playoff?: [from: number, to: number];
 	/** Places from the bottom that go down. */
 	relegated: number;
+	/** Table places playing off against relegation, just above the ones that go down. */
+	playout?: [from: number, to: number];
 };
 
-/** A league every club stays in. */
-const CLOSED: LeagueRules = { promoted: 0, relegated: 0 };
+/** The rules of a Spanish league of `tier`; the reserve teams can shift its places. */
+const spanish = (tier: keyof typeof SPANISH_RULES): LeagueRules => {
+	const { promoted, playoff, relegated, playout } = SPANISH_RULES[tier];
+	return {
+		promoted,
+		...(playoff ? { playoff } : {}),
+		relegated,
+		...(playout ? { playout } : {}),
+	};
+};
 
 export const CAREER_RULES: Record<CareerLeagueId, LeagueRules> = {
 	39: { promoted: 0, relegated: 3 },
@@ -52,20 +70,20 @@ export const CAREER_RULES: Record<CareerLeagueId, LeagueRules> = {
 	42: { promoted: 3, playoff: [4, 7], relegated: 2 },
 	900001: { promoted: 1, relegated: 0 },
 	900002: { promoted: 1, relegated: 0 },
-	140: CLOSED,
-	141: CLOSED,
-	435: CLOSED,
-	436: CLOSED,
-	875: CLOSED,
-	876: CLOSED,
-	877: CLOSED,
-	878: CLOSED,
-	879: CLOSED,
-	900011: CLOSED,
-	900012: CLOSED,
-	900013: CLOSED,
-	900014: CLOSED,
-	900015: CLOSED,
+	140: spanish(1),
+	141: spanish(2),
+	435: spanish(3),
+	436: spanish(3),
+	875: spanish(4),
+	876: spanish(4),
+	877: spanish(4),
+	878: spanish(4),
+	879: spanish(4),
+	900011: spanish(5),
+	900012: spanish(5),
+	900013: spanish(5),
+	900014: spanish(5),
+	900015: spanish(5),
 };
 
 /** Clubs per league; promotion and relegation keep it. */
@@ -92,10 +110,15 @@ export const CAREER_LEAGUE_SIZES: Record<CareerLeagueId, number> = {
 	900015: 18,
 };
 
-/** By country (England first), top tier first. */
-const LEAGUES = CAREER_LEAGUES.map((l) => l.leagueApiId as CareerLeagueId);
+/** The leagues of a country, top tier first. */
+const leaguesOf = (country: string) =>
+	CAREER_LEAGUES.filter((l) => l.country === country).map(
+		(l) => l.leagueApiId as CareerLeagueId,
+	);
+const ENGLAND = leaguesOf("England");
+const SPAIN = leaguesOf("Spain");
 
-/** The league a promoted club goes to. */
+/** The league a promoted English club goes to. */
 const ABOVE: Partial<Record<CareerLeagueId, CareerLeagueId>> = {
 	40: 39,
 	41: 40,
@@ -104,7 +127,7 @@ const ABOVE: Partial<Record<CareerLeagueId, CareerLeagueId>> = {
 	900002: 42,
 };
 
-/** The league a relegated club goes to; League Two relegates into the pool groups instead. */
+/** The league a relegated English club goes to; League Two relegates into the pool groups instead. */
 const BELOW: Partial<Record<CareerLeagueId, CareerLeagueId>> = {
 	39: 40,
 	40: 41,
@@ -117,27 +140,40 @@ export type ClubMove = {
 	clubId: number;
 	from: CareerLeagueId;
 	to: CareerLeagueId;
-	/** promoted = directly from the table, playoff = as the playoff winner. */
+	/**
+	 * promoted = directly from the table, playoff = as the playoff winner (in Spain also in the place
+	 * of a winner who may not go up).
+	 */
 	kind: "promoted" | "playoff" | "relegated";
 };
 
 export type TransitionInput = {
 	/**
-	 * Final table per league: club ids, champion first. The English leagues are required; another
-	 * league without a table is not in this world (a career from before its country).
+	 * Final table per league: club ids, champion first. The English leagues are required; the Spanish
+	 * ones are all there or none of them (a career from before its country).
 	 */
 	tables: Record<number, number[]>;
-	/** Playoff winner per league with a playoff (40, 41, 42). */
+	/** Playoff winner per English league with a playoff (40, 41, 42). */
 	playoffWinners: Record<number, number>;
 	/** Draws which League Two relegated club joins which pool group. */
 	seed: number;
+	/** The same Spanish tables with what its rules need, and its play-offs; set when `tables` has Spain. */
+	spain?: { input: SpanishInput; outcomes: SpanishOutcomes };
 };
 
 export type Transition = {
 	/** Clubs of every league next season, by ascending club id. */
 	leagues: Record<number, number[]>;
-	/** By the league left (country, then top tier first), then by final table place. */
+	/**
+	 * Clubs changing their tier, by the league left (country, then top tier first), then by final
+	 * table place. A Spanish club can also change only its regional group: read the league of the next
+	 * season from `leagues`.
+	 */
 	moves: ClubMove[];
+	/** Spanish reserve teams that missed a promotion because of their senior team. */
+	blocked: BlockedReserve[];
+	/** Spanish reserve teams sent down because their senior team came down to their tier. */
+	dragged: DraggedReserve[];
 };
 
 function tableOf(
@@ -156,22 +192,35 @@ function tableOf(
 
 /** Promotions and relegations of the whole world; deterministic for the same input. */
 export function transitionWorld(input: TransitionInput): Transition {
-	const world = LEAGUES.filter(
-		(id) =>
-			input.tables[id] !== undefined ||
-			careerLeagueOf(id).country === "England",
-	);
+	const hasSpain = SPAIN.some((id) => input.tables[id] !== undefined);
+	const world = hasSpain ? [...ENGLAND, ...SPAIN] : ENGLAND;
 	const all = world.flatMap((id) => tableOf(input.tables, id));
 	if (new Set(all).size !== all.length) {
 		throw new Error("season-transition: a club is in two table places");
 	}
+	const england = transitionEngland(input);
+	if (!hasSpain) return { ...england, blocked: [], dragged: [] };
+	if (!input.spain) {
+		throw new Error("season-transition: no play-offs and club data of Spain");
+	}
+	const spain = spanishTransition(input.spain.input, input.spain.outcomes);
+	return {
+		leagues: { ...england.leagues, ...spain.leagues },
+		moves: [...england.moves, ...spain.moves],
+		blocked: spain.blocked,
+		dragged: spain.dragged,
+	};
+}
 
+function transitionEngland(
+	input: TransitionInput,
+): Pick<Transition, "leagues" | "moves"> {
 	// One League Two relegated club per pool group, in a drawn order.
 	const [a, b] = POOL_LEAGUES;
 	const groups = createRng(input.seed)() < 0.5 ? [a, b] : [b, a];
 
 	const moves: ClubMove[] = [];
-	for (const from of world) {
+	for (const from of ENGLAND) {
 		const table = tableOf(input.tables, from);
 		const { promoted, playoff, relegated } = CAREER_RULES[from];
 		const up = ABOVE[from];
@@ -200,7 +249,7 @@ export function transitionWorld(input: TransitionInput): Transition {
 
 	const moved = new Set(moves.map((m) => m.clubId));
 	const leagues: Record<number, number[]> = {};
-	for (const id of world) {
+	for (const id of ENGLAND) {
 		leagues[id] = [
 			...tableOf(input.tables, id).filter((clubId) => !moved.has(clubId)),
 			...moves.filter((m) => m.to === id).map((m) => m.clubId),
@@ -214,8 +263,8 @@ export type PlayoffPair = { home: number; away: number };
 
 /**
  * First legs of both semi-finals from the final table: best against worst playoff place, then the
- * two in between; the lower placed club is at home (the second leg swaps). Throws for a league
- * without a playoff.
+ * two in between; the lower placed club is at home (the second leg swaps). The English play-offs;
+ * those of Spain are spanishSemis. Throws for a league without a playoff.
  */
 export function playoffSemis(
 	leagueApiId: number,
@@ -244,13 +293,16 @@ export type PlayedLeg = PlayoffPair & {
 	/** Goals after 90 or 120 minutes, without the shootout. */
 	homeGoals: number;
 	awayGoals: number;
+	/** The leg went to extra time. */
+	extraTime?: boolean;
 	/** Shootout score of a second leg (as LiveOutcome and BackgroundMatch carry it). */
 	penalties?: { home: number; away: number };
 };
 
 /**
  * Club id winning the tie: more goals over both legs (no away-goals rule), else the shootout of
- * the second leg. Throws when the legs are not mirrored or the tie has no winner.
+ * the second leg. Level after extra time without a shootout = the tie break "home" of a Knockout:
+ * the home club of the second leg. Throws when the legs are not mirrored or the tie has no winner.
  */
 export function tieWinner(leg1: PlayedLeg, leg2: PlayedLeg): number {
 	if (leg2.home !== leg1.away || leg2.away !== leg1.home) {
@@ -261,6 +313,7 @@ export function tieWinner(leg1: PlayedLeg, leg2: PlayedLeg): number {
 	const away = leg2.awayGoals + leg1.homeGoals;
 	if (home !== away) return home > away ? leg2.home : leg2.away;
 	const pens = leg2.penalties;
+	if (!pens && leg2.extraTime) return leg2.home;
 	if (!pens || pens.home === pens.away) {
 		throw new Error("season-transition: level tie without a shootout winner");
 	}

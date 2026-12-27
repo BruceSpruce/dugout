@@ -15,20 +15,33 @@ describe("isTrainingFocus", () => {
 
 describe("leagueStepsOf", () => {
 	const at = (round: number) => ({ seasonNo: 1, round });
+	const stepsOf = (
+		from: ReturnType<typeof at>,
+		next: ReturnType<typeof at>,
+		country = "England",
+	) => leagueStepsOf(from, next, country);
+
+	it("Spain: no league step at the positions of its play-offs", () => {
+		for (const p of [62, 63, 64, 65]) {
+			expect(stepsOf(at(p), at(p + 1), "Spain")).toEqual([]);
+		}
+		expect(stepsOf(at(60), at(61), "Spain")).toEqual([60]);
+		expect(stepsOf(at(62), at(63))).toEqual([62]);
+	});
 
 	it("covers one step of a plain write", () => {
-		expect(leagueStepsOf(at(5), at(6))).toEqual([5]);
+		expect(stepsOf(at(5), at(6))).toEqual([5]);
 	});
 
 	it("covers every step of a write that plays several (steps without matches too)", () => {
-		expect(leagueStepsOf(at(8), at(12))).toEqual([8, 9, 10, 11]);
-		expect(leagueStepsOf(at(4), at(7))).toEqual([4, 5, 6]);
+		expect(stepsOf(at(8), at(12))).toEqual([8, 9, 10, 11]);
+		expect(stepsOf(at(4), at(7))).toEqual([4, 5, 6]);
 	});
 
 	it("is empty for a cup write (league-cup p3: cup positions are no league steps)", () => {
 		for (const round of [1, 2, 3, 4, 5, 6, 7]) {
 			const p = CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, round);
-			expect(leagueStepsOf(at(p), at(p + 1))).toEqual([]);
+			expect(stepsOf(at(p), at(p + 1))).toEqual([]);
 		}
 	});
 
@@ -37,12 +50,10 @@ describe("leagueStepsOf", () => {
 		const before = CALENDAR.positionOfLeagueStep(WORLD_STEPS - 1);
 		const { semi1, semi2, final } = CALENDAR.PLAYOFF_POSITIONS;
 		// The FA Cup final sits between the last two league steps.
-		expect(leagueStepsOf(at(before), at(semi2))).toEqual([before, last]);
-		expect(leagueStepsOf(at(last), at(semi1))).toEqual([last]);
-		expect(leagueStepsOf(at(semi1), at(semi2))).toEqual([]);
-		expect(leagueStepsOf(at(final), at(CALENDAR.SEASON_END_POSITION))).toEqual(
-			[],
-		);
+		expect(stepsOf(at(before), at(semi2))).toEqual([before, last]);
+		expect(stepsOf(at(last), at(semi1))).toEqual([last]);
+		expect(stepsOf(at(semi1), at(semi2))).toEqual([]);
+		expect(stepsOf(at(final), at(CALENDAR.SEASON_END_POSITION))).toEqual([]);
 	});
 });
 

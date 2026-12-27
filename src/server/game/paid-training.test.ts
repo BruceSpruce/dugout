@@ -79,17 +79,17 @@ describe("startRefusal", () => {
 
 describe("trainingStepOf", () => {
 	it("a league position: its own step; a cup position: the league step after it", () => {
-		expect(trainingStepOf(1)).toBe(1);
-		expect(trainingStepOf(2)).toBe(2);
+		expect(trainingStepOf(1, "England")).toBe(1);
+		expect(trainingStepOf(2, "England")).toBe(2);
 		expect(CALENDAR.cupAt(3)).toEqual({ cup: LEAGUE_CUP_ID, round: 1 });
-		expect(trainingStepOf(3)).toBe(3);
-		expect(trainingStepOf(4)).toBe(3);
+		expect(trainingStepOf(3, "England")).toBe(3);
+		expect(trainingStepOf(4, "England")).toBe(3);
 	});
 
 	it("open at the last league position, closed in the play-offs and at the season end", () => {
-		expect(trainingStepOf(LAST_LEAGUE)).toBe(WORLD_STEPS);
+		expect(trainingStepOf(LAST_LEAGUE, "England")).toBe(WORLD_STEPS);
 		for (let p = LAST_LEAGUE + 1; p <= CALENDAR.SEASON_END_POSITION; p++) {
-			expect(trainingStepOf(p)).toBeNull();
+			expect(trainingStepOf(p, "England")).toBeNull();
 		}
 	});
 });
@@ -98,7 +98,7 @@ describe("aiTrainingStepOf", () => {
 	it("every season position by position: each league step from 2 on exactly once", () => {
 		const steps: number[] = [];
 		for (let p = 1; p < CALENDAR.SEASON_END_POSITION; p++) {
-			const step = aiTrainingStepOf(at(p), at(p + 1));
+			const step = aiTrainingStepOf(at(p), at(p + 1), "England");
 			if (step !== null) steps.push(step);
 		}
 		expect(steps).toEqual(
@@ -107,14 +107,23 @@ describe("aiTrainingStepOf", () => {
 	});
 
 	it("a cup write gives none, a write of two league steps one", () => {
-		expect(aiTrainingStepOf(at(3), at(4))).toBeNull();
-		expect(aiTrainingStepOf(at(1), at(3))).toBe(3);
+		expect(aiTrainingStepOf(at(3), at(4), "England")).toBeNull();
+		expect(aiTrainingStepOf(at(1), at(3), "England")).toBe(3);
+	});
+
+	it("Spain: the write 60 -> 61 and its play-offs give none, England trains for step 46", () => {
+		expect(aiTrainingStepOf(at(59), at(60), "Spain")).toBe(45);
+		expect(aiTrainingStepOf(at(60), at(61), "Spain")).toBeNull();
+		expect(aiTrainingStepOf(at(62), at(63), "Spain")).toBeNull();
+		expect(aiTrainingStepOf(at(60), at(61), "England")).toBe(46);
 	});
 
 	it("none after the last league step and in the play-offs", () => {
-		expect(aiTrainingStepOf(at(LAST_LEAGUE), at(LAST_LEAGUE + 1))).toBeNull();
 		expect(
-			aiTrainingStepOf(at(LAST_LEAGUE + 1), at(LAST_LEAGUE + 2)),
+			aiTrainingStepOf(at(LAST_LEAGUE), at(LAST_LEAGUE + 1), "England"),
+		).toBeNull();
+		expect(
+			aiTrainingStepOf(at(LAST_LEAGUE + 1), at(LAST_LEAGUE + 2), "England"),
 		).toBeNull();
 	});
 });
@@ -187,12 +196,20 @@ describe("trainingBlock", () => {
 		offersPending: false,
 		live: false,
 		tier: 4,
+		country: "England",
 		seasonNo: 2,
 		round: 3,
 		points: sessionPrice(4),
 		last: null,
 		sessionsUsed: 0,
 	};
+
+	it("a club in Spain: closed from the position after its last league step", () => {
+		const spain = { ...open, country: "Spain" };
+		expect(trainingBlock({ ...spain, round: 60 })).toBeNull();
+		expect(trainingBlock({ ...spain, round: 61 })).toBe("trainingClosed");
+		expect(trainingBlock({ ...open, round: 61 })).toBeNull();
+	});
 
 	it("open with exactly the price, closed just below it", () => {
 		expect(trainingBlock(open)).toBeNull();

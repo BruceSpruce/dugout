@@ -116,6 +116,26 @@ describe("pointsInputOf", () => {
 		);
 	});
 
+	it("a Spanish finalist plays in the play-off of another league of his tier", () => {
+		const spain = seats.map((s) => ({
+			...s,
+			tier: 4,
+			league_api_id: 874 + s.club_id,
+			competition_season_id: s.club_id,
+			// Clubs 1 and 2 (leagues 875 and 876) meet in the competition of 877.
+			playoff_competition_season_id: s.club_id <= 2 ? 877 : null,
+		}));
+		const input = pointsInputOf(7, 1, spain, {
+			matches: [match({ competitionSeasonId: 877, step: 64 })],
+		});
+		expect(input.matches[0]).toMatchObject({
+			competitionSeasonId: 877,
+			playoff: true,
+		});
+		expect(input.tiers.get(877)).toBe(4);
+		expect(pointsOfWrite(input).deltas).toHaveLength(2);
+	});
+
 	it("the user's match (no competition): the play-off after the last league step, else the league", () => {
 		const own = (step: number) =>
 			inputOf(match({ competitionSeasonId: null, step })).matches[0];

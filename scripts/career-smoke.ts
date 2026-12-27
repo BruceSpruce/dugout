@@ -129,6 +129,11 @@ import {
 import { nationalityCode } from "../src/i18n/nationality";
 import type { Db } from "../src/import/api-football/load";
 import { careerTierOf } from "../src/import/world/england";
+import {
+	SPANISH_GROUP_CENTRES,
+	seniorClubKeyOf,
+	spanishClubLocation,
+} from "../src/import/world/spain-clubs";
 import { appRouter, createCaller } from "../src/server/api/root";
 import {
 	AppError,
@@ -181,7 +186,11 @@ import {
 	updateLiveProgress,
 	writeRoundFinish,
 } from "../src/server/game/load-match";
-import { loadSeasonOutcome } from "../src/server/game/load-transition";
+import {
+	createPlayoffFinals,
+	createPlayoffSemis,
+	loadSeasonOutcome,
+} from "../src/server/game/load-transition";
 import {
 	advanceMatch,
 	finishRound,
@@ -212,7 +221,11 @@ import {
 	startInDb,
 } from "../src/server/game/round-tx";
 import { startSeason } from "../src/server/game/season-start";
-import { seasonTransition } from "../src/server/game/season-summary";
+import {
+	type SeasonTransition,
+	seasonOverview,
+	seasonTransition,
+} from "../src/server/game/season-summary";
 import {
 	finishStartSwaps,
 	loadStartSwap,
@@ -260,11 +273,6 @@ const BELOW: Record<number, number[]> = {
 const IDLE_PROBE_STEPS: readonly number[] = [4, 11, 13, 19, 26, 33, 37, 43];
 /** Position of the last league step of a season (the user's country, England). */
 const LAST_LEAGUE_POSITION = CALENDAR.positionOfLeagueStep(WORLD_STEPS);
-/** Postgres array literal of the league positions of a season. */
-const leaguePositions = `{${Array.from({ length: WORLD_STEPS }, (_, i) =>
-	CALENDAR.positionOfLeagueStep(i + 1),
-).join(",")}}`;
-
 function arg(name: string, fallback?: string): string | undefined {
 	const i = process.argv.indexOf(`--${name}`);
 	return i > -1 ? process.argv[i + 1] : fallback;
@@ -442,12 +450,20 @@ async function loadClubLeagues(
 	return new Map(rows.map((r) => [r.clubId, careerLeagueOf(r.leagueApiId)]));
 }
 
-/** Final table (club ids, champion first) per league of one season, aggregated in SQL. */
-async function loadTables(
+/** A club's record in a final table. */
+type RecordRow = {
+	clubId: number;
+	points: number;
+	diff: number;
+	scored: number;
+};
+
+/** Final table (champion first) per league of one season, aggregated in SQL. */
+async function loadRecords(
 	db: DbOrTx,
 	gameId: number,
 	seasonNo: number,
-): Promise<Map<number, number[]>> {
+): Promise<Map<number, RecordRow[]>> {
 	const rows = await db.execute<{
 		league_api_id: number;
 		club_id: number;
@@ -478,17 +494,27 @@ async function loadTables(
 			b.scored - a.scored ||
 			a.name.localeCompare(b.name),
 	);
-	const tables = new Map<number, number[]>();
+	const tables = new Map<number, RecordRow[]>();
 	for (const r of sorted) {
 		const table = tables.get(r.league_api_id) ?? [];
-		table.push(r.club_id);
+		table.push({
+			clubId: r.club_id,
+			points: r.points,
+			diff: r.diff,
+			scored: r.scored,
+		});
 		tables.set(r.league_api_id, table);
 	}
 	return tables;
 }
 
+const isSpanish = (leagueApiId: number): boolean =>
+	careerLeagueOf(leagueApiId).country === "Spain";
+
 type PlayoffRow = {
 	league_api_id: number;
+	squad_source: string;
+	source_key: string;
 	round: number;
 	home: number;
 	away: number;
@@ -511,22 +537,12 @@ const matchWinner = (m: PlayoffRow): number | null =>
 				? m.home
 				: m.away;
 
-/**
- * The play-offs of a finished season against its tables: pairs and hosts of the semi-finals, extra
- * time and shootouts only where the tie was level, the finalists. Prints every match and returns
- * the winner per league.
- */
-async function checkPlayoffs(
-	db: DbOrTx,
-	check: Check,
-	gameId: number,
-	seasonNo: number,
-	tables: Map<number, number[]>,
-): Promise<Map<number, number>> {
-	const rows = await db.execute<PlayoffRow>(
-		sql`select cs.league_api_id, f.round, f.home_club_id as home, f.away_club_id as away,
-				r.home_goals as hg, r.away_goals as ag, r.extra_time, r.home_pens as hp,
-				r.away_pens as ap
+/** The played play-off matches of a season, by league, round and creation. */
+const loadPlayoffRows = (db: DbOrTx, gameId: number, seasonNo: number) =>
+	db.execute<PlayoffRow>(
+		sql`select cs.league_api_id, cs.squad_source, f.source_key, f.round,
+				f.home_club_id as home, f.away_club_id as away, r.home_goals as hg, r.away_goals as ag, r.extra_time,
+				r.home_pens as hp, r.away_pens as ap
 			from dugout_game_competition gc
 			join dugout_competition_season cs on cs.id = gc.competition_season_id
 			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
@@ -535,8 +551,23 @@ async function checkPlayoffs(
 			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'playoff'
 			order by cs.league_api_id, f.round, f.id`,
 	);
+
+/**
+ * England's play-offs of a finished season against its tables: pairs and hosts of the semi-finals,
+ * extra time and shootouts only where the tie was level, the finalists. Prints every match and
+ * returns the winner per league. Spain's: checkSpanishSeason.
+ */
+async function checkPlayoffs(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	seasonNo: number,
+	tables: Map<number, number[]>,
+): Promise<Map<number, number>> {
+	const rows = await loadPlayoffRows(db, gameId, seasonNo);
 	const winners = new Map<number, number>();
 	for (const leagueApiId of await loadLeagueIds(db, gameId)) {
+		if (isSpanish(leagueApiId)) continue;
 		const range = CAREER_RULES[leagueApiId].playoff;
 		if (!range) continue;
 		const [from, to] = range;
@@ -605,6 +636,768 @@ async function checkPlayoffs(
 		if (winner !== null) winners.set(leagueApiId, winner);
 	}
 	return winners;
+}
+
+/**
+ * Spain's rules, written here apart from the game (src/engine/spanish-transition.ts is not used).
+ * Places count without the reserve teams that may not go up or are pulled down. Change them
+ * together with SPANISH_RULES.
+ */
+const SPAIN_TIERS: {
+	tier: number;
+	leagues: number[];
+	/** Direct promotions per league. */
+	up: number;
+	/** Clubs per league in the play-offs, right after the direct places. */
+	playoff: number;
+	/** Best clubs of the tier in the next place that go up too. */
+	bestNext: number;
+	/** Direct relegations per league. */
+	down: number;
+	/** Clubs of the tier in the play-out: two of them go down. */
+	playout: number;
+}[] = [
+	{
+		tier: 1,
+		leagues: [140],
+		up: 0,
+		playoff: 0,
+		bestNext: 0,
+		down: 3,
+		playout: 0,
+	},
+	{
+		tier: 2,
+		leagues: [141],
+		up: 2,
+		playoff: 4,
+		bestNext: 0,
+		down: 4,
+		playout: 0,
+	},
+	{
+		tier: 3,
+		leagues: [435, 436],
+		up: 1,
+		playoff: 4,
+		bestNext: 0,
+		down: 5,
+		playout: 0,
+	},
+	{
+		tier: 4,
+		leagues: [875, 876, 877, 878, 879],
+		up: 1,
+		playoff: 4,
+		bestNext: 0,
+		down: 5,
+		playout: 4,
+	},
+	{
+		tier: 5,
+		leagues: [900011, 900012, 900013, 900014, 900015],
+		up: 5,
+		playoff: 0,
+		bestNext: 2,
+		down: 0,
+		playout: 0,
+	},
+];
+/** Clubs going down, and as many up, between tiers 1-2, 2-3, 3-4 and 4-5. */
+const SPAIN_EXCHANGE = [3, 4, 10, 27];
+/** Matches per play-off competition: two-legged semi-finals and final, or the two ties of the play-out. */
+const SPAIN_COMPETITIONS = [
+	...[141, 435, 436, 875, 876, 877, 878, 879].map((l) => `${l} game_playoff 6`),
+	"875 game_playout 4",
+];
+
+type SpanishSeason = {
+	/** Club -> how it left its tier. */
+	moves: Map<number, "promoted" | "playoff" | "relegated">;
+	/** Clubs that won a promotion final. */
+	finalWinners: Set<number>;
+	/** Reserve teams held back and sent down because of their senior team. */
+	blocked: Set<number>;
+	dragged: Set<number>;
+	/** Reserve team -> senior team. */
+	seniors: Map<number, number>;
+	/** Source key per club. */
+	keys: Map<number, string>;
+	/** Tier of every club next season. */
+	nextTier: Map<number, number>;
+};
+
+/** Better record first: points, goal difference, goals. */
+const byRecord = (a: RecordRow, b: RecordRow) =>
+	b.points - a.points || b.diff - a.diff || b.scored - a.scored;
+
+/** A two-legged tie read from its matches; `faults` = what breaks the rules of a tie. */
+type SpanishTieRow = {
+	league: number;
+	source: string;
+	/** Home club of the first leg, then of the second one. */
+	first: number;
+	second: number;
+	/** The source key says that the seeding decides a level tie. */
+	seeded: boolean;
+	winner: number | null;
+	faults: string[];
+};
+
+function spanishTiesOf(rows: PlayoffRow[], round: number): SpanishTieRow[] {
+	return rows
+		.filter((r) => r.round === round)
+		.map((a) => {
+			const faults: string[] = [];
+			const back = rows.filter(
+				(r) =>
+					r.round === round + 1 &&
+					r.league_api_id === a.league_api_id &&
+					r.squad_source === a.squad_source &&
+					r.home === a.away &&
+					r.away === a.home,
+			);
+			const b = back[0];
+			const seeded = a.source_key.endsWith(":seed");
+			const tie = {
+				league: a.league_api_id,
+				source: a.squad_source,
+				first: a.home,
+				second: a.away,
+				seeded,
+				faults,
+			};
+			if (a.extra_time || a.hp !== null) {
+				faults.push("extra time or penalties in a first leg");
+			}
+			if (!b || back.length !== 1) {
+				faults.push(`${back.length} second legs`);
+				return { ...tie, winner: null };
+			}
+			if (b.source_key.endsWith(":seed") !== seeded) {
+				faults.push("another tie break in the second leg");
+			}
+			const diff = b.hg + a.ag - (b.ag + a.hg);
+			if (diff !== 0) {
+				if (b.hp !== null) faults.push("penalties in a decided tie");
+				return { ...tie, winner: diff > 0 ? b.home : b.away };
+			}
+			if (!b.extra_time) faults.push("level without extra time");
+			if (seeded) {
+				if (b.hp !== null)
+					faults.push("penalties although the seeding decides");
+				return { ...tie, winner: b.home };
+			}
+			if (b.hp === null || b.ap === null || b.hp === b.ap) {
+				faults.push("level without penalties");
+				return { ...tie, winner: null };
+			}
+			return { ...tie, winner: b.hp > b.ap ? b.home : b.away };
+		});
+}
+
+/**
+ * Spain's end of season against SPAIN_TIERS: from the final tables and the play-offs as they were
+ * played, tier by tier from the top (a reserve team depends on where its senior team goes): who
+ * played off, with whom and where, extra time and penalties, and who goes up and down. Returns what
+ * the evaluation and season 2 must show.
+ */
+async function checkSpanishSeason(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	seasonNo: number,
+	records: Map<number, RecordRow[]>,
+): Promise<SpanishSeason> {
+	const rows = (await loadPlayoffRows(db, gameId, seasonNo)).filter((r) =>
+		isSpanish(r.league_api_id),
+	);
+	const counts = new Map<string, number>();
+	for (const r of rows) {
+		const key = `${r.league_api_id} ${r.squad_source}`;
+		counts.set(key, (counts.get(key) ?? 0) + 1);
+	}
+	const competitions = [...counts].map(([k, n]) => `${k} ${n}`).sort();
+	check(
+		competitions.join() === [...SPAIN_COMPETITIONS].sort().join(),
+		`Spain's play-offs: ${competitions.length} competitions (league, kind, matches: ${competitions.join("; ")})`,
+	);
+
+	const clubs = await db.execute<{ id: number; source_key: string }>(
+		sql`select distinct c.id, c.source_key
+			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
+			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+			join dugout_club c on c.id = f.home_club_id
+			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'league'
+				and cs.country = 'Spain'`,
+	);
+	const keys = new Map(clubs.map((c) => [c.id, c.source_key]));
+	const byKey = new Map(clubs.map((c) => [c.source_key, c.id]));
+	const seniors = new Map<number, number>();
+	for (const c of clubs) {
+		const senior = seniorClubKeyOf(c.source_key);
+		if (senior !== undefined) seniors.set(c.id, byKey.get(senior) ?? -1);
+	}
+	const leagueOf = new Map<number, number>();
+	const placeOf = new Map<number, number>();
+	const recordOf = new Map<number, RecordRow>();
+	for (const [league, table] of records) {
+		if (!isSpanish(league)) continue;
+		table.forEach((r, i) => {
+			leagueOf.set(r.clubId, league);
+			placeOf.set(r.clubId, i + 1);
+			recordOf.set(r.clubId, r);
+		});
+	}
+	const best = (ids: number[]) =>
+		[...ids].sort((a, b) =>
+			byRecord(recordOf.get(a) as RecordRow, recordOf.get(b) as RecordRow),
+		);
+	const text = (id: number) => `${keys.get(id)} (${placeOf.get(id)})`;
+
+	const semis = spanishTiesOf(
+		rows.filter((r) => r.squad_source === "game_playoff"),
+		1,
+	);
+	const finals = spanishTiesOf(
+		rows.filter((r) => r.squad_source === "game_playoff"),
+		3,
+	);
+	const playout = spanishTiesOf(
+		rows.filter((r) => r.squad_source === "game_playout"),
+		1,
+	);
+	const ties = [...semis, ...finals, ...playout];
+	for (const t of ties) {
+		const legs = rows.filter(
+			(r) =>
+				r.league_api_id === t.league &&
+				r.squad_source === t.source &&
+				((r.home === t.first && r.away === t.second) ||
+					(r.home === t.second && r.away === t.first)),
+		);
+		console.log(
+			`Spain ${t.source === "game_playout" ? "play-out" : (legs[0]?.round ?? 0) > 2 ? "final" : "semi-final"} ${t.league}: ${text(t.first)} - ${text(t.second)} ${legs.map((l) => `${l.hg}:${l.ag}${l.extra_time ? " aet" : ""}${l.hp === null ? "" : `, pens ${l.hp}:${l.ap}`}`).join(", ")} -> ${t.winner === null ? "?" : text(t.winner)}`,
+		);
+	}
+	const faulty = ties.flatMap((t) =>
+		t.faults.map((x) => `${text(t.first)} - ${text(t.second)}: ${x}`),
+	);
+	check(
+		semis.length === 16 &&
+			finals.length === 8 &&
+			playout.length === 2 &&
+			faulty.length === 0,
+		`Spain's ties: ${semis.length}/16 semi-finals, ${finals.length}/8 finals, ${playout.length}/2 of the play-out, both legs, extra time and penalties by the rules${faulty.length > 0 ? `; ${faulty.join("; ")}` : ""}`,
+	);
+	const winners = new Set(ties.flatMap((t) => t.winner ?? []));
+	const finalWinners = new Set(finals.flatMap((t) => t.winner ?? []));
+
+	/** Tiers a club can still play in after the last round, and the tier it ends up in. */
+	const range = new Map<number, { best: number; worst: number }>();
+	const nextTier = new Map<number, number>();
+	const moves: SpanishSeason["moves"] = new Map();
+	const blocked = new Set<number>();
+	const dragged = new Set<number>();
+	const wrong: string[] = [];
+
+	for (const {
+		tier,
+		leagues,
+		up,
+		playoff,
+		bestNext,
+		down,
+		playout: outs,
+	} of SPAIN_TIERS) {
+		const all = leagues.flatMap((l) =>
+			(records.get(l) ?? []).map((r) => r.clubId),
+		);
+		// A senior team not worked out yet plays beside its reserves (possible in the pool only).
+		const seniorRange = (id: number) => {
+			const senior = seniors.get(id);
+			return senior === undefined
+				? null
+				: (range.get(senior) ?? { best: tier, worst: tier });
+		};
+		/** Its senior team surely / possibly plays above the tier it would go up to. */
+		const surely = (id: number) => (seniorRange(id)?.worst ?? 0) < tier - 1;
+		const possibly = (id: number) => (seniorRange(id)?.best ?? 0) < tier - 1;
+		const direct: number[] = [];
+		const players = new Map<number, number>();
+		const nexts: { id: number; passed: number[] }[] = [];
+		const lowest: { league: number; order: number[]; places: number }[] = [];
+		const held = new Set<number>();
+		for (const league of leagues) {
+			const table = (records.get(league) ?? []).map((r) => r.clubId);
+			const pulled =
+				tier === 5
+					? []
+					: table.filter((id) => (seniorRange(id)?.best ?? 0) >= tier);
+			for (const id of pulled) dragged.add(id);
+			const queue = table.filter((id) => !pulled.includes(id));
+			/** The first `n` clubs of the queue that fit; those before the last of them are held back. */
+			const take = (n: number, fits: (id: number) => boolean) => {
+				const taken: number[] = [];
+				const passed: number[] = [];
+				while (taken.length < n) {
+					const id = queue.shift();
+					if (id === undefined) throw new Error(`league ${league} ran out`);
+					(fits(id) ? taken : passed).push(id);
+				}
+				return { taken, passed };
+			};
+			const first = take(up, surely);
+			direct.push(...first.taken);
+			const second = take(playoff, possibly);
+			second.taken.forEach((id, i) => {
+				players.set(id, up + 1 + i);
+			});
+			for (const id of [...first.passed, ...second.passed]) held.add(id);
+			if (bestNext > 0) {
+				const next = take(1, surely);
+				nexts.push({ id: next.taken[0] as number, passed: next.passed });
+			}
+			lowest.push({
+				league,
+				order: table.filter(
+					(id) =>
+						!pulled.includes(id) &&
+						!first.taken.includes(id) &&
+						!players.has(id),
+				),
+				places: down - pulled.length,
+			});
+		}
+		const chosen = best(nexts.map((n) => n.id)).slice(0, bestNext);
+		direct.push(...chosen);
+		const last = chosen.at(-1);
+		for (const id of nexts.flatMap((n) => n.passed)) {
+			if (last !== undefined && best([id, last])[0] === id) held.add(id);
+		}
+		// More dragged teams than places in a league: the best relegated clubs of the others stay.
+		const extra = lowest.reduce((n, l) => n + Math.max(0, -l.places), 0);
+		const falling = lowest.flatMap((l) =>
+			l.places > 0 ? l.order.slice(-l.places) : [],
+		);
+		const spared = best(falling).slice(0, extra);
+		const goingDown = new Set([
+			...all.filter((id) => dragged.has(id)),
+			...falling.filter((id) => !spared.includes(id)),
+		]);
+		const playoutClubs =
+			outs === 0
+				? []
+				: best(
+						lowest.flatMap((l) =>
+							l.order.filter((id) => !goingDown.has(id)).slice(-1),
+						),
+					).slice(-outs);
+
+		// The ties of the tier against the clubs that had to play them.
+		const own = (list: SpanishTieRow[]) =>
+			list.filter((t) => leagues.includes(t.league));
+		const names = (ids: Iterable<number>) =>
+			[...ids].sort((a, b) => a - b).join();
+		const inTies = (list: SpanishTieRow[]) =>
+			list.flatMap((t) => [t.first, t.second]);
+		const place = (id: number) => players.get(id) ?? 0;
+		/** Lower place first, at equal places the worse record. */
+		const lowerFirst = (t: SpanishTieRow) =>
+			place(t.first) !== place(t.second)
+				? place(t.first) > place(t.second)
+				: best([t.first, t.second])[1] === t.first;
+		const ownSemis = own(semis);
+		const ownFinals = own(finals);
+		if (names(inTies(ownSemis)) !== names(players.keys())) {
+			wrong.push(`tier ${tier}: other clubs in the semi-finals`);
+		}
+		if (names(inTies(own(playout))) !== names(playoutClubs)) {
+			wrong.push(`tier ${tier}: other clubs in the play-out`);
+		}
+		if (own(playout).some((t) => t.seeded)) {
+			wrong.push(`tier ${tier}: a play-out decided by the seeding`);
+		}
+		for (const t of [...ownSemis, ...ownFinals]) {
+			const [a, b] = [place(t.first), place(t.second)];
+			const label = `${text(t.first)} - ${text(t.second)}`;
+			if (!lowerFirst(t)) wrong.push(`${label}: first leg at the better club`);
+			if (t.seeded !== (tier !== 4 || a !== b)) {
+				wrong.push(`${label}: wrong tie break`);
+			}
+		}
+		// Segunda 3-6 and 4-5, the groups 2-5 and 3-4.
+		for (const t of ownSemis) {
+			if (place(t.first) + place(t.second) !== 2 * up + playoff + 1) {
+				wrong.push(
+					`${text(t.first)} - ${text(t.second)}: wrong pair of places`,
+				);
+			}
+			const sameGroup = leagueOf.get(t.first) === leagueOf.get(t.second);
+			if (tier > 2 && sameGroup) {
+				wrong.push(
+					`${text(t.first)} - ${text(t.second)}: a semi-final in one group`,
+				);
+			}
+			// Tier 3: the path is held by the group of its second and fourth placed clubs.
+			const even = [t.first, t.second].find((id) => place(id) % 2 === 0);
+			if (tier === 3 && leagueOf.get(even ?? 0) !== t.league) {
+				wrong.push(`${text(t.first)} - ${text(t.second)}: wrong path`);
+			}
+		}
+		for (const league of tier === 1 || tier === 5 ? [] : leagues) {
+			const through = ownSemis
+				.filter((t) => t.league === league)
+				.flatMap((t) => t.winner ?? []);
+			const final = ownFinals.filter((t) => t.league === league);
+			if (through.length !== 2 || final.length !== 1) {
+				wrong.push(
+					`league ${league}: ${through.length} semi-finals, ${final.length} finals`,
+				);
+			}
+			if (tier < 4 && names(inTies(final)) !== names(through)) {
+				wrong.push(
+					`league ${league}: the final not between its semi-final winners`,
+				);
+			}
+		}
+		if (tier === 4) {
+			const through = best(ownSemis.flatMap((t) => t.winner ?? [])).sort(
+				(a, b) => place(a) - place(b),
+			);
+			const top = through.slice(0, 5);
+			const low = through.slice(5);
+			const group = (id: number) => leagueOf.get(id) as number;
+			const clashes = (pairs: [number, number][]) =>
+				pairs.filter(([a, b]) => group(a) === group(b)).length;
+			const played = ownFinals.map((t): [number, number] => [
+				t.second,
+				t.first,
+			]);
+			const fewest = (i: number, left: number[]): number =>
+				i === top.length
+					? 0
+					: Math.min(
+							...left.map(
+								(id) =>
+									clashes([[top[i] as number, id]]) +
+									fewest(
+										i + 1,
+										left.filter((x) => x !== id),
+									),
+							),
+						);
+			if (
+				names(played.map(([a]) => a)) !== names(top) ||
+				names(played.map(([, b]) => b)) !== names(low)
+			) {
+				wrong.push("tier 4: finals not between the better and the worse five");
+			} else if (clashes(played) !== fewest(0, low)) {
+				wrong.push(`tier 4: ${clashes(played)} finals within one group`);
+			}
+		}
+
+		// Who goes up: a winner whose senior team ends too low passes the promotion on.
+		const mayGoUp = (id: number) => {
+			const senior = seniors.get(id);
+			return senior === undefined || (nextTier.get(senior) ?? tier) < tier - 1;
+		};
+		for (const t of own(playout)) {
+			goingDown.add(t.winner === t.first ? t.second : t.first);
+		}
+		const goingUp = new Map<number, "promoted" | "playoff">(
+			direct.map((id) => [id, "promoted"]),
+		);
+		const waiting: number[] = [];
+		for (const t of ownFinals) {
+			const winner = t.winner as number;
+			const loser = winner === t.first ? t.second : t.first;
+			if (!mayGoUp(winner)) held.add(winner);
+			const club = [winner, loser].find(mayGoUp);
+			if (club === undefined) waiting.push(t.league);
+			else goingUp.set(club, "playoff");
+		}
+		for (const league of waiting) {
+			const free = best(
+				all.filter(
+					(id) => !goingUp.has(id) && !goingDown.has(id) && mayGoUp(id),
+				),
+			);
+			const beaten = ownSemis
+				.filter((t) => tier === 4 || t.league === league)
+				.map((t) => (t.winner === t.first ? t.second : t.first));
+			const club =
+				free.find((id) => beaten.includes(id)) ??
+				free.find((id) => !players.has(id));
+			if (club !== undefined) goingUp.set(club, "playoff");
+		}
+		for (const id of held) if (!goingUp.has(id)) blocked.add(id);
+		for (const id of all) {
+			const kind =
+				goingUp.get(id) ?? (goingDown.has(id) ? "relegated" : undefined);
+			if (kind) moves.set(id, kind);
+			nextTier.set(
+				id,
+				tier + (kind === undefined ? 0 : kind === "relegated" ? 1 : -1),
+			);
+			const surelyAway = direct.includes(id)
+				? tier - 1
+				: goingDown.has(id) && !playoutClubs.includes(id)
+					? tier + 1
+					: tier;
+			range.set(id, {
+				best: players.has(id) ? tier - 1 : surelyAway,
+				worst: playoutClubs.includes(id) ? tier + 1 : surelyAway,
+			});
+		}
+	}
+	check(
+		wrong.length === 0 && winners.size > 0,
+		`Spain's play-offs: the right clubs, pairs, hosts and tie breaks${wrong.length > 0 ? `; wrong: ${wrong.join("; ")}` : ""}`,
+	);
+	const kinds = [...moves.values()];
+	const downs = kinds.filter((k) => k === "relegated").length;
+	console.log(
+		`Spain's moves by the rules of the smoke: ${kinds.length - downs} up (${kinds.filter((k) => k === "playoff").length} by play-off), ${downs} down; held back: ${[...blocked].map(text).join(", ") || "-"}; sent down with their senior team: ${[...dragged].map(text).join(", ") || "-"}`,
+	);
+	// No session of a coach in Spain for a league step it does not have.
+	const [late] = await db.execute<{ n: number }>(
+		sql`select count(*)::int as n from dugout_game_training_session
+			where game_id = ${gameId} and season_no = ${seasonNo}
+				and (league_step > 45 or step > 60)
+				and club_id = any(${`{${[...keys.keys()].join(",")}}`}::int[])`,
+	);
+	check(
+		late?.n === 0,
+		`no paid training in Spain after its last league step: ${late?.n ?? "?"} sessions`,
+	);
+	return {
+		moves,
+		finalWinners,
+		blocked,
+		dragged,
+		seniors,
+		keys,
+		nextTier,
+	};
+}
+
+/** Squared distance (m2) between two points on a flat map of Spain, the longitude scaled at 40 N. */
+function squaredMetres(
+	a: { lat: number; lon: number },
+	b: { lat: number; lon: number },
+): number {
+	const degree = 111_195;
+	const y = (a.lat - b.lat) * degree;
+	const x = (a.lon - b.lon) * degree * Math.cos((40 * Math.PI) / 180);
+	return Math.round(x * x + y * y);
+}
+
+/** Season 2 in Spain against checkSpanishSeason: tiers, reserve teams, regional groups, the summary. */
+async function checkSpanishTransition(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	spain: SpanishSeason,
+	summary: SeasonTransition,
+) {
+	const after = (await loadMembership(db, gameId, 2)).filter((m) =>
+		isSpanish(m.leagueApiId),
+	);
+	const tierAfter = new Map(
+		after.map((m) => [m.clubId, careerLeagueOf(m.leagueApiId).tier as number]),
+	);
+	const wrong = [...spain.nextTier].filter(
+		([id, tier]) => tierAfter.get(id) !== tier,
+	);
+	check(
+		wrong.length === 0 && after.length === spain.nextTier.size,
+		`Spain's tiers of season 2 match its tables, play-offs and reserve rules: ${spain.moves.size} of ${after.length} clubs moved${wrong.length > 0 ? `; wrong: ${wrong.map(([id, tier]) => `${spain.keys.get(id)} in ${tierAfter.get(id)}, expected ${tier}`).join(", ")}` : ""}`,
+	);
+	const before = new Map(
+		(await loadMembership(db, gameId, 1)).map((m) => [
+			m.clubId,
+			careerLeagueOf(m.leagueApiId).tier as number,
+		]),
+	);
+	const exchange = SPAIN_EXCHANGE.map((_, i) => {
+		const between = (from: number, to: number) =>
+			after.filter(
+				(m) => before.get(m.clubId) === from && tierAfter.get(m.clubId) === to,
+			).length;
+		return [between(i + 1, i + 2), between(i + 2, i + 1)];
+	});
+	check(
+		exchange.every(([down, up], i) => {
+			const n = SPAIN_EXCHANGE[i];
+			return down === n && up === n;
+		}),
+		`Spain's clubs down/up between its tiers: ${exchange.map((x) => x.join("/")).join(", ")} (expected ${SPAIN_EXCHANGE.join(", ")} each way)`,
+	);
+	const beside = [...spain.seniors].filter(([id, senior]) => {
+		const tier = tierAfter.get(id) ?? 0;
+		return tier < 5 && (tierAfter.get(senior) ?? 9) >= tier;
+	});
+	check(
+		beside.length === 0,
+		`no reserve team on or above the tier of its senior team (tiers 1-4): ${beside.length} of ${spain.seniors.size}${beside.length > 0 ? ` (${beside.map(([id]) => spain.keys.get(id)).join(", ")})` : ""}`,
+	);
+	// The groups: no swap of two clubs brings them closer to the centres.
+	const at = new Map(
+		after.map((m) => {
+			const point = spanishClubLocation(spain.keys.get(m.clubId) ?? "");
+			if (!point) throw new Error(`no location of club ${m.clubId}`);
+			return [m.clubId, point];
+		}),
+	);
+	const to = (clubId: number, league: number) => {
+		const centre = SPANISH_GROUP_CENTRES[league];
+		const point = at.get(clubId);
+		if (!centre || !point) throw new Error(`no centre of league ${league}`);
+		return squaredMetres(point, centre);
+	};
+	let better = 0;
+	let pairs = 0;
+	for (const a of after) {
+		for (const b of after) {
+			const [la, lb] = [a.leagueApiId, b.leagueApiId];
+			const tier = careerLeagueOf(la).tier;
+			if (tier < 3 || la >= lb || careerLeagueOf(lb).tier !== tier) continue;
+			pairs++;
+			const now = to(a.clubId, la) + to(b.clubId, lb);
+			if (to(a.clubId, lb) + to(b.clubId, la) < now) better++;
+		}
+	}
+	check(
+		pairs > 0 && better === 0,
+		`Spain's regional groups: ${better} of ${pairs} swaps of two clubs would bring them closer`,
+	);
+	// The summary of the season: the moves by kind and the reserve teams.
+	const kinds = summary.moves.filter((m) => isSpanish(m.from));
+	const other = kinds.filter((m) => spain.moves.get(m.clubId) !== m.kind);
+	const same = (list: { clubId: number }[], ids: Set<number>) =>
+		list.length === ids.size && list.every((x) => ids.has(x.clubId));
+	check(
+		kinds.length === spain.moves.size &&
+			other.length === 0 &&
+			same(summary.blocked, spain.blocked) &&
+			same(summary.dragged, spain.dragged),
+		`season summary of Spain: ${kinds.length} moves, ${other.length} of another kind, ${summary.blocked.length} reserve teams held back (expected ${spain.blocked.size}), ${summary.dragged.length} sent down (expected ${spain.dragged.size})`,
+	);
+}
+
+/** Creates the play-offs of a finished season once more (rolled back): nothing may be added. */
+async function checkRepeatedPlayoffs(
+	db: Db,
+	check: Check,
+	gameId: number,
+	seasonNo: number,
+) {
+	const count = async (tx: DbOrTx) => {
+		const [r] = await tx.execute<{ competitions: number; fixtures: number }>(
+			sql`select count(distinct gc.competition_season_id)::int as competitions,
+					count(f.id)::int as fixtures
+				from dugout_game_competition gc
+				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+				where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'playoff'`,
+		);
+		return `${r?.competitions ?? "?"} competitions, ${r?.fixtures ?? "?"} matches`;
+	};
+	const before = await count(db);
+	let again = "";
+	try {
+		await db.transaction(async (tx) => {
+			for (const country of CAREER_COUNTRIES) {
+				await createPlayoffSemis(tx, gameId, seasonNo, country);
+				await createPlayoffFinals(tx, gameId, seasonNo, country);
+			}
+			again = await count(tx);
+			throw new Rollback();
+		});
+	} catch (e) {
+		if (!(e instanceof Rollback)) throw e;
+	}
+	check(
+		again === before,
+		`play-offs of season ${seasonNo} created again: ${again} (before ${before})`,
+	);
+}
+
+/** The players of the clubs in Spain's leagues of a season. */
+async function spanishPlayers(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+): Promise<Set<number>> {
+	const leagues = await loadClubLeagues(db, gameId, seasonNo);
+	const clubs = [...leagues].flatMap(([id, l]) =>
+		l.country === "Spain" ? [id] : [],
+	);
+	const rows = await db.execute<{ player_id: number }>(
+		sql`select player_id from dugout_game_player_attributes
+			where game_id = ${gameId} and club_id = any(${`{${clubs.join(",")}}`}::int[])`,
+	);
+	return new Set(rows.map((r) => r.player_id));
+}
+
+/** Players with a yellow count, by the country of their club. */
+async function cardsPerCountry(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+): Promise<Record<CareerCountry, number>> {
+	const rows = await db.execute<{ club_id: number; n: number }>(
+		sql`select a.club_id, count(*)::int as n
+			from dugout_game_player_state s
+			join dugout_game_player_attributes a
+				on a.game_id = s.game_id and a.player_id = s.player_id
+			where s.game_id = ${gameId} and s.yellow_count <> 0
+			group by a.club_id`,
+	);
+	const leagues = await loadClubLeagues(db, gameId, seasonNo);
+	const counts: Record<CareerCountry, number> = { England: 0, Spain: 0 };
+	for (const r of rows) {
+		const country = leagues.get(r.club_id)?.country;
+		if (!country) throw new Error(`club ${r.club_id} in no league`);
+		counts[country] += r.n;
+	}
+	return counts;
+}
+
+/**
+ * After the position in which England ends its league and Spain plays its first play-off matches:
+ * Spain's yellow cards are those of these matches only (England's reset does not touch them).
+ */
+async function checkSpanishCards(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	seasonNo: number,
+) {
+	const rows = await db.execute<{ player_id: number; n: number; y: number }>(
+		sql`with booked as (
+				select pm.player_id, count(*) filter (where pm.yellow and pm.red is distinct from 'second-yellow')::int as y
+				from dugout_game_player_match pm
+				join dugout_fixture f on f.id = pm.fixture_id
+				join dugout_game_competition gc on gc.game_id = pm.game_id
+					and gc.season_no = pm.season_no and gc.competition_season_id = f.competition_season_id
+				join dugout_competition_season cs on cs.id = gc.competition_season_id
+				where pm.game_id = ${gameId} and pm.season_no = ${seasonNo}
+					and gc.stage = 'playoff' and cs.country = 'Spain'
+				group by pm.player_id)
+			select s.player_id, s.yellow_count as n, b.y
+			from booked b
+			join dugout_game_player_state s
+				on s.game_id = ${gameId} and s.player_id = b.player_id`,
+	);
+	const booked = rows.filter((r) => r.y > 0).length;
+	const wrong = rows.filter((r) => r.n !== r.y).length;
+	const { Spain: counted } = await cardsPerCountry(db, gameId, seasonNo);
+	check(
+		booked > 0 && wrong === 0 && counted === booked,
+		`yellow cards of Spain after its first play-off matches: ${counted} players with cards, ${booked} booked in them, ${wrong} with another count`,
+	);
 }
 
 /** League tier of every club of the season's leagues of `tiers` (default 1-4), only of `country` when given. */
@@ -1228,12 +2021,18 @@ async function checkInbox(
 		`${label} inbox: seasonEnd messages ${ends.length} = evaluated seasons of the user ${evaluated?.n ?? "?"}`,
 	);
 	// worldMoves: one per started transition, the counts of the rules.
-	const rules = Object.values(CAREER_RULES);
+	const present = await loadLeagueIds(db, gameId);
+	const rules = present
+		.filter((l) => !isSpanish(l))
+		.map((l) => CAREER_RULES[l]);
+	const spanishMoves = present.some(isSpanish)
+		? SPAIN_EXCHANGE.reduce((a, b) => a + b, 0)
+		: 0;
 	const promoted = rules.reduce(
 		(n, r) => n + r.promoted + (r.playoff ? 1 : 0),
-		0,
+		spanishMoves,
 	);
-	const relegated = rules.reduce((n, r) => n + r.relegated, 0);
+	const relegated = rules.reduce((n, r) => n + r.relegated, spanishMoves);
 	const moves = parsed.filter((r) => r.kind === "worldMoves");
 	const moveParams = moves[0]?.p as {
 		promoted: number;
@@ -1704,6 +2503,7 @@ async function checkTransition(
 	gameId: number,
 	tables: Map<number, number[]>,
 	winners: Map<number, number>,
+	spain: SpanishSeason | null,
 ) {
 	const before = await loadMembership(db, gameId, 1);
 	const after = await loadMembership(db, gameId, 2);
@@ -1726,6 +2526,8 @@ async function checkTransition(
 	const moved = { up: 0, down: 0 };
 	const toPool: number[] = [];
 	for (const leagueApiId of leagueIds) {
+		// Spain by its own rules below.
+		if (isSpanish(leagueApiId)) continue;
 		const table = tables.get(leagueApiId) ?? [];
 		const { promoted, relegated } = CAREER_RULES[leagueApiId];
 		table.forEach((clubId, i) => {
@@ -1762,10 +2564,24 @@ async function checkTransition(
 	const differing = summary.moves.filter(
 		(m) => leagueAfter.get(m.clubId) !== m.to,
 	).length;
+	const spanishMoves = spain?.moves.size ?? 0;
 	check(
-		summary.moves.length === moved.up + moved.down && differing === 0,
-		`season summary recomputes the same moves: ${summary.moves.length}, ${differing} different`,
+		summary.moves.length === moved.up + moved.down + spanishMoves &&
+			differing === 0,
+		`season summary recomputes the same moves: ${summary.moves.length} (${spanishMoves} in Spain), ${differing} different`,
 	);
+	// Also the clubs that changed only their regional group: the overview names the new league.
+	const elsewhere = before.filter(
+		(m) =>
+			seasonOverview(summary, m.clubId, m.leagueApiId).next?.leagueApiId !==
+			leagueAfter.get(m.clubId),
+	).length;
+	check(
+		elsewhere === 0 &&
+			Object.values(summary.nextLeagues).flat().length === after.length,
+		`the season overview gives every club its league of season 2: ${elsewhere} of ${before.length} another one`,
+	);
+	if (spain) await checkSpanishTransition(db, check, gameId, spain, summary);
 	const schedules = await db.execute<{
 		league_api_id: number;
 		fixtures: number;
@@ -2076,6 +2892,7 @@ async function checkEvaluation(
 	seasonNo: number,
 	tables: Map<number, number[]>,
 	winners: Map<number, number>,
+	spain: SpanishSeason | null,
 ) {
 	const rows = await db.execute<{
 		club_id: number;
@@ -2108,9 +2925,16 @@ async function checkEvaluation(
 		const rules = CAREER_RULES[r.league_api_id as CareerLeagueId];
 		const table = tables.get(r.league_api_id) ?? [];
 		const place = table.indexOf(r.club_id) + 1;
-		const won = winners.get(r.league_api_id) === r.club_id;
-		const move =
-			place <= rules.promoted
+		const spanishMove = spain?.moves.get(r.club_id) ?? null;
+		// In Spain any promotion counts like a won play-off (a place below the direct ones can go up).
+		const won = isSpanish(r.league_api_id)
+			? (spain?.finalWinners.has(r.club_id) ?? false) ||
+				spanishMove === "promoted" ||
+				spanishMove === "playoff"
+			: winners.get(r.league_api_id) === r.club_id;
+		const move = isSpanish(r.league_api_id)
+			? spanishMove
+			: place <= rules.promoted
 				? "promoted"
 				: won
 					? "playoff"
@@ -2444,7 +3268,8 @@ async function checkCoachOffsets(
 				from ledger a
 				join ledger o on o.fixture_id = a.fixture_id and o.coach_id <> a.coach_id
 				join league l on l.club_id = a.club_id
-				where a.step = any(${leaguePositions}::int[])
+				-- By the competition: Spain plays off at a position where England has its last league match.
+				join dugout_fixture lf on lf.id = a.fixture_id and lf.competition_season_id = l.league
 				group by a.club_id
 			), seat as (
 				-- Every club of a league with its current coach.
@@ -7401,6 +8226,12 @@ async function main(): Promise<number> {
 				}
 				if (yellowsBefore !== null && cupRound !== null) {
 					const after = await yellowCounts();
+					// The write after the FA Cup final also resets the cards of Spain (its play-offs).
+					const resets =
+						severalCountries && summary.nextRound === LAST_LEAGUE_POSITION;
+					const spaniards = resets
+						? await spanishPlayers(db, id, seasonNo)
+						: new Set<number>();
 					const [yellows] = await db.execute<{ n: number }>(
 						sql`select count(*)::int as n from dugout_game_player_match pm
 							join dugout_fixture f on f.id = pm.fixture_id
@@ -7413,7 +8244,9 @@ async function main(): Promise<number> {
 								and f.round = ${cupRound} and pm.yellow`,
 					);
 					const changed = [...after].filter(
-						([playerId, n]) => (yellowsBefore.get(playerId) ?? 0) !== n,
+						([playerId, n]) =>
+							(yellowsBefore.get(playerId) ?? 0) !== n &&
+							!(resets && n === 0 && spaniards.has(playerId)),
 					).length;
 					const acc = cupYellows.get(seasonNo) ?? {
 						yellows: 0,
@@ -7454,13 +8287,19 @@ async function main(): Promise<number> {
 					`${label.padStart(5)}  ${(start ? start.ms.toFixed(0) : "-").padStart(8)}  ${String(start?.q ?? "-").padStart(7)}  ${finish.ms.toFixed(0).padStart(9)}  ${String(finish.q).padStart(8)}  ${String(summary.results).padStart(7)}  ${String(summary.states).padStart(6)}${note ? `  ${note}` : ""}`,
 				);
 				if (to === LAST_LEAGUE_POSITION) {
-					const [cards] = await db.execute<{ n: number }>(
-						sql`select count(*)::int as n from dugout_game_player_state
-							where game_id = ${id} and yellow_count <> 0`,
-					);
+					const cards = await cardsPerCountry(db, id, seasonNo);
 					check(
-						cards?.n === 0,
-						`yellow cards zeroed before the play-offs: ${cards?.n ?? "?"} players with cards`,
+						cards.England === 0,
+						`yellow cards zeroed before the play-offs: ${cards.England} players of England with cards`,
+					);
+					if (severalCountries)
+						await checkSpanishCards(db, check, id, seasonNo);
+				}
+				if (severalCountries && summary.nextRound === LAST_LEAGUE_POSITION) {
+					const cards = await cardsPerCountry(db, id, seasonNo);
+					check(
+						cards.Spain === 0 && cards.England > 0,
+						`yellow cards of Spain zeroed before its play-offs (position ${summary.nextRound}): ${cards.Spain} players with cards, in England still ${cards.England}`,
 					);
 				}
 			}
@@ -7520,15 +8359,24 @@ async function main(): Promise<number> {
 			);
 		}
 		if (at.step === CALENDAR.SEASON_END_POSITION) {
-			const tables = await loadTables(db, id, 1);
+			const records = await loadRecords(db, id, 1);
+			const tables = new Map(
+				[...records].map(([l, rows]) => [l, rows.map((r) => r.clubId)]),
+			);
 			const winners = await checkPlayoffs(db, check, id, 1, tables);
+			const spain = [...tables.keys()].some(isSpanish)
+				? await checkSpanishSeason(db, check, id, 1, records)
+				: null;
+			// A rolled back insert still takes ids from the sequences: with England alone the smoke has to
+			// store exactly the rows it stored before there were other countries.
+			if (spain) await checkRepeatedPlayoffs(db, check, id, 1);
 			for (const cup of CALENDAR.cups) await checkCup(db, check, id, 1, cup);
 			await checkCupBonus(db, check, id, 1);
 			await checkScorerBonus(db, check, id, 1);
 			await checkBonusView(db, check, id, 1);
 			await checkInbox(db, check, id, "season 1 end", 1, false);
 			// Before startSeason: the points and ranks as the last step of the season left them.
-			await checkEvaluation(db, check, id, 1, tables, winners);
+			await checkEvaluation(db, check, id, 1, tables, winners, spain);
 			await checkPoints(db, check, id);
 			await checkRanks(
 				db,
@@ -7705,7 +8553,7 @@ async function main(): Promise<number> {
 				tired?.n === 0,
 				`fitness 100 and no yellow cards at the start of season 2: ${tired?.n ?? "?"} players differ`,
 			);
-			await checkTransition(db, check, id, tables, winners);
+			await checkTransition(db, check, id, tables, winners, spain);
 			// The human's league in season 2 against his move (or his new club's league).
 			const now = await loadCareer(db, id);
 			const clubNow = now?.human.clubId ?? null;

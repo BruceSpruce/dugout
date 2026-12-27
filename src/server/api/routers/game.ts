@@ -798,11 +798,11 @@ export const gameRouter = createTRPCRouter({
 				),
 			);
 			const leagueOf = new Map(leagues.map((l) => [l.seasonNo, l]));
-			const goalOf = new Map(
-				(await loadPlayerGoals(ctx.db, input.gameId)).map((r) => [
-					r.seasonNo,
-					r,
-				]),
+			const goals = await loadPlayerGoals(ctx.db, input.gameId);
+			const goalOf = new Map(goals.map((r) => [r.seasonNo, r]));
+			// The row he finished the season with: a club left during it is never evaluated.
+			const evaluated = new Map(
+				goals.filter((r) => r.outcome !== null).map((r) => [r.seasonNo, r]),
 			);
 			const history = gameHistory({
 				clubs: g.clubs,
@@ -839,6 +839,7 @@ export const gameRouter = createTRPCRouter({
 										position: s.position,
 										clubId,
 										finals,
+										stored: evaluated.get(s.seasonNo),
 									}),
 					};
 				}),

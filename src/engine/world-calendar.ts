@@ -59,6 +59,13 @@ const COUNTRY_SEASONS: ReadonlyMap<string, CountrySeason> = new Map([
 const seasonOf = (country: string): CountrySeason =>
 	COUNTRY_SEASONS.get(country) ?? STANDARD_SEASON;
 
+/**
+ * Whether play-off round `round` of a country is a final of one match on a neutral pitch: the last
+ * round, when the rounds before it are pairs of legs (England). In Spain the final has two legs.
+ */
+export const isSingleFinal = (round: number, country: string): boolean =>
+	round === playoffRoundsOf(country) && round % 2 === 1;
+
 /** The last league step of a country (46 without its own entry). */
 export const lastLeagueStepOf = (country: string): number =>
 	seasonOf(country).lastStep;

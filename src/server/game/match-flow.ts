@@ -63,6 +63,7 @@ import {
 	CALENDAR,
 	type CupId,
 	type CupRound,
+	isSingleFinal,
 	playoffRoundsOf,
 	stepOfRound,
 } from "~/engine/world-calendar";
@@ -83,6 +84,8 @@ export type FlowFixture = {
 	homeClubId: number;
 	awayClubId: number;
 	competitionSeasonId: number;
+	/** A play-off tie that goes to the higher placed club (at home in the second leg) when level. */
+	seedDecides?: true;
 };
 
 /** A competition of the world for the round flow: its country, rounds and the version's match model. */
@@ -524,7 +527,9 @@ type StageStep = {
 /**
  * Play-off round `round` of `country`: the matches of that round of its play-off competitions
  * (`input`: the world of that country). A second leg gets the goals its clubs scored in the first
- * one (throws when that one has no result), the final is played on a neutral pitch.
+ * one (throws when that one has no result) and, in a tie decided by the seeding, the tie break
+ * "home"; a final of one match is played on a neutral pitch. The odd rounds are first legs, the
+ * even ones second legs (isSingleFinal: the last round of a country without a second leg for it).
  */
 function playoffStepOf(
 	input: WorldInput,
@@ -537,11 +542,10 @@ function playoffStepOf(
 	const results = new Map(
 		(input.playoffResults ?? []).map((r) => [r.fixtureId, r]),
 	);
-	const rounds = playoffRoundsOf(country);
-	const final = round === rounds;
+	const final = isSingleFinal(round, country);
 	const knockoutOf = (f: FlowFixture): Knockout | undefined => {
 		if (final) return { neutral: true };
-		if (round === 1) return undefined;
+		if (round % 2 === 1) return undefined;
 		const first = input.fixtures.find(
 			(x) =>
 				x.competitionSeasonId === f.competitionSeasonId &&
@@ -556,7 +560,10 @@ function playoffStepOf(
 			);
 		}
 		// From the view of this match: its home club was the away one.
-		return { firstLeg: { home: result.awayGoals, away: result.homeGoals } };
+		return {
+			firstLeg: { home: result.awayGoals, away: result.homeGoals },
+			...(f.seedDecides ? { tieBreak: "home" as const } : {}),
+		};
 	};
 	const fixtures: EngineFixture[] = [];
 	for (const f of input.fixtures) {
@@ -578,7 +585,7 @@ function playoffStepOf(
 				final ? { ...c, matchModel: neutralModel(c.matchModel) } : c,
 			),
 		),
-		totalRounds: rounds,
+		totalRounds: playoffRoundsOf(country),
 	};
 }
 

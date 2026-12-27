@@ -4,6 +4,7 @@
 
 import { eq, sql } from "drizzle-orm";
 
+import { CAREER_COUNTRIES, careerLeagueOf } from "~/engine/career-leagues";
 import {
 	TRAINING_FOCUS_IDS,
 	type TrainingFocus,
@@ -12,6 +13,7 @@ import { CALENDAR, WORLD_STEPS } from "~/engine/world-calendar";
 import { game } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
 import type { GamePosition } from "./match-flow";
+import { START_COUNTRY } from "./world";
 
 /** Whether `value` is one of TRAINING_FOCUS_IDS. */
 export function isTrainingFocus(value: unknown): value is TrainingFocus {
@@ -23,18 +25,19 @@ export function isTrainingFocus(value: unknown): value is TrainingFocus {
 
 /**
  * League positions a write covers: the positions [from.round, next.round - 1] at which a league
- * step of the world is played (CALENDAR.leagueStepOf; one write can play several league steps, and a step
- * without matches still counts). Empty for play-off writes.
+ * step of `country` is played (CALENDAR.isLeaguePosition; one write can play several league steps,
+ * and a step without matches still counts). Empty for its play-off writes.
  */
 export function leagueStepsOf(
 	from: GamePosition,
 	next: GamePosition,
+	country: string,
 ): number[] {
 	const first = Math.max(1, from.round);
 	const last = next.round - 1;
 	const steps: number[] = [];
 	for (let p = first; p <= last; p++) {
-		if (CALENDAR.leagueStepOf(p) !== null) steps.push(p);
+		if (CALENDAR.isLeaguePosition(p, country)) steps.push(p);
 	}
 	return steps;
 }
@@ -88,9 +91,34 @@ export async function saveTrainingFocus(
 	return rows.length > 0;
 }
 
+/** The country of the human's club, unemployed: of his last club (START_COUNTRY without one). */
+async function loadHumanCountry(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+): Promise<string> {
+	const [row] = await db.execute<{ league_api_id: number }>(
+		sql`select cs.league_api_id
+			from dugout_game_coach h
+			join dugout_game_competition gc on gc.game_id = h.game_id
+				and gc.season_no = ${seasonNo} and gc.stage = 'league'
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
+			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+				and f.home_club_id = coalesce(h.club_id, (
+					select s.club_id from dugout_game_coach_spell s
+					where s.game_id = h.game_id and s.coach_id = h.id
+					order by s.from_season desc, s.from_position desc
+					limit 1))
+			where h.game_id = ${gameId} and h.is_human
+			limit 1`,
+	);
+	return row ? careerLeagueOf(row.league_api_id).country : START_COUNTRY;
+}
+
 /**
- * Stamps the game's current focus on every league step of a write (leagueStepsOf), keeping steps
- * already stamped. Run inside the step's transaction, after the position guard.
+ * Stamps the game's current focus on every league step of the human's country in a write
+ * (leagueStepsOf), keeping steps already stamped. Run inside the step's transaction, after the
+ * position guard.
  */
 export async function stampTrainingSteps(
 	tx: DbOrTx,
@@ -98,7 +126,14 @@ export async function stampTrainingSteps(
 	from: GamePosition,
 	next: GamePosition,
 ): Promise<void> {
-	const steps = leagueStepsOf(from, next);
+	const stepsOf = (country: string) => leagueStepsOf(from, next, country);
+	// The countries differ only at the end of their leagues.
+	const same = CAREER_COUNTRIES.every(
+		(c) => stepsOf(c).join() === stepsOf(START_COUNTRY).join(),
+	);
+	const steps = stepsOf(
+		same ? START_COUNTRY : await loadHumanCountry(tx, gameId, from.seasonNo),
+	);
 	const first = steps[0];
 	const last = steps[steps.length - 1];
 	if (first === undefined || last === undefined) return;

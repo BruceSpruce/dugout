@@ -483,6 +483,7 @@ describe("buildRoundScreen: play-off steps (season-transition p6)", () => {
 	): RoundScreenInput["playoffs"][number] => ({
 		fixtureId,
 		leagueApiId,
+		squadSource: "game_playoff",
 		round,
 		homeClubId,
 		awayClubId,
@@ -596,6 +597,43 @@ describe("buildRoundScreen: play-off steps (season-transition p6)", () => {
 		expect(s.step).toBe(END);
 		expect(s.playoffs).toBeNull();
 		expect(s.nextMatch).toBeNull();
+	});
+
+	it("Spain's play-offs stay out of the screen of a user in England", () => {
+		const spain = [
+			match(2000, 141, 1, 21, 22, [1, 0]),
+			match(2001, 141, 2, 22, 21, [1, 0]),
+		];
+		const shown = at(P.semi2, [...semis, ...spain]);
+		expect(shown.playoffs).toEqual(at(P.semi2, semis).playoffs);
+		expect(shown.previousPlayoff).toEqual(at(P.semi2, semis).previousPlayoff);
+	});
+
+	it("a user in Spain: his own round, the final is played home and away", () => {
+		const clubId = 1;
+		const leg3 = match(2100, 436, 3, 1, 3);
+		const screen = (step: number) =>
+			buildRoundScreen({
+				...base,
+				leagueApiId: 435,
+				clubId,
+				currentStep: step,
+				currentRound: 4,
+				playoffs: [leg3, match(2101, 436, 4, 3, 1)],
+				playoffClubs,
+			});
+		expect(screen(64).nextMatch).toMatchObject({
+			fixtureId: 2100,
+			round: 3,
+			home: true,
+			neutral: false,
+		});
+		expect(screen(65).nextMatch).toMatchObject({
+			fixtureId: 2101,
+			round: 4,
+			home: false,
+			neutral: false,
+		});
 	});
 
 	it("previousPlayoff: positions 55-57 show the stage before, per league, with marks", () => {

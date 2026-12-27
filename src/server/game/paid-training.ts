@@ -8,6 +8,7 @@
 import { and, count, eq, inArray, sql } from "drizzle-orm";
 
 import type { AttributeId, PlayerAttributes } from "~/engine/attributes";
+import { CAREER_COUNTRIES, careerLeagueOf } from "~/engine/career-leagues";
 import { deriveSeed } from "~/engine/live-match";
 import {
 	aiChoice,
@@ -28,7 +29,7 @@ import {
 import type { TrainingArea } from "~/engine/player-development";
 import { freshState } from "~/engine/player-state";
 import { createRng } from "~/engine/rng";
-import { CALENDAR, WORLD_STEPS } from "~/engine/world-calendar";
+import { CALENDAR, lastLeagueStepOf } from "~/engine/world-calendar";
 import { AppError, type AppErrorCode } from "~/server/app-error";
 import {
 	gamePlayerState,
@@ -49,25 +50,27 @@ import { leagueStepsOf } from "./training";
 
 /**
  * League step a session bought at `round` belongs to (the key "one per league step"): the step
- * played there, at a cup position the one after it; null when no league step is left this season.
+ * played there, at a cup position the one after it; null when `country` has no league step left
+ * this season.
  */
-export function trainingStepOf(round: number): number | null {
+export function trainingStepOf(round: number, country: string): number | null {
 	const step = CALENDAR.upcomingLeagueStep(round);
-	return step > WORLD_STEPS ? null : step;
+	return step > lastLeagueStepOf(country) ? null : step;
 }
 
 /**
- * League step of the AI sessions of a step write: the one of the position after it; null when the
- * write covers no league position (a cup or play-off write gives no second session) or no league
- * step is left.
+ * League step of the AI sessions of a step write in `country`: the one of the position after it;
+ * null when the write covers no league position of the country (a cup or play-off write gives no
+ * second session) or it has no league step left.
  */
 export function aiTrainingStepOf(
 	from: GamePosition,
 	next: GamePosition,
+	country: string,
 ): number | null {
-	return leagueStepsOf(from, next).length === 0
+	return leagueStepsOf(from, next, country).length === 0
 		? null
-		: trainingStepOf(next.round);
+		: trainingStepOf(next.round, country);
 }
 
 /** Seed of a coach's session: the same key for the human and the AI. */
@@ -131,6 +134,8 @@ export type TrainingFacts = {
 	live: boolean;
 	/** League tier of his club; null while he has none. */
 	tier: number | null;
+	/** Country of that league; null while he has none. */
+	country: string | null;
 	seasonNo: number;
 	round: number;
 	points: number;
@@ -144,8 +149,8 @@ export type TrainingFacts = {
 export function trainingBlock(f: TrainingFacts): AppErrorCode | null {
 	if (f.offersPending) return "offersPending";
 	if (f.live) return "matchInProgress";
-	if (f.tier === null) return "unemployed";
-	const leagueStep = trainingStepOf(f.round);
+	if (f.tier === null || f.country === null) return "unemployed";
+	const leagueStep = trainingStepOf(f.round, f.country);
 	if (leagueStep === null) return "trainingClosed";
 	if (sessionsLeft(f.sessionsUsed) === 0) return "trainingLimit";
 	if (f.last?.seasonNo === f.seasonNo && f.last.leagueStep === leagueStep) {
@@ -371,6 +376,7 @@ async function loadHumanTraining(
 		club_id: number | null;
 		points: number;
 		tier: number | null;
+		league_api_id: number | null;
 		live: boolean;
 		offers_pending: boolean;
 	}>(
@@ -380,6 +386,12 @@ async function loadHumanTraining(
 					where gc.game_id = g.id and gc.season_no = g.season_no and gc.stage = 'league'
 						and f.home_club_id = h.club_id
 					limit 1) as tier,
+				(select cs.league_api_id from dugout_game_competition gc
+					join dugout_competition_season cs on cs.id = gc.competition_season_id
+					join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+					where gc.game_id = g.id and gc.season_no = g.season_no and gc.stage = 'league'
+						and f.home_club_id = h.club_id
+					limit 1) as league_api_id,
 				exists (select 1 from dugout_game_live_match l
 					where l.game_id = g.id and l.status = 'live') as live,
 				exists (select 1 from dugout_game_coach_offer o
@@ -422,6 +434,8 @@ async function loadHumanTraining(
 		offersPending: h.offers_pending,
 		live: h.live,
 		tier: h.tier,
+		country:
+			h.league_api_id === null ? null : careerLeagueOf(h.league_api_id).country,
 		seasonNo: h.season_no,
 		round: h.current_round,
 		points: Number(h.points),
@@ -490,10 +504,12 @@ export async function payTrainingInTx(
 	if (!human) throw new AppError("gameNotFound");
 	const block = trainingBlock(human);
 	if (block !== null) throw new AppError(block);
-	const { coachId, clubId, tier, seasonNo, round } = human;
-	const leagueStep = trainingStepOf(round);
+	const { coachId, clubId, tier, country, seasonNo, round } = human;
 	// Excluded by trainingBlock; narrows the types.
-	if (clubId === null || tier === null) throw new AppError("unemployed");
+	if (clubId === null || tier === null || country === null) {
+		throw new AppError("unemployed");
+	}
+	const leagueStep = trainingStepOf(round, country);
 	if (leagueStep === null) throw new AppError("trainingClosed");
 
 	if (
@@ -542,9 +558,9 @@ async function loadSessionsUsed(
 }
 
 /**
- * The sessions of the AI coaches in a step write, after its coach points: only in a write that
- * covers a league position with a league step left after it (aiTrainingStepOf). Paid at the position
- * the game moves to, i.e. before its matches. Squads and states are read only for the clubs whose
+ * The sessions of the AI coaches in a step write, after its coach points: only of the countries in
+ * which the write covers a league position with a league step left after it (aiTrainingStepOf). Paid
+ * at the position the game moves to, i.e. before its matches. Squads and states are read only for the clubs whose
  * coach trains, in one query each. Returns the number of sessions.
  */
 export async function runAiTraining(
@@ -553,7 +569,11 @@ export async function runAiTraining(
 	finish: Pick<RoundFinish, "from" | "next">,
 ): Promise<number> {
 	const { seasonNo } = finish.from;
-	const leagueStep = aiTrainingStepOf(finish.from, finish.next);
+	const stepOf = (country: string) =>
+		aiTrainingStepOf(finish.from, finish.next, country);
+	// The same step in every country that has one.
+	const leagueStep =
+		CAREER_COUNTRIES.map(stepOf).find((s) => s !== null) ?? null;
 	if (leagueStep === null) return 0;
 	const [human] = await tx.execute<{ id: number }>(
 		sql`select id from dugout_game_coach where game_id = ${gameId} and is_human`,
@@ -566,7 +586,11 @@ export async function runAiTraining(
 		seasonNo,
 		leagueStep,
 		humanCoachId: human?.id ?? null,
-		seats: [...seats],
+		seats: seats.filter(
+			(s) =>
+				s.league_api_id !== null &&
+				stepOf(careerLeagueOf(s.league_api_id).country) !== null,
+		),
 		used,
 	});
 	if (trainers.length === 0) return 0;

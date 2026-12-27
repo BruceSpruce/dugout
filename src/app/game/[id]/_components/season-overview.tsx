@@ -58,6 +58,10 @@ export function SeasonOverview({
 			{suffix}
 		</span>
 	);
+	const country = careerLeagueOf(leagueApiId).country;
+	const ownPlayoffs = playoffs.filter(
+		(p) => careerLeagueOf(p.leagueApiId).country === country,
+	);
 	const line = (label: string, clubs: React.ReactNode[]) =>
 		clubs.length > 0 ? (
 			<div className="border-border grid grid-cols-[7rem_1fr] gap-2 border-t py-1">
@@ -78,7 +82,10 @@ export function SeasonOverview({
 					t("promoted"),
 					l.promoted.map((c) => club(c)),
 				)}
-				{line(t("playoff"), l.playoff ? [club(l.playoff)] : [])}
+				{line(
+					t("playoff"),
+					l.playoff.map((c) => club(c)),
+				)}
 				{line(
 					t("relegated"),
 					l.relegated.map((c) =>
@@ -115,14 +122,14 @@ export function SeasonOverview({
 						country: c.country,
 						content: c.leagues.map(leagueEnd),
 					}))}
-					defaultValue={careerLeagueOf(leagueApiId).country}
+					defaultValue={country}
 					panelClassName="flex flex-col gap-3"
 				/>
 			</section>
-			{playoffs.length > 0 ? (
+			{ownPlayoffs.length > 0 ? (
 				<PlayoffLadders
 					gameId={gameId}
-					ladders={playoffs}
+					ladders={ownPlayoffs}
 					userClubId={userClubId}
 				/>
 			) : null}

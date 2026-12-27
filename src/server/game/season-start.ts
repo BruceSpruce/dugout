@@ -8,7 +8,7 @@ import { sql } from "drizzle-orm";
 import { previousPlacesAfterMoves } from "~/engine/board-goal";
 import { byCareerLeague } from "~/engine/career-leagues";
 import { seasonFixtures } from "~/engine/schedule";
-import { type Transition, transitionWorld } from "~/engine/season-transition";
+import type { Transition } from "~/engine/season-transition";
 import { CALENDAR } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { careerTierOf } from "~/import/world/england";
@@ -29,10 +29,9 @@ import {
 import { runTransferWindow, type TransferHooks } from "./transfers";
 import {
 	leagueSourceKey,
-	playoffResultsOf,
 	scheduleSeed,
-	transitionInputOf,
 	transitionSeed,
+	worldTransitionOf,
 } from "./transition";
 
 /**
@@ -102,15 +101,10 @@ export async function startSeasonInTx(
 	const finished = at.season_no;
 	const next = finished + 1;
 
-	const outcome = await loadSeasonOutcome(tx, gameId, finished);
-	const input = transitionInputOf(
-		outcome.results,
-		outcome.fixtures,
-		playoffResultsOf(outcome.playoffs),
-		outcome.clubs,
+	const { tables, leagues, moves } = worldTransitionOf(
+		await loadSeasonOutcome(tx, gameId, finished),
 		transitionSeed(gameId, finished),
 	);
-	const { leagues, moves } = transitionWorld(input);
 	const plans = newSeasonPlans(gameId, next, leagues);
 	await insertGameCompetitions(
 		tx,
@@ -176,7 +170,7 @@ export async function startSeasonInTx(
 		leagues,
 		previousPlaces: previousPlacesAfterMoves({
 			leagues,
-			tables: input.tables,
+			tables,
 			moves,
 		}),
 		minutes: await loadSeasonMinutes(tx, gameId, finished),

@@ -26,7 +26,6 @@ import {
 	type CareerLeagueId,
 	type ClubMove,
 } from "~/engine/season-transition";
-import { PLAYOFF_ROUNDS } from "~/engine/world-calendar";
 import { gameCoachSeason } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
 import { loadSeasonOutcome, type SeasonOutcome } from "./load-transition";
@@ -37,9 +36,10 @@ import {
 } from "./scorer-bonus";
 import {
 	finalTables,
-	finalWinner,
-	moveOfClub,
 	playoffResultsOf,
+	promotionWinners,
+	transitionSeed,
+	worldTransitionOf,
 } from "./transition";
 
 /** Key of the squad luck, apart from the league ids and the key of the pool-group draw. */
@@ -258,8 +258,10 @@ export type SeasonEvaluation = {
 
 /**
  * The evaluation of every row not evaluated yet, from the finished season: the club's place in the
- * final table of its league (finalTables), its move (moveOfClub, with the winners of the play-off
- * finals), the goal outcome and the bonuses in stakes of the league's tier. `points` are the points
+ * final table of its league (finalTables), its move (from `moves`, those of the world's transition:
+ * the place alone does not tell it in Spain), the goal outcome and the bonuses in stakes of the
+ * league's tier. A promotion from below the direct places counts for the goal like a won promotion
+ * play-off; the play-out against relegation does not. `points` are the points
  * by coach id before the bonuses (after the season's last matches): a penalty is cut against them.
  * Throws for a row whose club is not in its league's table, or without a tier or points.
  */
@@ -267,14 +269,12 @@ export function evaluationsOf(input: {
 	outcome: SeasonOutcome;
 	rows: EvaluationRow[];
 	points: Map<number, number>;
+	moves: ClubMove[];
 }): SeasonEvaluation[] {
 	const { fixtures, results, playoffs, clubs, tiers } = input.outcome;
 	const tables = finalTables(results, fixtures, clubs);
-	const playoffWinners = new Set(
-		playoffResultsOf(playoffs)
-			.filter((r) => r.round === PLAYOFF_ROUNDS)
-			.map(finalWinner),
-	);
+	const playoffWinners = promotionWinners(playoffResultsOf(playoffs));
+	const moveOf = new Map(input.moves.map((m) => [m.clubId, m.kind]));
 	return input.rows
 		.filter((row) => row.outcome === null)
 		.map((row) => {
@@ -292,15 +292,17 @@ export function evaluationsOf(input: {
 			if (points === undefined) {
 				throw new Error(`coach-goals: coach ${coachId} has no points`);
 			}
-			const wonPlayoff = playoffWinners.has(clubId);
+			const move = moveOf.get(clubId) ?? null;
 			const outcome = evaluateGoal({
 				leagueApiId,
 				goal: row.goal,
 				extraGoal: row.extraGoal,
 				position: finalPlace,
-				wonPlayoff,
+				wonPlayoff:
+					playoffWinners.has(clubId) ||
+					move === "promoted" ||
+					move === "playoff",
 			});
-			const move = moveOfClub(leagueApiId, finalPlace, wonPlayoff);
 			return {
 				coachId,
 				clubId,
@@ -337,8 +339,10 @@ export async function evaluateSeasonGoals(
 				and s.left_position is null`,
 	);
 	if (rows.length === 0) return 0;
+	const outcome = await loadSeasonOutcome(tx, gameId, seasonNo);
 	const evaluations = evaluationsOf({
-		outcome: await loadSeasonOutcome(tx, gameId, seasonNo),
+		outcome,
+		moves: worldTransitionOf(outcome, transitionSeed(gameId, seasonNo)).moves,
 		rows: rows.map((r) => ({
 			coachId: r.coach_id,
 			clubId: r.club_id,

@@ -189,7 +189,7 @@ export async function loadRoundScreenInput(
 	// Only world step 1 of a later season needs to know where the one before ended.
 	const previousPlayoffRound =
 		seasonNo > 1 && career.step === 1
-			? await loadLastPlayoffRound(db, gameId, seasonNo - 1)
+			? await loadLastPlayoffRound(db, gameId, seasonNo - 1, country)
 			: 0;
 	const cupMatches =
 		career.cup.length > 0 ? await loadCupMatches(db, gameId, seasonNo) : [];

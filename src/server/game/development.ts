@@ -28,7 +28,7 @@ import {
 	type TrainingFocus,
 } from "~/engine/player-development";
 import { createRng, hashString } from "~/engine/rng";
-import { CALENDAR } from "~/engine/world-calendar";
+import { CALENDAR, lastLeagueStepOf } from "~/engine/world-calendar";
 import { seasonYearOf } from "~/import/world/england";
 import {
 	gamePlayerAttributes,
@@ -40,6 +40,7 @@ import { loadSeats, transferSums } from "./coach-ranking";
 import { loadHumanSeasonClubs } from "./load-season";
 import { loadGameSquads, withPotentials } from "./player-attributes";
 import { focusShares, loadTrainingSteps } from "./training";
+import { START_COUNTRY } from "./world";
 
 export { seasonYearOf };
 
@@ -508,6 +509,9 @@ export async function developWorld(
 	const [human] = await tx.execute<{ club_id: number | null }>(
 		sql`select club_id from dugout_game_coach where game_id = ${gameId} and is_human`,
 	);
+	const humanSeat = seats.find((s) => s.club_id === human?.club_id);
+	const humanCountry =
+		findCareerLeague(humanSeat?.league_api_id ?? -1)?.country ?? START_COUNTRY;
 	const steps = await loadTrainingSteps(tx, gameId, seasonNo);
 
 	const developed = developPlayers({
@@ -532,7 +536,7 @@ export async function developWorld(
 			spends: await loadSeasonSpends(tx, gameId, seasonNo),
 		}),
 		humanClubId: human && human.club_id !== null ? Number(human.club_id) : null,
-		humanShares: focusShares(steps),
+		humanShares: focusShares(steps, lastLeagueStepOf(humanCountry)),
 	});
 
 	await writeAttributeValues(tx, gameId, developed);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { BOARD_GOAL } from "~/engine/board-goal";
+import type { ClubMove } from "~/engine/season-transition";
 import {
 	type EvaluationRow,
 	evaluationsOf,
@@ -39,6 +40,7 @@ function outcomeOf(winner = 4): SeasonOutcome {
 			{
 				fixtureId: 1000,
 				leagueApiId: LEAGUE,
+				squadSource: "game_playoff",
 				round: 3,
 				homeClubId: 3,
 				awayClubId: 4,
@@ -71,8 +73,17 @@ const row = (
 	outcome,
 });
 
+/** The moves of the Championship in the world's transition: 1-2 up, the play-off winner, 22-24 down. */
+const movesOf = (winner = 4): ClubMove[] =>
+	[
+		...[1, 2].map((clubId) => ({ clubId, kind: "promoted" as const })),
+		{ clubId: winner, kind: "playoff" as const },
+		...[22, 23, 24].map((clubId) => ({ clubId, kind: "relegated" as const })),
+	].map((m) => ({ ...m, from: LEAGUE, to: m.kind === "relegated" ? 41 : 39 }));
+
 const evaluate = (rows: EvaluationRow[], points = 10_000, winner?: number) =>
 	evaluationsOf({
+		moves: movesOf(winner),
 		outcome: outcomeOf(winner),
 		rows,
 		points: new Map(rows.map((r) => [r.coachId, points])),
