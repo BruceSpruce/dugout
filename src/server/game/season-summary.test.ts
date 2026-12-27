@@ -412,6 +412,14 @@ describe("historyMove", () => {
 		).toBe("relegated");
 	});
 
+	it("takes the place only for an English club without a stored move", () => {
+		// He left the club during the season and no evaluated row of it is known.
+		const at = { seasonNo: 1, position: 1, clubId: 7, finals };
+		expect(historyMove({ ...at, leagueApiId: 41 })).toBe("promoted");
+		expect(historyMove({ ...at, leagueApiId: 875 })).toBeNull();
+		expect(historyMove({ ...at, leagueApiId: 140 })).toBeNull();
+	});
+
 	it("unknown for a season played without play-offs", () => {
 		expect(move(1, 1, 2)).toBeNull();
 		expect(move(9, 12, 2)).toBeNull();

@@ -188,7 +188,8 @@ export type RoundScreen = {
 	 * The cup round played right after the reveal position (roundRevealPosition), when the current
 	 * position is a league position: the round drawn one league step before it is played. `matches`
 	 * = its drawn matches in draw order ([] = not drawn yet), `ownFixture` = the user's match in it
-	 * (null = his club does not play in it, or not drawn yet).
+	 * (null = his club does not play in it, or not drawn yet). Null for a cup of another country than
+	 * the user's.
 	 */
 	upcomingCup: {
 		cup: CupId;
@@ -434,7 +435,8 @@ function upcomingCupOf(input: RoundScreenInput): RoundScreen["upcomingCup"] {
 		return null;
 	}
 	const at = CALENDAR.cupAt(roundRevealPosition(input) + 1);
-	if (at === null) return null;
+	if (at === null || CUP_RULES[at.cup].country !== countryOf(input))
+		return null;
 	const { clubId } = input;
 	const drawn = input.cupMatches
 		.filter((m) => m.cup === at.cup && m.round === at.round)

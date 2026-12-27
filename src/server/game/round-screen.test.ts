@@ -1023,6 +1023,25 @@ describe("buildRoundScreen: League Cup", () => {
 			expect(screen(1, [], 38, null).upcomingCup).toBeNull();
 		});
 
+		it("null for a cup of another country than the user's league", () => {
+			const drawn = [row(5, 1, 3, 4), row(4, 1, 6, 1)];
+			const at = {
+				...base,
+				currentStep: d1,
+				totalRounds: 38,
+				cupMatches: drawn,
+			};
+			expect(buildRoundScreen(at).upcomingCup?.round).toBe(1);
+			// La Liga; also for an unemployed user whose last club is there.
+			for (const clubId of [1, null]) {
+				const s = buildRoundScreen({ ...at, clubId, leagueApiId: 140 });
+				expect(s.country).toBe("Spain");
+				expect(s.upcomingCup).toBeNull();
+				// The cup itself stays on the screen.
+				expect(s.cup?.cup).toBe(LEAGUE_CUP_ID);
+			}
+		});
+
 		it("null after the cup position", () => {
 			expect(screen(cup1 + 1, [row(4, 1, 5, 6)]).upcomingCup).toBeNull();
 		});

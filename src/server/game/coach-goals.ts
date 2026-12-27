@@ -595,6 +595,31 @@ export async function loadPlayerGoals(
 	}));
 }
 
+/**
+ * The move of a club in a season from its evaluated season row, whoever coached it at the end, for
+ * each of `clubs`; a club without an evaluated row is left out. One club per season; by season.
+ */
+export async function loadClubMoves(
+	db: DbOrTx,
+	gameId: number,
+	clubs: readonly { seasonNo: number; clubId: number }[],
+): Promise<Map<number, { move: ClubMove["kind"] | null }>> {
+	if (clubs.length === 0) return new Map();
+	const rows = await db.execute<{
+		season_no: number;
+		move: ClubMove["kind"] | null;
+	}>(
+		sql`select s.season_no, s.move
+			from dugout_game_coach_season s
+			join (values ${sql.join(
+				clubs.map((c) => sql`(${c.seasonNo}::int, ${c.clubId}::int)`),
+				sql`, `,
+			)}) as v(season_no, club_id) on v.season_no = s.season_no and v.club_id = s.club_id
+			where s.game_id = ${gameId} and s.left_position is null and s.outcome is not null`,
+	);
+	return new Map(rows.map((r) => [r.season_no, { move: r.move }]));
+}
+
 /** The view of a coach's goal of one season (default: the player's); null without a row. */
 export async function loadPlayerGoal(
 	db: DbOrTx,

@@ -5,13 +5,14 @@
 // a `replace` offer is sacked, the hiring chain fills every vacancy still open (declined offers, the
 // human's former club, whatever their countries) with the window's rules from the coaches of the whole
 // world, coaches are re-ranked and the offers stamped.
+// The cupDraw messages he has not been shown yet are written again for the new club (rewriteCupDraws).
 // While an offer is pending no step and no season start may run (assertNoPendingOffers).
 // With the transfer window of the same position open, the requests of the players of the club he
 // then holds are stored last (openLeaveRequests).
 // The choice, the open vacancies and the move entries are pure (tested without a database).
 
 import { sql } from "drizzle-orm";
-
+import { type CareerCountry, findCareerLeague } from "~/engine/career-leagues";
 import {
 	type CoachWindow,
 	hiringChain,
@@ -36,6 +37,8 @@ import {
 	windowHiresOf,
 } from "./coach-market";
 import { rerankCoaches } from "./coach-ranking";
+import { loadRevealPosition } from "./cup";
+import { rewriteCupDraws } from "./inbox";
 import { yearOf } from "./load-transition";
 import { openLeaveRequests, type TransferHooks } from "./transfers";
 
@@ -362,6 +365,8 @@ export async function decideOffers(
 			: takeSummerRow(w, coachId, clubId);
 
 	if (accepted !== null) {
+		// While he still holds the old club: what he has been shown of the cup draws.
+		const reveal = await loadRevealPosition(tx, gameId);
 		const entries = humanMoveEntries({
 			humanCoachId: human.id,
 			accepted,
@@ -404,6 +409,7 @@ export async function decideOffers(
 			sql`delete from dugout_game_lineup where game_id = ${gameId}`,
 		);
 		for (const e of entries) log(e);
+		if (reveal) await rewriteCupDraws(tx, gameId, seasonNo, reveal.position);
 	}
 
 	const vacancies = remainingVacancies({ pending, accepted, humanClub });
@@ -471,6 +477,8 @@ export type OfferView = {
 	/** League of the club in the offer's season (null when not found). */
 	leagueApiId: number | null;
 	leagueName: string | null;
+	/** Country of that league (null when not found). */
+	country: CareerCountry | null;
 	kind: "vacancy" | "replace";
 	/** The AI coach a `replace` offer displaces. */
 	replacedCoachName: string | null;
@@ -527,6 +535,7 @@ export async function loadPendingOffers(
 			tier: r.tier,
 			leagueApiId: r.league_api_id,
 			leagueName: r.league_name,
+			country: findCareerLeague(r.league_api_id ?? -1)?.country ?? null,
 			kind: r.kind,
 			replacedCoachName: r.replaced_coach_name,
 		})),

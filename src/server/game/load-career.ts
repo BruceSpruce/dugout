@@ -280,7 +280,10 @@ export type CareerListItem = {
 	leagueName: string;
 	leagueApiId: number | null;
 	seasonNo: number;
-	/** The human's league round at the game's world step, the play-offs or the season end. */
+	/**
+	 * The human's league round at the game's world step, the play-offs or the season end; while he is
+	 * unemployed those of the league of his last club.
+	 */
 	stage: CareerStage;
 	createdAt: Date;
 };
@@ -305,6 +308,14 @@ export async function loadCareerList(db: DbOrTx): Promise<CareerListItem[]> {
 			-- The human's current club; none while he is unemployed (the career stays listed).
 			join dugout_game_coach h on h.game_id = g.id and h.is_human
 			left join dugout_club c on c.id = h.club_id
+			-- His club, unemployed: his last one (as loadHumanCountry).
+			cross join lateral (
+				select coalesce(h.club_id, (
+					select s.club_id from dugout_game_coach_spell s
+					where s.game_id = h.game_id and s.coach_id = h.id
+					order by s.from_season desc, s.from_position desc
+					limit 1)) as club_id
+			) v
 			left join lateral (
 				select cs.name, cs.league_api_id,
 					(select max(f.round) from dugout_fixture f
@@ -315,7 +326,7 @@ export async function loadCareerList(db: DbOrTx): Promise<CareerListItem[]> {
 					and exists (
 						select 1 from dugout_fixture f
 						where f.competition_season_id = gc.competition_season_id
-							and (f.home_club_id = h.club_id or f.away_club_id = h.club_id)
+							and (f.home_club_id = v.club_id or f.away_club_id = v.club_id)
 					)
 				order by gc.tier, gc.competition_season_id limit 1
 			) l on true
@@ -326,13 +337,12 @@ export async function loadCareerList(db: DbOrTx): Promise<CareerListItem[]> {
 		coachName: r.coach_name,
 		clubId: r.club_id,
 		clubName: r.club_name,
-		leagueName: r.league_name ?? "",
-		leagueApiId: r.league_api_id,
+		leagueName: r.club_id === null ? "" : (r.league_name ?? ""),
+		leagueApiId: r.club_id === null ? null : r.league_api_id,
 		seasonNo: r.season_no,
 		stage: careerStageOf(
 			r.current_round,
 			r.total_rounds,
-			// Unemployed: no league in this query; he still belongs to the only country careers start in.
 			r.league_api_id === null
 				? START_COUNTRY
 				: careerLeagueOf(r.league_api_id).country,

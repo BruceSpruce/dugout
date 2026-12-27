@@ -35,6 +35,8 @@ const move = (over: Partial<MoveRow>): MoveRow => ({
 	source: null,
 	fromClubId: null,
 	fromClubName: null,
+	clubCountry: "England",
+	fromClubCountry: null,
 	...over,
 });
 
@@ -141,12 +143,15 @@ describe("groupCoachWindows", () => {
 				reason: null,
 				fromClubId: 11,
 				fromClubName: "Beta",
+				fromClubCountry: "Spain",
 			}),
 		]);
 		expect(out[0]?.moves[0]).toMatchObject({
 			kind: "hired",
 			source: "poached",
 			fromClubName: "Beta",
+			clubCountry: "England",
+			fromClubCountry: "Spain",
 		});
 	});
 

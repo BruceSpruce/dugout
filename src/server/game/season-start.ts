@@ -15,7 +15,11 @@ import { careerTierOf } from "~/import/world/england";
 import { AppError } from "~/server/app-error";
 import type { DbOrTx } from "~/server/db/types";
 import { assignSeasonGoals, loadSeasonMinutes } from "./coach-goals";
-import { runCoachWindow, type WindowResult } from "./coach-market";
+import {
+	runCoachWindow,
+	type WindowHooks,
+	type WindowResult,
+} from "./coach-market";
 import { assertNoPendingOffers } from "./coach-offers";
 import { runGenerations } from "./generations";
 import { insertMessage } from "./inbox";
@@ -79,13 +83,14 @@ export type SeasonStart = {
  * startSeason inside a transaction. `gameNotFound`; `offersPending` while the human's offers wait
  * for his decision; `roundMoved` when the game is not at the end
  * of a season (also on a repeated call after a successful one), or the finished season is not
- * `expectedSeasonNo` (the one the caller saw).
+ * `expectedSeasonNo` (the one the caller saw). `hooks` are test hooks of the two windows
+ * (career:smoke); the router never passes them.
  */
 export async function startSeasonInTx(
 	tx: DbOrTx,
 	gameId: number,
 	expectedSeasonNo?: number,
-	hooks: TransferHooks = {},
+	hooks: WindowHooks & TransferHooks = {},
 ): Promise<SeasonStart> {
 	// The row lock makes a concurrent call wait and then see the new position.
 	const [at] = await tx.execute<{ season_no: number; current_round: number }>(
@@ -127,6 +132,8 @@ export async function startSeasonInTx(
 				.filter((m) => m.kind === "relegated" && !blameless.has(m.clubId))
 				.map((m) => m.clubId),
 		),
+		forceSackHuman: hooks.forceSackHuman,
+		forceOfferFrom: hooks.forceOfferFrom,
 	});
 	if (coachWindow.sacked.length > 0) {
 		await insertMessage(tx, gameId, {
@@ -217,6 +224,6 @@ export const startSeason = (
 	db: Db,
 	gameId: number,
 	expectedSeasonNo?: number,
-	hooks: TransferHooks = {},
+	hooks: WindowHooks & TransferHooks = {},
 ): Promise<SeasonStart> =>
 	db.transaction((tx) => startSeasonInTx(tx, gameId, expectedSeasonNo, hooks));

@@ -7,6 +7,7 @@ import type {
 	CoachWindowMove,
 	CoachWindowView,
 } from "~/server/game/coach-history";
+import { ClubCountry } from "./country-name";
 
 const left = "px-1.5 py-1 text-left";
 const headLeft = `${left} font-semibold`;
@@ -49,6 +50,7 @@ export function CoachWindowTables({
 			return (
 				<>
 					{t("source.poached")} {club(m.fromClubId, m.fromClubName ?? "")}
+					<ClubCountry country={m.fromClubCountry} />
 				</>
 			);
 		}
@@ -74,7 +76,10 @@ export function CoachWindowTables({
 							{sacked.map((m) => (
 								<tr className="border-border border-t" key={`s${m.coachId}`}>
 									<td className={left}>{coach(m)}</td>
-									<td className={left}>{club(m.clubId, m.clubName)}</td>
+									<td className={left}>
+										{club(m.clubId, m.clubName)}
+										<ClubCountry country={m.clubCountry} />
+									</td>
 									<td className={left}>
 										{m.reason ? t(`reason.${m.reason}`) : "–"}
 									</td>
@@ -101,7 +106,10 @@ export function CoachWindowTables({
 							{hired.map((m) => (
 								<tr className="border-border border-t" key={`h${m.coachId}`}>
 									<td className={left}>{coach(m)}</td>
-									<td className={left}>{club(m.clubId, m.clubName)}</td>
+									<td className={left}>
+										{club(m.clubId, m.clubName)}
+										<ClubCountry country={m.clubCountry} />
+									</td>
 									<td className={left}>{source(m)}</td>
 								</tr>
 							))}

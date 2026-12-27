@@ -92,7 +92,7 @@ export async function saveTrainingFocus(
 }
 
 /** The country of the human's club, unemployed: of his last club (START_COUNTRY without one). */
-async function loadHumanCountry(
+export async function loadHumanCountry(
 	db: DbOrTx,
 	gameId: number,
 	seasonNo: number,

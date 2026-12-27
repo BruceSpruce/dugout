@@ -2,8 +2,9 @@
 // coach or of a club (game_coach_spell) and the coach windows of the career
 // (game_coach_move). Pure assembly functions on rows in memory and thin loaders at the end.
 
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 
+import { type CareerCountry, findCareerLeague } from "~/engine/career-leagues";
 import type { Db } from "~/import/api-football/load";
 
 export type SpellEnd = "sacked" | "poached";
@@ -93,11 +94,14 @@ export type MoveRow = {
 	coachName: string;
 	clubId: number;
 	clubName: string;
+	/** Country of the club's league in that season; null when unknown. */
+	clubCountry: CareerCountry | null;
 	kind: MoveKind;
 	reason: MoveReason | null;
 	source: MoveSource | null;
 	fromClubId: number | null;
 	fromClubName: string | null;
+	fromClubCountry: CareerCountry | null;
 };
 
 export type CoachWindowMove = {
@@ -106,10 +110,13 @@ export type CoachWindowMove = {
 	coachName: string;
 	clubId: number;
 	clubName: string;
+	/** Country of the club's league in that season; null when unknown. */
+	clubCountry: CareerCountry | null;
 	reason: MoveReason | null;
 	source: MoveSource | null;
 	fromClubId: number | null;
 	fromClubName: string | null;
+	fromClubCountry: CareerCountry | null;
 };
 
 export type CoachWindowView = {
@@ -143,10 +150,12 @@ export function groupCoachWindows(rows: MoveRow[]): CoachWindowView[] {
 						coachName: m.coachName,
 						clubId: m.clubId,
 						clubName: m.clubName,
+						clubCountry: m.clubCountry,
 						reason: m.reason,
 						source: m.source,
 						fromClubId: m.fromClubId,
 						fromClubName: m.fromClubName,
+						fromClubCountry: m.fromClubCountry,
 					}),
 				),
 			};
@@ -222,6 +231,18 @@ export async function loadCoachMoves(
 	gameId: number,
 	seasonNo: number | null,
 ): Promise<MoveRow[]> {
+	const leagueOf = (clubId: SQL) =>
+		sql`(select cs.league_api_id
+			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
+			where gc.game_id = m.game_id and gc.season_no = m.season_no and gc.stage = 'league'
+				and exists (
+					select 1 from dugout_fixture f
+					where f.home_club_id = ${clubId}
+						and f.competition_season_id = gc.competition_season_id)
+			limit 1)`;
+	const countryOf = (leagueApiId: number | null) =>
+		findCareerLeague(leagueApiId ?? -1)?.country ?? null;
 	const rows = await db.execute<{
 		season_no: number;
 		window: "summer" | "winter";
@@ -236,10 +257,13 @@ export async function loadCoachMoves(
 		source: MoveSource | null;
 		from_club_id: number | null;
 		from_club_name: string | null;
+		club_league: number | null;
+		from_club_league: number | null;
 	}>(
 		sql`select m.season_no, m.window, m.seq, m.position, m.coach_id, h.name as coach_name,
 				m.club_id, c.name as club_name, m.kind, m.reason, m.source, m.from_club_id,
-				fc.name as from_club_name
+				fc.name as from_club_name, ${leagueOf(sql`m.club_id`)} as club_league,
+				${leagueOf(sql`m.from_club_id`)} as from_club_league
 			from dugout_game_coach_move m
 			join dugout_game_coach h on h.id = m.coach_id
 			join dugout_club c on c.id = m.club_id
@@ -256,11 +280,13 @@ export async function loadCoachMoves(
 		coachName: r.coach_name,
 		clubId: r.club_id,
 		clubName: r.club_name,
+		clubCountry: countryOf(r.club_league),
 		kind: r.kind,
 		reason: r.reason,
 		source: r.source,
 		fromClubId: r.from_club_id,
 		fromClubName: r.from_club_name,
+		fromClubCountry: countryOf(r.from_club_league),
 	}));
 }
 

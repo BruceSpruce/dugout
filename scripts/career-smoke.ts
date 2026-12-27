@@ -31,7 +31,7 @@
 // (checkRetired), no raw potential in any answer of the career API (checkPayloads). Deletes the
 // career at the end unless --keep.
 //
-// Run:   npm run career:smoke -- [--steps 65] [--season2-steps 3] [--club <club id>] [--seed 1] [--sack-human] [--split-country background|interrupted|mixed] [--countries England] [--keep]
+// Run:   npm run career:smoke -- [--steps 65] [--season2-steps 3] [--club <club id>] [--seed 1] [--sack-human] [--abroad] [--split-country background|interrupted|mixed] [--countries England] [--keep]
 // Needs: DATABASE_URL in .env and a loaded career world (every league of CAREER_LEAGUES, or of
 //          --countries).
 // --steps: positions of season 1 to play, up to 65 (CALENDAR: League Cup rounds at 3, 7, 12, 20,
@@ -45,6 +45,14 @@
 //          skips to the season end, starts season 2 (summer window: at least one offer, a step
 //          while it is pending must fail offersPending), accepts the first offer and plays
 //          --season2-steps with the new club.
+// --abroad: the season 1 winter window gives the human an offer from Spain (test hook forceOfferFrom
+//          of the step writes and of startSeason, never passed by the routers) and he accepts it: he
+//          plays the rest of the season there, up to its last play-off position, and the summer
+//          window brings him an offer from England, which he accepts before --season2-steps. Checks
+//          his club and country after each decision, a session of paid training and a traded window
+//          in Spain, no cup draws of England while he is there, his league played to the end and his
+//          goal, and the history of season 1. Needs --steps 65 and both countries; not with
+//          --sack-human.
 // --split-country: both pool groups play as another country (test hook countryOf of the starts and
 //          step writes, never passed by the routers), so the user's live match names it and its
 //          matches wait in game_live_match.other_background. background: playOthersInDb before the
@@ -121,6 +129,7 @@ import {
 	type CupId,
 	FA_CUP_ID,
 	LEAGUE_CUP_ID,
+	lastLeagueStepOf,
 	PLAYOFF_ROUNDS,
 	stepOfRound,
 	WINTER_WINDOW_AFTER_LEAGUE_STEP,
@@ -147,6 +156,7 @@ import { loadClubDashboard } from "../src/server/game/club-dashboard";
 import { loadCoachDashboard } from "../src/server/game/coach-dashboard";
 import { loadPlayerGoal } from "../src/server/game/coach-goals";
 import { loadCoachWindows } from "../src/server/game/coach-history";
+import type { WindowHooks } from "../src/server/game/coach-market";
 import {
 	countPendingOffers,
 	decideOffers,
@@ -178,7 +188,11 @@ import {
 } from "../src/server/game/inbox-model";
 import { MIN_SQUAD_SIZE } from "../src/server/game/leagues";
 import { loadPlayerStates } from "../src/server/game/lineup";
-import { createCareer, loadCareer } from "../src/server/game/load-career";
+import {
+	createCareer,
+	loadCareer,
+	loadTotalRounds,
+} from "../src/server/game/load-career";
 import {
 	loadStartInput,
 	lockLiveRow,
@@ -245,10 +259,16 @@ import {
 	loadOpenWindow,
 	sellPlayerInTx,
 } from "../src/server/game/user-transfers";
-import { START_COUNTRY } from "../src/server/game/world";
+import { careerStageOf, START_COUNTRY } from "../src/server/game/world";
 
 const USAGE =
-	"Usage: npm run career:smoke -- [--steps 1..65] [--season2-steps 3] [--club <club id>] [--seed 1] [--sack-human] [--split-country background|interrupted|mixed] [--countries England] [--keep]";
+	"Usage: npm run career:smoke -- [--steps 1..65] [--season2-steps 3] [--club <club id>] [--seed 1] [--sack-human] [--abroad] [--split-country background|interrupted|mixed] [--countries England] [--keep]";
+
+/** The country the human works in with --abroad, from the winter to the end of season 1. */
+const ABROAD: CareerCountry = "Spain";
+
+/** Paid training sessions of season 1 the human keeps for his club there. */
+const SESSIONS_ABROAD = 3;
 
 /** Positions an unemployed human plays one by one (idleStepInDb) before skipping to the window. */
 const IDLE_STEPS = 3;
@@ -1747,9 +1767,103 @@ async function checkFaCup(
 }
 
 /**
+ * The drawn cup rounds the user has to have a message about (`season|cup|round`), with the club it is
+ * about (-1 = he had none), written here apart from the game. A round is told when it is drawn (a
+ * later round in the write of the round before, round 1 in the write that reaches its draw position)
+ * and told again for every club he takes before he has been shown it; the last one counts. Nothing
+ * for a cup of another country than that of his club, without one of his last club.
+ */
+async function cupDrawReaders(
+	db: DbOrTx,
+	gameId: number,
+	drawn: readonly { season_no: number; cup: number; round: number }[],
+): Promise<Map<string, number>> {
+	const spells = await db.execute<{
+		club_id: number;
+		from_season: number;
+		from_position: number;
+		to_season: number | null;
+		to_position: number | null;
+	}>(
+		sql`select s.club_id, s.from_season, s.from_position, s.to_season, s.to_position
+			from dugout_game_coach_spell s
+			join dugout_game_coach h on h.id = s.coach_id and h.is_human
+			where s.game_id = ${gameId}
+			order by s.from_season, s.from_position`,
+	);
+	const upTo = (season: number, position: number, s: number, p: number) =>
+		s < season || (s === season && p <= position);
+	/** His last club at a position and whether he still held it. */
+	const clubAt = (season: number, position: number) => {
+		const spell = spells
+			.filter((s) => upTo(season, position, s.from_season, s.from_position))
+			.at(-1);
+		if (!spell) throw new Error("no spell of the human");
+		const { to_season: end, to_position: at } = spell;
+		return {
+			clubId: spell.club_id,
+			held: end === null || at === null || !upTo(season, position, end, at),
+		};
+	};
+	const rounds = new Map<string, number>();
+	const leagues = new Map<number, Map<number, CareerLeague>>();
+	for (const season of new Set(drawn.map((r) => r.season_no))) {
+		leagues.set(season, await loadClubLeagues(db, gameId, season));
+		const rows = await db.execute<{ club_id: number; rounds: number }>(
+			sql`select f.home_club_id as club_id, max(l.rounds)::int as rounds
+				from dugout_game_competition gc
+				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+				join lateral (select max(x.round) as rounds from dugout_fixture x
+					where x.competition_season_id = gc.competition_season_id) l on true
+				where gc.game_id = ${gameId} and gc.season_no = ${season} and gc.stage = 'league'
+					and f.home_club_id in (select s.club_id from dugout_game_coach_spell s
+						join dugout_game_coach h on h.id = s.coach_id and h.is_human
+						where s.game_id = ${gameId})
+				group by f.home_club_id`,
+		);
+		for (const r of rows) rounds.set(`${season}|${r.club_id}`, r.rounds);
+	}
+	const readers = new Map<string, number>();
+	for (const r of drawn) {
+		const cup = r.cup as CupId;
+		const season = r.season_no;
+		const countryOf = (clubId: number) =>
+			leagues.get(season)?.get(clubId)?.country;
+		const drawAt = CALENDAR.cupDrawPosition(cup, r.round);
+		const drawnAt =
+			r.round > 1
+				? CALENDAR.positionOfCupRound(cup, r.round - 1)
+				: Math.max(1, drawAt - 1);
+		let reader = clubAt(season, drawnAt);
+		for (const s of spells) {
+			const at = s.from_position;
+			if (s.from_season !== season || at <= drawnAt) continue;
+			// What the club he leaves has shown him: the draws up to its next league match.
+			const old = clubAt(season, at - 1);
+			const country = countryOf(old.clubId);
+			const total = rounds.get(`${season}|${old.clubId}`);
+			const shownUpTo =
+				old.held &&
+				country !== undefined &&
+				total !== undefined &&
+				CALENDAR.isLeaguePosition(at, country)
+					? CALENDAR.nextOwnPosition(at, total, country)
+					: at;
+			if (drawAt > shownUpTo) reader = clubAt(season, at);
+		}
+		if (countryOf(reader.clubId) !== CUP_DEFS[cup].country) continue;
+		readers.set(
+			`${season}|${cup}|${r.round}`,
+			reader.held ? reader.clubId : -1,
+		);
+	}
+	return readers;
+}
+
+/**
  * The inbox of a game after the events of seasons 1..`finished` (`started`: season `finished + 1`
- * has started too): cupDraw exactly for the rounds with fixtures in each season's cup (with the
- * user's opponent of that round, userIn false when he has no fixture there), coachWindow exactly
+ * has started too): cupDraw exactly for the drawn rounds of the cups of the user's country
+ * (cupDrawReaders; with his opponent of that round, userIn false when he has no fixture there), coachWindow exactly
  * for the (season, window) pairs with coach moves (counts as in the moves), one seasonEnd per
  * finished season when the user's season row is evaluated, transfers exactly for the windows with
  * ledger rows between AI coaches (count as in the ledger; the user's own trades send none), one worldMoves per started transition with the promotions
@@ -1816,19 +1930,17 @@ async function checkInbox(
 	const draws = parsed.filter((r) => r.kind === "cupDraw");
 	const drawKey = (s: number, cup: number, round: number) =>
 		`${s}|${cup}|${round}`;
+	const readers = await cupDrawReaders(db, gameId, cupRounds);
 	const haveDraws = new Set(
 		draws.map((r) => {
 			const p = r.p as { cup: number; round: number } | null;
 			return drawKey(r.season_no, p?.cup ?? -1, p?.round ?? -1);
 		}),
 	);
-	const wantDraws = new Set(
-		cupRounds.map((r) => drawKey(r.season_no, Number(r.cup), r.round)),
-	);
 	check(
-		draws.length === cupRounds.length &&
-			[...wantDraws].every((k) => haveDraws.has(k)),
-		`${label} inbox: cupDraw messages ${draws.length} = drawn cup rounds ${cupRounds.length} (season 1: ${draws.filter((r) => r.season_no === 1).length})`,
+		draws.length === readers.size &&
+			[...readers.keys()].every((k) => haveDraws.has(k)),
+		`${label} inbox: cupDraw messages ${draws.length} = drawn cup rounds of the user's country ${readers.size} of ${cupRounds.length} (season 1: ${draws.filter((r) => r.season_no === 1).length})`,
 	);
 	// Delivery: loadInbox shows exactly the messages at or before the game's position; a draw of a
 	// cup round (stored at its round's position, a later round written right after the round
@@ -1873,22 +1985,9 @@ async function checkInbox(
 			opponentClubId: number | null;
 		} | null;
 		if (!p) continue;
-		// The human's club when the round was drawn (-1 = unemployed): a later round in the write of
-		// the round before, round 1 in the write that reaches its draw position. A window between the
-		// draw and the round's own position may have changed his club since.
-		const drawnAt =
-			p.round > 1
-				? CALENDAR.positionOfCupRound(p.cup, p.round - 1)
-				: Math.max(1, CALENDAR.cupDrawPosition(p.cup, 1) - 1);
-		const [spell] = await db.execute<{ club_id: number }>(
-			sql`select s.club_id from dugout_game_coach_spell s
-				join dugout_game_coach h on h.id = s.coach_id and h.is_human
-				where s.game_id = ${gameId}
-					and (s.from_season, s.from_position) <= (${d.season_no}, ${drawnAt})
-					and (s.to_season is null
-						or (s.to_season, s.to_position) > (${d.season_no}, ${drawnAt}))`,
-		);
-		const human = { club_id: spell?.club_id ?? -1 };
+		const human = {
+			club_id: readers.get(drawKey(d.season_no, p.cup, p.round)) ?? -1,
+		};
 		const [mine] = await db.execute<{ home: number; away: number }>(
 			sql`select f.home_club_id as home, f.away_club_id as away
 				from dugout_game_competition gc
@@ -2099,6 +2198,78 @@ async function checkInbox(
 				),
 			),
 		`${label} inbox: generations messages ${generations.length} = summers ${summers.length} (expected ${started ? 1 : 0})${summers.map((s) => `; s${s.season_no}: club ${s.club_id ?? "none"} +${s.joined?.length ?? 0}/-${s.retired?.length ?? 0}, world +${s.world_joined}/-${s.world_retired}`).join("")}`,
+	);
+}
+
+/** The human's club at the end of a season: the one he held, else (sacked in it) the last one he left. */
+async function lastClubOf(
+	db: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+): Promise<number> {
+	const [r] = await db.execute<{ club_id: number }>(
+		sql`select s.club_id from dugout_game_coach_spell s
+			join dugout_game_coach h on h.id = s.coach_id and h.is_human
+			where s.game_id = ${gameId} and (s.from_season, s.from_position) < (${seasonNo + 1}, 1)
+			order by s.from_season desc, s.from_position desc limit 1`,
+	);
+	if (!r) throw new Error("no spell of the human");
+	return r.club_id;
+}
+
+/**
+ * Season 1 in the history of the API once season 2 has started: the league, place and record of the
+ * club the human finished the season with (`clubId`, lastClubOf), his own goal and outcome there and the
+ * club's move, which must agree with the tiers of the two seasons (also when he was sacked and
+ * another coach finished the season with it).
+ */
+async function checkHistory(
+	db: DbOrTx,
+	api: ReturnType<typeof createCaller>,
+	check: Check,
+	gameId: number,
+	clubId: number,
+	tables: Map<number, number[]>,
+) {
+	const { seasons } = await api.game.history({ gameId });
+	const shown = seasons.find((x) => x.seasonNo === 1);
+	const before = (await loadClubLeagues(db, gameId, 1)).get(clubId);
+	const after = (await loadClubLeagues(db, gameId, 2)).get(clubId);
+	const rows = await db.execute<{
+		is_human: boolean;
+		goal: string;
+		outcome: string | null;
+		move: string | null;
+		left_position: number | null;
+	}>(
+		sql`select h.is_human, s.goal, s.outcome, s.move, s.left_position
+			from dugout_game_coach_season s
+			join dugout_game_coach h on h.id = s.coach_id
+			where s.game_id = ${gameId} and s.season_no = 1 and s.club_id = ${clubId}`,
+	);
+	const own = rows.find((r) => r.is_human);
+	const final = rows.find((r) => r.left_position === null);
+	const place =
+		(tables.get(before?.leagueApiId ?? -1) ?? []).indexOf(clubId) + 1;
+	const by = (before?.tier ?? 0) - (after?.tier ?? 0);
+	const direction =
+		shown?.move === "promoted" || shown?.move === "playoff"
+			? 1
+			: shown?.move === "relegated"
+				? -1
+				: 0;
+	check(
+		shown !== undefined &&
+			before !== undefined &&
+			after !== undefined &&
+			own !== undefined &&
+			shown.leagueApiId === before.leagueApiId &&
+			shown.position === place &&
+			shown.goal === own.goal &&
+			shown.outcome === own.outcome &&
+			shown.move === (final?.move ?? "stayed") &&
+			direction === by,
+		`history of season 1: club ${clubId} of ${before?.country ?? "?"}, league ${shown?.leagueApiId ?? "?"}, place ${shown?.position ?? "?"} (table ${place}), goal ${shown?.goal ?? "-"} ${shown?.outcome ?? "not evaluated"} (his row: ${own?.goal ?? "none"} ${own?.outcome ?? "not evaluated"}), move ${shown?.move ?? "-"} (tier ${before?.tier ?? "?"} -> ${after?.tier ?? "?"})`,
 	);
 }
 
@@ -3588,12 +3759,93 @@ async function checkRepeatedSeasonEnd(
 	);
 }
 
+/**
+ * The human's half season abroad, at the end of season 1 (--abroad): his club is in ABROAD, every
+ * match of its league and all its own matches since the winter are played and in his ledger, his season row is
+ * evaluated, he bought training there, and the inbox shows him no cup draw of the time after he left.
+ */
+async function checkAbroad(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	training: TrainingLog,
+) {
+	const [r] = await db.execute<{
+		club_id: number;
+		league_api_id: number;
+		from_position: number;
+		outcome: GoalOutcome | null;
+		final_place: number | null;
+		open: number;
+		own: number;
+		coached: number;
+		last_step: number | null;
+	}>(
+		sql`with human as (
+				select h.id, h.club_id, s.from_position, cs.league_api_id, cs.id as competition
+				from dugout_game_coach h
+				join dugout_game_coach_spell s on s.coach_id = h.id and s.to_season is null
+				join dugout_game_competition gc on gc.game_id = h.game_id and gc.season_no = 1
+					and gc.stage = 'league'
+				join dugout_competition_season cs on cs.id = gc.competition_season_id
+				where h.game_id = ${gameId} and h.is_human and exists (
+					select 1 from dugout_fixture f
+					where f.competition_season_id = cs.id and f.home_club_id = h.club_id)
+			), played as (
+				select distinct m.fixture_id, m.step from dugout_game_coach_match m, human
+				where m.game_id = ${gameId} and m.season_no = 1 and m.club_id = human.club_id
+					and m.step >= human.from_position
+			)
+			select human.club_id, human.league_api_id, human.from_position, cs.outcome, cs.final_place,
+				(select count(*) from dugout_fixture f
+					where f.competition_season_id = human.competition and not exists (
+						select 1 from dugout_game_result r where r.game_id = ${gameId}
+							and r.season_no = 1 and r.fixture_id = f.id))::int as open,
+				(select count(*) from played)::int as own,
+				(select count(*) from played join dugout_game_coach_match m
+					on m.game_id = ${gameId} and m.season_no = 1 and m.fixture_id = played.fixture_id
+						and m.coach_id = human.id)::int as coached,
+				(select max(step) from played)::int as last_step
+			from human
+			left join dugout_game_coach_season cs on cs.game_id = ${gameId} and cs.season_no = 1
+				and cs.coach_id = human.id and cs.club_id = human.club_id and cs.left_position is null`,
+	);
+	const country =
+		r === undefined ? undefined : careerLeagueOf(r.league_api_id).country;
+	check(
+		r !== undefined &&
+			country === ABROAD &&
+			r.open === 0 &&
+			r.own > 0 &&
+			r.coached === r.own &&
+			(r.last_step ?? 0) >=
+				CALENDAR.positionOfLeagueStep(lastLeagueStepOf(ABROAD)) &&
+			r.outcome !== null &&
+			r.final_place !== null,
+		`--abroad: club ${r?.club_id ?? "none"} of ${country ?? "?"} (league ${r?.league_api_id ?? "?"}) from position ${r?.from_position ?? "?"}: ${r?.open ?? "?"} league matches not played, ${r?.coached ?? "?"} of its ${r?.own ?? "?"} matches in his ledger, the last at ${r?.last_step ?? "?"}; place ${r?.final_place ?? "-"}, goal ${r?.outcome ?? "not evaluated"}`,
+	);
+	const sessions = training.perCountry.get(ABROAD) ?? 0;
+	check(
+		sessions > 0,
+		`--abroad: ${sessions} paid training sessions at the club in ${ABROAD}`,
+	);
+	const late = (await loadInbox(db, gameId)).filter(
+		(m) => m.kind === "cupDraw" && m.position >= (r?.from_position ?? 0),
+	);
+	check(
+		late.length === 0,
+		`--abroad: ${late.length} cup draws of ${START_COUNTRY} shown since he works in ${ABROAD}`,
+	);
+}
+
 /** What the human's paid training did in the run (trainHuman), checked by checkTraining. */
 type TrainingLog = {
 	/** Sessions bought. */
 	sessions: number;
 	/** Sessions bought per season (the smoke's own count, to expect trainingLimit). */
 	perSeason: Map<number, number>;
+	/** Sessions bought per country of his club. */
+	perCountry: Map<CareerCountry, number>;
 	/** The human bought the season's last allowed session and tried again right after it. */
 	reachedLimit: boolean;
 	/** Season and league step of the last one. */
@@ -3660,25 +3912,27 @@ async function trainHuman(
 		const [h] = await db.execute<{
 			club_id: number | null;
 			points: number;
-			tier: number | null;
+			league: number | null;
 		}>(
 			sql`select h.club_id, h.points, (
-					select gc.tier from dugout_game_competition gc
+					select cs.league_api_id from dugout_game_competition gc
+					join dugout_competition_season cs on cs.id = gc.competition_season_id
 					join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 					where gc.game_id = h.game_id and gc.season_no = ${at.seasonNo}
 						and gc.stage = 'league' and f.home_club_id = h.club_id
-					limit 1) as tier
+					limit 1) as league
 				from dugout_game_coach h where h.game_id = ${gameId} and h.is_human`,
 		);
 		if (!h) throw new Error("no human coach");
 		return { ...h, points: Number(h.points) };
 	};
-	const { club_id: clubId, points, tier } = await load();
-	if (clubId === null || tier === null) {
+	const { club_id: clubId, points, league } = await load();
+	if (clubId === null || league === null) {
 		return expectRefusal(db, gameId, log, "unemployed", at);
 	}
+	const { tier, country } = careerLeagueOf(league);
 	const leagueStep = CALENDAR.upcomingLeagueStep(at.round);
-	if (leagueStep > WORLD_STEPS) {
+	if (leagueStep > lastLeagueStepOf(country)) {
 		return expectRefusal(db, gameId, log, "trainingClosed", at);
 	}
 	const key = `${at.seasonNo}/${leagueStep}`;
@@ -3746,6 +4000,7 @@ async function trainHuman(
 		return;
 	}
 	log.sessions++;
+	log.perCountry.set(country, (log.perCountry.get(country) ?? 0) + 1);
 	log.last = key;
 	const bought = (log.perSeason.get(at.seasonNo) ?? 0) + 1;
 	log.perSeason.set(at.seasonNo, bought);
@@ -7638,6 +7893,7 @@ async function main(): Promise<number> {
 	const seed = Number(arg("seed", "1"));
 	const keep = process.argv.includes("--keep");
 	const sackHuman = process.argv.includes("--sack-human");
+	const abroad = process.argv.includes("--abroad");
 	if (
 		!Number.isInteger(steps) ||
 		steps < 1 ||
@@ -7649,7 +7905,12 @@ async function main(): Promise<number> {
 		!Number.isInteger(seed) ||
 		(splitArg !== undefined && splitMode === undefined) ||
 		(countriesArg !== undefined &&
-			(!countriesArg.every(isCountry) || !countriesArg.includes(START_COUNTRY)))
+			(!countriesArg.every(isCountry) ||
+				!countriesArg.includes(START_COUNTRY))) ||
+		(abroad &&
+			(sackHuman ||
+				steps < CALENDAR.PLAYOFF_POSITIONS.final ||
+				(countriesArg !== undefined && !countriesArg.includes(ABROAD))))
 	) {
 		console.error(USAGE);
 		return 1;
@@ -7765,6 +8026,7 @@ async function main(): Promise<number> {
 		const training: TrainingLog = {
 			sessions: 0,
 			perSeason: new Map(),
+			perCountry: new Map(),
 			reachedLimit: false,
 			last: null,
 			refused: new Map(),
@@ -7798,9 +8060,10 @@ async function main(): Promise<number> {
 		/**
 		 * When offers are pending: once in the run, a step must fail offersPending (startInDb for an
 		 * employed human, idleStepInDb for an unemployed one); then the decision (employed: decline
-		 * all, unemployed: accept the first); once, the same decision again must fail offerNotFound.
+		 * all, unemployed: accept the first; `from`: accept the best one of that country, --abroad);
+		 * once, the same decision again must fail offerNotFound.
 		 */
-		const handleOffers = async (label: string) => {
+		const handleOffers = async (label: string, from?: CareerCountry) => {
 			if ((await countPendingOffers(db, id)) === 0) return;
 			const pending = await loadPendingOffers(db, id);
 			const kinds = pending.offers
@@ -7835,17 +8098,20 @@ async function main(): Promise<number> {
 					round: at.step,
 				});
 			}
-			const firstOffer = pending.offers[0];
-			if (!firstOffer) throw new Error("offers pending but none loaded");
+			const wanted = pending.offers.find(
+				(o) => from === undefined || o.country === from,
+			);
+			if (!wanted) throw new Error(`no offer from ${from ?? "any country"}`);
 			const before = await humanClub();
-			const choice = pending.employed
+			const stays = pending.employed && from === undefined;
+			const choice = stays
 				? ({ declineAll: true } as const)
-				: { accept: firstOffer.clubId };
+				: { accept: wanted.clubId };
 			// The requests of the club he holds after the decision are stored with it.
 			const force = forceWanted()
 				? {
 						forceLeaveRequests: await ownPlayers(
-							pending.employed ? before : firstOffer.clubId,
+							stays ? before : wanted.clubId,
 						),
 					}
 				: {};
@@ -7859,11 +8125,21 @@ async function main(): Promise<number> {
 			check(
 				left === 0 &&
 					club !== null &&
-					club === (pending.employed ? before : firstOffer.clubId) &&
-					decided.value.acceptedClubId ===
-						(pending.employed ? null : firstOffer.clubId),
-				`${label}: decision ${pending.employed ? "decline all" : `accept ${firstOffer.clubId}`}: ${decided.ms.toFixed(0)} ms, ${decided.q} queries; ${decided.value.hires.length} chain hires (${decided.value.hires.map((h) => h.source).join(", ") || "-"}); ${left} pending after, the human's club ${club ?? "none"}`,
+					club === (stays ? before : wanted.clubId) &&
+					decided.value.acceptedClubId === (stays ? null : wanted.clubId),
+				`${label}: decision ${stays ? "decline all" : `accept ${wanted.clubId}`}: ${decided.ms.toFixed(0)} ms, ${decided.q} queries; ${decided.value.hires.length} chain hires (${decided.value.hires.map((h) => h.source).join(", ") || "-"}); ${left} pending after, the human's club ${club ?? "none"}`,
 			);
+			if (from !== undefined) {
+				const country = await humanCountry();
+				const league = (await loadCareer(db, id))?.human.leagueApiId;
+				check(
+					club !== before &&
+						country === from &&
+						league !== undefined &&
+						careerLeagueOf(league).country === from,
+					`--abroad: ${label}: from club ${before ?? "none"} to club ${club ?? "none"} in ${country} (league ${league ?? "?"}, expected ${from})`,
+				);
+			}
 			if (!repeatProbed) {
 				repeatProbed = true;
 				let again = "no error";
@@ -8020,9 +8296,15 @@ async function main(): Promise<number> {
 			const idleMs: number[] = [];
 			/** Cup draw timing at every position the season stands at (cup-draw-earlier). */
 			const drawTiming = new Map<CupId, CupDrawTiming>();
-			/** Test hook of the step writes: --sack-human sacks him in the season 1 winter window. */
-			const sackHook =
-				sackHuman && seasonNo === 1 ? { forceSackHuman: true } : {};
+			/** Test hook of the step writes: --sack-human and --abroad in the season 1 winter window. */
+			const windowHook: WindowHooks =
+				seasonNo !== 1
+					? {}
+					: sackHuman
+						? { forceSackHuman: true }
+						: abroad
+							? { forceOfferFrom: ABROAD }
+							: {};
 			while (played < count && step < CALENDAR.SEASON_END_POSITION) {
 				const country = await humanCountry();
 				const playoffRound = CALENDAR.playoffRoundOf(step, country);
@@ -8037,7 +8319,42 @@ async function main(): Promise<number> {
 				}
 				const userClub = await humanClub();
 				const idle = userClub === null;
-				await trainHuman(db, id, training, { seasonNo, round: step });
+				if (country !== START_COUNTRY && cupAt === null && !idle) {
+					// No cup of the country he does not work in is announced to him.
+					const screen = await api.game.roundScreen({ gameId: id });
+					if (screen.upcomingCup !== null || screen.country !== country) {
+						check(
+							false,
+							`round screen at position ${step} of a club in ${country}: country ${screen.country}, announces cup ${screen.upcomingCup?.cup ?? "none"}`,
+						);
+					}
+				}
+				if (idle && market.idleSteps === 0) {
+					// The saved careers: no club or league, the stage of the league of his last club.
+					const item = (await api.game.list()).find((c) => c.gameId === id);
+					const career = await loadCareer(db, id);
+					const rounds = await loadTotalRounds(
+						db,
+						career?.human.competitionSeasonId ?? -1,
+					);
+					const stage = JSON.stringify(careerStageOf(step, rounds, country));
+					check(
+						item?.clubId === null &&
+							item.leagueApiId === null &&
+							JSON.stringify(item.stage) === stage,
+						`saved careers: an unemployed user of ${country} at ${JSON.stringify(item?.stage)} (expected ${stage})`,
+					);
+				}
+				// --abroad: the last sessions the season allows are left for the club abroad.
+				const saves =
+					abroad &&
+					seasonNo === 1 &&
+					country === START_COUNTRY &&
+					training.sessions >=
+						PAID_TRAINING.maxSessionsPerSeason - SESSIONS_ABROAD;
+				if (!saves) {
+					await trainHuman(db, id, training, { seasonNo, round: step });
+				}
 				if (trades.openAt !== `${seasonNo}/${step}`) {
 					await expectBlocked(
 						db,
@@ -8048,7 +8365,7 @@ async function main(): Promise<number> {
 					);
 				}
 				const hooks = {
-					...sackHook,
+					...windowHook,
 					...(await forcedRequests(seasonNo)),
 					...COUNTRY_HOOK,
 				};
@@ -8274,7 +8591,10 @@ async function main(): Promise<number> {
 					);
 					if (live) await checkRepeatedWindowWrite(db, check, id);
 					const forced = forceWanted() && !(sackHuman && seasonNo === 1);
-					await handleOffers(`season ${seasonNo} winter`);
+					await handleOffers(
+						`season ${seasonNo} winter`,
+						abroad && seasonNo === 1 ? ABROAD : undefined,
+					);
 					await tradeHuman(db, api, check, id, trades, forced, {
 						seasonNo,
 						window: "winter",
@@ -8468,6 +8788,7 @@ async function main(): Promise<number> {
 			await checkScorerBonus(db, check, id, 1);
 			await checkBonusView(db, check, id, 1);
 			await checkInbox(db, check, id, "season 1 end", 1, false);
+			if (abroad) await checkAbroad(db, check, id, training);
 			// Before startSeason: the points and ranks as the last step of the season left them.
 			await checkEvaluation(db, check, id, 1, tables, winners, spain);
 			await checkPoints(db, check, id);
@@ -8520,7 +8841,10 @@ async function main(): Promise<number> {
 				{ seasonNo: 1, round: at.step },
 			);
 			const forced = forceWanted();
-			const hooks = await forcedRequests(2);
+			const hooks: WindowHooks & TransferHooks = {
+				...(await forcedRequests(2)),
+				...(abroad ? { forceOfferFrom: START_COUNTRY } : {}),
+			};
 			const started = await timed(() => startSeason(db, id, 1, hooks));
 			seasonStartMs = started.ms;
 			const summer = started.value.coachWindow;
@@ -8563,7 +8887,8 @@ async function main(): Promise<number> {
 					)
 				).map((h) => [h.club_id, h.id]),
 			);
-			await handleOffers("season 2 summer");
+			const seasonOneClub = await lastClubOf(db, id, 1);
+			await handleOffers("season 2 summer", abroad ? START_COUNTRY : undefined);
 			await tradeHuman(db, api, check, id, trades, forced, {
 				seasonNo: 2,
 				window: "summer",
@@ -8647,6 +8972,7 @@ async function main(): Promise<number> {
 				`fitness 100 and no yellow cards at the start of season 2: ${tired?.n ?? "?"} players differ`,
 			);
 			await checkTransition(db, check, id, tables, winners, spain);
+			await checkHistory(db, api, check, id, seasonOneClub, tables);
 			// The human's league in season 2 against his move (or his new club's league).
 			const now = await loadCareer(db, id);
 			const clubNow = now?.human.clubId ?? null;

@@ -3,10 +3,11 @@
 
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
-import { CUP_DRAW_LEAD } from "~/engine/world-calendar";
+import { CUP_RULES } from "~/engine/cups";
+import { CALENDAR, CUP_DRAW_LEAD, type CupId } from "~/engine/world-calendar";
 import { club, gameMessage, player } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
-import { loadRevealPosition } from "./cup";
+import { cupIdOf, loadRevealPosition } from "./cup";
 import {
 	type InboxKind,
 	type InboxMessage,
@@ -15,6 +16,7 @@ import {
 	messageKey,
 	parseParams,
 } from "./inbox-model";
+import { loadHumanCountry } from "./training";
 
 export type NewMessage = InboxMessage & {
 	seasonNo: number;
@@ -52,6 +54,93 @@ export async function loadHumanClubId(
 		sql`select club_id from dugout_game_coach where game_id = ${gameId} and is_human`,
 	);
 	return r?.club_id ?? null;
+}
+
+/** The clubs of a drawn cup match. */
+export type CupPair = { home: number; away: number };
+
+/**
+ * The inbox message of a cup draw: the user's opponent in the round, or userIn false when his
+ * club is not in it (knocked out, not drawn, a pool club outside the cup tiers). None for a user of
+ * another country than the cup's (unemployed: the country of his last club).
+ */
+export async function writeCupDrawMessage(
+	tx: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+	cup: CupId,
+	round: number,
+	pairs: readonly CupPair[],
+): Promise<void> {
+	const country = await loadHumanCountry(tx, gameId, seasonNo);
+	if (country !== CUP_RULES[cup].country) return;
+	const clubId = await loadHumanClubId(tx, gameId);
+	const pair =
+		clubId === null
+			? undefined
+			: pairs.find((p) => p.home === clubId || p.away === clubId);
+	await insertMessage(tx, gameId, {
+		kind: "cupDraw",
+		seasonNo,
+		position: CALENDAR.positionOfCupRound(cup, round),
+		params: {
+			cup,
+			round,
+			userIn: pair !== undefined,
+			opponentClubId:
+				pair === undefined
+					? null
+					: pair.home === clubId
+						? pair.away
+						: pair.home,
+		},
+	});
+}
+
+/**
+ * After the user took another club: the cupDraw messages of the season not delivered yet (draw
+ * position after `reveal`, the reveal position while he still held the old club) are about that club,
+ * so they are deleted and written again for the new one from the rounds already drawn.
+ */
+export async function rewriteCupDraws(
+	tx: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+	reveal: number,
+): Promise<void> {
+	await tx.execute(
+		sql`delete from dugout_game_message
+			where game_id = ${gameId} and season_no = ${seasonNo} and kind = 'cupDraw'
+				and position - ${CUP_DRAW_LEAD}::int > ${reveal}`,
+	);
+	const rows = await tx.execute<{
+		league_api_id: number;
+		round: number;
+		home: number;
+		away: number;
+	}>(
+		sql`select cs.league_api_id, f.round, f.home_club_id as home, f.away_club_id as away
+			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
+			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo} and gc.stage = 'cup'
+			order by f.id`,
+	);
+	const drawn = new Map<
+		number,
+		{ cup: CupId; round: number; pairs: CupPair[] }
+	>();
+	for (const { league_api_id, round, home, away } of rows) {
+		const cup = cupIdOf(league_api_id);
+		const at = CALENDAR.cupDrawPosition(cup, round);
+		if (at <= reveal) continue;
+		const draw = drawn.get(at) ?? { cup, round, pairs: [] };
+		draw.pairs.push({ home, away });
+		drawn.set(at, draw);
+	}
+	for (const [, d] of [...drawn].sort(([a], [b]) => a - b)) {
+		await writeCupDrawMessage(tx, gameId, seasonNo, d.cup, d.round, d.pairs);
+	}
 }
 
 /**

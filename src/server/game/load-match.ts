@@ -17,7 +17,7 @@ import {
 	careerLeagueOf,
 } from "~/engine/career-leagues";
 import { EXTRA_TIME_END, FULL_TIME } from "~/engine/live-match";
-import { CALENDAR, type CupId, playoffRoundsOf } from "~/engine/world-calendar";
+import { CALENDAR, playoffRoundsOf } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { AppError } from "~/server/app-error";
 import {
@@ -40,7 +40,7 @@ import {
 	cupIdOf,
 	loadCupCompetitionId,
 } from "./cup";
-import { insertMessage, loadHumanClubId } from "./inbox";
+import { writeCupDrawMessage } from "./inbox";
 import { loadPlayerStates } from "./lineup";
 import {
 	loadCareer,
@@ -572,42 +572,6 @@ export async function claimFinish(
 	return r ? asRow(r) : null;
 }
 
-/**
- * The inbox message of a cup draw: the user's opponent in the round, or userIn false when his
- * club is not in it (knocked out, not drawn, a pool club outside the cup tiers).
- */
-async function writeCupDrawMessage(
-	db: DbOrTx,
-	gameId: number,
-	seasonNo: number,
-	position: number,
-	cup: CupId,
-	round: number,
-	pairs: { home: number; away: number }[],
-): Promise<void> {
-	const clubId = await loadHumanClubId(db, gameId);
-	const pair =
-		clubId === null
-			? undefined
-			: pairs.find((p) => p.home === clubId || p.away === clubId);
-	await insertMessage(db, gameId, {
-		kind: "cupDraw",
-		seasonNo,
-		position,
-		params: {
-			cup,
-			round,
-			userIn: pair !== undefined,
-			opponentClubId:
-				pair === undefined
-					? null
-					: pair.home === clubId
-						? pair.away
-						: pair.home,
-		},
-	});
-}
-
 /** One element of a Postgres array literal. */
 function arrayElement(v: number | boolean | string | null | undefined): string {
 	if (v === null || v === undefined) return "NULL";
@@ -837,7 +801,6 @@ export async function writeRoundFinish(
 			db,
 			gameId,
 			finish.from.seasonNo,
-			CALENDAR.positionOfCupRound(cup, 1),
 			cup,
 			1,
 			await createCupRound(db, gameId, finish.from.seasonNo, cup, 1),
@@ -850,7 +813,6 @@ export async function writeRoundFinish(
 			db,
 			gameId,
 			finish.from.seasonNo,
-			CALENDAR.positionOfCupRound(leaving.cup, next),
 			leaving.cup,
 			next,
 			await createCupRound(db, gameId, finish.from.seasonNo, leaving.cup, next),

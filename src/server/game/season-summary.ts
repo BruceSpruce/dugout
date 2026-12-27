@@ -1,6 +1,6 @@
 // Season summary and game history: pure functions over the game's own results, no DB.
 
-import { countryRank } from "~/engine/career-leagues";
+import { careerLeagueOf, countryRank } from "~/engine/career-leagues";
 import type { FixtureResult, TableRow } from "~/engine/club-strength";
 import { leagueStats } from "~/engine/season";
 import type { ClubMove } from "~/engine/season-transition";
@@ -498,9 +498,10 @@ export function seasonMove(input: {
 export type HistoryMove = ClubMove["kind"] | "stayed";
 
 /**
- * The move the evaluation of the season stored (`stored`: the user's evaluated season row), else
- * seasonMove; the two meanings of null apart: `stayed` in a season decided with play-offs, null
- * (unknown, no moves) in a season played without them.
+ * The move the evaluation of the season stored (`stored`: the evaluated season row of the club, the
+ * user's or that of the coach who took it over from him), else seasonMove; the two meanings of null
+ * apart: `stayed` in a season decided with play-offs, null (unknown) in a season played without them
+ * and for a Spanish club without a stored move (its place alone does not tell, see moveOfClub).
  */
 export function historyMove(
 	input: Parameters<typeof seasonMove>[0] & {
@@ -509,6 +510,7 @@ export function historyMove(
 ): HistoryMove | null {
 	if (!input.finals.some((f) => f.seasonNo === input.seasonNo)) return null;
 	if (input.stored) return input.stored.move ?? "stayed";
+	if (careerLeagueOf(input.leagueApiId).country !== "England") return null;
 	return seasonMove(input) ?? "stayed";
 }
 

@@ -13,6 +13,7 @@ import { Panel } from "~/components/ui/panel";
 import { errorText } from "~/i18n/error-text";
 import { leagueKeyOf } from "~/i18n/labels";
 import { api } from "~/trpc/react";
+import { ClubCountry } from "./country-name";
 
 export function CoachOffers({ gameId }: { gameId: number }) {
 	const t = useTranslations("offers");
@@ -78,6 +79,7 @@ export function CoachOffers({ gameId }: { gameId: number }) {
 									{key ? tl(key) : (o.leagueName ?? "")} ·{" "}
 									{t("tier", { tier: o.tier })}
 								</span>
+								<ClubCountry country={o.country} />
 								<span>
 									{o.kind === "vacancy"
 										? t("vacancy")

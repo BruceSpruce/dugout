@@ -24,7 +24,11 @@ import type { DbOrTx } from "~/server/db/types";
 import { isFormation } from "~/server/engine-input/coaches";
 import { loadClubDashboard } from "~/server/game/club-dashboard";
 import { loadCoachDashboard } from "~/server/game/coach-dashboard";
-import { loadPlayerGoal, loadPlayerGoals } from "~/server/game/coach-goals";
+import {
+	loadClubMoves,
+	loadPlayerGoal,
+	loadPlayerGoals,
+} from "~/server/game/coach-goals";
 import { loadCoachWindows } from "~/server/game/coach-history";
 import {
 	countPendingOffers,
@@ -799,11 +803,14 @@ export const gameRouter = createTRPCRouter({
 			);
 			const leagueOf = new Map(leagues.map((l) => [l.seasonNo, l]));
 			const goals = await loadPlayerGoals(ctx.db, input.gameId);
-			const goalOf = new Map(goals.map((r) => [r.seasonNo, r]));
-			// The row he finished the season with: a club left during it is never evaluated.
-			const evaluated = new Map(
-				goals.filter((r) => r.outcome !== null).map((r) => [r.seasonNo, r]),
+			// The goal of the club he finished the season with, not of one he left in the winter.
+			const goalOf = new Map(
+				goals
+					.filter((r) => r.clubId === leagueOf.get(r.seasonNo)?.clubId)
+					.map((r) => [r.seasonNo, r]),
 			);
+			// Of the same club, also when another coach finished the season with it.
+			const moveOf = await loadClubMoves(ctx.db, input.gameId, leagues);
 			const history = gameHistory({
 				clubs: g.clubs,
 				seasons: completedSeasons(rows, before).map((s) => {
@@ -839,7 +846,7 @@ export const gameRouter = createTRPCRouter({
 										position: s.position,
 										clubId,
 										finals,
-										stored: evaluated.get(s.seasonNo),
+										stored: moveOf.get(s.seasonNo),
 									}),
 					};
 				}),
