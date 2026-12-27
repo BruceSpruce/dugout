@@ -27,12 +27,13 @@ The game is available in English and Polish, in a light or dark theme (switches 
 
 ### Career
 
-- Career start: a random League Two club or any club of tiers 1-4. The world is four English leagues (Premier League, Championship, League One, League Two) plus two generated pool groups below them.
+- Career start: a random League Two club or any club of tiers 1-4. Careers start in England: four leagues (Premier League, Championship, League One, League Two) plus two generated pool groups below them.
+- Spain in the background: La Liga, Segunda División, Primera Federación (2 groups), Segunda Federación (5 groups) and five generated pool groups play every round with the same match engine, with their own coach and transfer markets. Pick the country above the league tabs to see their tables, results, clubs, coaches and players. Their clubs do not go up or down yet, and careers created before Spain was added go on without it.
 - Your coach: name, nationality and birth date on the new-career form; leave the name empty and one is drawn to fit the nationality, and the nationality and age are drawn when you open the form.
 - Start swap: after a random start below the top tier the board brings in one player from a club of the league above; you compare every attribute of the candidates with the player who would leave (the best values stand out), look at your squad on the same screen, and pick one or pass.
 - Manager ranking: coach points weighted by the level of the league, with bonuses for the League Cup, the FA Cup and for top-5 scorers of your squad.
 - Board objective for every season, with a review at the end.
-- Promotions and relegations between all tiers, including the pool, with play-offs in the Championship, League One and League Two; the next seasons follow.
+- Promotions and relegations between all English tiers, including the pool, with play-offs in the Championship, League One and League Two; the next seasons follow.
 - League Cup: 92 clubs of tiers 1-4, seven single-match rounds between league matchdays.
 - FA Cup: the 92 clubs of tiers 1-4 and 32 of the pool clubs, nine single-match rounds (qualifying round, rounds 1-5, quarter-final, semi-final, final) between league matchdays, extra time and penalties in every round, neutral semi-final and final, so a small club can knock out a big one. Both cups share the cup screen, one tab each.
 - Cup draw: every round is drawn a league matchday ahead; open the draw window, watch the clubs leave the pots ball by ball or draw to the end.
@@ -110,7 +111,7 @@ npm install
 npm run db:migrate
 npm run open:load                 # clubs and fixtures from openfootball
 npm run squads:generate           # coaches and generated squads
-npm run pool:generate             # the two non-league pool groups (after open:load)
+npm run pool:generate             # Spanish tiers 3-4 and the non-league pools (after open:load)
 npm run dev                       # http://localhost:3000
 ```
 
@@ -122,8 +123,12 @@ If you already have a database, back it up (`pg_dump`) before `db:migrate`.
 git pull
 npm install
 npm run db:migrate
-npm run open:load                 # idempotent; refreshes club data (needed when coming from 0.1.0)
+npm run open:load                 # these three are idempotent; they add the leagues that are missing
+npm run squads:generate
+npm run pool:generate
 ```
+
+A new career needs every league of both countries, so a database loaded before the Spanish leagues were added needs the last three commands before you start one; until then the new-career form names the missing leagues. Running careers do not change. The Docker setup loads the missing leagues itself.
 
 From 0.4.0 to 0.5.0: `db:migrate` adds tables for transfers, generations and requests to leave. Careers keep working: transfers start in the next window, academy players come in the next summer.
 
@@ -164,8 +169,8 @@ You can also run it by hand: `npm run daily:fetch`. It uses the key from `.env` 
 | --------------------------------------------------------- | ------------------------------------------------------------------ |
 | `npm run dev`                                             | Development server                                                 |
 | `npm run build` / `npm start`                             | Production build and server                                        |
-| `npm run open:load`                                       | Load clubs and fixtures of 10 leagues from openfootball            |
-| `npm run pool:generate`                                   | Generate the non-league pool clubs (run after `open:load`)         |
+| `npm run open:load`                                       | Load clubs and fixtures of 11 leagues from openfootball            |
+| `npm run pool:generate`                                   | Generate Spanish tiers 3-4 and the pools (run after `open:load`)   |
 | `npm run squads:generate`                                 | Generate coaches and synthetic squads (clubs without a real squad) |
 | `npm run import:season -- --league <id> --season <year>`  | Download, load and check one league season                         |
 | `npm run import:fetch` / `import:load` / `import:report`  | The same import, stage by stage                                    |
@@ -196,7 +201,7 @@ npm run build
 - Nationality flags are emoji; on Windows they show as letters ([#28](https://github.com/BruceSpruce/dugout/issues/28)).
 - There are no club crests; the player dashboard shows badges with initials ([#27](https://github.com/BruceSpruce/dugout/issues/27)).
 - Single-player and offline: no multiplayer, no synchronisation.
-- The world is England only, and the first season is 2024/25.
+- Your career runs in England; Spain plays in the background, without promotions and relegations. The first season is 2024/25.
 
 See the [open issues](https://github.com/BruceSpruce/dugout/issues) for more.
 
@@ -206,7 +211,7 @@ Next.js 15 (App Router), tRPC 11, Drizzle ORM, PostgreSQL 18, Tailwind CSS 4, ne
 
 ## Data
 
-Clubs and fixtures of 10 leagues for 2024/25 come from [openfootball](https://github.com/openfootball/football.json) (CC0, public domain) and are included in `data/openfootball`. Player data and squads come from API-Football and are **not** included in this repository. Everyone downloads them with their own key (on the Data screen or with the import commands) into the local `.data/` folder and database, under [API-Football's terms of use](https://www.api-football.com/terms), and is responsible for how they use the data. The test fixtures in `src/import/api-football/__fixtures__/` are invented and only mimic the shape of API responses.
+Clubs and fixtures of 11 leagues for 2024/25 come from [openfootball](https://github.com/openfootball/football.json) (CC0, public domain) and are included in `data/openfootball`. The club names of the Spanish third and fourth tier come from [Wikidata](https://www.wikidata.org/) and [openfootball/clubs](https://github.com/openfootball/clubs) (both CC0); their fixtures and strength are generated and do not follow the real season. Player data and squads come from API-Football and are **not** included in this repository. Everyone downloads them with their own key (on the Data screen or with the import commands) into the local `.data/` folder and database, under [API-Football's terms of use](https://www.api-football.com/terms), and is responsible for how they use the data. The test fixtures in `src/import/api-football/__fixtures__/` are invented and only mimic the shape of API responses.
 
 This is a fan project, not affiliated with any league, club or data provider.
 

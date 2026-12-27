@@ -329,7 +329,7 @@
 		"randomClub": "Random League Two club",
 		"chooseClub": "Choose a club",
 		"loadingWorld": "Loading the career world…",
-		"worldNotLoadedHint": "Load the missing leagues (import:load, squads:generate, pool:generate) and refresh the page.",
+		"worldNotLoadedHint": "Load the missing leagues (open:load, squads:generate, pool:generate) and refresh the page.",
 		"league": {
 			"39": "Premier League",
 			"40": "Championship",

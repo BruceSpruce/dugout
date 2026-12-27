@@ -329,7 +329,7 @@
 		"randomClub": "Losowy klub League Two",
 		"chooseClub": "Wybierz klub",
 		"loadingWorld": "Ładowanie świata kariery…",
-		"worldNotLoadedHint": "Wczytaj brakujące ligi (import:load, squads:generate, pool:generate) i odśwież stronę.",
+		"worldNotLoadedHint": "Wczytaj brakujące ligi (open:load, squads:generate, pool:generate) i odśwież stronę.",
 		"league": {
 			"39": "Premier League",
 			"40": "Championship",

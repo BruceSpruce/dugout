@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Play with only Docker installed (#93): `docker compose up` builds the game, sets up the database and starts it at http://localhost:3000. Careers live in a Docker volume; a start after an upgrade applies the migrations. See "Play with Docker" in the README.
+- Spanish leagues in the background of a new career: La Liga, Segunda División, Primera Federación, Segunda Federación and a non-league pool, 262 clubs with their own coach and transfer markets. A country picker on the round screen and in the season summary shows their tables and results. Careers still start in England, and the Spanish clubs do not go up or down yet. Running careers go on without Spain; before a new career run `npm run open:load`, `npm run squads:generate` and `npm run pool:generate` (Docker does it itself).
 - Fresh legs (#57): a player who comes on during a match gets a random boost of 5-15% that fades away over 5-15 minutes. It works for both teams, in live and background matches, and the match screen shows the current boost next to the player.
 
 ### Changed
