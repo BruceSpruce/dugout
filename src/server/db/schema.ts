@@ -59,7 +59,7 @@ export const competitionSeason = createTable(
 		logBaseGoals: doublePrecision("log_base_goals"),
 		// Null = an imported (global) competition. Set = a competition of one game, deleted with
 		// it: squad_source "game" (a league of season N+1), "game_playoff" (the play-offs of
-		// season N) or "game_cup" (a cup of season N: league_api_id 48 the League Cup, 45 the FA Cup). Import,
+		// season N), "game_playout" (Spain's play-off against relegation) or "game_cup" (a cup of season N: league_api_id 48 the League Cup, 45 the FA Cup). Import,
 		// calibration and reports read global rows only.
 		gameId: integer("game_id").references(() => game.id, {
 			onDelete: "cascade",
@@ -258,7 +258,7 @@ export const game = createTable("game", {
 	// Position in the season, 1..66 (CALENDAR in src/engine/world-calendar.ts): the 46 league steps
 	// of the world calendar (every league maps its rounds onto them) with the 7 League Cup and 9 FA
 	// Cup rounds between them (1..62), then the promotion play-offs (CALENDAR.PLAYOFF_POSITIONS,
-	// 63-65) and the finished season (CALENDAR.SEASON_END_POSITION, 66).
+	// 63-65; Spain plays its four rounds at 62-65) and the finished season (CALENDAR.SEASON_END_POSITION, 66).
 	currentRound: integer("current_round").notNull().default(1),
 	// Season of the game, from 1; season N+1 has its own competitions (startSeason).
 	seasonNo: integer("season_no").notNull().default(1),
