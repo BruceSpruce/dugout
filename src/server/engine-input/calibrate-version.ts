@@ -7,6 +7,7 @@ import {
 	buildCalibrationReport,
 	calibrationFitInput,
 } from "~/engine/calibration-report";
+import { calibrationTargetOf } from "~/engine/calibration-targets";
 import type { Db } from "~/import/api-football/load";
 import { MIN_SQUAD_SIZE } from "~/server/game/leagues";
 import {
@@ -52,7 +53,7 @@ export type CalibrateVersionResult =
 			short: { name: string; players: number }[];
 			decision?: ReadyDecision;
 	  }
-	// fit without league results; ready_at was cleared under markReady.
+	// fit without league results and without a fixed target; ready_at was cleared under markReady.
 	| { kind: "noResults" }
 	| {
 			kind: "report";
@@ -83,7 +84,11 @@ export async function calibrateVersion(
 		await setSeasonReady(db, id, decision.ready);
 		return { kind: "shortSquads", short, decision };
 	}
-	const reportInput = { season: `${league}/${season}`, ...input };
+	const reportInput = {
+		season: `${league}/${season}`,
+		...input,
+		target: calibrationTargetOf(league),
+	};
 	let fitted: CalibrationFit | undefined;
 	if (fit) {
 		const { season: fitSeason, target } = calibrationFitInput(reportInput);

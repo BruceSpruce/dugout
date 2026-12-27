@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# Calibration of all 10 leagues (season 2024): calibration:report (100 seasons, seed 1) and attributes:report.
+# Calibration of all 18 leagues (season 2024): calibration:report (100 seasons, seed 1) and attributes:report.
+# The pool groups are not calibrated.
 # One line per league; exit 1 when a league fails calibration or (generated squads) has rho < 0.7.
+# Leagues without results (Spanish tiers 3 and 4) are compared with the fixed targets of their tier
+# (src/engine/calibration-targets.ts); their rho has no real table to follow and is informational.
 # Failures listed in ACCEPTED print as ACCEPTED:FAIL(...) and a league whose version is not loaded
 # prints SKIP(not-loaded); neither fails the run.
 #
@@ -12,8 +15,8 @@
 #        FIT=1 bash scripts/calibrate-all.sh       also fits and saves strengthBeta/logBaseGoals per version
 #                                                  (--fit) before the report; works with SOURCE=api too
 #        MARK_READY=0 SOURCE=api bash ...           measurement only: skips --mark-ready, ready_at untouched
-# Needs: DATABASE_URL in .env, leagues loaded (import:season for PL, open:load, squads:generate;
-#        SOURCE=api also api:link-clubs and import:load per league).
+# Needs: DATABASE_URL in .env, leagues loaded (import:season for PL, open:load, squads:generate,
+#        pool:generate; SOURCE=api also api:link-clubs and import:load per league).
 set -u
 
 cd "$(dirname "$0")/.." || exit 1
@@ -29,7 +32,9 @@ fi
 MIN_RHO="0.7"
 # PL (39) has real squads: its rho is informational.
 REAL_SQUADS="39"
-LEAGUES="39:PL 40:Championship 140:LaLiga 78:Bundesliga 135:SerieA 61:Ligue1 88:Eredivisie 94:PrimeiraLiga 41:LeagueOne 42:LeagueTwo"
+# No real results, so no table for rho.
+NO_RESULTS="435 436 875 876 877 878 879"
+LEAGUES="39:PL 40:Championship 140:LaLiga 78:Bundesliga 135:SerieA 61:Ligue1 88:Eredivisie 94:PrimeiraLiga 41:LeagueOne 42:LeagueTwo 141:Segunda 435:PrimeraFed1 436:PrimeraFed2 875:SegundaFed1 876:SegundaFed2 877:SegundaFed3 878:SegundaFed4 879:SegundaFed5"
 # Known failures accepted by the owner (source:league:verdict); they print ACCEPTED and do not fail
 # the run, so any other FAIL stands out. Remove an entry once the league passes again.
 #   78  homeWinPct: one global homeAdvantage, Bundesliga 2024 had an unusually small home edge (2026-11-21)
@@ -97,7 +102,7 @@ for entry in $LEAGUES; do
 	if [[ "$calibration" != "PASS" && "$calibration" != ACCEPTED:* && "$calibration" != SKIP* ]]; then failed=1; fi
 	if [[ "$calibration" == SKIP* ]]; then
 		rhoNote=""
-	elif [[ "$SOURCE" == "api" || " $REAL_SQUADS " == *" $id "* ]]; then
+	elif [[ "$SOURCE" == "api" || " $REAL_SQUADS $NO_RESULTS " == *" $id "* ]]; then
 		rhoNote=" (info)"
 	elif [[ -z "$rho" ]] || ! awk -v r="$rho" -v m="$MIN_RHO" 'BEGIN { exit !(r >= m) }'; then
 		rhoNote=" (<${MIN_RHO})"

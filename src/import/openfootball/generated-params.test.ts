@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { BETA_RANGE } from "~/engine/calibration-fit";
+import { CAREER_LEAGUES } from "~/engine/career-leagues";
 import { GENERATED_PARAMS, resolveGeneratedParams } from "./generated-params";
 
 const c40 = GENERATED_PARAMS[40];
@@ -22,13 +24,23 @@ describe("resolveGeneratedParams", () => {
 	});
 
 	it("returns null for a league outside the map", () => {
-		expect(resolveGeneratedParams(140, undefined)).toEqual({
+		expect(resolveGeneratedParams(900011, undefined)).toEqual({
 			strengthBeta: null,
 			logBaseGoals: null,
 		});
 	});
 
-	it("covers exactly the four English tiers", () => {
-		expect(Object.keys(GENERATED_PARAMS).map(Number)).toEqual([39, 40, 41, 42]);
+	it("covers exactly tiers 1-4 of every country", () => {
+		const ids = CAREER_LEAGUES.filter((l) => l.tier <= 4).map(
+			(l) => l.leagueApiId,
+		);
+		expect(Object.keys(GENERATED_PARAMS).map(Number)).toEqual(ids);
+	});
+
+	it("keeps every strengthBeta inside the range of the fit", () => {
+		for (const [id, p] of Object.entries(GENERATED_PARAMS)) {
+			expect(p.strengthBeta, id).toBeGreaterThanOrEqual(BETA_RANGE[0]);
+			expect(p.strengthBeta, id).toBeLessThanOrEqual(BETA_RANGE[1]);
+		}
 	});
 });

@@ -16,6 +16,11 @@ export type GeneratedGroup = {
 	name: { pl: string; en: string };
 	/** Number of clubs (even). */
 	size: number;
+	/**
+	 * Share of the full strength ramp between the first and the last club, 0-1; missing = 1. The
+	 * squads follow it, so the fitted parameters of the league must be fitted again after a change.
+	 */
+	strengthSpread?: number;
 	/** Seed of the fixture list. */
 	seed: number;
 	/** Names of the clubs by number (`size` of them); without them the names are invented. */

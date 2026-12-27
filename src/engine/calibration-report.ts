@@ -2,6 +2,7 @@
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
 import type { PlayerAttributes, PlayerInput } from "./attributes";
+import type { CalibrationTarget } from "./calibration-targets";
 import {
 	clubStrength,
 	compareStrengthToTable,
@@ -95,6 +96,8 @@ export type CalibrationReportInput = {
 	tactics?: Map<number, Tactic>;
 	/** Match model of the season version; `opts.model` overrides it, missing = MATCH_MODEL. */
 	model?: MatchModel;
+	/** Fixed target of a league without results (calibration-targets.ts); ignored with results. */
+	target?: CalibrationTarget;
 };
 
 /**
@@ -187,7 +190,8 @@ function squadsOf(
 
 /**
  * Inputs of the match-model fit (calibration-fit.ts): the season the report simulates and the
- * real season's goals per match and points spread; target is null without results.
+ * real season's goals per match and points spread; without results those of the fixed target, null
+ * when the league has none.
  */
 export function calibrationFitInput(input: CalibrationReportInput): {
 	season: SeasonInput & { tactics?: Map<number, Tactic> };
@@ -199,16 +203,22 @@ export function calibrationFitInput(input: CalibrationReportInput): {
 		clubs: input.clubs,
 		...(input.tactics ? { tactics: input.tactics } : {}),
 	};
-	if (input.results.length === 0) return { season, target: null };
-	const real = leagueStats(input.results, input.clubs);
+	const real =
+		input.results.length > 0
+			? leagueStats(input.results, input.clubs)
+			: input.target;
+	if (!real) return { season, target: null };
 	return {
 		season,
 		target: { goalsPerMatch: real.goalsPerMatch, pointsStd: real.pointsStd },
 	};
 }
 
-/** Gate ranges of the league statistics: around the real league, PRD ranges without results. */
-function gateRanges(real: LeagueStats, hasResults: boolean) {
+/**
+ * Gate ranges of the league statistics: around the real league (or the fixed target), PRD ranges
+ * without either.
+ */
+function gateRanges(real: CalibrationTarget, hasResults: boolean) {
 	return {
 		goals: leagueRange(
 			hasResults ? real.goalsPerMatch : null,
@@ -308,7 +318,21 @@ export function buildCalibrationReport(
 		lineupClub = ranking[Math.min(DEFAULT_CLUB_RANK, ranking.length) - 1];
 	}
 
-	const real = leagueStats(input.results, input.clubs);
+	const target = input.results.length === 0 ? input.target : undefined;
+	const real: LeagueStats = {
+		...leagueStats(input.results, input.clubs),
+		...(target
+			? {
+					...target,
+					awayWinPct: 100 - target.homeWinPct - target.drawPct,
+					// The target says nothing about the rest: printed as "—".
+					championPoints: Number.NaN,
+					lastPoints: Number.NaN,
+					yellowsPerMatch: Number.NaN,
+					redsPerMatch: Number.NaN,
+				}
+			: {}),
+	};
 	// Real cards come from player counters (substitutes included), per match with a result.
 	if (input.results.length > 0) {
 		let yellows = 0;
@@ -325,7 +349,7 @@ export function buildCalibrationReport(
 		homeWin: homeWinRange,
 		draw: drawRange,
 		pointsStd: stdRange,
-	} = gateRanges(real, input.results.length > 0);
+	} = gateRanges(real, input.results.length > 0 || target !== undefined);
 	const seasonInput: SeasonInput = {
 		fixtures: input.fixtures,
 		squads,
@@ -359,7 +383,7 @@ export function buildCalibrationReport(
 					`efekt trenera (poziom ${input.tier}, punkty startu kariery): przesunięcia ${f(Math.min(...ratingOffsets.values()), 3)}…${f(Math.max(...ratingOffsets.values()), 3)}, maxRating ${COACH_EFFECT.maxRating}`,
 				]
 			: []),
-		`${"metryka".padEnd(18)} ${"sim".padStart(7)} ${"real".padStart(7)} ${"zakres".padStart(11)} wynik`,
+		`${"metryka".padEnd(18)} ${"sim".padStart(7)} ${(target ? "cel" : "real").padStart(7)} ${"zakres".padStart(11)} wynik`,
 		row(
 			"gole/mecz",
 			s.goalsPerMatch,
@@ -388,8 +412,8 @@ export function buildCalibrationReport(
 			"odch. std pkt",
 			s.pointsStd,
 			real.pointsStd,
-			`${stdRange[0]}–${stdRange[1]}`,
-			gate("pointsStd", inRange(s.pointsStd, stdRange)),
+			target ? "—" : `${stdRange[0]}–${stdRange[1]}`,
+			target ? "info" : gate("pointsStd", inRange(s.pointsStd, stdRange)),
 			1,
 		),
 		row(

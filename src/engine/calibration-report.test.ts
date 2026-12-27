@@ -5,6 +5,7 @@ import {
 	buildCalibrationReport,
 	buildPromotionReport,
 	type CalibrationReportInput,
+	calibrationFitInput,
 	coachRatingOffsets,
 	GOALS_RANGE,
 	INJURIES_PER_MATCH_RANGE,
@@ -466,6 +467,69 @@ describe("league goal range in the report", () => {
 	it("labels the range column 'zakres'", () => {
 		expect(run(-0.05).lines[1]).toContain("zakres");
 	}, 15_000);
+});
+
+describe("fixed target of a league without results", () => {
+	const target = {
+		goalsPerMatch: 2.75,
+		homeWinPct: 43,
+		drawPct: 25,
+		pointsStd: 2,
+	};
+	const noResults = { ...build(), results: [] };
+	const run = (input: CalibrationReportInput, model = CALIBRATED_MATCH) =>
+		buildCalibrationReport(input, {
+			seasons: SEASONS,
+			now: fixedNow,
+			engine: "analytic",
+			model,
+			stateModel: YELLOW_OK,
+		});
+	const line = (lines: string[], label: string) =>
+		lines.find((l) => l.startsWith(label)) ?? "";
+
+	it("gates goals, home wins and draws around the target, the points spread never", () => {
+		const r = run({ ...noResults, target });
+		expect(r.lines[1]).toMatch(/sim\s+cel\s+zakres/);
+		expect(line(r.lines, "gole/mecz")).toMatch(/2\.75\s+2\.55–2\.95 PASS$/);
+		expect(line(r.lines, "wygrane gosp")).toMatch(/43\.0\s+38–48 PASS$/);
+		expect(line(r.lines, "remisy")).toMatch(/25\.0\s+20–30 PASS$/);
+		// The simulated spread is far from 2.
+		expect(line(r.lines, "odch. std pkt")).toMatch(/2\.0\s+— info$/);
+		expect(line(r.lines, "wygrane gości")).toMatch(/32\.0\s+info$/);
+		expect(line(r.lines, "mistrz pkt")).toMatch(/—\s+info$/);
+		expect(r.failed).toEqual([]);
+		expect(r.exitCode).toBe(0);
+	});
+
+	it("fails a gate that misses the target", () => {
+		const r = run({ ...noResults, target: { ...target, drawPct: 40 } });
+		expect(r.failed).toEqual(["drawPct"]);
+		expect(r.exitCode).toBe(3);
+	});
+
+	it("is ignored by a league with results", () => {
+		const input = build();
+		expect(run({ ...input, target }).lines).toEqual(run(input).lines);
+	});
+
+	it("keeps the PRD ranges without results and target", () => {
+		const r = run(noResults);
+		expect(r.lines[1]).toMatch(/sim\s+real\s+zakres/);
+		expect(line(r.lines, "gole/mecz")).toMatch(/2\.5–2\.9 PASS$/);
+		expect(line(r.lines, "odch. std pkt")).toMatch(/15–21 (PASS|FAIL)$/);
+	});
+
+	it("is what the fit aims at, unless the league has results", () => {
+		expect(calibrationFitInput({ ...noResults, target }).target).toEqual({
+			goalsPerMatch: 2.75,
+			pointsStd: 2,
+		});
+		expect(calibrationFitInput(noResults).target).toBeNull();
+		expect(calibrationFitInput({ ...build(), target }).target).toEqual(
+			calibrationFitInput(build()).target,
+		);
+	});
 });
 
 describe("leagueRange", () => {

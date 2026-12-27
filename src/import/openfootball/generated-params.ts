@@ -1,8 +1,13 @@
-// Fitted match-model parameters of the `generated` squad version for the four English tiers, so a
-// user without an API key gets a calibrated model without running `--fit`.
-// Fitted 2026-12-25 on a fresh no-key database with the substitutes' boost (sub-impulse-cards):
+// Fitted match-model parameters of the `generated` squad version for tiers 1-4 of England and Spain,
+// so a user without an API key gets a calibrated model without running `--fit`. Written where the
+// database has null: by open:load, and by pool:generate for the Spanish tiers 3 and 4. The pool
+// groups of both countries stay on MATCH_MODEL.
+// 39-42 fitted 2026-12-25 on a fresh no-key database with the substitutes' boost (sub-impulse-cards):
 //   npm run calibration:report -- --league <39|40|41|42> --season 2024 --source generated --fit --seasons 100 --seed 1
-// with seasons 100, seed 1.
+// with seasons 100, seed 1. Spain fitted 2026-12-26 with the same command and league; 435, 436 and
+// 875-879 have no results and aim at the fixed target of their tier (engine/calibration-targets.ts).
+// Tier 3 has a lower strengthBeta than tier 4 although it is the stronger league: its real points
+// spread (7.9, tier 4 12.9) is about what chance alone gives, see STRENGTH_SPREAD in world/spain.ts.
 // These values depend on the squad generator: refit and update this map after changing it.
 
 export type GeneratedParams = { strengthBeta: number; logBaseGoals: number };
@@ -12,6 +17,30 @@ export const GENERATED_PARAMS: Readonly<Record<number, GeneratedParams>> = {
 	40: { strengthBeta: 0.0627854992916041, logBaseGoals: -0.14403549333663312 },
 	41: { strengthBeta: 0.07172794118225888, logBaseGoals: -0.16081227984315655 },
 	42: { strengthBeta: 0.055, logBaseGoals: -0.03281348756510312 },
+	140: {
+		strengthBeta: 0.06294853417658845,
+		logBaseGoals: -0.12913975541399064,
+	},
+	141: { strengthBeta: 0.06213237082841149, logBaseGoals: -0.1324579494849078 },
+	435: {
+		strengthBeta: 0.020089353654242057,
+		logBaseGoals: 0.02782146542954122,
+	},
+	436: {
+		strengthBeta: 0.030075233676453535,
+		logBaseGoals: 0.05356971388699039,
+	},
+	875: {
+		strengthBeta: 0.055287818957120205,
+		logBaseGoals: -0.0982108292698524,
+	},
+	876: { strengthBeta: 0.055, logBaseGoals: -0.13829300479984058 },
+	877: { strengthBeta: 0.055, logBaseGoals: -0.15607339726415126 },
+	878: {
+		strengthBeta: 0.057966454657545734,
+		logBaseGoals: -0.13418652051578378,
+	},
+	879: { strengthBeta: 0.055, logBaseGoals: -0.14372648034294735 },
 };
 
 export type StoredParams = {
@@ -20,7 +49,7 @@ export type StoredParams = {
 };
 
 /**
- * Parameters a generated version should hold after open:load: values already stored (e.g. from
+ * Parameters a generated version should hold after open:load or pool:generate: values already stored (e.g. from
  * `--fit`) win, null or missing ones come from the constants; a league outside the map stays null.
  */
 export function resolveGeneratedParams(

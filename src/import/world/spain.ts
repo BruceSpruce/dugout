@@ -15,6 +15,14 @@ const SPANISH_POOL_GROUP_SIZE = 18;
 /** Base of the fixture seeds; the league id makes each one its own. */
 const SEED = 20240810;
 
+/**
+ * Strength ramp of the clubs per tier (GeneratedGroup.strengthSpread). The real tier 3 is almost as
+ * flat as chance makes it (points std 7.9 against 12.9 in tier 4): the full ramp gave 9.2 even at
+ * the lowest strengthBeta of the fit, and below 0.2 the spread does not fall any further. Never
+ * wider in tier 3 than in tier 4; after a change fit GENERATED_PARAMS of the leagues again.
+ */
+const STRENGTH_SPREAD: Record<3 | 4, number> = { 3: 0.2, 4: 1 };
+
 const FEDERATION_LEAGUES: {
 	leagueApiId: number;
 	tier: 3 | 4;
@@ -235,6 +243,7 @@ export const SPANISH_GROUPS: GeneratedGroup[] = [
 		key: `es:${l.leagueApiId}`,
 		country: "Spain" as const,
 		size: l.clubNames.length,
+		strengthSpread: STRENGTH_SPREAD[l.tier],
 		seed: SEED + l.leagueApiId,
 	})),
 	...POOL_LETTERS.map((letter, i) => {

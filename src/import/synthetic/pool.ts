@@ -142,10 +142,11 @@ export function buildPool(
 ): PoolGroupPlan[] {
 	const names = groupClubNames(groups, taken);
 	return groups.map((group) => {
-		const { key, country, size } = group;
+		const { key, country, size, strengthSpread = 1 } = group;
 		const rounds = 2 * (size - 1);
 		const keys = Array.from({ length: size }, (_, i) => `${key}:${i + 1}`);
-		// Linear strength ramp +1.5 ... -1.5 by club number (no real table: ppg unknown).
+		// Linear strength ramp +1.5 ... -1.5 by club number (no real table: ppg unknown), narrowed by
+		// the spread of the group.
 		const bases = clubBases(keys.map((clubKey) => ({ clubKey, ppg: null })));
 		const clubs: PoolClub[] = keys.map((sourceKey, i) => ({
 			nr: i + 1,
@@ -155,7 +156,7 @@ export function buildPool(
 			squad: generateSquad({
 				clubKey: sourceKey,
 				country,
-				base: bases.get(sourceKey) ?? 0,
+				base: (bases.get(sourceKey) ?? 0) * strengthSpread,
 				clubMatches: rounds,
 				season: POOL_SEASON,
 			}),

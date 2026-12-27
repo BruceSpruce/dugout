@@ -9,6 +9,7 @@ import {
 	idMap,
 	lockSeason,
 	type TableCounts,
+	type Tx,
 	upsert,
 	upsertCompetitionSeason,
 } from "~/import/api-football/load";
@@ -48,6 +49,26 @@ export function clubKeyClashes(
 				.map((r) => r.sourceKey as string),
 		),
 	].sort();
+}
+
+/**
+ * The upsert keeps stored model params and sets them only on INSERT: fills the remaining nulls of a
+ * generated version from the constants (fitted values win; a league outside the map stays null).
+ */
+export async function fillGeneratedParams(
+	tx: Tx,
+	leagueApiId: number,
+	competitionSeasonId: number,
+): Promise<void> {
+	if (!GENERATED_PARAMS[leagueApiId]) return;
+	const resolved = resolveGeneratedParams(leagueApiId, undefined);
+	await tx
+		.update(competitionSeason)
+		.set({
+			strengthBeta: sql`coalesce(${competitionSeason.strengthBeta}, ${resolved.strengthBeta})`,
+			logBaseGoals: sql`coalesce(${competitionSeason.logBaseGoals}, ${resolved.logBaseGoals})`,
+		})
+		.where(eq(competitionSeason.id, competitionSeasonId));
 }
 
 export type OpenLoadResult =
@@ -151,19 +172,9 @@ export async function loadOpenSeason(
 				`competition_season ${leagueApiId}/${season} not written`,
 			);
 
-		// The upsert keeps stored model params and sets them only on INSERT: fill remaining nulls
-		// of the generated version from the constants (fitted values win; never an api version).
-		const params = GENERATED_PARAMS[leagueApiId];
-		if (params && target.squadSource === "generated") {
-			const resolved = resolveGeneratedParams(leagueApiId, undefined);
-			await tx
-				.update(competitionSeason)
-				.set({
-					strengthBeta: sql`coalesce(${competitionSeason.strengthBeta}, ${resolved.strengthBeta})`,
-					logBaseGoals: sql`coalesce(${competitionSeason.logBaseGoals}, ${resolved.logBaseGoals})`,
-				})
-				.where(eq(competitionSeason.id, competitionSeasonId));
-		}
+		// Never an api version.
+		if (target.squadSource === "generated")
+			await fillGeneratedParams(tx, leagueApiId, competitionSeasonId);
 
 		const clubRes = await upsert(
 			tx,

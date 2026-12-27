@@ -2,8 +2,8 @@
 //
 // Run:   npm run calibration:report -- --league 39 --season 2024 [--source generated|api [--fit] [--mark-ready]] [--seasons 100] [--seed 1] [--club <name|apiId>] [--coach-effect]
 // Needs: DATABASE_URL in .env.
-// --fit (with --source, needs league results): fits strengthBeta and logBaseGoals of the version to the
-//         real goals per match and points spread (30 seasons, seed 2), saves them (also when not
+// --fit (with --source, needs league results or a fixed target, src/engine/calibration-targets.ts):
+//         fits strengthBeta and logBaseGoals of the version to the real (target) goals per match and points spread (30 seasons, seed 2), saves them (also when not
 //         converged: best found) and reports on the saved model. A version with a club below 11
 //         players is skipped and keeps its parameters.
 // --mark-ready (with --source api): sets ready_at of the api version on PASS with every club >= 11
@@ -16,7 +16,7 @@
 //        relegated clubs of the upper league replaced by the real promoted ones; pool winners are
 //        simulated), then leagues 39-42 without and with the tier strength offset. --source picks the
 //        version of leagues 39-42; the pool groups use their only version.
-// Exit:  0 pass, 3 a gate failed (league stats, lineup test, --mark-ready refused, or --fit skipped for short squads), 1 error (usage, unknown club, season not loaded, --fit without results).
+// Exit:  0 pass, 3 a gate failed (league stats, lineup test, --mark-ready refused, or --fit skipped for short squads), 1 error (usage, unknown club, season not loaded, --fit without results and target).
 
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -215,7 +215,7 @@ async function main(): Promise<number> {
 				return 1;
 			case "noResults":
 				console.error(
-					`--fit needs league results — ${league}/${season} has none`,
+					`--fit needs league results or a fixed target — ${league}/${season} has neither`,
 				);
 				return 1;
 			case "shortSquads":

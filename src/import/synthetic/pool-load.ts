@@ -19,6 +19,7 @@ import {
 	upsert,
 	upsertCompetitionSeason,
 } from "../api-football/load";
+import { fillGeneratedParams } from "../openfootball/load";
 import type { PoolGroupPlan } from "./pool";
 
 export type PoolLoadResult = {
@@ -57,6 +58,7 @@ export async function loadPoolGroup(
 			throw new Error(
 				`competition_season ${leagueApiId}/${season} not written`,
 			);
+		await fillGeneratedParams(tx, leagueApiId, csId);
 
 		// An existing pool club keeps its name (stable across reruns even if other clubs appear).
 		const clubRes = await upsert(

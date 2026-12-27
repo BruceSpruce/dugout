@@ -148,6 +148,27 @@ describe("buildPool, every country", () => {
 		expect(f?.sourceKey).toBe(`pool:ES-A:2024:1:${f?.homeNr}`);
 	});
 
+	it("narrows the strength ramp by the spread of the group, nothing else", () => {
+		const [first] = SPANISH_GROUPS;
+		if (!first) throw new Error("no groups");
+		const gap = (strengthSpread?: number) => {
+			const [plan] = buildPool(new Set(), [{ ...first, strengthSpread }]);
+			if (!plan) throw new Error("no plan");
+			const rating = (from: number, to?: number) => {
+				const r = plan.clubs
+					.slice(from, to)
+					.flatMap((c) => c.squad.flatMap((x) => x.stats.rating ?? []));
+				return r.reduce((a, b) => a + b, 0) / r.length;
+			};
+			return { gap: rating(0, 5) - rating(-5), fixtures: plan.fixtures };
+		};
+		const full = gap();
+		expect(gap(1)).toEqual(full);
+		expect(gap(0.2).gap).toBeGreaterThan(0);
+		expect(gap(0.2).gap).toBeLessThan(full.gap / 2);
+		expect(gap(0.2).fixtures).toEqual(full.fixtures);
+	});
+
 	it("does not change a group with the groups around it", () => {
 		const groups = (count: number) => GENERATED_GROUPS.slice(0, count);
 		// England alone, the named leagues, and the pool without its last group.

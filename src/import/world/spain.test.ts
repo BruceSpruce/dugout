@@ -59,6 +59,17 @@ describe("the generated leagues of Spain", () => {
 			);
 	});
 
+	it("spread the strength of the clubs in tier 4 at least as wide as in tier 3", () => {
+		const spreads = (tier: number) =>
+			SPANISH_GROUPS.filter((g) => g.tier === tier).map(
+				(g) => g.strengthSpread ?? 1,
+			);
+		expect(Math.min(...spreads(3))).toBeGreaterThan(0);
+		expect(Math.max(...spreads(3))).toBeLessThanOrEqual(
+			Math.min(...spreads(4)),
+		);
+	});
+
 	it("have the countries, tiers and sizes of the career registry", () => {
 		for (const g of GENERATED_GROUPS) {
 			const { country, tier } = careerLeagueOf(g.leagueApiId);
