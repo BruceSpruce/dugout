@@ -1,10 +1,31 @@
 # Roadmap
 
-What Dugout is working towards. Plans change; the [issues](https://github.com/BruceSpruce/dugout/issues) and the [milestone](https://github.com/BruceSpruce/dugout/milestone/1) show the current state. Updated with every release.
+What Dugout is working towards. Plans change; the [issues](https://github.com/BruceSpruce/dugout/issues) show the current state. Updated with every release.
 
-## Now: M-3 Living career world
+## Now: M-4 Spain in the career world
 
-The world around your coach stops standing still: cups between league matchdays, coaches who are sacked and hired, and squads that change through transfers.
+The world grows beyond one country: Spanish leagues next to the English ones, one manager ranking and one coach market for both ([#87](https://github.com/BruceSpruce/dugout/issues/87)). It is also the ground for European cups.
+
+### Done (v0.6.0)
+
+- **Spanish leagues**: four tiers and a non-league pool, 262 clubs, played in the background with their own transfer market.
+- **Season end in Spain**: two-legged play-offs, promotion and relegation, reserve teams and regional groups.
+- **Jobs in Spain**: one coach market for both countries, with job offers from English and Spanish clubs.
+- Play with only Docker installed ([#93](https://github.com/BruceSpruce/dugout/issues/93)).
+- Fresh legs for substitutes ([#57](https://github.com/BruceSpruce/dugout/issues/57)) and faster rounds ([#18](https://github.com/BruceSpruce/dugout/issues/18), [#13](https://github.com/BruceSpruce/dugout/issues/13)).
+
+### Next
+
+- Copa del Rey.
+- Transfers between England and Spain.
+- A career start in Spain.
+- Super cups: Supercopa de España and the Community Shield ([#64](https://github.com/BruceSpruce/dugout/issues/64)).
+
+## Earlier milestones
+
+- **M-1 Realistic league season** (closed 2026-11-21): a calibrated match engine and the playable loop: new game, lineup, live match, table, season summary and the next season.
+- **M-2 Coach career in England** (closed 2026-12-03, v0.1.0): four English leagues plus the pool, manager ranking, board objectives, play-offs, promotions and relegations, player development, dashboards.
+- **M-3 Living career world** (closed 2026-12-26, v0.2.0-v0.5.0): cups between league matchdays, coaches who are sacked and hired, and squads that change through transfers.
 
 ### Done (v0.2.0)
 
@@ -38,23 +59,15 @@ The world around your coach stops standing still: cups between league matchdays,
 - **Generations of players**: potential, youth academies and retirement ([#86](https://github.com/BruceSpruce/dugout/issues/86)).
 - Player statistics as a table in the match ([#49](https://github.com/BruceSpruce/dugout/issues/49)) and a clearer start swap ([#75](https://github.com/BruceSpruce/dugout/issues/75)).
 
-### Next
-
-- Community Shield ([#64](https://github.com/BruceSpruce/dugout/issues/64)).
-
-## Earlier milestones
-
-- **M-1 Realistic league season** (closed 2026-11-21): a calibrated match engine and the playable loop: new game, lineup, live match, table, season summary and the next season.
-- **M-2 Coach career in England** (closed 2026-12-03, v0.1.0): four English leagues plus the pool, manager ranking, board objectives, play-offs, promotions and relegations, player development, dashboards.
-
 ## Later or not planned
 
+- European cups: a ranking of European clubs ([#89](https://github.com/BruceSpruce/dugout/issues/89)), Champions League ([#88](https://github.com/BruceSpruce/dugout/issues/88)), Europa League ([#90](https://github.com/BruceSpruce/dugout/issues/90)) and Conference League ([#91](https://github.com/BruceSpruce/dugout/issues/91)).
 - Server mode with friends in one shared world (later milestone).
 - Player attribute corrections from players (later).
 - Real names for the non-league pool clubs (if a source is found).
 - Club crests ([#27](https://github.com/BruceSpruce/dugout/issues/27)) and flags on Windows ([#28](https://github.com/BruceSpruce/dugout/issues/28)).
 - Continuous integration.
-- Not planned for now: European cups and national teams, finances and stadiums, countries other than England, a 2D match view.
+- Not planned for now: national teams, finances and stadiums, a 2D match view.
 
 ## Want to help?
 

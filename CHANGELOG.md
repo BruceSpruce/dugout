@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-27
+
 ### Added
 
 - Play with only Docker installed (#93): `docker compose up` builds the game, sets up the database and starts it at http://localhost:3000. Careers live in a Docker volume; a start after an upgrade applies the migrations. See "Play with Docker" in the README.
@@ -18,8 +20,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Playing a round is faster (#18): the appearances of a round are written in one statement; a league round takes about 440 ms instead of 600 ms in `career:smoke`.
 - Playing a round is faster again: the states of all players (fitness, form, cards, bans, injuries) are written in one statement too; a league round takes about 320 ms instead of 450 ms in `career:smoke`.
-- The manager ranking reads the last match of every coach straight from an index (#13). Run `npm run db:migrate`: the migration replaces one index.
+- The manager ranking reads the last match of every coach straight from an index (#13).
 - `npm run market:report` plays England and Spain together and checks the number of sackings in each country.
+
+### Upgrading
+
+- Finish a match in progress before you upgrade: the match engine has changed, so an unfinished match would play out differently.
+- Run `npm run db:migrate`: migration 0036 replaces one index and 0037 adds one column. Back up the database first (`pg_dump`).
+- Careers from 0.5.0 keep working, in England only. For a new career load the Spanish leagues first: `npm run open:load`, `npm run squads:generate`, `npm run pool:generate` (Docker does it itself).
 
 ## [0.5.0] - 2026-12-25
 
