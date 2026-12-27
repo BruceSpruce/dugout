@@ -1506,6 +1506,106 @@ describe("mecz pucharowy (season-transition p1)", () => {
 		expect(r.outcome?.players.every((p) => p.state.form === 0)).toBe(true);
 	});
 
+	describe("tieBreak home (spain-promotion-relegation p2)", () => {
+		const firstLeg = { home: 0, away: 1 };
+		const pens = finalOf(null, { firstLeg });
+		const home = finalOf(null, { firstLeg, tieBreak: "home" });
+		/** Second leg 1:0 after 120', the tie still level. */
+		const levelSeed = drawSeed(pens, (r) => r.outcome?.penalties !== undefined);
+		const shootoutKinds = ["penalty", "shootoutEnd"];
+
+		it("dwumecz rowny po 120': awansuje gospodarz, bez karnych, reszta meczu bez zmian", () => {
+			const base = full(pens, levelSeed);
+			const r = full(home, levelSeed);
+			expect(r.events.at(-1)).toEqual({
+				minute: 120,
+				side: "home",
+				kind: "tieDecided",
+				playerId: null,
+			});
+			expect(r.events.slice(0, -1)).toEqual(
+				base.events.filter((e) => !shootoutKinds.includes(e.kind)),
+			);
+			expect(r.finished).toBe(true);
+			expect(r.score).toEqual(base.score);
+			expect(r.stats).toEqual(base.stats);
+			expect(r.outcome?.extraTime).toBe(true);
+			expect(r.outcome).not.toHaveProperty("penalties");
+			// Without a shootout the form follows the match itself (1:0 for the home side).
+			for (const p of r.outcome?.players ?? []) {
+				expect(Math.sign(p.state.form)).toBe(p.clubId === H.clubId ? 1 : -1);
+			}
+		});
+
+		it("odczyt przed koncem nie zdradza rozstrzygniecia; pozniejsze minuty bez zmian", () => {
+			const r = full(home, levelSeed);
+			const before = playLive(home, levelSeed, [], 119);
+			expect(before.finished).toBe(false);
+			expect(before.outcome).toBeUndefined();
+			expect(before).toEqual(playLive(pens, levelSeed, [], 119));
+			expect(playLive(home, levelSeed, [], 150)).toEqual(r);
+		});
+
+		it("dwumecz rozstrzygniety (w 90' lub dogrywce): jak bez tieBreak", () => {
+			let regular = 0;
+			let extra = 0;
+			for (let seed = 1; seed <= 150; seed++) {
+				const base = full(pens, seed);
+				if (base.outcome?.penalties) continue;
+				if (base.outcome?.extraTime) extra++;
+				else regular++;
+				const r = full(home, seed);
+				expect(r).toEqual(base);
+				expect(kinds(r)).not.toContain("tieDecided");
+			}
+			expect(regular).toBeGreaterThan(0);
+			expect(extra).toBeGreaterThan(0);
+		});
+
+		it("tieBreak penalties = brak pola", () => {
+			for (let seed = 1; seed <= 50; seed++) {
+				const s = seed === 1 ? levelSeed : seed;
+				expect(
+					full(finalOf(null, { firstLeg, tieBreak: "penalties" }), s),
+				).toEqual(full(pens, s));
+			}
+		});
+
+		it("bez dogrywki: rozstrzygniecie zaraz po koncu meczu w 90'", () => {
+			const setup = finalOf(null, { extraTime: false, tieBreak: "home" });
+			const r = full(
+				setup,
+				firstSeed((s) => level(at90(AI, s))),
+			);
+			expect(r.minute).toBe(90);
+			expect(kinds(r).slice(-2)).toEqual(["full-time", "tieDecided"]);
+			expect(r.outcome).not.toHaveProperty("penalties");
+		});
+
+		it("mecz gracza: zmiany do 119', po rozstrzygnieciu matchOver", () => {
+			const setup = finalOf("home", { firstLeg, tieBreak: "home" });
+			const seed = firstSeed((s) =>
+				kinds(full(setup, s)).includes("tieDecided"),
+			);
+			const tactic = (minute: number): LiveChange => ({
+				minute,
+				by: "player",
+				kind: "tactic",
+				formation: "4-3-3",
+				style: "balanced",
+			});
+			expect(validateChange(setup, seed, [], tactic(119))).toEqual({
+				ok: true,
+			});
+			expect(validateChange(setup, seed, [], tactic(120))).toEqual({
+				ok: false,
+				error: { code: "matchOver" },
+			});
+			const last = full(setup, seed, [tactic(119)]);
+			expect(last.events.at(-1)?.kind).toBe("tieDecided");
+		});
+	});
+
 	it("rozstrzygniecie w dogrywce: bez karnych, forma wg wyniku", () => {
 		const seed = drawSeed(AI, (r) => !level(r));
 		const r = full(AI, seed);

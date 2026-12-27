@@ -3,13 +3,13 @@
 // The definitions are those of context/changes/club-dashboard/plan.md.
 
 import { sql } from "drizzle-orm";
-
 import {
 	ATTRIBUTE_IDS,
 	type AttributeId,
 	type PlayerAttributes,
 	type Position,
 } from "~/engine/attributes";
+import { careerLeagueOf } from "~/engine/career-leagues";
 import { clubStrength } from "~/engine/club-strength";
 import { birthDateOrAssumed } from "~/engine/generations";
 import { ageAt } from "~/engine/player-development";
@@ -287,6 +287,8 @@ export type FixtureRow = {
 	/** The cup of a cup fixture (competition_season.league_api_id); null outside the cups. */
 	cup: CupId | null;
 	round: number;
+	/** Country of the club's league (positions of league and play-off fixtures); ignored for the cup. */
+	country: string;
 	/** Rounds of the club's league (steps of league fixtures); ignored for play-offs and the cup. */
 	totalRounds: number;
 	kickoffAt: Date;
@@ -308,7 +310,7 @@ export type ClubFixture = {
 	/** The cup of a cup fixture; null outside the cups. */
 	cup: CupId | null;
 	round: number;
-	/** Position (CALENDAR): of the league step stepOfRound(round, totalRounds), of the cup round or of the play-off round. */
+	/** Position (CALENDAR): of the league step stepOfRound(round, totalRounds, country), of the cup round or of the play-off round. */
 	step: number;
 	kickoffAt: Date;
 	home: boolean;
@@ -359,10 +361,12 @@ export function clubFixtures(
 				round: r.round,
 				step:
 					r.stage === "league"
-						? CALENDAR.positionOfLeagueStep(stepOfRound(r.round, r.totalRounds))
+						? CALENDAR.positionOfLeagueStep(
+								stepOfRound(r.round, r.totalRounds, r.country),
+							)
 						: r.stage === "cup"
 							? cupPosition(r)
-							: CALENDAR.positionOfPlayoffRound(r.round),
+							: CALENDAR.positionOfPlayoffRound(r.round, r.country),
 				kickoffAt: r.kickoffAt,
 				home: r.home,
 				opponentClubId: r.opponentClubId,
@@ -743,6 +747,10 @@ async function loadClubFixtures(
 			},
 		]),
 	);
+	// Without a league the club has no league or play-off fixture, only cup ones can be left.
+	const country = club.league
+		? careerLeagueOf(club.league.leagueApiId).country
+		: "";
 	const rows: FixtureRow[] = [];
 	for (const f of league.fixtures) {
 		if (f.homeClubId !== club.clubId && f.awayClubId !== club.clubId) continue;
@@ -753,6 +761,7 @@ async function loadClubFixtures(
 			stage: "league",
 			cup: null,
 			round: f.round,
+			country,
 			totalRounds: league.totalRounds,
 			kickoffAt: f.kickoffAt,
 			home,
@@ -768,6 +777,7 @@ async function loadClubFixtures(
 			stage: f.stage,
 			cup: f.cup === null ? null : cupIdOf(Number(f.cup)),
 			round: f.round,
+			country,
 			totalRounds: 0,
 			kickoffAt: new Date(f.kickoff_at),
 			home,

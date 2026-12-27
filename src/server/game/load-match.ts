@@ -12,7 +12,7 @@ import {
 import type { PgTable } from "drizzle-orm/pg-core";
 import { careerLeagueOf } from "~/engine/career-leagues";
 import { EXTRA_TIME_END, FULL_TIME } from "~/engine/live-match";
-import { CALENDAR, type CupId, PLAYOFF_ROUNDS } from "~/engine/world-calendar";
+import { CALENDAR, type CupId, playoffRoundsOf } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { AppError } from "~/server/app-error";
 import {
@@ -219,11 +219,12 @@ export async function loadStartInput(
 	}
 	const playoffs: FlowCompetition[] = [];
 	for (const c of career.playoffs) {
+		const country = countryOf(c.leagueApiId);
 		playoffs.push({
 			competitionSeasonId: c.competitionSeasonId,
-			country: countryOf(c.leagueApiId),
-			// All three rounds, also before the final exists.
-			totalRounds: PLAYOFF_ROUNDS,
+			country,
+			// Every round, also before the final exists.
+			totalRounds: playoffRoundsOf(country),
 			matchModel: await loadSeasonMatchModel(db, c.competitionSeasonId),
 		});
 	}
@@ -470,7 +471,10 @@ export async function loadViewContext(
 				and f.competition_season_id = ${career.human.competitionSeasonId}`,
 	);
 	const playoff =
-		CALENDAR.playoffRoundOf(career.step) === null
+		CALENDAR.playoffRoundOf(
+			career.step,
+			careerLeagueOf(career.human.leagueApiId).country,
+		) === null
 			? undefined
 			: career.playoffs.find((c) => c.leagueApiId === career.human.leagueApiId);
 	return {

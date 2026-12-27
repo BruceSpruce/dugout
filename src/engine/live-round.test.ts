@@ -796,6 +796,38 @@ describe("mecz pucharowy w tle (season-transition p1)", () => {
 		expect(extra).toBeGreaterThan(0);
 	});
 
+	it("tieBreak home w tle: rowny dwumecz bez karnych, wszystkie mecze z tymi samymi golami", () => {
+		const firstLeg = { home: 0, away: 1 };
+		let decided = 0;
+		for (let seed = 1; seed <= 200; seed++) {
+			// One world: the same players in both runs.
+			const { squads, fixtures } = world();
+			const run = (knockout: Knockout) =>
+				simulateBackgroundStep(
+					squads,
+					new Map(),
+					withKnockout(fixtures, knockout),
+					createRng(seed),
+				);
+			const pens = run({ firstLeg });
+			const home = run({ firstLeg, tieBreak: "home" });
+			for (const [i, m] of home.matches.entries()) {
+				const base = pens.matches[i];
+				if (!base) throw new Error();
+				expect(m).not.toHaveProperty("penalties");
+				expect(m.extraTime).toBe(base.extraTime);
+				expect(m.goals).toEqual(base.goals);
+				expect(m.appearances).toEqual(base.appearances);
+				if (base.penalties) {
+					decided++;
+					expect(m.extraTime).toBe(true);
+					expect(m.homeGoals - m.awayGoals).toBe(1);
+				}
+			}
+		}
+		expect(decided).toBeGreaterThan(0);
+	});
+
 	it("karne po rewanzu z wygrana w tym meczu: forma w tle jak po remisie", () => {
 		let found = 0;
 		for (let seed = 1; seed <= 600; seed++) {

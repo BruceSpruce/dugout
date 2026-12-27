@@ -94,7 +94,7 @@ export function InboxList({
 				round: tcup(cupRoundKey(cupRound.cup, cupRound.round)),
 			});
 		}
-		const playoff = CALENDAR.playoffRoundOf(m.position);
+		const playoff = CALENDAR.playoffRoundOf(m.position, query.data.country);
 		if (playoff !== null) {
 			const stage = (["semi1", "semi2", "final"] as const)[playoff - 1];
 			if (stage) {

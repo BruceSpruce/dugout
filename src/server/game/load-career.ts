@@ -8,6 +8,7 @@ import type { PlayerAttributes } from "~/engine/attributes";
 import {
 	CAREER_COUNTRIES,
 	type CareerCountry,
+	careerLeagueOf,
 	countryRank,
 	findCareerLeague,
 } from "~/engine/career-leagues";
@@ -320,7 +321,14 @@ export async function loadCareerList(db: DbOrTx): Promise<CareerListItem[]> {
 		leagueName: r.league_name ?? "",
 		leagueApiId: r.league_api_id,
 		seasonNo: r.season_no,
-		stage: careerStageOf(r.current_round, r.total_rounds),
+		stage: careerStageOf(
+			r.current_round,
+			r.total_rounds,
+			// Unemployed: no league in this query; he still belongs to the only country careers start in.
+			r.league_api_id === null
+				? START_COUNTRY
+				: careerLeagueOf(r.league_api_id).country,
+		),
 		createdAt: new Date(r.created_at),
 	}));
 }

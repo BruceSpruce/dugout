@@ -111,7 +111,7 @@ export function matchSoundCues(
 				whistleSeries(3);
 				break;
 			default:
-				// error, sub, tactic, penalty (shootout kick, see revealedKicks), shootoutEnd
+				// error, sub, tactic, penalty (shootout kick, see revealedKicks), shootoutEnd, tieDecided
 				break;
 		}
 	}

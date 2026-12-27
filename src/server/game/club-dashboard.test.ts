@@ -254,6 +254,7 @@ const fixture = (over: Partial<FixtureRow> = {}): FixtureRow => ({
 	stage: "league",
 	cup: over.stage === "cup" ? 48 : null,
 	round: 1,
+	country: "England",
 	totalRounds: 46,
 	kickoffAt: new Date("2025-01-01T15:00:00Z"),
 	home: true,
@@ -291,7 +292,7 @@ describe("clubFixtures", () => {
 		});
 		expect(out[1]?.result).toBeNull();
 		expect(out[0]?.step).toBe(
-			CALENDAR.positionOfLeagueStep(stepOfRound(1, 46)),
+			CALENDAR.positionOfLeagueStep(stepOfRound(1, 46, "England")),
 		);
 	});
 
@@ -327,6 +328,20 @@ describe("clubFixtures", () => {
 			[3, 62],
 			[1, 63],
 			[2, 64],
+		]);
+	});
+
+	it("reads the positions on the calendar of the club's country (spain-promotion-relegation p2)", () => {
+		const spanish = { country: "Spain", totalRounds: 42 };
+		const out = clubFixtures([
+			fixture({ fixtureId: 1, stage: "playoff", round: 4, ...spanish }),
+			fixture({ fixtureId: 2, stage: "playoff", round: 1, ...spanish }),
+			fixture({ fixtureId: 3, round: 42, ...spanish }),
+		]);
+		expect(out.map((f) => [f.fixtureId, f.step])).toEqual([
+			[3, 60],
+			[2, 62],
+			[1, 65],
 		]);
 	});
 

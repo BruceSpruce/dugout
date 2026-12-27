@@ -50,7 +50,7 @@ export type RoundOptions = {
  * A fixture of the round. In a world step the fixtures of several leagues play together: each one
  * carries its league's match model and rounds (missing = the call's `model.match` and
  * `options.totalRounds`); `round` is the fixture's own league round. A knockout fixture carries
- * `knockout` (extra time and penalties when level); `fixtureId` identifies it for the caller.
+ * `knockout` (extra time and penalties, or its `tieBreak`, when level); `fixtureId` identifies it for the caller.
  */
 export type RoundFixture = SeasonFixture & {
 	model?: MatchModel;

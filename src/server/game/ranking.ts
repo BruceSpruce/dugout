@@ -2,6 +2,7 @@
 // screen, match preview) and the input of pointsOfWrite shared by the step write and the preview.
 // The SQL layer is coach-ranking.ts.
 
+import { careerLeagueOf } from "~/engine/career-leagues";
 import { coachRatingOffset } from "~/engine/coach-effect";
 import { type PointsMatch, pointsOfWrite } from "~/engine/coach-points";
 import { deriveSeed } from "~/engine/live-match";
@@ -20,6 +21,8 @@ export type SeatRow = {
 	club_id: number;
 	points: number;
 	competition_season_id: number | null;
+	/** League api id of that competition (its country decides which positions are play-offs). */
+	league_api_id: number | null;
 	tier: number | null;
 	/** Play-off competition of the club's league in the season; missing or null = none. */
 	playoff_competition_season_id?: number | null;
@@ -65,7 +68,7 @@ export type PointsFinish = Pick<RoundFinish, "matches" | "models" | "ownModel">;
 
 /**
  * The input of pointsOfWrite for the matches of `finish`: the user's match (no competition in the
- * row) gets its home club's one (after the league steps: the play-off competition; at a cup
+ * row) gets its home club's one (after the league steps of its country: the play-off competition; at a cup
  * position: the competition of the cup played there, from `cups`) and the model it was started
  * with. A match of a play-off competition counts with the tier of its league and `playoff: true`;
  * a match of any cup competition (`cups`: the season's cup competitions by cup) with its own
@@ -83,6 +86,8 @@ export function pointsInputOf(
 ): Parameters<typeof pointsOfWrite>[0] {
 	const leagueOf = new Map<number, number>();
 	const playoffOf = new Map<number, number>();
+	/** Country per club id, of its league. */
+	const countryOf = new Map<number, string>();
 	const tiers = new Map<number, number>();
 	const playoffs = new Set<number>();
 	/** League tier per club id (cup matches). */
@@ -91,6 +96,9 @@ export function pointsInputOf(
 	for (const s of seats) {
 		if (s.competition_season_id === null || s.tier === null) continue;
 		clubTier.set(s.club_id, s.tier);
+		if (s.league_api_id !== null) {
+			countryOf.set(s.club_id, careerLeagueOf(s.league_api_id).country);
+		}
 		leagueOf.set(s.club_id, s.competition_season_id);
 		tiers.set(s.competition_season_id, s.tier);
 		const playoff = s.playoff_competition_season_id;
@@ -103,15 +111,21 @@ export function pointsInputOf(
 	const models = new Map<number, MatchModel>(
 		Object.entries(finish.models ?? {}).map(([id, m]) => [Number(id), m]),
 	);
+	/** Competition of the user's match at a league or play-off position of the club's country. */
+	const ownCompetitionOf = (step: number, clubId: number) => {
+		const country = countryOf.get(clubId);
+		if (country === undefined) return undefined;
+		return (
+			CALENDAR.playoffRoundOf(step, country) !== null ? playoffOf : leagueOf
+		).get(clubId);
+	};
 	const matches: PointsMatch[] = [];
 	for (const m of finish.matches) {
 		const competitionSeasonId =
 			m.competitionSeasonId ??
 			(CALENDAR.isCupPosition(m.step)
 				? cups.get(CALENDAR.cupAt(m.step)?.cup as CupId)
-				: (CALENDAR.playoffRoundOf(m.step) !== null ? playoffOf : leagueOf).get(
-						m.homeClubId,
-					));
+				: ownCompetitionOf(m.step, m.homeClubId));
 		if (competitionSeasonId === undefined) {
 			throw new Error(
 				`coach-ranking: no competition for fixture ${m.fixtureId} of game ${gameId}`,

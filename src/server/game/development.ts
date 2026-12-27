@@ -5,7 +5,6 @@
 // are pure; developWorld is thin SQL around them.
 
 import { and, eq, sql } from "drizzle-orm";
-
 import {
 	ATTRIBUTE_IDS,
 	type AttributeId,
@@ -13,6 +12,7 @@ import {
 	type PlayerAttributes,
 	type PlayerAttributeValues,
 } from "~/engine/attributes";
+import { findCareerLeague } from "~/engine/career-leagues";
 import {
 	type PointsSpend,
 	seasonSquadResultsByClub,
@@ -252,6 +252,12 @@ export async function loadSeasonStartPoints(
 	return new Map(rows.map((r) => [Number(r.coach_id), Number(r.points)]));
 }
 
+/** Whether a match of a competition (its league api id) at position `step` is a league match. */
+function isLeagueMatch(leagueApiId: number, step: number): boolean {
+	const country = findCareerLeague(leagueApiId)?.country;
+	return country !== undefined && CALENDAR.isLeaguePosition(step, country);
+}
+
 /** Register rows of `seasonNo` (both rows of every match). */
 export async function loadSeasonCoachMatches(
 	db: DbOrTx,
@@ -266,10 +272,14 @@ export async function loadSeasonCoachMatches(
 		expected: number;
 		score: number;
 		delta: number;
+		league_api_id: number;
 	}>(
-		sql`select fixture_id, coach_id, club_id, step, expected, score, delta
-			from dugout_game_coach_match
-			where game_id = ${gameId} and season_no = ${seasonNo}`,
+		sql`select m.fixture_id, m.coach_id, m.club_id, m.step, m.expected, m.score, m.delta,
+				(select cs.league_api_id from dugout_fixture f
+					join dugout_competition_season cs on cs.id = f.competition_season_id
+					where f.id = m.fixture_id) as league_api_id
+			from dugout_game_coach_match m
+			where m.game_id = ${gameId} and m.season_no = ${seasonNo}`,
 	);
 	return rows.map((r) => ({
 		fixtureId: Number(r.fixture_id),
@@ -279,8 +289,8 @@ export async function loadSeasonCoachMatches(
 		expected: Number(r.expected),
 		score: Number(r.score),
 		delta: Number(r.delta),
-		// Only league positions count (not the play-offs).
-		league: CALENDAR.isLeaguePosition(Number(r.step)),
+		// Only league positions of the match's country count (not its play-offs; a cup id has no country).
+		league: isLeagueMatch(r.league_api_id, Number(r.step)),
 	}));
 }
 

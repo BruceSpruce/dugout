@@ -1,86 +1,157 @@
-// The world calendar of a career: every league of the world plays its season in WORLD_STEPS
-// steps. A league with R <= WORLD_STEPS rounds plays round r in step ceil(r * WORLD_STEPS / R), so
-// it pauses in WORLD_STEPS - R steps and plays its last round in the last step, like every other
-// league. A league of 34 rounds has its own pauses (PAUSES), to play before every cup round. A "position" is the place in the season (dugout_game.current_round): the league steps
-// with cup rounds inserted after some of them (calendarOf), then the play-offs and the season end.
+// The world calendar of a career: the league steps of the world are WORLD_STEPS. A country plays its
+// leagues in steps 1..lastLeagueStepOf(country) and its promotion play-offs right after them
+// (COUNTRY_SEASONS). A league with R rounds plays round r in step ceil(r * lastStep / R), so it
+// pauses in lastStep - R steps and plays its last round in the country's last step, like every other
+// league of the country; the numbers of rounds whose even spread would pause before a cup round have
+// their own pauses. A "position" is the place in the season (dugout_game.current_round): the league
+// steps with cup rounds inserted after some of them (calendarOf), then the play-offs and the season
+// end. Positions are the same for every country, but one position can be a league step in one country
+// and a play-off round in another, so what is played there is always asked per country.
 // Pure module: no imports outside src/engine/.
 
-/** Steps of a world season. */
+/** League steps of a world season (of the country with the longest one). */
 export const WORLD_STEPS = 46;
 
-/** Rounds of a play-off competition: two semi-final legs and the final. */
+/**
+ * Play-off rounds of a country without its own entry in COUNTRY_SEASONS, England among them: two
+ * semi-final legs and the final. For any other country read playoffRoundsOf.
+ */
 export const PLAYOFF_ROUNDS = 3;
 
-const checkRounds = (totalRounds: number) => {
+/** The end of a country's season. */
+type CountrySeason = {
+	/** Last league step: every league of the country plays its last round there. */
+	readonly lastStep: number;
+	/** Rounds of its play-offs, one position each, the last one right before the season end. */
+	readonly playoffRounds: number;
+	/**
+	 * Steps without a match per number of rounds, for the numbers whose even spread would pause in
+	 * the step of a cup slot (CUP_SLOTS).
+	 */
+	readonly pauses: Readonly<Record<number, readonly number[]>>;
+};
+
+/** A country without its own entry (England; the test country of career:smoke --split-country). */
+const STANDARD_SEASON: CountrySeason = {
+	lastStep: WORLD_STEPS,
+	playoffRounds: PLAYOFF_ROUNDS,
+	// The even spread of 34 rounds would pause in 16, 20, 31, 39 and 43: those come one step later.
+	pauses: { 34: [1, 4, 8, 12, 17, 21, 24, 27, 32, 35, 40, 44] },
+};
+
+const COUNTRY_SEASONS: ReadonlyMap<string, CountrySeason> = new Map([
+	[
+		"Spain",
+		{
+			lastStep: 45,
+			// Both the semi-finals and the final have two legs.
+			playoffRounds: 4,
+			// Even spread moved off the cup slots; there is no step in which every league pauses.
+			pauses: {
+				34: [3, 6, 10, 14, 18, 23, 27, 32, 35, 38, 42],
+				38: [3, 10, 17, 23, 29, 35, 42],
+				42: [8, 24, 38],
+			},
+		},
+	],
+]);
+
+const seasonOf = (country: string): CountrySeason =>
+	COUNTRY_SEASONS.get(country) ?? STANDARD_SEASON;
+
+/** The last league step of a country (46 without its own entry). */
+export const lastLeagueStepOf = (country: string): number =>
+	seasonOf(country).lastStep;
+
+/** The number of play-off rounds of a country (3 without its own entry). */
+export const playoffRoundsOf = (country: string): number =>
+	seasonOf(country).playoffRounds;
+
+const checkRounds = (totalRounds: number, lastStep: number) => {
 	if (
 		!Number.isInteger(totalRounds) ||
 		totalRounds < 1 ||
-		totalRounds > WORLD_STEPS
+		totalRounds > lastStep
 	) {
 		throw new Error(
-			`world-calendar: totalRounds ${totalRounds} outside 1..${WORLD_STEPS}`,
+			`world-calendar: totalRounds ${totalRounds} outside 1..${lastStep}`,
 		);
 	}
 };
 
-/**
- * Steps without a match, for the numbers of rounds whose even spread would pause in the step of a
- * cup slot (CUP_SLOTS): 34 rounds would pause in 16, 20, 31, 39 and 43, so those five pauses come
- * one step later.
- */
-const PAUSES: Readonly<Record<number, readonly number[]>> = {
-	34: [1, 4, 8, 12, 17, 21, 24, 27, 32, 35, 40, 44],
-};
-
-/** Step of round r at index r - 1, for the numbers of rounds in PAUSES. */
+/** Per season: step of round r at index r - 1, for the numbers of rounds in its `pauses`. */
 const PAUSED_STEPS = new Map(
-	Object.entries(PAUSES).map(([totalRounds, pauses]) => [
-		Number(totalRounds),
-		Array.from({ length: WORLD_STEPS }, (_, i) => i + 1).filter(
-			(step) => !pauses.includes(step),
+	[STANDARD_SEASON, ...COUNTRY_SEASONS.values()].map((season) => [
+		season,
+		new Map(
+			Object.entries(season.pauses).map(([totalRounds, pauses]) => [
+				Number(totalRounds),
+				Array.from({ length: season.lastStep }, (_, i) => i + 1).filter(
+					(step) => !pauses.includes(step),
+				),
+			]),
 		),
 	]),
 );
 
-/** World step of round `round` (1..totalRounds) of a league with `totalRounds` rounds. */
-export function stepOfRound(round: number, totalRounds: number): number {
-	checkRounds(totalRounds);
+/** World step of round `round` (1..totalRounds) of a league of `country` with `totalRounds` rounds. */
+export function stepOfRound(
+	round: number,
+	totalRounds: number,
+	country: string,
+): number {
+	const season = seasonOf(country);
+	checkRounds(totalRounds, season.lastStep);
 	return (
-		PAUSED_STEPS.get(totalRounds)?.[round - 1] ??
-		Math.ceil((round * WORLD_STEPS) / totalRounds)
+		PAUSED_STEPS.get(season)?.get(totalRounds)?.[round - 1] ??
+		Math.ceil((round * season.lastStep) / totalRounds)
 	);
 }
 
-/** Rounds a league with `totalRounds` rounds plays in world step `step` (0 or 1 of them). */
-export function roundsAtStep(step: number, totalRounds: number): number[] {
-	const round = roundAtStep(step, totalRounds);
-	return round <= totalRounds && stepOfRound(round, totalRounds) === step
+/** Rounds a league of `country` with `totalRounds` rounds plays in world step `step` (0 or 1 of them). */
+export function roundsAtStep(
+	step: number,
+	totalRounds: number,
+	country: string,
+): number[] {
+	const round = roundAtStep(step, totalRounds, country);
+	return round <= totalRounds &&
+		stepOfRound(round, totalRounds, country) === step
 		? [round]
 		: [];
 }
 
 /**
- * The nearest step >= `step` in which a league with `ownTotalRounds` rounds plays; throws for a
- * step outside 1..WORLD_STEPS (the last step always has a match of every league).
+ * The nearest step >= `step` in which a league of `country` with `ownTotalRounds` rounds plays;
+ * throws for a step outside 1..lastLeagueStepOf(country) (every league has a match in the last one).
  */
-export function nextOwnStep(step: number, ownTotalRounds: number): number {
-	if (!Number.isInteger(step) || step < 1 || step > WORLD_STEPS) {
-		throw new Error(`world-calendar: step ${step} outside 1..${WORLD_STEPS}`);
+export function nextOwnStep(
+	step: number,
+	ownTotalRounds: number,
+	country: string,
+): number {
+	const last = lastLeagueStepOf(country);
+	if (!Number.isInteger(step) || step < 1 || step > last) {
+		throw new Error(`world-calendar: step ${step} outside 1..${last}`);
 	}
-	for (let s = step; s <= WORLD_STEPS; s++) {
-		if (roundsAtStep(s, ownTotalRounds).length > 0) return s;
+	for (let s = step; s <= last; s++) {
+		if (roundsAtStep(s, ownTotalRounds, country).length > 0) return s;
 	}
 	throw new Error("world-calendar: no round in the last step");
 }
 
 /**
- * The first round of a league that is not played before world step `step`: the league's
- * current round at that step (totalRounds + 1 when the season is over).
+ * The first round of a league of `country` that is not played before world step `step`: the
+ * league's current round at that step (totalRounds + 1 when its season is over).
  */
-export function roundAtStep(step: number, totalRounds: number): number {
-	checkRounds(totalRounds);
+export function roundAtStep(
+	step: number,
+	totalRounds: number,
+	country: string,
+): number {
+	checkRounds(totalRounds, lastLeagueStepOf(country));
 	let r = 1;
-	while (r <= totalRounds && stepOfRound(r, totalRounds) < step) r++;
+	while (r <= totalRounds && stepOfRound(r, totalRounds, country) < step) r++;
 	return r;
 }
 
@@ -134,7 +205,7 @@ export type WorldCalendar = {
 	cupSlots(cup: CupId): readonly number[];
 	/** Rounds of `cup` in this calendar (0 for a cup without slots). */
 	cupRounds(cup: CupId): number;
-	/** Position of the play-off rounds, after the last league step and every cup round. */
+	/** Positions of the play-off rounds of a country with PLAYOFF_ROUNDS of them (England). */
 	readonly PLAYOFF_POSITIONS: {
 		readonly semi1: number;
 		readonly semi2: number;
@@ -144,7 +215,10 @@ export type WorldCalendar = {
 	readonly SEASON_END_POSITION: number;
 	/** Position of league step `step` (1..WORLD_STEPS). */
 	positionOfLeagueStep(step: number): number;
-	/** League step played at `position`; null at a cup, play-off or end position. */
+	/**
+	 * World league step at `position`; null at a cup position and after the last step. In a country
+	 * whose leagues have ended it is a play-off position: isLeaguePosition tells them apart.
+	 */
 	leagueStepOf(position: number): number | null;
 	/** Cup and round played at `position`; null elsewhere (two cups never share a position). */
 	cupAt(position: number): CupRound | null;
@@ -157,23 +231,29 @@ export type WorldCalendar = {
 	 * its cup position (always a league position); throws like positionOfCupRound.
 	 */
 	cupDrawPosition(cup: CupId, round: number): number;
-	/** Play-off round (1..PLAYOFF_ROUNDS) played at `position`; null outside the play-offs. */
-	playoffRoundOf(position: number): number | null;
-	/** Position of play-off round `round` (1..PLAYOFF_ROUNDS). */
-	positionOfPlayoffRound(round: number): number;
-	/** True when a league step is played at `position`. */
-	isLeaguePosition(position: number): boolean;
+	/** Play-off round (1..playoffRoundsOf) of `country` at `position`; null outside its play-offs. */
+	playoffRoundOf(position: number, country: string): number | null;
+	/** Position of play-off round `round` (1..playoffRoundsOf) of `country`. */
+	positionOfPlayoffRound(round: number, country: string): number;
+	/** True when `position` is a league step of `country`. */
+	isLeaguePosition(position: number, country: string): boolean;
 	/**
 	 * The league step at `position`, at a cup position the league step after it, after the last
-	 * league position WORLD_STEPS + 1 (the step a league's current round is read at); throws below 1.
+	 * league position WORLD_STEPS + 1 (the step a league's current round is read at; in a country
+	 * whose leagues have ended every such step gives totalRounds + 1); throws below 1.
 	 */
 	upcomingLeagueStep(position: number): number;
 	/**
-	 * The nearest league position >= `position` (a league position) at which a league with
-	 * `ownTotalRounds` rounds plays. It never crosses a cup position: throws when the league has
-	 * no match before the next cup round (calendar tests prove it cannot happen for 34, 38, 42, 46).
+	 * The nearest league position >= `position` (a league position of `country`) at which a league of
+	 * `country` with `ownTotalRounds` rounds plays. It never crosses a cup position: throws when the
+	 * league has no match before the next cup round (calendar tests prove it cannot happen for 34,
+	 * 38, 42 and 46 rounds, in Spain 34, 38 and 42).
 	 */
-	nextOwnPosition(position: number, ownTotalRounds: number): number;
+	nextOwnPosition(
+		position: number,
+		ownTotalRounds: number,
+		country: string,
+	): number;
 };
 
 const isStep = (step: number) =>
@@ -234,6 +314,10 @@ export function calendarOf(
 		semi2: lastLeague + 2,
 		final: lastLeague + PLAYOFF_ROUNDS,
 	} as const;
+	const seasonEnd = lastLeague + PLAYOFF_ROUNDS + 1;
+	/** Position before the first play-off round of the country: its play-offs end the season. */
+	const beforePlayoffs = (country: string) =>
+		seasonEnd - 1 - playoffRoundsOf(country);
 
 	const positionOfLeagueStep = (step: number): number => {
 		if (!isStep(step)) {
@@ -250,14 +334,22 @@ export function calendarOf(
 		if (cupByPosition.has(position)) return null;
 		return position - cupPositions.filter((p) => p < position).length;
 	};
-	const nextOwnPosition = (position: number, ownTotalRounds: number) => {
+	const isLeaguePosition = (position: number, country: string): boolean => {
 		const step = leagueStepOf(position);
-		if (step === null) {
+		return step !== null && step <= lastLeagueStepOf(country);
+	};
+	const nextOwnPosition = (
+		position: number,
+		ownTotalRounds: number,
+		country: string,
+	) => {
+		const step = leagueStepOf(position);
+		if (step === null || !isLeaguePosition(position, country)) {
 			throw new Error(
-				`world-calendar: position ${position} is not a league step`,
+				`world-calendar: position ${position} is not a league step of ${country}`,
 			);
 		}
-		const own = nextOwnStep(step, ownTotalRounds);
+		const own = nextOwnStep(step, ownTotalRounds, country);
 		const next = positionOfLeagueStep(own);
 		if (cupPositions.some((p) => p > position && p < next)) {
 			throw new Error(
@@ -283,7 +375,7 @@ export function calendarOf(
 		cupSlots,
 		cupRounds: (cup) => cupSlots(cup).length,
 		PLAYOFF_POSITIONS: playoffs,
-		SEASON_END_POSITION: lastLeague + PLAYOFF_ROUNDS + 1,
+		SEASON_END_POSITION: seasonEnd,
 		positionOfLeagueStep,
 		leagueStepOf,
 		cupAt,
@@ -291,21 +383,24 @@ export function calendarOf(
 		positionOfCupRound,
 		cupDrawPosition: (cup, round) =>
 			positionOfCupRound(cup, round) - CUP_DRAW_LEAD,
-		playoffRoundOf: (position) => {
-			const round = position - lastLeague;
-			return Number.isInteger(round) && round >= 1 && round <= PLAYOFF_ROUNDS
+		playoffRoundOf: (position, country) => {
+			const round = position - beforePlayoffs(country);
+			return Number.isInteger(round) &&
+				round >= 1 &&
+				round <= playoffRoundsOf(country)
 				? round
 				: null;
 		},
-		positionOfPlayoffRound: (round) => {
-			if (!Number.isInteger(round) || round < 1 || round > PLAYOFF_ROUNDS) {
+		positionOfPlayoffRound: (round, country) => {
+			const rounds = playoffRoundsOf(country);
+			if (!Number.isInteger(round) || round < 1 || round > rounds) {
 				throw new Error(
-					`world-calendar: play-off round ${round} outside 1..${PLAYOFF_ROUNDS}`,
+					`world-calendar: play-off round ${round} of ${country} outside 1..${rounds}`,
 				);
 			}
-			return lastLeague + round;
+			return beforePlayoffs(country) + round;
 		},
-		isLeaguePosition: (position) => leagueStepOf(position) !== null,
+		isLeaguePosition,
 		upcomingLeagueStep: (position) => {
 			if (!Number.isInteger(position) || position < 1) {
 				throw new Error(`world-calendar: position ${position} below 1`);
@@ -323,22 +418,25 @@ export function calendarOf(
 /**
  * The active calendar of every career: the whole app reads positions through it. League Cup rounds
  * at positions 3, 7, 12, 20, 30, 40, 49, FA Cup rounds (Q, R1-R5, QF, SF, F) at 15, 22, 27, 35,
- * 42, 46, 53, 58, 61; the last league step at 62, play-offs 63-65, season end 66.
+ * 42, 46, 53, 58, 61; season end 66. England: the last league step at 62, play-offs 63-65; Spain: the
+ * last league step at 60, play-offs 62-65.
  */
 export const CALENDAR: WorldCalendar = calendarOf(CUP_SLOTS);
 
 /**
  * The position against which drawn cup rounds are revealed: the position of the human's upcoming
  * own league match while he has a club (`ownTotalRounds` set) and the game stands at a league
- * position (his step write covers every position up to that match), else the step itself.
+ * position of his league's `country` (his step write covers every position up to that match), else
+ * the step itself.
  */
 export function revealPosition(
 	step: number,
 	ownTotalRounds: number | null,
+	country: string,
 	calendar: WorldCalendar = CALENDAR,
 ): number {
-	return ownTotalRounds !== null && calendar.isLeaguePosition(step)
-		? calendar.nextOwnPosition(step, ownTotalRounds)
+	return ownTotalRounds !== null && calendar.isLeaguePosition(step, country)
+		? calendar.nextOwnPosition(step, ownTotalRounds, country)
 		: step;
 }
 

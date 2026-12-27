@@ -171,6 +171,7 @@ describe("matchSoundCues", () => {
 				ev(11, "tactic"),
 				ev(11, "penalty"),
 				ev(11, "shootoutEnd"),
+				ev(11, "tieDecided"),
 			],
 		});
 		expect(matchSoundCues(state(), next)).toEqual([]);

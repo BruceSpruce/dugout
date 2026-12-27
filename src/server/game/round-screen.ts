@@ -7,10 +7,10 @@ import {
 	CALENDAR,
 	type CupId,
 	LEAGUE_CUP_ID,
-	PLAYOFF_ROUNDS,
+	lastLeagueStepOf,
+	playoffRoundsOf,
 	revealPosition,
 	roundAtStep,
-	WORLD_STEPS,
 } from "~/engine/world-calendar";
 import type { CupMatchRow } from "./cup";
 import type { RatingInput } from "./league-ratings";
@@ -126,6 +126,8 @@ export type RoundScreen = {
 	/** The human coach (dugout_game_coach.id, name). */
 	coach: { coachId: number; name: string };
 	seasonNo: number;
+	/** The user's country (of the league the career shows): `step` is read on its calendar. */
+	country: CareerCountry;
 	/** Position of the game (CALENDAR): league steps, play-offs, season finished. */
 	step: number;
 	round: number;
@@ -271,19 +273,31 @@ export type CupMatchView = {
 const PLAYOFF_STAGES = ["semi1", "semi2", "final"] as const;
 export type PlayoffStage = (typeof PLAYOFF_STAGES)[number];
 
+/** The user's country: that of the league the career shows. */
+const countryOf = (input: Pick<RoundScreenInput, "leagueApiId">) =>
+	careerLeagueOf(input.leagueApiId).country;
+
 export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 	const { clubId, currentRound, totalRounds, clubs, fixtures, results } = input;
 	const names = new Map(clubs.map((c) => [c.clubId, c.name]));
 	const nameOf = (id: number) => names.get(id) ?? `#${id}`;
 
-	const playoffRound = CALENDAR.playoffRoundOf(input.currentStep);
+	const country = countryOf(input);
+	const playoffRound = CALENDAR.playoffRoundOf(input.currentStep, country);
 	const stage =
 		playoffRound === null ? undefined : PLAYOFF_STAGES[playoffRound - 1];
 
 	const cup = cupOf(input);
 	const view = input.view;
 	const shown = view
-		? leagueScreen(view, roundOf(input.currentStep, view.totalRounds))
+		? leagueScreen(
+				view,
+				roundOf(
+					input.currentStep,
+					view.totalRounds,
+					careerLeagueOf(view.leagueApiId).country,
+				),
+			)
 		: leagueScreen(
 				{
 					leagueApiId: input.leagueApiId,
@@ -319,12 +333,13 @@ export function buildRoundScreen(input: RoundScreenInput): RoundScreen {
 		clubName: clubId === null ? null : nameOf(clubId),
 		coach: input.coach,
 		seasonNo: input.seasonNo,
+		country,
 		step: input.currentStep,
 		round: currentRound,
 		totalRounds,
 		cup,
 		upcomingCup: upcomingCupOf(input),
-		currentRoundFixtures: CALENDAR.isLeaguePosition(input.currentStep)
+		currentRoundFixtures: CALENDAR.isLeaguePosition(input.currentStep, country)
 			? fixtures
 					.filter((f) => f.round === currentRound)
 					.map((f) => ({
@@ -371,7 +386,11 @@ export const cupViewOf = (m: CupMatchRow): CupMatchView => ({
 export function roundRevealPosition(input: RoundScreenInput): number {
 	if (input.clubId === null || input.totalRounds < 1) return input.currentStep;
 	try {
-		return revealPosition(input.currentStep, input.totalRounds);
+		return revealPosition(
+			input.currentStep,
+			input.totalRounds,
+			countryOf(input),
+		);
 	} catch {
 		return input.currentStep;
 	}
@@ -379,7 +398,9 @@ export function roundRevealPosition(input: RoundScreenInput): number {
 
 /** The cup round right after the reveal position of a league position (RoundScreen.upcomingCup). */
 function upcomingCupOf(input: RoundScreenInput): RoundScreen["upcomingCup"] {
-	if (!CALENDAR.isLeaguePosition(input.currentStep)) return null;
+	if (!CALENDAR.isLeaguePosition(input.currentStep, countryOf(input))) {
+		return null;
+	}
 	const at = CALENDAR.cupAt(roundRevealPosition(input) + 1);
 	if (at === null) return null;
 	const { clubId } = input;
@@ -505,7 +526,10 @@ function cupNextMatch(
 function previousPlayoffOf(
 	input: RoundScreenInput,
 ): RoundScreen["previousPlayoff"] {
-	const round = CALENDAR.playoffRoundOf(input.currentStep - 1);
+	const round = CALENDAR.playoffRoundOf(
+		input.currentStep - 1,
+		countryOf(input),
+	);
 	const stage = round === null ? undefined : PLAYOFF_STAGES[round - 1];
 	if (round === null || !stage) return null;
 	const names = new Map(input.playoffClubs.map((c) => [c.clubId, c.name]));
@@ -548,7 +572,7 @@ function nextLeagueMatch(
 	const { clubId, currentRound, totalRounds } = input;
 	if (
 		clubId === null ||
-		input.currentStep > CALENDAR.positionOfLeagueStep(WORLD_STEPS)
+		input.currentStep > lastLeaguePositionOf(countryOf(input))
 	) {
 		return null;
 	}
@@ -597,20 +621,32 @@ function nextPlayoffMatch(
 			input.playoffClubs.find((c) => c.clubId === opponentId)?.name ??
 			`#${opponentId}`,
 		home,
-		neutral: round === PLAYOFF_ROUNDS,
+		neutral: round === playoffRoundsOf(countryOf(input)),
 		kickoffAt: next.kickoffAt,
 		round,
 	};
 }
 
-/** The current round of a league at a position; 1 for a league without fixtures. */
-function roundOf(position: number, totalRounds: number): number {
-	if (totalRounds < 1 || totalRounds > WORLD_STEPS) return 1;
-	// After the last league position every round is over.
-	if (position > CALENDAR.positionOfLeagueStep(WORLD_STEPS)) {
+/** Position of the last league step of a country. */
+const lastLeaguePositionOf = (country: string): number =>
+	CALENDAR.positionOfLeagueStep(lastLeagueStepOf(country));
+
+/** The current round of a league of `country` at a position; 1 for a league without fixtures. */
+function roundOf(
+	position: number,
+	totalRounds: number,
+	country: string,
+): number {
+	if (totalRounds < 1 || totalRounds > lastLeagueStepOf(country)) return 1;
+	// After the country's last league position every round is over.
+	if (position > lastLeaguePositionOf(country)) {
 		return totalRounds + 1;
 	}
-	return roundAtStep(CALENDAR.upcomingLeagueStep(position), totalRounds);
+	return roundAtStep(
+		CALENDAR.upcomingLeagueStep(position),
+		totalRounds,
+		country,
+	);
 }
 
 type LeagueData = Omit<LeagueViewInput, "competitionSeasonId">;
@@ -683,11 +719,11 @@ function unplayed(
 		);
 }
 
-/** The last played position of a season whose last play-off round is `playoffRound` (0 = none). */
-function lastPositionWith(playoffRound: number): number {
+/** The last played position of a season of `country` whose last play-off round is `playoffRound` (0 = none). */
+function lastPositionWith(playoffRound: number, country: string): number {
 	return playoffRound === 0
-		? CALENDAR.positionOfLeagueStep(WORLD_STEPS)
-		: CALENDAR.positionOfPlayoffRound(playoffRound);
+		? lastLeaguePositionOf(country)
+		: CALENDAR.positionOfPlayoffRound(playoffRound, country);
 }
 
 function aiFinishedOf(input: RoundScreenInput): RoundScreen["aiFinished"] {
@@ -699,7 +735,7 @@ function aiFinishedOf(input: RoundScreenInput): RoundScreen["aiFinished"] {
 			? { seasonNo: input.seasonNo, round: input.currentStep - 1 }
 			: {
 					seasonNo: input.seasonNo - 1,
-					round: lastPositionWith(input.previousPlayoffRound),
+					round: lastPositionWith(input.previousPlayoffRound, countryOf(input)),
 				};
 	if (
 		live?.status !== "finished" ||

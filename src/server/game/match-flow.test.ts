@@ -1399,11 +1399,13 @@ describe("nextPosition", () => {
 
 describe("playoffRoundOf", () => {
 	it("63->1, 64->2, 65->3, poza barazami null", () => {
-		expect([63, 64, 65].map((p) => CALENDAR.playoffRoundOf(p))).toEqual([
-			1, 2, 3,
-		]);
 		expect(
-			[1, 3, LAST, END, 0, S1 + 0.5].map((p) => CALENDAR.playoffRoundOf(p)),
+			[63, 64, 65].map((p) => CALENDAR.playoffRoundOf(p, "England")),
+		).toEqual([1, 2, 3]);
+		expect(
+			[1, 3, LAST, END, 0, S1 + 0.5].map((p) =>
+				CALENDAR.playoffRoundOf(p, "England"),
+			),
 		).toEqual([null, null, null, null, null, null]);
 	});
 });
@@ -1571,6 +1573,7 @@ describe("krok swiata (career-world-l2 p3)", () => {
 			club_id: clubId,
 			points: clubId * 137,
 			competition_season_id: clubId <= 20 ? CS : OTHER,
+			league_api_id: clubId <= 20 ? 39 : 40,
 			tier: clubId <= 20 ? 1 : 2,
 		}));
 		const whole = pointsInputOf(7, stored.seasonNo, seats, finish);
@@ -3129,6 +3132,86 @@ describe("kraje w tle (background-countries p1)", () => {
 			}
 		},
 	);
+
+	describe("kalendarz kraju (spain-promotion-relegation p2)", () => {
+		const LAST_ENGLISH = CALENDAR.positionOfLeagueStep(46);
+		/** The other country is Spain (45 steps, play-offs from position 62), its league of 42 rounds. */
+		const withSpain = (over: Partial<StartInput>, playoffs = true) => {
+			const input = twoCountries(over);
+			const spanish = <C extends { country: string; totalRounds: number }>(
+				list: C[] = [],
+				totalRounds: number,
+			) =>
+				list.map((c) =>
+					c.country === FAR ? { ...c, country: "Spain", totalRounds } : c,
+				);
+			return {
+				...input,
+				competitions: spanish(input.competitions, 42),
+				playoffs: spanish(input.playoffs, 4).filter(
+					(c) => playoffs || c.country !== "Spain",
+				),
+				cup: input.cup?.filter((c) => c.country === HOME),
+				fixtures: [
+					...input.fixtures,
+					{
+						fixtureId: 500,
+						round: 38,
+						homeClubId: OWN,
+						awayClubId: 2,
+						competitionSeasonId: CS,
+					},
+					{
+						fixtureId: 90,
+						round: 42,
+						homeClubId: 35,
+						awayClubId: 36,
+						competitionSeasonId: FAR_1,
+					},
+				],
+			};
+		};
+
+		it("ostatnia kolejka: Anglia na pozycji 62, Hiszpania na 60", () => {
+			const byStep = leagueFixturesByStep(withSpain({}), 60, LAST_ENGLISH);
+			const ids = [...byStep].map(([p, list]) => [
+				p,
+				list.map((f) => f.fixtureId),
+			]);
+			expect(ids.sort()).toEqual([
+				[60, [90]],
+				[62, [500]],
+			]);
+		});
+
+		it("pozycja 62: liga gracza i 1. runda barazy Hiszpanii", () => {
+			const input = withSpain({ step: LAST_ENGLISH });
+			const row = started(input);
+			expect(row.fixtureId).toBe(500);
+			expect(row.background.otherCountries).toEqual(["Spain"]);
+			expect(
+				others(input, row).matches.map((m) => [m.fixtureId, m.step]),
+			).toEqual([
+				[30, LAST_ENGLISH],
+				[31, LAST_ENGLISH],
+			]);
+			// In the user's country it is a league position.
+			expect(errorOf(playStage(input))).toEqual({ code: "notStagePosition" });
+			const idle = done(idleStep({ ...input, clubId: null }));
+			expect(idle.results.map((r) => r.fixtureId)).toEqual([500, 30, 31]);
+		});
+
+		it("Hiszpania bez rozgrywek barazowych: pozycje 62-65 bez jej meczow", () => {
+			const input = withSpain({ step: LAST_ENGLISH }, false);
+			const row = started(input);
+			expect("otherCountries" in row.background).toBe(false);
+			expect(finishRound(atMinute(row, 90)).ok).toBe(true);
+			const stage = done(
+				playStage(withSpain({ step: LAST_ENGLISH + 1, clubId: 9 }, false)),
+			);
+			expect(stage.results.map((r) => r.fixtureId)).toEqual([1000, 1001]);
+		});
+	});
 
 	it("(h) finishRound bez wymaganych wynikow drugiego kraju rzuca wyjatek", () => {
 		const row = atMinute(started(twoCountries()), 90);

@@ -778,6 +778,7 @@
 			"extraTimeEnd": "Koniec dogrywki",
 			"penalty": "Rzut karny: {player} ({team}) — {scored, select, yes {gol} other {pudło}}, w serii {home}:{away}",
 			"shootoutEnd": "Serię rzutów karnych wygrywa {team}",
+			"tieDecided": "Remis w dwumeczu — awansuje {team} (wyższe miejsce w tabeli)",
 			"goalAssist": "Gol! {player} ({team}), asysta: {assist}",
 			"goalPenalty": "Gol z rzutu karnego! {player} ({team})",
 			"shotSaved": "Strzał obroniony: {player} ({team})",

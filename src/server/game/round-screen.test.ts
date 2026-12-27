@@ -429,6 +429,17 @@ describe("buildRoundScreen: zakladki lig swiata (career-world-l2 p4)", () => {
 		expect(s.tabs.find((x) => x.own)?.competitionSeasonId).toBe(10);
 	});
 
+	it("hiszpanska zakladka po kroku 45: ostatnia kolejka zagrana, gracz nadal w lidze", () => {
+		const s = buildRoundScreen({
+			...world,
+			currentStep: CALENDAR.positionOfLeagueStep(46),
+			view: { ...view, leagueApiId: 140, totalRounds: 3 },
+		});
+		expect(s.country).toBe("England");
+		expect(s.playoffs).toBeNull();
+		expect(s.previousRound?.round).toBe(3);
+	});
+
 	it("zakladka niesie kraj swojej ligi", () => {
 		const s = buildRoundScreen({
 			...world,

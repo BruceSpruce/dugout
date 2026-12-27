@@ -174,7 +174,11 @@ export function cupKickoff(
 	let before = Number.NEGATIVE_INFINITY;
 	let next = Number.POSITIVE_INFINITY;
 	for (const f of fixtures) {
-		const step = stepOfRound(f.round, totals.get(f.competitionSeasonId) ?? 1);
+		const step = stepOfRound(
+			f.round,
+			totals.get(f.competitionSeasonId) ?? 1,
+			f.country,
+		);
 		const t = f.kickoffAt.getTime();
 		if (step <= after) before = Math.max(before, t);
 		else next = Math.min(next, t);
@@ -301,7 +305,7 @@ export function cupFirstRoundsDue(
 
 /**
  * The reveal position of a game (revealPosition): its season and current position, and the rounds
- * of the human's league in that season (null while he is unemployed). The league is read from the
+ * and country of the human's league in that season (none while he is unemployed). The league is read from the
  * game's league competitions only (stage 'league'), never from a cup row.
  */
 export async function loadRevealPosition(
@@ -319,12 +323,16 @@ export async function loadRevealPosition(
 			where g.id = ${gameId}`,
 	);
 	if (!g) return null;
-	let totalRounds: number | null = null;
+	let position = g.current_round;
 	if (g.club_id !== null) {
 		// The human's league competition of the season (as loadCareer's own competition).
-		const [r] = await tx.execute<{ total_rounds: number | null }>(
-			sql`select max(f.round) as total_rounds
+		const [r] = await tx.execute<{
+			league_api_id: number;
+			total_rounds: number;
+		}>(
+			sql`select cs.league_api_id, max(f.round) as total_rounds
 				from dugout_fixture f
+				join dugout_competition_season cs on cs.id = f.competition_season_id
 				where f.competition_season_id = (
 					select gc.competition_season_id
 					from dugout_game_competition gc
@@ -336,15 +344,18 @@ export async function loadRevealPosition(
 								and (f2.home_club_id = ${g.club_id} or f2.away_club_id = ${g.club_id})
 						)
 					limit 1
-				)`,
+				)
+				group by cs.league_api_id`,
 		);
-		const total = r?.total_rounds ?? null;
-		totalRounds = total === null ? null : Number(total);
+		if (r) {
+			position = revealPosition(
+				g.current_round,
+				Number(r.total_rounds),
+				careerLeagueOf(r.league_api_id).country,
+			);
+		}
 	}
-	return {
-		seasonNo: g.season_no,
-		position: revealPosition(g.current_round, totalRounds),
-	};
+	return { seasonNo: g.season_no, position };
 }
 
 /** The cup competitions of a season of a game by cup (a cup is missing before its round 1 is drawn). */

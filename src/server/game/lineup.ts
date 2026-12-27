@@ -3,8 +3,8 @@
 // human's club, stored player state of the game).
 
 import { sql } from "drizzle-orm";
-
 import type { PlayerAttributes } from "~/engine/attributes";
+import { careerLeagueOf } from "~/engine/career-leagues";
 import {
 	beforeRound,
 	effectiveOverall,
@@ -307,6 +307,7 @@ export async function loadClubSquad(
 	const leagueRound = roundAtStep(
 		CALENDAR.upcomingLeagueStep(career.step),
 		totalRounds,
+		careerLeagueOf(career.human.leagueApiId).country,
 	);
 	return {
 		game: { clubId, currentRound: career.step },

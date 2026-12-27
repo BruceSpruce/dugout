@@ -778,6 +778,7 @@
 			"extraTimeEnd": "End of extra time",
 			"penalty": "Penalty: {player} ({team}) — {scored, select, yes {scored} other {missed}}, shootout {home}:{away}",
 			"shootoutEnd": "{team} win the penalty shootout",
+			"tieDecided": "Level on aggregate — {team} go through (higher league finish)",
 			"goalAssist": "Goal! {player} ({team}), assist: {assist}",
 			"goalPenalty": "Penalty goal! {player} ({team})",
 			"shotSaved": "Shot saved: {player} ({team})",

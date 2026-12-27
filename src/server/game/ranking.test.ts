@@ -78,6 +78,7 @@ describe("pointsInputOf", () => {
 		club_id: clubId,
 		points: 0,
 		competition_season_id: clubId <= 2 ? LEAGUE : 39,
+		league_api_id: clubId <= 2 ? 40 : 39,
 		tier: clubId <= 2 ? 2 : 1,
 		playoff_competition_season_id: clubId <= 2 ? PLAYOFF : null,
 	}));
@@ -138,6 +139,7 @@ describe("pointsInputOf", () => {
 				club_id: 5,
 				points: 0,
 				competition_season_id: 42,
+				league_api_id: 42,
 				tier: 4,
 				playoff_competition_season_id: null,
 			},
@@ -238,6 +240,7 @@ describe("pointsInputOf", () => {
 				club_id: 6,
 				points: 0,
 				competition_season_id: 900001,
+				league_api_id: 900001,
 				tier: 5,
 				playoff_competition_season_id: null,
 			};
@@ -410,6 +413,7 @@ describe("coach effect (coach-strength-effect p3)", () => {
 		club_id: clubId,
 		points,
 		competition_season_id: tier === null ? null : 1000 + tier,
+		league_api_id: tier === null ? null : 38 + tier,
 		tier,
 		seeded,
 	});

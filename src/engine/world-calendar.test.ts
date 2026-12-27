@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FA_CUP_ROUNDS } from "./fa-cup";
 import { LEAGUE_CUP_ROUNDS } from "./league-cup";
+import { hashString } from "./rng";
 import {
 	CALENDAR,
 	CUP_DRAW_LEAD,
@@ -12,7 +13,9 @@ import {
 	isWinterWindowWrite,
 	LEAGUE_CUP_AFTER_LEAGUE_STEPS,
 	LEAGUE_CUP_ID,
+	lastLeagueStepOf,
 	nextOwnStep,
+	playoffRoundsOf,
 	revealPosition,
 	roundAtStep,
 	roundsAtStep,
@@ -21,41 +24,47 @@ import {
 	WORLD_STEPS,
 } from "./world-calendar";
 
+/** A country without its own entry in the calendar: the season of 46 steps and 3 play-off rounds. */
+const ENG = "England";
 const ALL_STEPS = Array.from({ length: WORLD_STEPS }, (_, i) => i + 1);
 
 describe("world-calendar", () => {
 	it("46 kolejek: krok = kolejka", () => {
 		expect(WORLD_STEPS).toBe(46);
 		for (const s of ALL_STEPS) {
-			expect(stepOfRound(s, 46)).toBe(s);
-			expect(roundsAtStep(s, 46)).toEqual([s]);
+			expect(stepOfRound(s, 46, ENG)).toBe(s);
+			expect(roundsAtStep(s, 46, ENG)).toEqual([s]);
 		}
 	});
 
 	it("PL 38 kolejek: 8 krokow pauzy, kazda kolejka raz, ostatnia w kroku 46", () => {
-		const played = ALL_STEPS.map((s) => roundsAtStep(s, 38));
+		const played = ALL_STEPS.map((s) => roundsAtStep(s, 38, ENG));
 		expect(played.filter((r) => r.length === 0)).toHaveLength(8);
 		expect(played.every((r) => r.length <= 1)).toBe(true);
 		expect(played.flat()).toEqual(Array.from({ length: 38 }, (_, i) => i + 1));
-		expect(stepOfRound(38, 38)).toBe(46);
-		expect(roundsAtStep(46, 38)).toEqual([38]);
+		expect(stepOfRound(38, 38, ENG)).toBe(46);
+		expect(roundsAtStep(46, 38, ENG)).toEqual([38]);
 		// Round 1 is in step 2: PL pauses in step 1.
-		expect(roundsAtStep(1, 38)).toEqual([]);
-		expect(stepOfRound(1, 38)).toBe(2);
+		expect(roundsAtStep(1, 38, ENG)).toEqual([]);
+		expect(stepOfRound(1, 38, ENG)).toBe(2);
 		for (const s of ALL_STEPS) {
-			for (const r of roundsAtStep(s, 38)) expect(stepOfRound(r, 38)).toBe(s);
+			for (const r of roundsAtStep(s, 38, ENG))
+				expect(stepOfRound(r, 38, ENG)).toBe(s);
 		}
 	});
 
 	it("34 kolejki: wlasne pauzy, bez krokow terminow pucharow; kazda kolejka raz", () => {
-		const played = ALL_STEPS.map((s) => roundsAtStep(s, 34));
+		const played = ALL_STEPS.map((s) => roundsAtStep(s, 34, ENG));
 		expect(ALL_STEPS.filter((s) => played[s - 1]?.length === 0)).toEqual([
 			1, 4, 8, 12, 17, 21, 24, 27, 32, 35, 40, 44,
 		]);
 		expect(played.flat()).toEqual(Array.from({ length: 34 }, (_, i) => i + 1));
 		for (const s of ALL_STEPS) {
-			for (const r of roundsAtStep(s, 34)) expect(stepOfRound(r, 34)).toBe(s);
-			expect(stepOfRound(roundAtStep(s, 34), 34)).toBe(nextOwnStep(s, 34));
+			for (const r of roundsAtStep(s, 34, ENG))
+				expect(stepOfRound(r, 34, ENG)).toBe(s);
+			expect(stepOfRound(roundAtStep(s, 34, ENG), 34, ENG)).toBe(
+				nextOwnStep(s, 34, ENG),
+			);
 		}
 	});
 
@@ -64,44 +73,46 @@ describe("world-calendar", () => {
 			const steps = Array.from({ length: total }, (_, i) =>
 				Math.ceil(((i + 1) * 46) / total),
 			);
-			expect(steps.map((_, i) => stepOfRound(i + 1, total))).toEqual(steps);
+			expect(steps.map((_, i) => stepOfRound(i + 1, total, ENG))).toEqual(
+				steps,
+			);
 			for (const s of ALL_STEPS) {
 				const r = steps.indexOf(s) + 1;
-				expect(roundsAtStep(s, total)).toEqual(r === 0 ? [] : [r]);
+				expect(roundsAtStep(s, total, ENG)).toEqual(r === 0 ? [] : [r]);
 			}
 		}
 	});
 
 	it("ostatnia kolejka kazdej ligi wypada w kroku 46", () => {
 		for (let r = 1; r <= 46; r++) {
-			expect(stepOfRound(r, r)).toBe(46);
-			expect(roundsAtStep(46, r)).toEqual([r]);
+			expect(stepOfRound(r, r, ENG)).toBe(46);
+			expect(roundsAtStep(46, r, ENG)).toEqual([r]);
 		}
 	});
 
 	it("nextOwnStep: najblizszy krok >= step z meczem ligi", () => {
-		expect(nextOwnStep(1, 46)).toBe(1);
-		expect(nextOwnStep(1, 38)).toBe(2);
-		expect(nextOwnStep(46, 38)).toBe(46);
+		expect(nextOwnStep(1, 46, ENG)).toBe(1);
+		expect(nextOwnStep(1, 38, ENG)).toBe(2);
+		expect(nextOwnStep(46, 38, ENG)).toBe(46);
 		for (const s of ALL_STEPS) {
-			const t = nextOwnStep(s, 38);
+			const t = nextOwnStep(s, 38, ENG);
 			expect(t).toBeGreaterThanOrEqual(s);
-			expect(roundsAtStep(t, 38)).toHaveLength(1);
-			for (let k = s; k < t; k++) expect(roundsAtStep(k, 38)).toEqual([]);
+			expect(roundsAtStep(t, 38, ENG)).toHaveLength(1);
+			for (let k = s; k < t; k++) expect(roundsAtStep(k, 38, ENG)).toEqual([]);
 		}
-		expect(() => nextOwnStep(0, 38)).toThrow();
-		expect(() => nextOwnStep(47, 38)).toThrow();
+		expect(() => nextOwnStep(0, 38, ENG)).toThrow();
+		expect(() => nextOwnStep(47, 38, ENG)).toThrow();
 	});
 
 	it("roundAtStep: biezaca kolejka ligi w kroku", () => {
-		expect(roundAtStep(1, 38)).toBe(1);
-		expect(roundAtStep(2, 38)).toBe(1);
-		expect(roundAtStep(3, 38)).toBe(2);
-		expect(roundAtStep(46, 38)).toBe(38);
-		expect(roundAtStep(10, 46)).toBe(10);
+		expect(roundAtStep(1, 38, ENG)).toBe(1);
+		expect(roundAtStep(2, 38, ENG)).toBe(1);
+		expect(roundAtStep(3, 38, ENG)).toBe(2);
+		expect(roundAtStep(46, 38, ENG)).toBe(38);
+		expect(roundAtStep(10, 46, ENG)).toBe(10);
 		for (const s of ALL_STEPS) {
-			const r = roundAtStep(s, 38);
-			expect(stepOfRound(r, 38)).toBe(nextOwnStep(s, 38));
+			const r = roundAtStep(s, 38, ENG);
+			expect(stepOfRound(r, 38, ENG)).toBe(nextOwnStep(s, 38, ENG));
 		}
 	});
 });
@@ -130,28 +141,24 @@ describe("pozycje sezonu z pucharem (league-cup p1)", () => {
 		).toEqual(cups);
 		expect(CUP.PLAYOFF_POSITIONS).toEqual({ semi1: 54, semi2: 55, final: 56 });
 		expect(CUP.SEASON_END_POSITION).toBe(57);
-		expect([53, 54, 55, 56, 57].map((p) => CUP.playoffRoundOf(p))).toEqual([
-			null,
-			1,
-			2,
-			3,
-			null,
-		]);
+		expect([53, 54, 55, 56, 57].map((p) => CUP.playoffRoundOf(p, ENG))).toEqual(
+			[null, 1, 2, 3, null],
+		);
 		expect(CUP.positionOfLeagueStep(46)).toBe(53);
-		expect([1, 2, 3].map((r) => CUP.positionOfPlayoffRound(r))).toEqual([
+		expect([1, 2, 3].map((r) => CUP.positionOfPlayoffRound(r, ENG))).toEqual([
 			54, 55, 56,
 		]);
-		expect(() => CUP.positionOfPlayoffRound(0)).toThrow();
-		expect(() => CUP.positionOfPlayoffRound(4)).toThrow();
+		expect(() => CUP.positionOfPlayoffRound(0, ENG)).toThrow();
+		expect(() => CUP.positionOfPlayoffRound(4, ENG)).toThrow();
 		for (const p of POSITIONS) {
 			const kinds = [
 				CUP.leagueStepOf(p) !== null,
 				CUP.cupAt(p) !== null,
-				CUP.playoffRoundOf(p) !== null,
+				CUP.playoffRoundOf(p, ENG) !== null,
 				p === CUP.SEASON_END_POSITION,
 			].filter(Boolean);
 			expect(kinds.length, `position ${p}`).toBe(p >= 1 && p <= 57 ? 1 : 0);
-			expect(CUP.isLeaguePosition(p)).toBe(CUP.leagueStepOf(p) !== null);
+			expect(CUP.isLeaguePosition(p, ENG)).toBe(CUP.leagueStepOf(p) !== null);
 			expect(CUP.isCupPosition(p)).toBe(cups.includes(p));
 			if (!cups.includes(p)) expect(CUP.cupAt(p)).toBeNull();
 		}
@@ -169,7 +176,9 @@ describe("pozycje sezonu z pucharem (league-cup p1)", () => {
 			expect(CUP.leagueStepOf(p)).toBe(s);
 			expect(CUP.cupAt(p)).toBeNull();
 		}
-		const leaguePositions = POSITIONS.filter((p) => CUP.isLeaguePosition(p));
+		const leaguePositions = POSITIONS.filter((p) =>
+			CUP.isLeaguePosition(p, ENG),
+		);
 		expect(leaguePositions).toHaveLength(WORLD_STEPS);
 		for (const p of leaguePositions) {
 			expect(CUP.positionOfLeagueStep(CUP.leagueStepOf(p) ?? 0)).toBe(p);
@@ -182,7 +191,7 @@ describe("pozycje sezonu z pucharem (league-cup p1)", () => {
 		for (const rounds of [34, 38, 42, 46]) {
 			for (const s of LEAGUE_CUP_AFTER_LEAGUE_STEPS) {
 				expect(
-					roundsAtStep(s, rounds),
+					roundsAtStep(s, rounds, ENG),
 					`${rounds} rounds, step ${s}`,
 				).toHaveLength(1);
 			}
@@ -190,13 +199,17 @@ describe("pozycje sezonu z pucharem (league-cup p1)", () => {
 	});
 
 	it("liga 34, 38, 42 i 46 kolejek: nextOwnPosition z kazdej pozycji ligi nie rzuca i nie przekracza pucharu", () => {
-		const leaguePositions = POSITIONS.filter((p) => CUP.isLeaguePosition(p));
+		const leaguePositions = POSITIONS.filter((p) =>
+			CUP.isLeaguePosition(p, ENG),
+		);
 		expect(leaguePositions).toHaveLength(WORLD_STEPS);
 		for (const rounds of [34, 38, 42, 46]) {
 			for (const p of leaguePositions) {
 				const s = CUP.leagueStepOf(p) ?? 0;
-				const next = CUP.nextOwnPosition(p, rounds);
-				expect(next).toBe(CUP.positionOfLeagueStep(nextOwnStep(s, rounds)));
+				const next = CUP.nextOwnPosition(p, rounds, ENG);
+				expect(next).toBe(
+					CUP.positionOfLeagueStep(nextOwnStep(s, rounds, ENG)),
+				);
 				for (let q = p; q <= next; q++) expect(CUP.cupAt(q)).toBeNull();
 			}
 		}
@@ -204,21 +217,23 @@ describe("pozycje sezonu z pucharem (league-cup p1)", () => {
 
 	it("nextOwnPosition rzuca tylko, gdy slot jest krokiem pauzy ligi (kalendarz syntetyczny)", () => {
 		// PL pauses in step 29: a slot there would leave position 29 + 5 before the cup round.
-		expect(roundsAtStep(29, 38)).toEqual([]);
+		expect(roundsAtStep(29, 38, ENG)).toEqual([]);
 		const paused = calendarOf({ [LC]: [2, 5, 9, 15, 22, 29, 36] });
 		const p = paused.positionOfLeagueStep(29);
 		expect(paused.cupAt(p + 1)).toEqual({ cup: LC, round: 6 });
-		expect(() => paused.nextOwnPosition(p, 38)).toThrow(/next cup round/);
-		expect(paused.nextOwnPosition(p, 46)).toBe(p);
+		expect(() => paused.nextOwnPosition(p, 38, ENG)).toThrow(/next cup round/);
+		expect(paused.nextOwnPosition(p, 46, ENG)).toBe(p);
 	});
 
 	it("nextOwnPosition: tylko z pozycji ligi, nie przekracza rundy pucharu", () => {
-		expect(CUP.nextOwnPosition(1, 38)).toBe(2);
-		expect(CUP.nextOwnPosition(4, 46)).toBe(4);
-		expect(() => CUP.nextOwnPosition(3, 38)).toThrow();
-		expect(() => CUP.nextOwnPosition(54, 38)).toThrow();
+		expect(CUP.nextOwnPosition(1, 38, ENG)).toBe(2);
+		expect(CUP.nextOwnPosition(4, 46, ENG)).toBe(4);
+		expect(() => CUP.nextOwnPosition(3, 38, ENG)).toThrow();
+		expect(() => CUP.nextOwnPosition(54, 38, ENG)).toThrow();
 		// A league of 4 rounds plays in steps 12, 23, 35, 46: from step 3 it would cross cup round 2.
-		expect(() => CUP.nextOwnPosition(CUP.positionOfLeagueStep(3), 4)).toThrow();
+		expect(() =>
+			CUP.nextOwnPosition(CUP.positionOfLeagueStep(3), 4, ENG),
+		).toThrow();
 	});
 
 	it("wariant [] to dzisiejsze numery krokow", () => {
@@ -229,20 +244,24 @@ describe("pozycje sezonu z pucharem (league-cup p1)", () => {
 		});
 		expect(EMPTY.SEASON_END_POSITION).toBe(50);
 		for (const p of POSITIONS) {
-			expect(EMPTY.playoffRoundOf(p)).toBe(p >= 47 && p <= 49 ? p - 46 : null);
+			expect(EMPTY.playoffRoundOf(p, ENG)).toBe(
+				p >= 47 && p <= 49 ? p - 46 : null,
+			);
 			expect(EMPTY.cupAt(p)).toBeNull();
 			expect(EMPTY.leagueStepOf(p)).toBe(p >= 1 && p <= WORLD_STEPS ? p : null);
 		}
 		for (const s of ALL_STEPS) {
 			expect(EMPTY.positionOfLeagueStep(s)).toBe(s);
 			for (const rounds of [4, 38, 46]) {
-				expect(EMPTY.nextOwnPosition(s, rounds)).toBe(nextOwnStep(s, rounds));
+				expect(EMPTY.nextOwnPosition(s, rounds, ENG)).toBe(
+					nextOwnStep(s, rounds, ENG),
+				);
 			}
 		}
 		expect(EMPTY.cups).toEqual([]);
 		expect(() => EMPTY.positionOfCupRound(LC, 1)).toThrow();
-		expect(EMPTY.playoffRoundOf(47.5)).toBeNull();
-		expect([1, 2, 3].map((r) => EMPTY.positionOfPlayoffRound(r))).toEqual([
+		expect(EMPTY.playoffRoundOf(47.5, ENG)).toBeNull();
+		expect([1, 2, 3].map((r) => EMPTY.positionOfPlayoffRound(r, ENG))).toEqual([
 			47, 48, 49,
 		]);
 	});
@@ -261,7 +280,7 @@ describe("pozycje sezonu z pucharem (league-cup p1)", () => {
 		for (let p = 0; p <= 70; p++) {
 			expect(CALENDAR.cupAt(p)).toEqual(full.cupAt(p));
 			expect(CALENDAR.leagueStepOf(p)).toBe(full.leagueStepOf(p));
-			expect(CALENDAR.playoffRoundOf(p)).toBe(full.playoffRoundOf(p));
+			expect(CALENDAR.playoffRoundOf(p, ENG)).toBe(full.playoffRoundOf(p, ENG));
 		}
 	});
 
@@ -324,7 +343,7 @@ describe("kalendarz dwoch pucharow (fa-cup p1)", () => {
 		expect(FULL.positionOfLeagueStep(WORLD_STEPS)).toBe(62);
 		expect(FULL.PLAYOFF_POSITIONS).toEqual({ semi1: 63, semi2: 64, final: 65 });
 		expect(FULL.SEASON_END_POSITION).toBe(66);
-		expect([1, 2, 3].map((r) => FULL.positionOfPlayoffRound(r))).toEqual([
+		expect([1, 2, 3].map((r) => FULL.positionOfPlayoffRound(r, ENG))).toEqual([
 			63, 64, 65,
 		]);
 		const lc = [1, 2, 3, 4, 5, 6, 7].map((k) => FULL.positionOfCupRound(LC, k));
@@ -339,12 +358,12 @@ describe("kalendarz dwoch pucharow (fa-cup p1)", () => {
 			const kinds = [
 				FULL.leagueStepOf(p) !== null,
 				FULL.cupAt(p) !== null,
-				FULL.playoffRoundOf(p) !== null,
+				FULL.playoffRoundOf(p, ENG) !== null,
 				p === FULL.SEASON_END_POSITION,
 			].filter(Boolean);
 			expect(kinds.length, `position ${p}`).toBe(p >= 1 && p <= 66 ? 1 : 0);
 			expect(FULL.isCupPosition(p)).toBe(FULL.cupAt(p) !== null);
-			if (FULL.isLeaguePosition(p)) league++;
+			if (FULL.isLeaguePosition(p, ENG)) league++;
 			if (FULL.isCupPosition(p)) cup++;
 		}
 		expect(league).toBe(WORLD_STEPS);
@@ -362,8 +381,8 @@ describe("kalendarz dwoch pucharow (fa-cup p1)", () => {
 			if (at !== null) {
 				expect(FULL.positionOfCupRound(at.cup, at.round)).toBe(p);
 			}
-			const po = FULL.playoffRoundOf(p);
-			if (po !== null) expect(FULL.positionOfPlayoffRound(po)).toBe(p);
+			const po = FULL.playoffRoundOf(p, ENG);
+			if (po !== null) expect(FULL.positionOfPlayoffRound(po, ENG)).toBe(p);
 		}
 		for (const cup of CUP_IDS) {
 			for (let k = 1; k <= FULL.cupRounds(cup); k++) {
@@ -383,7 +402,7 @@ describe("kalendarz dwoch pucharow (fa-cup p1)", () => {
 			for (const cup of CUP_IDS) {
 				for (const s of CUP_SLOTS[cup]) {
 					expect(
-						roundsAtStep(s, rounds),
+						roundsAtStep(s, rounds, ENG),
 						`${rounds} rounds, cup ${cup}, step ${s}`,
 					).toHaveLength(1);
 				}
@@ -392,13 +411,17 @@ describe("kalendarz dwoch pucharow (fa-cup p1)", () => {
 	});
 
 	it("liga 34, 38, 42 i 46 kolejek: nextOwnPosition nie przekracza pozycji pucharu", () => {
-		const leaguePositions = POSITIONS.filter((p) => FULL.isLeaguePosition(p));
+		const leaguePositions = POSITIONS.filter((p) =>
+			FULL.isLeaguePosition(p, ENG),
+		);
 		expect(leaguePositions).toHaveLength(WORLD_STEPS);
 		for (const rounds of [34, 38, 42, 46]) {
 			for (const p of leaguePositions) {
 				const s = FULL.leagueStepOf(p) ?? 0;
-				const next = FULL.nextOwnPosition(p, rounds);
-				expect(next).toBe(FULL.positionOfLeagueStep(nextOwnStep(s, rounds)));
+				const next = FULL.nextOwnPosition(p, rounds, ENG);
+				expect(next).toBe(
+					FULL.positionOfLeagueStep(nextOwnStep(s, rounds, ENG)),
+				);
 				for (let q = p; q <= next; q++)
 					expect(FULL.isCupPosition(q)).toBe(false);
 			}
@@ -433,7 +456,7 @@ describe("cupDrawPosition (cup-draw-earlier)", () => {
 				const d = CALENDAR.cupDrawPosition(cup, round);
 				expect(d).toBe(CALENDAR.positionOfCupRound(cup, round) - CUP_DRAW_LEAD);
 				expect(d).toBeGreaterThanOrEqual(1);
-				expect(CALENDAR.isLeaguePosition(d)).toBe(true);
+				expect(CALENDAR.isLeaguePosition(d, ENG)).toBe(true);
 				if (round > 1) {
 					expect(d).toBeGreaterThan(
 						CALENDAR.positionOfCupRound(cup, round - 1),
@@ -452,26 +475,198 @@ describe("cupDrawPosition (cup-draw-earlier)", () => {
 
 describe("revealPosition (cup-draw-earlier)", () => {
 	it("is the next own league match of a 38-round league", () => {
-		expect(revealPosition(1, 38)).toBe(2);
-		expect(revealPosition(38, 38)).toBe(39);
-		expect(revealPosition(47, 38)).toBe(48);
+		expect(revealPosition(1, 38, ENG)).toBe(2);
+		expect(revealPosition(38, 38, ENG)).toBe(39);
+		expect(revealPosition(47, 38, ENG)).toBe(48);
 	});
 
 	it("is the step itself at every league position of a 46-round league", () => {
 		for (let p = 1; p < CALENDAR.SEASON_END_POSITION; p++) {
-			if (CALENDAR.isLeaguePosition(p)) expect(revealPosition(p, 46)).toBe(p);
+			if (CALENDAR.isLeaguePosition(p, ENG))
+				expect(revealPosition(p, 46, ENG)).toBe(p);
 		}
 	});
 
 	it("is the step without a league and at cup, play-off and end positions", () => {
-		expect(revealPosition(1, null)).toBe(1);
-		expect(revealPosition(38, null)).toBe(38);
-		expect(revealPosition(3, 38)).toBe(3);
-		expect(revealPosition(CALENDAR.PLAYOFF_POSITIONS.semi1, 38)).toBe(
+		expect(revealPosition(1, null, ENG)).toBe(1);
+		expect(revealPosition(38, null, ENG)).toBe(38);
+		expect(revealPosition(3, 38, ENG)).toBe(3);
+		expect(revealPosition(CALENDAR.PLAYOFF_POSITIONS.semi1, 38, ENG)).toBe(
 			CALENDAR.PLAYOFF_POSITIONS.semi1,
 		);
-		expect(revealPosition(CALENDAR.SEASON_END_POSITION, 46)).toBe(
+		expect(revealPosition(CALENDAR.SEASON_END_POSITION, 46, ENG)).toBe(
 			CALENDAR.SEASON_END_POSITION,
 		);
+	});
+});
+
+describe("calendar of a country (spain-promotion-relegation p2)", () => {
+	const seq = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+	const orThrows = (f: () => unknown) => {
+		try {
+			return f();
+		} catch {
+			return "throws";
+		}
+	};
+	const CUP_STEPS = [
+		...LEAGUE_CUP_AFTER_LEAGUE_STEPS,
+		...FA_CUP_AFTER_LEAGUE_STEPS,
+	];
+	const pausesOf = (rounds: number, country: string) =>
+		seq(lastLeagueStepOf(country)).filter(
+			(s) => roundsAtStep(s, rounds, country).length === 0,
+		);
+
+	/** Every answer of the calendar for a country, as the code before the country argument gave it. */
+	const tablesOf = (c: string) => ({
+		stepOfRound: seq(46).map((t) => seq(t).map((r) => stepOfRound(r, t, c))),
+		roundsAtStep: seq(46).map((t) => seq(46).map((s) => roundsAtStep(s, t, c))),
+		roundAtStep: seq(46).map((t) => seq(47).map((s) => roundAtStep(s, t, c))),
+		nextOwnStep: seq(46).map((t) =>
+			seq(47).map((s) => orThrows(() => nextOwnStep(s, t, c))),
+		),
+		nextOwnPosition: seq(46).map((t) =>
+			seq(67).map((p) => orThrows(() => CALENDAR.nextOwnPosition(p, t, c))),
+		),
+		revealPosition: [34, 38, 42, 46, null].map((t) =>
+			seq(67).map((p) => revealPosition(p, t, c)),
+		),
+		playoffRoundOf: seq(70).map((p) => CALENDAR.playoffRoundOf(p, c)),
+		isLeaguePosition: seq(70).map((p) => CALENDAR.isLeaguePosition(p, c)),
+		leagueStepOf: seq(70).map((p) => CALENDAR.leagueStepOf(p)),
+		positionOfPlayoffRound: seq(4).map((r) =>
+			orThrows(() => CALENDAR.positionOfPlayoffRound(r, c)),
+		),
+		upcomingLeagueStep: seq(70).map((p) => CALENDAR.upcomingLeagueStep(p)),
+	});
+
+	// "Testland" has no entry of its own (career:smoke --split-country).
+	it.each(["England", "Testland"])(
+		"%s: every answer equals the one frozen from the one-country calendar",
+		(country) => {
+			// Hashes of the whole tables (1..46 rounds, every step and position), taken from the old code.
+			expect(
+				Object.fromEntries(
+					Object.entries(tablesOf(country)).map(([name, table]) => [
+						name,
+						hashString(JSON.stringify(table)),
+					]),
+				),
+			).toEqual({
+				stepOfRound: 3792769997,
+				roundsAtStep: 3413368247,
+				roundAtStep: 45448479,
+				nextOwnStep: 770342058,
+				nextOwnPosition: 1104352851,
+				revealPosition: 1193850546,
+				playoffRoundOf: 2449875892,
+				isLeaguePosition: 1023472181,
+				leagueStepOf: 1063016826,
+				positionOfPlayoffRound: 3543300364,
+				upcomingLeagueStep: 924729414,
+			});
+			// The same in a readable form for the league sizes of a career.
+			expect(pausesOf(34, country)).toEqual([
+				1, 4, 8, 12, 17, 21, 24, 27, 32, 35, 40, 44,
+			]);
+			expect(pausesOf(38, country)).toEqual([1, 6, 12, 18, 24, 29, 35, 41]);
+			expect(pausesOf(42, country)).toEqual([1, 12, 24, 35]);
+			expect(pausesOf(46, country)).toEqual([]);
+			expect(lastLeagueStepOf(country)).toBe(46);
+			expect(playoffRoundsOf(country)).toBe(3);
+		},
+	);
+
+	it("Spain: 45 steps, own pauses, every round once and in order, the last one in step 45", () => {
+		expect(lastLeagueStepOf("Spain")).toBe(45);
+		expect(pausesOf(34, "Spain")).toEqual([
+			3, 6, 10, 14, 18, 23, 27, 32, 35, 38, 42,
+		]);
+		expect(pausesOf(38, "Spain")).toEqual([3, 10, 17, 23, 29, 35, 42]);
+		expect(pausesOf(42, "Spain")).toEqual([8, 24, 38]);
+		for (const rounds of [34, 38, 42]) {
+			expect(seq(45).flatMap((s) => roundsAtStep(s, rounds, "Spain"))).toEqual(
+				seq(rounds),
+			);
+			expect(stepOfRound(rounds, rounds, "Spain")).toBe(45);
+			expect(roundsAtStep(46, rounds, "Spain")).toEqual([]);
+			expect(roundAtStep(46, rounds, "Spain")).toBe(rounds + 1);
+			for (const r of seq(rounds)) {
+				const step = stepOfRound(r, rounds, "Spain");
+				expect(roundsAtStep(step, rounds, "Spain")).toEqual([r]);
+				expect(roundAtStep(step, rounds, "Spain")).toBe(r);
+			}
+		}
+	});
+
+	it("Spain: a match of every league in each cup step; pauses even, never adjacent, never of all leagues", () => {
+		for (const rounds of [34, 38, 42]) {
+			for (const s of CUP_STEPS) {
+				expect(
+					roundsAtStep(s, rounds, "Spain"),
+					`${rounds} rounds, step ${s}`,
+				).toHaveLength(1);
+			}
+			const pauses = pausesOf(rounds, "Spain");
+			expect(pauses).toHaveLength(45 - rounds);
+			const gaps = pauses.slice(1).map((s, i) => s - (pauses[i] ?? 0));
+			expect(Math.min(...gaps)).toBeGreaterThanOrEqual(2);
+			expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThanOrEqual(2);
+		}
+		for (const s of seq(45)) {
+			expect(
+				[34, 38, 42].some((r) => roundsAtStep(s, r, "Spain").length > 0),
+				`step ${s}`,
+			).toBe(true);
+		}
+	});
+
+	it("Spain: nextOwnPosition never crosses a cup position; nothing of the league from position 61", () => {
+		for (let p = 1; p <= 60; p++) {
+			if (CALENDAR.isCupPosition(p)) continue;
+			expect(CALENDAR.isLeaguePosition(p, "Spain")).toBe(true);
+			for (const rounds of [34, 38, 42]) {
+				const next = CALENDAR.nextOwnPosition(p, rounds, "Spain");
+				for (let q = p; q <= next; q++) {
+					expect(CALENDAR.isCupPosition(q)).toBe(false);
+				}
+				expect(revealPosition(p, rounds, "Spain")).toBe(next);
+			}
+		}
+		for (let p = 61; p <= 67; p++) {
+			expect(CALENDAR.isLeaguePosition(p, "Spain")).toBe(false);
+			expect(() => CALENDAR.nextOwnPosition(p, 42, "Spain")).toThrow();
+			expect(revealPosition(p, 42, "Spain")).toBe(p);
+		}
+		expect(() => nextOwnStep(46, 42, "Spain")).toThrow();
+		expect(() => stepOfRound(1, 46, "Spain")).toThrow();
+	});
+
+	it("play-off rounds and positions both ways: 63-65 in England, 62-65 in Spain", () => {
+		const positions = { England: [63, 64, 65], Spain: [62, 63, 64, 65] };
+		for (const [country, list] of Object.entries(positions)) {
+			expect(playoffRoundsOf(country)).toBe(list.length);
+			expect(
+				seq(list.length).map((r) =>
+					CALENDAR.positionOfPlayoffRound(r, country),
+				),
+			).toEqual(list);
+			for (let p = 0; p <= 70; p++) {
+				const i = list.indexOf(p);
+				expect(CALENDAR.playoffRoundOf(p, country)).toBe(i < 0 ? null : i + 1);
+				// A position of the season is one thing in one country.
+				const kinds = [
+					CALENDAR.isLeaguePosition(p, country),
+					CALENDAR.isCupPosition(p),
+					i >= 0,
+					p === CALENDAR.SEASON_END_POSITION,
+				].filter(Boolean);
+				expect(kinds.length, `${country} ${p}`).toBe(p >= 1 && p <= 66 ? 1 : 0);
+			}
+			for (const bad of [0, list.length + 1, 1.5]) {
+				expect(() => CALENDAR.positionOfPlayoffRound(bad, country)).toThrow();
+			}
+		}
 	});
 });

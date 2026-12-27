@@ -307,8 +307,11 @@ export function simulateMarket(
 				l.clubIds.map((c) => [c, { winter: [], summer: [] }]),
 			);
 			const winterResults = [];
+			const { country } = careerLeagueOf(l.leagueApiId);
 			for (const r of l.results) {
-				const winter = isWinterStep(stepOfRound(r.round, l.totalRounds));
+				const winter = isWinterStep(
+					stepOfRound(r.round, l.totalRounds, country),
+				);
 				if (winter) winterResults.push(r);
 				const half = winter ? "winter" : "summer";
 				losses.get(r.homeClubId)?.[half].push(r.homeGoals < r.awayGoals);

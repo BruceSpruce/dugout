@@ -257,8 +257,8 @@ const BELOW: Record<number, number[]> = {
 	42: [900001, 900002],
 };
 /** League steps of season 1 measured without the user's match (probeIdleStep): every league plays in them. */
-const IDLE_PROBE_STEPS: readonly number[] = [3, 10, 14, 19, 26, 33, 38, 42];
-/** Position of the last league step of a season. */
+const IDLE_PROBE_STEPS: readonly number[] = [4, 11, 13, 19, 26, 33, 37, 43];
+/** Position of the last league step of a season (the user's country, England). */
 const LAST_LEAGUE_POSITION = CALENDAR.positionOfLeagueStep(WORLD_STEPS);
 /** Postgres array literal of the league positions of a season. */
 const leaguePositions = `{${Array.from({ length: WORLD_STEPS }, (_, i) =>
@@ -390,11 +390,18 @@ async function checkResults(
 			.filter(
 				(r) =>
 					(c.stage === "playoff"
-						? CALENDAR.positionOfPlayoffRound(r.round)
+						? CALENDAR.positionOfPlayoffRound(
+								r.round,
+								careerLeagueOf(c.league_api_id).country,
+							)
 						: c.stage === "cup"
 							? CALENDAR.positionOfCupRound(cupIdOf(c.league_api_id), r.round)
 							: CALENDAR.positionOfLeagueStep(
-									stepOfRound(r.round, c.total_rounds),
+									stepOfRound(
+										r.round,
+										c.total_rounds,
+										careerLeagueOf(c.league_api_id).country,
+									),
 								)) <= lastStep,
 			)
 			.reduce((a, r) => a + r.n, 0);
@@ -6470,8 +6477,17 @@ async function loadSplitFixtures(
 		.filter((f) => {
 			const position =
 				f.stage === "playoff"
-					? CALENDAR.positionOfPlayoffRound(f.round)
-					: CALENDAR.positionOfLeagueStep(stepOfRound(f.round, f.total_rounds));
+					? CALENDAR.positionOfPlayoffRound(
+							f.round,
+							splitCountryOf(f.league_api_id),
+						)
+					: CALENDAR.positionOfLeagueStep(
+							stepOfRound(
+								f.round,
+								f.total_rounds,
+								splitCountryOf(f.league_api_id),
+							),
+						);
 			return position >= from && position <= to;
 		})
 		.map((f) => ({
@@ -7106,7 +7122,7 @@ async function main(): Promise<number> {
 			const sackHook =
 				sackHuman && seasonNo === 1 ? { forceSackHuman: true } : {};
 			while (played < count && step < CALENDAR.SEASON_END_POSITION) {
-				const playoffRound = CALENDAR.playoffRoundOf(step);
+				const playoffRound = CALENDAR.playoffRoundOf(step, START_COUNTRY);
 				const cupAt = CALENDAR.cupAt(step);
 				const cupRound = cupAt?.round ?? null;
 				await cupDrawTimingAt(db, id, drawTiming);
@@ -7420,7 +7436,7 @@ async function main(): Promise<number> {
 						? cupMs
 						: leagueMs
 				).push((start?.ms ?? 0) + finish.ms);
-				if (CALENDAR.isLeaguePosition(from)) {
+				if (CALENDAR.isLeaguePosition(from, START_COUNTRY)) {
 					(idle ? noMatchMs : leagueStepMs).push((start?.ms ?? 0) + finish.ms);
 				}
 				if (cupAt !== null) {

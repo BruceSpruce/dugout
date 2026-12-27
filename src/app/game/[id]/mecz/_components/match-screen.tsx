@@ -226,6 +226,8 @@ function eventText(
 			});
 		case "shootoutEnd":
 			return t("event.shootoutEnd", { team: sideName });
+		case "tieDecided":
+			return t("event.tieDecided", { team: sideName });
 	}
 }
 
@@ -921,7 +923,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 		const screen = day.data;
 		const dayRows = !screen
 			? []
-			: CALENDAR.isLeaguePosition(screen.step)
+			: CALENDAR.isLeaguePosition(screen.step, screen.country)
 				? screen.currentRoundFixtures.map((f) => ({
 						fixtureId: f.fixtureId,
 						home: f.home.name,

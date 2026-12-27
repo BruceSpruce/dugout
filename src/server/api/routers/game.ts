@@ -6,6 +6,7 @@ import {
 	type AttributeId,
 	type PlayerAttributeValues,
 } from "~/engine/attributes";
+import { careerLeagueOf } from "~/engine/career-leagues";
 import { TRAINING_AREAS } from "~/engine/paid-training";
 import type { TrainingArea } from "~/engine/player-development";
 import { bestElevenFor, teamRatings } from "~/engine/tactics";
@@ -417,12 +418,19 @@ export const gameRouter = createTRPCRouter({
 			};
 		}),
 
-	/** The inbox of the game, newest first. NOT_FOUND `gameNotFound` for an unknown game. */
+	/**
+	 * The inbox of the game, newest first, with the user's country (his calendar names the place of a
+	 * message). NOT_FOUND `gameNotFound` for an unknown game.
+	 */
 	inbox: publicProcedure
 		.input(z.object({ gameId }))
 		.query(async ({ ctx, input }) => {
-			if (!(await loadCareer(ctx.db, input.gameId))) throw gameNotFound();
-			return { messages: await loadInbox(ctx.db, input.gameId) };
+			const career = await loadCareer(ctx.db, input.gameId);
+			if (!career) throw gameNotFound();
+			return {
+				country: careerLeagueOf(career.human.leagueApiId).country,
+				messages: await loadInbox(ctx.db, input.gameId),
+			};
 		}),
 
 	/** Every coach window of the career, newest first. NOT_FOUND `gameNotFound` for an unknown game. */

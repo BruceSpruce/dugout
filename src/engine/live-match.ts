@@ -2,7 +2,8 @@
 // with an AI coach, in-match fatigue, player events and every minute played action by action
 // (match-events.ts): goals, shots and player statistics come from there.
 // A knockout match that is level after 90' goes on to extra time and, if still level, penalties
-// (without extra time: penalties straight after 90').
+// (without extra time: penalties straight after 90'). With tieBreak "home" the home side goes through
+// instead of the penalties.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
 import type { PlayerAttributes } from "./attributes";
@@ -193,7 +194,7 @@ export type LiveTeam = {
 
 /**
  * A match that has to produce a winner (final) or the second leg of a two-legged tie: level after
- * 90' (on aggregate) means extra time, level after 120' means penalties.
+ * 90' (on aggregate) means extra time, level after 120' means penalties (or `tieBreak`).
  */
 export type Knockout = {
 	/** Goals of THIS match's home and away club in the first leg; missing = a single match. */
@@ -202,6 +203,12 @@ export type Knockout = {
 	neutral?: boolean;
 	/** false = no extra time: level after 90' goes straight to penalties; missing = extra time. */
 	extraTime?: boolean;
+	/**
+	 * What decides a tie still level at the end of the match. "home": this match's home side goes
+	 * through without a shootout (the club placed higher plays the second leg at home); no random
+	 * draw. Missing = "penalties".
+	 */
+	tieBreak?: "penalties" | "home";
 	/**
 	 * false = yellow cards of this match count toward neither the yellow count nor yellow bans
 	 * (cup match); reds and injuries count as always. Missing = true.
@@ -354,16 +361,18 @@ export type LiveEventKind =
 	| "extraTimeEnd"
 	/** One kick of the shootout (minute 120). */
 	| "penalty"
-	| "shootoutEnd";
+	| "shootoutEnd"
+	/** Knockout.tieBreak "home": the level tie goes to `side` without a shootout. */
+	| "tieDecided";
 
 export type LiveEvent = {
 	minute: number;
-	/** null for the period markers (half-time, full-time, extraTime...); shootoutEnd: the winner. */
+	/** null for the period markers (half-time, full-time, extraTime...); shootoutEnd, tieDecided: the winner. */
 	side: Side | null;
 	kind: LiveEventKind;
 	/**
 	 * Scorer, shooter, carded or injured player, player going off (sub), penalty taker; null for the
-	 * period markers, tactic and shootoutEnd.
+	 * period markers, tactic, shootoutEnd and tieDecided.
 	 */
 	playerId: number | null;
 	/** goal: the assisting player, null without an assist. */
@@ -419,7 +428,10 @@ export type LiveOutcome = {
 	played: number[];
 	/** The match went to extra time (120 minutes). */
 	extraTime: boolean;
-	/** Shootout score; missing = no shootout. */
+	/**
+	 * Shootout score; missing = no shootout. A tie level after extra time without one was decided by
+	 * Knockout.tieBreak "home".
+	 */
 	penalties?: { home: number; away: number };
 };
 
@@ -1226,6 +1238,21 @@ class Replay {
 		});
 	}
 
+	/** Ends a knockout match whose tie is still level: Knockout.tieBreak, or nothing when decided. */
+	private breakTie(knockout: Knockout) {
+		if (!isLevel(knockout, this.score)) return;
+		if (knockout.tieBreak === "home") {
+			this.push({
+				minute: this.end,
+				side: "home",
+				kind: "tieDecided",
+				playerId: null,
+			});
+			return;
+		}
+		this.penalties();
+	}
+
 	private marker(kind: LiveEventKind) {
 		this.push({ minute: this.minute, side: null, kind, playerId: null });
 	}
@@ -1250,20 +1277,14 @@ class Replay {
 			if (m === FULL_TIME) {
 				this.marker(this.end === FULL_TIME ? "full-time" : "extraTimeStart");
 				const { knockout } = this.setup;
-				// Without extra time a level tie goes to penalties after the full-time marker.
-				if (
-					knockout &&
-					!hasExtraTime(this.setup) &&
-					isLevel(knockout, this.score)
-				) {
-					this.penalties();
-				}
+				// Without extra time a level tie is broken right after the full-time marker.
+				if (knockout && !hasExtraTime(this.setup)) this.breakTie(knockout);
 			}
 			if (m === EXTRA_TIME_HALF) this.marker("extraTimeHalf");
 			if (m === EXTRA_TIME_END) {
 				this.marker("extraTimeEnd");
 				const { knockout } = this.setup;
-				if (knockout && isLevel(knockout, this.score)) this.penalties();
+				if (knockout) this.breakTie(knockout);
 			}
 		}
 	}

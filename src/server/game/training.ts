@@ -1,5 +1,5 @@
 // Training focus of the user's club (S-07, PRD ad 12): game.training_focus is the current choice;
-// every written league position (CALENDAR.isLeaguePosition) stamps it into dugout_game_training_step, and the development at
+// every written world league position (CALENDAR.leagueStepOf) stamps it into dugout_game_training_step, and the development at
 // the end of the season counts the share of steps per focus. Pure helpers plus thin SQL.
 
 import { eq, sql } from "drizzle-orm";
@@ -23,7 +23,7 @@ export function isTrainingFocus(value: unknown): value is TrainingFocus {
 
 /**
  * League positions a write covers: the positions [from.round, next.round - 1] at which a league
- * step is played (CALENDAR.isLeaguePosition; one write can play several league steps, and a step
+ * step of the world is played (CALENDAR.leagueStepOf; one write can play several league steps, and a step
  * without matches still counts). Empty for play-off writes.
  */
 export function leagueStepsOf(
@@ -34,7 +34,7 @@ export function leagueStepsOf(
 	const last = next.round - 1;
 	const steps: number[] = [];
 	for (let p = first; p <= last; p++) {
-		if (CALENDAR.isLeaguePosition(p)) steps.push(p);
+		if (CALENDAR.leagueStepOf(p) !== null) steps.push(p);
 	}
 	return steps;
 }

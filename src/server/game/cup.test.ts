@@ -52,7 +52,9 @@ const league = (
 				competitionSeasonId,
 				round: r,
 				kickoffAt: new Date(
-					START + (stepOfRound(r, rounds) - 1) * 7 * DAY + tier * 3_600_000,
+					START +
+						(stepOfRound(r, rounds, country) - 1) * 7 * DAY +
+						tier * 3_600_000,
 				),
 				homeClubId: first + i,
 				awayClubId: first + i + 1,

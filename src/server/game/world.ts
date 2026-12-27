@@ -11,8 +11,8 @@ import type { Tier } from "~/engine/tier-strength";
 import {
 	CALENDAR,
 	type CupId,
+	lastLeagueStepOf,
 	roundAtStep,
-	WORLD_STEPS,
 } from "~/engine/world-calendar";
 import { careerTierOf, POOL_SEASON } from "~/import/world/england";
 import { AppError, type AppErrorData, appError } from "~/server/app-error";
@@ -221,23 +221,26 @@ export type CareerStage =
 
 /**
  * The stage of a game at world position `step`: the round of the user's league (`totalRounds`;
- * null = unknown, the step itself), a cup round (its cup and round), the play-offs after the last league step, or the finished
+ * null = unknown, the step itself; `country` = the country of that league), a cup round (its cup and round), the play-offs after the last league step, or the finished
  * season.
  */
 export function careerStageOf(
 	step: number,
 	totalRounds: number | null,
+	country: string,
 ): CareerStage {
 	if (step >= CALENDAR.SEASON_END_POSITION) return { kind: "seasonEnd" };
-	if (CALENDAR.playoffRoundOf(step) !== null) return { kind: "playoffs" };
+	if (CALENDAR.playoffRoundOf(step, country) !== null)
+		return { kind: "playoffs" };
 	const cup = CALENDAR.cupAt(step);
 	if (cup !== null) return { kind: "cup", cup: cup.cup, round: cup.round };
-	const leagueStep = Math.min(CALENDAR.upcomingLeagueStep(step), WORLD_STEPS);
+	const lastStep = lastLeagueStepOf(country);
+	const leagueStep = Math.min(CALENDAR.upcomingLeagueStep(step), lastStep);
 	return {
 		kind: "round",
 		round:
-			totalRounds && totalRounds <= WORLD_STEPS
-				? roundAtStep(leagueStep, totalRounds)
+			totalRounds && totalRounds <= lastStep
+				? roundAtStep(leagueStep, totalRounds, country)
 				: leagueStep,
 	};
 }

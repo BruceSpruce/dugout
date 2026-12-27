@@ -24,6 +24,7 @@ import {
 	aggregateAttributes,
 	type PlayerAttributes,
 } from "./attributes";
+import { careerLeagueOf } from "./career-leagues";
 import { coachRatingOffset } from "./coach-effect";
 import { type CoachWindow, median } from "./coach-market";
 import { type PointsMatch, pointsOfWrite, seedPoints } from "./coach-points";
@@ -1009,9 +1010,10 @@ export function simulateTrainingRun(
 
 		const byStep = new Map<number, PointsMatch[]>();
 		for (const l of leagues) {
+			const { country } = careerLeagueOf(l.leagueApiId);
 			for (const [i, r] of l.results.entries()) {
 				const ratings = l.matchRatings[i];
-				const step = stepOfRound(r.round, l.totalRounds);
+				const step = stepOfRound(r.round, l.totalRounds, country);
 				const list = byStep.get(step) ?? [];
 				list.push({
 					fixtureId: ++fixtureId,
