@@ -12,6 +12,7 @@ import {
 	aggregateAttributes,
 	type PlayerAttributes,
 } from "./attributes";
+import { careerLeagueOf } from "./career-leagues";
 import { type FixtureResult, leagueTable } from "./club-strength";
 import { deriveSeed } from "./live-match";
 import {
@@ -39,8 +40,14 @@ import {
 	CAREER_RULES,
 	type CareerLeagueId,
 	type ClubMove,
+	type Transition,
 	transitionWorld,
 } from "./season-transition";
+import {
+	type SpanishInput,
+	type SpanishTableRow,
+	spanishSeededOutcomes,
+} from "./spanish-transition";
 import type { Tactic } from "./tactics";
 
 /** Gate: mean points std of B per tier at most this, or at most A + POINTS_STD_MARGIN. */
@@ -75,6 +82,8 @@ export type DevelopmentReportInput = {
 	tactics?: Map<number, Tactic>;
 	/** Birth date per player id; missing or null = unknown age (DEVELOPMENT_MODEL.unknownAge). */
 	birthDates: Map<number, string | null>;
+	/** Set when `leagues` has those of Spain: what its season end needs about the clubs. */
+	spain?: Pick<SpanishInput, "seniors" | "locations" | "centres">;
 };
 
 export type DevelopmentReportOptions = {
@@ -140,6 +149,8 @@ export type WorldSeason = {
 	moves: ClubMove[];
 	/** Clubs of every league next season. */
 	nextLeagues: Record<number, number[]>;
+	/** Spanish reserve teams sent down because their senior team came down to their tier. */
+	dragged: Transition["dragged"];
 };
 
 /** One league's season as the `afterMatches` hook gets it: the kickoff ratings per match. */
@@ -226,7 +237,8 @@ function carryChanges(
 /**
  * One run of the world: `seasons` seasons of every league (double round-robin of its current
  * clubs, schedule from the run seed), the play-off winner = the best placed club of the play-off
- * places (as the promotion report's boundary), transitionWorld between seasons. With `develop`
+ * places (as the promotion report's boundary; in Spain the higher placed club of every tie,
+ * spanishSeededOutcomes), transitionWorld between seasons. With `develop`
  * every player develops after each season (balanced training) from the ratings of his season's
  * matches and his club coach's offset: coachDevelopmentOffsets per league of the season results
  * Σ (score - (p.home + 0.5 p.draw)) with outcomeProbabilities on the kickoff ratings of each
@@ -318,6 +330,7 @@ export function simulateWorld(
 			: undefined;
 
 		const tables: Record<number, number[]> = {};
+		const spanishTables: Record<number, SpanishTableRow[]> = {};
 		const playoffWinners: Record<number, number> = {};
 		const stdOf = new Map<number, number>();
 		const leagueSeasons: WorldLeagueSeason[] = [];
@@ -413,10 +426,13 @@ export function simulateWorld(
 					coachSeats.push({ clubId, league: id, seasonResult });
 				}
 			}
-			const table = leagueTable(results, clubs).map((r) => r.clubId);
+			const rows = leagueTable(results, clubs);
+			const table = rows.map((r) => r.clubId);
 			tables[id] = table;
+			const isSpain = careerLeagueOf(id).country === "Spain";
+			if (isSpain) spanishTables[id] = rows;
 			const playoff = CAREER_RULES[id].playoff;
-			if (playoff) {
+			if (playoff && !isSpain) {
 				const winner = table[playoff[0] - 1];
 				if (winner !== undefined) playoffWinners[id] = winner;
 			}
@@ -488,10 +504,24 @@ export function simulateWorld(
 			if (shadow) shadow = developSquads(shadow, () => 0);
 		}
 
+		const transitionSeed = deriveSeed(opts.runSeed, s, KEY_TRANSITION);
+		const spanishInput = input.spain && {
+			...input.spain,
+			tables: spanishTables,
+			seed: transitionSeed,
+		};
 		const transition = transitionWorld({
 			tables,
 			playoffWinners,
-			seed: deriveSeed(opts.runSeed, s, KEY_TRANSITION),
+			seed: transitionSeed,
+			...(spanishInput
+				? {
+						spain: {
+							input: spanishInput,
+							outcomes: spanishSeededOutcomes(spanishInput),
+						},
+					}
+				: {}),
 		});
 		const leftTier = new Map<number, number>();
 		const relegated = new Set<number>();
@@ -538,6 +568,7 @@ export function simulateWorld(
 			),
 			moves: transition.moves,
 			nextLeagues: transition.leagues,
+			dragged: transition.dragged,
 		});
 		composition = new Map(
 			Object.entries(transition.leagues).map(([id, ids]) => [Number(id), ids]),

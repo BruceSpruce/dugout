@@ -1,13 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
+import { reportWorld } from "../test-kit/report-world";
 import { flatValues } from "./__fixtures__/attribute-values";
 import {
 	aggregateAttributes,
 	type PlayerAttributes,
 	type Position,
 } from "./attributes";
+import { COACH_MARKET } from "./coach-market";
 import {
 	buildMarketReport,
+	marketSackingsRange,
 	playCup,
 	simulateMarket,
 } from "./coach-market-report";
@@ -18,7 +21,11 @@ import {
 	type WorldSeason,
 } from "./development-report";
 import { MATCH_MODEL } from "./match";
-import { CAREER_LEAGUE_SIZES, type CareerLeagueId } from "./season-transition";
+import {
+	blamelessRelegations,
+	CAREER_LEAGUE_SIZES,
+	type CareerLeagueId,
+} from "./season-transition";
 import { FA_CUP_ID } from "./world-calendar";
 
 const LEAGUES: [CareerLeagueId, number][] = [
@@ -202,7 +209,103 @@ describe("simulateMarket", () => {
 	});
 });
 
+describe("simulateMarket with Spain", () => {
+	const rules = { ...COACH_MARKET };
+	afterEach(() => {
+		Object.assign(COACH_MARKET, rules);
+	});
+	const BOTH = ["England", "Spain"] as const;
+
+	it("sacks in England as without Spain; the totals add up the countries", () => {
+		const both = simulateMarket(reportWorld([...BOTH]), opts);
+		const alone = simulateMarket(reportWorld(["England"]), opts);
+		for (const [i, s] of both.entries()) {
+			const [england, spain] = BOTH.map((c) => s.countries.get(c));
+			if (!england || !spain) throw new Error("no country");
+			expect(england.winter.sacked).toEqual(alone[i]?.winter.sacked);
+			expect(england.summer.sacked).toEqual(alone[i]?.summer.sacked);
+			expect(s.upsets).toBe(alone[i]?.upsets);
+			expect(s.sackings).toBe(england.sackings + spain.sackings);
+			expect(alone[i]?.winter.fromAbroad).toBe(0);
+			expect(alone[i]?.summer.fromAbroad).toBe(0);
+		}
+	});
+
+	it("sacks for every relegation but the blameless ones, and coaches cross the border", () => {
+		// The weakest senior team above its reserve team, which finishes near the top.
+		const base = reportWorld(["Spain"]);
+		const tierOf = new Map(
+			base.leagues.flatMap((l) => l.clubs.map((c) => [c.clubId, l.tier])),
+		);
+		const [reserve, senior] = [...(base.spain?.seniors ?? [])].find(
+			([r, s]) => tierOf.get(s) === (tierOf.get(r) ?? 0) - 1,
+		) as [number, number];
+		const world = reportWorld(
+			[...BOTH],
+			new Map([
+				[senior, 20],
+				[reserve, 85],
+			]),
+		);
+		const seen: WorldSeason[] = [];
+		simulateWorld(world, {
+			...opts,
+			seasons: 1,
+			onSeason: (s) => seen.push(s),
+		});
+		const blameless = blamelessRelegations({
+			tables: Object.fromEntries(
+				(seen[0]?.leagues ?? []).map((l) => [l.leagueApiId, l.table]),
+			),
+			dragged: seen[0]?.dragged ?? [],
+		});
+		expect(blameless.has(reserve)).toBe(true);
+
+		Object.assign(COACH_MARKET, {
+			lossRunSackChance: 0,
+			cupUpsetSackChance: 0,
+			randomSackChance: 0,
+			relegationSackChance: 1,
+		});
+		const [season] = simulateMarket(world, { ...opts, seasons: 1 });
+		const [england, spain] = BOTH.map((c) => season?.countries.get(c)?.summer);
+		expect(england?.sacked.relegation).toBe(12);
+		expect(spain?.sacked.relegation).toBe(44 - blameless.size);
+		expect(england?.fromAbroad).toBeGreaterThan(0);
+		expect(spain?.fromAbroad).toBeGreaterThan(0);
+	});
+});
+
 describe("buildMarketReport", () => {
+	it("scales the range of a country by its league clubs", () => {
+		expect(marketSackingsRange("England")).toEqual({ min: 5, max: 10 });
+		const { min, max } = marketSackingsRange("Spain");
+		expect(min).toBeCloseTo((5 * 172) / 92, 9);
+		expect(max).toBeCloseTo((10 * 172) / 92, 9);
+	});
+
+	it("judges every country on its own range", () => {
+		const report = buildMarketReport(reportWorld(["England", "Spain"]), {
+			seasons: 1,
+			runs: 1,
+			seed: 3,
+			develop: false,
+			engine: "analytic",
+			now: () => 0,
+		});
+		expect(report.countries.map((c) => c.country)).toEqual([
+			"England",
+			"Spain",
+		]);
+		for (const c of report.countries) {
+			expect(c.ok).toBe(c.mean >= c.range.min && c.mean <= c.range.max);
+		}
+		expect(report.exitCode).toBe(report.countries.every((c) => c.ok) ? 0 : 1);
+		expect(report.countries.reduce((sum, c) => sum + c.mean, 0)).toBe(
+			report.mean,
+		);
+	});
+
 	it("prints the summary and a PASS/FAIL line with the matching exit code", () => {
 		const report = buildMarketReport(input, {
 			seasons: 2,

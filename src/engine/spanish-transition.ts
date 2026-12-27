@@ -558,6 +558,21 @@ export function spanishFinals(
 	return finalTies(tiers, semis, winners, input.seed);
 }
 
+/**
+ * The outcomes when the `away` club of the first leg wins every tie: in the promotion play-offs the
+ * higher placed one, in the play-out a drawn one. For the reports, which play no ties.
+ */
+export function spanishSeededOutcomes(input: SpanishInput): SpanishOutcomes {
+	const first = spanishSemis(input);
+	const winners = (ties: readonly SpanishTie[]) => ties.map((t) => t.away);
+	const semis = winners(first.filter((t) => t.kind === "semi"));
+	return {
+		semis,
+		finals: winners(spanishFinals(input, semis)),
+		playout: winners(first.filter((t) => t.kind === "playout")),
+	};
+}
+
 /** Promotions, relegations and leagues of the next season; deterministic for the same input. */
 export function spanishTransition(
 	input: SpanishInput,

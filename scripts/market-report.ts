@@ -1,14 +1,17 @@
-// Coach market rarity report (read-only): the career world over several seasons with both coach
-// windows of every season (S-17 market rules, src/engine/coach-market.ts); prints sackings per
-// season in tiers 1-4 (mean, min, max, by reason), hires by source and cup upsets.
+// Coach market rarity report (read-only): the career world, England and Spain, over several seasons
+// with both coach windows of every season (S-17 market rules, src/engine/coach-market.ts); prints
+// sackings per season in tiers 1-4 (mean, min, max, by reason) and hires by source per country and
+// together, the hires across the border and the cup upsets.
 //
 // Run:   npm run market:report -- [--seasons 10] [--runs 5] [--seed 1] [--source generated|api]
 // Needs: DATABASE_URL in .env. --source picks the version of leagues 39-42 (as development:report).
-// Exit:  0 pass (mean sackings per season in 5-10), 1 gate failed or error.
+// Exit:  0 pass (mean sackings per season in England 5-10, in Spain 9.3-18.7: the same rate per club),
+//        1 gate failed or error.
 
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
+import { CAREER_COUNTRIES } from "../src/engine/career-leagues";
 import { buildMarketReport } from "../src/engine/coach-market-report";
 import { POOL_SEASON } from "../src/import/world/england";
 import * as schema from "../src/server/db/schema";
@@ -53,7 +56,9 @@ async function main(): Promise<number> {
 		const db = drizzle(conn, { schema });
 		let world: Awaited<ReturnType<typeof loadWorldInput>>;
 		try {
-			world = await loadWorldInput(db, source);
+			world = await loadWorldInput(db, source, {
+				countries: CAREER_COUNTRIES,
+			});
 		} catch (e) {
 			console.error(e instanceof Error ? e.message : String(e));
 			return 1;

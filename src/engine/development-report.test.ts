@@ -1,18 +1,25 @@
 import { describe, expect, it } from "vitest";
 
+import { reportWorld } from "../test-kit/report-world";
 import { flatValues } from "./__fixtures__/attribute-values";
 import {
 	aggregateAttributes,
 	type PlayerAttributes,
 	type Position,
 } from "./attributes";
+import { careerLeagueOf } from "./career-leagues";
 import {
 	buildDevelopmentReport,
 	type DevelopmentLeague,
 	type DevelopmentReportInput,
 	simulateWorld,
+	type WorldSeason,
 } from "./development-report";
-import { CAREER_LEAGUE_SIZES, type CareerLeagueId } from "./season-transition";
+import {
+	blamelessRelegations,
+	CAREER_LEAGUE_SIZES,
+	type CareerLeagueId,
+} from "./season-transition";
 
 const LEAGUES: [CareerLeagueId, number][] = [
 	[39, 1],
@@ -267,6 +274,90 @@ describe("simulateWorld beforeSeason", () => {
 		expect(
 			Math.abs((run.coachInfo?.rank ?? 0) - (run.coachInfo?.zero ?? 0)),
 		).toBeLessThan(0.5);
+	});
+});
+
+describe("simulateWorld with Spain", () => {
+	const opts = {
+		seasons: 2,
+		runSeed: 7,
+		develop: false,
+		engine: "analytic" as const,
+	};
+	const play = (input: DevelopmentReportInput, seasons = 2) => {
+		const seen: WorldSeason[] = [];
+		simulateWorld(input, { ...opts, seasons, onSeason: (s) => seen.push(s) });
+		return seen;
+	};
+	const isEngland = (leagueApiId: number) =>
+		careerLeagueOf(leagueApiId).country === "England";
+
+	it("plays England as without Spain", () => {
+		const both = play(reportWorld(["England", "Spain"]));
+		const alone = play(reportWorld(["England"]));
+		expect(both).toHaveLength(2);
+		for (const [i, s] of both.entries()) {
+			expect(s.leagues.filter((l) => isEngland(l.leagueApiId))).toEqual(
+				alone[i]?.leagues,
+			);
+			expect(s.moves.filter((m) => isEngland(m.from))).toEqual(alone[i]?.moves);
+			expect(alone[i]?.dragged).toEqual([]);
+		}
+	});
+
+	it("ends the season of Spain by its rules, the league sizes stay", () => {
+		for (const s of play(reportWorld(["England", "Spain"]))) {
+			const down = [1, 2, 3, 4].map(
+				(tier) =>
+					s.moves.filter(
+						(m) =>
+							!isEngland(m.from) &&
+							m.kind === "relegated" &&
+							careerLeagueOf(m.from).tier === tier,
+					).length,
+			);
+			expect(down).toEqual([3, 4, 10, 27]);
+			for (const [id, clubs] of Object.entries(s.nextLeagues)) {
+				expect(clubs).toHaveLength(CAREER_LEAGUE_SIZES[Number(id) as 39]);
+			}
+		}
+	});
+
+	it("reports a reserve team its senior team sent down, blameless from a safe place", () => {
+		const base = reportWorld(["Spain"]);
+		const tierOf = new Map(
+			base.leagues.flatMap((l) => l.clubs.map((c) => [c.clubId, l.tier])),
+		);
+		const [reserve, senior] = [...(base.spain?.seniors ?? [])].find(
+			([r, s]) => tierOf.get(s) === (tierOf.get(r) ?? 0) - 1,
+		) as [number, number];
+		// The senior team finishes last, the reserve team near the top.
+		const [season] = play(
+			reportWorld(
+				["England", "Spain"],
+				new Map([
+					[senior, 20],
+					[reserve, 85],
+				]),
+			),
+			1,
+		);
+		if (!season) throw new Error("no season");
+		expect(season.dragged.map((d) => d.clubId)).toContain(reserve);
+		expect(season.moves.find((m) => m.clubId === reserve)?.kind).toBe(
+			"relegated",
+		);
+		const tables = Object.fromEntries(
+			season.leagues.map((l) => [l.leagueApiId, l.table]),
+		);
+		expect(
+			blamelessRelegations({ tables, dragged: season.dragged }).has(reserve),
+		).toBe(true);
+	});
+
+	it("needs the club data of Spain", () => {
+		const { spain: _spain, ...input } = reportWorld(["England", "Spain"]);
+		expect(() => play(input, 1)).toThrow(/Spain/);
 	});
 });
 

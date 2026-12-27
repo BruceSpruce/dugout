@@ -1,7 +1,10 @@
 // Coach market rarity report: the career world chained over several seasons (simulateWorld, as the
 // development report) with both coach windows of every season applied by the market rules
-// (coach-market.ts); prints sackings per season in tiers 1-4 (mean, min, max, by reason), hires by
-// source and cup upsets; gate: mean sackings per season within MARKET_SACKINGS_RANGE.
+// (coach-market.ts), as the game plays them: the sackings per country on their own draws (England's do
+// not depend on Spain), then one hiring chain of the whole world. Prints per country the sackings per
+// season in tiers 1-4 (mean, min, max, by reason) and the hires by source, then the hires across the
+// border and the cup upsets; gate: mean sackings per season of every country within
+// marketSackingsRange.
 // Proxies of the career ledger: a loss run comes from the league results between the windows
 // (league rounds mapped to world steps, split after WINTER_WINDOW_AFTER_LEAGUE_STEP; cup matches
 // count only as upsets), coach points are the seed points of the club's place in the league table
@@ -11,7 +14,13 @@
 // Every club is AI (no human seat).
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
-import { careerLeagueOf } from "./career-leagues";
+import {
+	byCareerLeague,
+	CAREER_COUNTRIES,
+	CAREER_LEAGUES,
+	type CareerCountry,
+	careerLeagueOf,
+} from "./career-leagues";
 import { leagueTable } from "./club-strength";
 import {
 	COACH_MARKET,
@@ -21,6 +30,7 @@ import {
 	type MarketSeat,
 	median,
 	newCoachPoints,
+	SACKING_MAX_TIER,
 	type SackReason,
 	sackings,
 	WINTER_WINDOW_AFTER_LEAGUE_STEP,
@@ -34,8 +44,13 @@ import {
 } from "./development-report";
 import { deriveSeed } from "./live-match";
 import { MATCH_MODEL, type MatchModel, outcomeProbabilities } from "./match";
-import { createRng } from "./rng";
+import { createRng, hashString } from "./rng";
 import type { SeasonEngine } from "./season";
+import {
+	blamelessRelegations,
+	CAREER_LEAGUE_SIZES,
+	type CareerLeagueId,
+} from "./season-transition";
 import {
 	CALENDAR,
 	type CupId,
@@ -43,8 +58,29 @@ import {
 	stepOfRound,
 } from "./world-calendar";
 
-/** Gate: mean sackings per season (tiers 1-4, both windows) within this range. */
+/** Gate of England: mean sackings per season (tiers 1-4, both windows) within this range. */
 export const MARKET_SACKINGS_RANGE = { min: 5, max: 10 } as const;
+
+/** Clubs of a country whose coaches can be sacked: 92 in England, 172 in Spain. */
+const sackingClubs = (country: CareerCountry): number =>
+	CAREER_LEAGUES.filter(
+		(l) => l.country === country && l.tier <= SACKING_MAX_TIER,
+	).reduce(
+		(sum, l) => sum + CAREER_LEAGUE_SIZES[l.leagueApiId as CareerLeagueId],
+		0,
+	);
+
+/** Gate of a country: the range of England at the same rate per club (Spain 9.3-18.7). */
+export function marketSackingsRange(country: CareerCountry): {
+	min: number;
+	max: number;
+} {
+	const share = sackingClubs(country) / sackingClubs("England");
+	return {
+		min: MARKET_SACKINGS_RANGE.min * share,
+		max: MARKET_SACKINGS_RANGE.max * share,
+	};
+}
 
 /** Sub-keys of the run seed (simulateWorld uses 1 and 2). */
 const KEY_CUP = 11;
@@ -59,20 +95,28 @@ const CUP_MODEL_LEAGUE = 40;
 
 const REASONS: SackReason[] = ["losses", "relegation", "cupUpset", "random"];
 
-/** One window of one season of a run. */
+/** One window of one season of a run; a hire counts for the country of the hiring club. */
 export type WindowCounts = {
 	sacked: Record<SackReason, number>;
 	hired: { unemployed: number; poached: number; new: number };
+	/** Hires of coaches whose last club was in another country (of the unemployed and the poached). */
+	fromAbroad: number;
+};
+
+/** The windows of one country in one season of one run. */
+export type CountrySeason = {
+	winter: WindowCounts;
+	summer: WindowCounts;
+	/** Sackings in both windows. */
+	sackings: number;
 };
 
 /** One season of one run (winter window of the season, then the summer window after it). */
-export type MarketSeason = {
-	winter: WindowCounts;
-	summer: WindowCounts;
+export type MarketSeason = CountrySeason & {
 	/** Cup exits of a tier 1-4 club against a lower-tier club. */
 	upsets: number;
-	/** Sackings in both windows. */
-	sackings: number;
+	/** The countries of the world, which the counts above add up. */
+	countries: ReadonlyMap<CareerCountry, CountrySeason>;
 };
 
 export type CupUpset = {
@@ -85,7 +129,36 @@ export type CupUpset = {
 const emptyCounts = (): WindowCounts => ({
 	sacked: { losses: 0, relegation: 0, cupUpset: 0, random: 0 },
 	hired: { unemployed: 0, poached: 0, new: 0 },
+	fromAbroad: 0,
 });
+
+const sackedIn = (c: WindowCounts) =>
+	REASONS.reduce((sum, r) => sum + c.sacked[r], 0);
+
+function addCounts(all: WindowCounts[]): WindowCounts {
+	const out = emptyCounts();
+	for (const c of all) {
+		for (const r of REASONS) out.sacked[r] += c.sacked[r];
+		out.hired.unemployed += c.hired.unemployed;
+		out.hired.poached += c.hired.poached;
+		out.hired.new += c.hired.new;
+		out.fromAbroad += c.fromAbroad;
+	}
+	return out;
+}
+
+const countrySeason = (
+	winter: WindowCounts,
+	summer: WindowCounts,
+): CountrySeason => ({
+	winter,
+	summer,
+	sackings: sackedIn(winter) + sackedIn(summer),
+});
+
+/** Seed of a country's sackings in a window; England keeps the window's own (as in the game). */
+const sackingSeed = (seed: number, country: CareerCountry): number =>
+	country === "England" ? seed : hashString(`${country}|${seed}`);
 
 const isWinterStep = (step: number) => step <= WINTER_WINDOW_AFTER_LEAGUE_STEP;
 
@@ -156,15 +229,29 @@ export function simulateMarket(
 		engine?: SeasonEngine;
 	},
 ): MarketSeason[] {
-	const tierOfLeague = new Map(
-		input.leagues.map((l) => [l.leagueApiId as number, l.tier]),
+	// A club never leaves its country.
+	const countryOfClub = new Map(
+		input.leagues.flatMap((l) =>
+			l.clubs.map((c) => [c.clubId, careerLeagueOf(l.leagueApiId).country]),
+		),
+	);
+	const countryOf = (clubId: number): CareerCountry => {
+		const country = countryOfClub.get(clubId);
+		if (country === undefined) {
+			throw new Error(`coach-market-report: club ${clubId} has no country`);
+		}
+		return country;
+	};
+	const countries = CAREER_COUNTRIES.filter((c) =>
+		input.leagues.some((l) => careerLeagueOf(l.leagueApiId).country === c),
 	);
 	const cupModel =
 		input.leagues.find((l) => l.leagueApiId === CUP_MODEL_LEAGUE)?.model ??
 		MATCH_MODEL;
 	const coachOf = new Map<number, number>();
 	const points = new Map<number, number>();
-	const unemployed = new Set<number>();
+	/** Coaches without a club, with the country of the last one. */
+	const unemployed = new Map<number, CareerCountry>();
 	let nextCoachId = 0;
 	for (const l of input.leagues) {
 		for (const c of l.clubs) {
@@ -179,8 +266,10 @@ export function simulateMarket(
 		window: CoachWindow,
 		seats: (Omit<MarketSeat, "coachId" | "isHuman"> & { points: number })[],
 		seed: number,
-	): WindowCounts => {
-		const counts = emptyCounts();
+	): Map<CareerCountry, WindowCounts> => {
+		const counts = new Map(countries.map((c) => [c, emptyCounts()]));
+		const countsOf = (clubId: number) =>
+			counts.get(countryOf(clubId)) as WindowCounts;
 		const tierOfClub = new Map(seats.map((s) => [s.clubId, s.tier]));
 		for (const s of seats) {
 			const coachId = coachOf.get(s.clubId);
@@ -189,22 +278,28 @@ export function simulateMarket(
 			}
 			points.set(coachId, s.points);
 		}
-		const sacked = sackings({
-			window,
-			seats: seats.map((s) => ({
-				...s,
-				coachId: coachOf.get(s.clubId) as number,
-				isHuman: false,
-			})),
-			rng: createRng(seed),
+		const sacked = countries.flatMap((country) => {
+			const out = sackings({
+				window,
+				seats: seats
+					.filter((s) => countryOf(s.clubId) === country)
+					.map((s) => ({
+						...s,
+						coachId: coachOf.get(s.clubId) as number,
+						isHuman: false,
+					})),
+				rng: createRng(sackingSeed(seed, country)),
+			});
+			const { sacked: reasons } = counts.get(country) as WindowCounts;
+			for (const x of out) reasons[x.reason]++;
+			return out;
 		});
 		const sackedIds = new Set(sacked.map((x) => x.coachId));
 		const vacancies = seats
 			.filter((s) => sackedIds.has(coachOf.get(s.clubId) as number))
 			.map((s) => ({ clubId: s.clubId, tier: s.tier }));
-		for (const x of sacked) counts.sacked[x.reason]++;
 		for (const v of vacancies) {
-			unemployed.add(coachOf.get(v.clubId) as number);
+			unemployed.set(coachOf.get(v.clubId) as number, countryOf(v.clubId));
 			coachOf.delete(v.clubId);
 		}
 		const employed = [...coachOf].map(([clubId, coachId]) => ({
@@ -222,7 +317,7 @@ export function simulateMarket(
 		}
 		const hires = hiringChain({
 			vacancies,
-			unemployed: [...unemployed].map((coachId) => ({
+			unemployed: [...unemployed.keys()].map((coachId) => ({
 				coachId,
 				points: points.get(coachId) ?? 0,
 			})),
@@ -239,14 +334,21 @@ export function simulateMarket(
 				coachId = ++nextCoachId;
 				points.set(coachId, h.coachId.points);
 			}
+			const own = countsOf(h.clubId);
+			let lastCountry: CareerCountry | undefined;
 			if (h.from === "unemployed") {
+				lastCountry = unemployed.get(coachId);
 				unemployed.delete(coachId);
-				counts.hired.unemployed++;
+				own.hired.unemployed++;
 			} else if (h.from === "new") {
-				counts.hired.new++;
+				own.hired.new++;
 			} else {
+				lastCountry = countryOf(h.from.clubId);
 				coachOf.delete(h.from.clubId);
-				counts.hired.poached++;
+				own.hired.poached++;
+			}
+			if (lastCountry !== undefined && lastCountry !== countryOf(h.clubId)) {
+				own.fromAbroad++;
 			}
 			coachOf.set(h.clubId, coachId);
 		}
@@ -350,12 +452,20 @@ export function simulateMarket(
 			deriveSeed(opts.runSeed, s, KEY_MARKET, 1),
 		);
 
+		const blameless = blamelessRelegations({
+			tables: Object.fromEntries(
+				ws.leagues.map((l) => [l.leagueApiId, l.table]),
+			),
+			dragged: ws.dragged,
+		});
 		const relegated = new Set(
-			ws.moves.filter((m) => m.kind === "relegated").map((m) => m.clubId),
+			ws.moves
+				.filter((m) => m.kind === "relegated" && !blameless.has(m.clubId))
+				.map((m) => m.clubId),
 		);
 		const nextTier = new Map<number, number>();
-		for (const [id, clubIds] of Object.entries(ws.nextLeagues)) {
-			const tier = tierOfLeague.get(Number(id)) ?? 0;
+		for (const [id, clubIds] of byCareerLeague(ws.nextLeagues)) {
+			const { tier } = careerLeagueOf(id);
 			for (const c of clubIds) nextTier.set(c, tier);
 		}
 		const summer = runWindow(
@@ -371,13 +481,21 @@ export function simulateMarket(
 			})),
 			deriveSeed(opts.runSeed, s, KEY_MARKET, 2),
 		);
-		const total = (c: WindowCounts) =>
-			REASONS.reduce((sum, r) => sum + c.sacked[r], 0);
 		out.push({
-			winter,
-			summer,
+			...countrySeason(
+				addCounts([...winter.values()]),
+				addCounts([...summer.values()]),
+			),
 			upsets: upsets.length,
-			sackings: total(winter) + total(summer),
+			countries: new Map(
+				countries.map((c) => [
+					c,
+					countrySeason(
+						winter.get(c) as WindowCounts,
+						summer.get(c) as WindowCounts,
+					),
+				]),
+			),
 		});
 	};
 
@@ -401,25 +519,82 @@ export type MarketReportOptions = {
 	now?: () => number;
 };
 
-export type MarketReport = {
-	lines: string[];
-	exitCode: number;
+/** Sackings of one country, or of the whole world. */
+export type SackingSummary = {
 	/** Sackings per season (tiers 1-4, both windows) over all runs and seasons. */
 	mean: number;
 	min: number;
 	max: number;
 	/** Mean sackings per season by reason. */
 	byReason: Record<SackReason, number>;
+};
+
+export type CountryReport = SackingSummary & {
+	country: CareerCountry;
+	range: { min: number; max: number };
+	ok: boolean;
+	/** Mean hires per season of coaches from another country. */
+	fromAbroad: number;
+};
+
+/** The counts of the whole world, and those of every country with its gate. */
+export type MarketReport = SackingSummary & {
+	lines: string[];
+	exitCode: number;
+	countries: CountryReport[];
 	/** Mean cup upsets per season. */
 	upsets: number;
 	runs: MarketSeason[][];
+};
+
+const COUNTRY_LABELS: Record<CareerCountry, string> = {
+	England: "Anglia",
+	Spain: "Hiszpania",
 };
 
 const mean = (xs: number[]) =>
 	xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0;
 const f = (v: number, d = 1) => v.toFixed(d);
 
-/** `runs` runs of `seasons` seasons and the gate: mean sackings per season in 5-10. Exit 1 on FAIL. */
+const meanOf = <T>(xs: T[], pick: (x: T) => number) => mean(xs.map(pick));
+
+function summaryOf(seasons: CountrySeason[]): SackingSummary {
+	const totals = seasons.map((x) => x.sackings);
+	return {
+		mean: mean(totals),
+		min: totals.length ? Math.min(...totals) : 0,
+		max: totals.length ? Math.max(...totals) : 0,
+		byReason: Object.fromEntries(
+			REASONS.map((r) => [
+				r,
+				meanOf(seasons, (x) => x.winter.sacked[r] + x.summer.sacked[r]),
+			]),
+		) as Record<SackReason, number>,
+	};
+}
+
+/** The lines of a country (or of the world, label "razem") over all seasons. */
+function summaryLines(
+	label: string,
+	{ mean: m, min, max, byReason }: SackingSummary,
+	seasons: CountrySeason[],
+): string[] {
+	const hired = (k: keyof WindowCounts["hired"]) =>
+		f(
+			meanOf(seasons, (x) => x.winter.hired[k] + x.summer.hired[k]),
+			2,
+		);
+	return [
+		`${label}: zwolnienia na sezon (poziomy 1–4, oba okna): średnio ${f(m, 2)}, min ${min}, max ${max}`,
+		`${label}: powody na sezon: seria porażek ${f(byReason.losses, 2)}, spadek ${f(byReason.relegation, 2)}, puchar ${f(byReason.cupUpset, 2)}, losowo ${f(byReason.random, 2)}`,
+		`${label}: zatrudnienia na sezon: bezrobotni ${hired("unemployed")}, podkupieni ${hired("poached")}, nowi ${hired("new")}`,
+	];
+}
+
+/**
+ * `runs` runs of `seasons` seasons and the gate: in every country the mean sackings per season
+ * within marketSackingsRange. Exit 1 on FAIL.
+ */
 export function buildMarketReport(
 	input: DevelopmentReportInput,
 	opts: MarketReportOptions = {},
@@ -441,55 +616,64 @@ export function buildMarketReport(
 		);
 	}
 	const all = runs.flat();
-	const totals = all.map((x) => x.sackings);
-	const sum = (pick: (x: MarketSeason) => number, xs = all) =>
-		mean(xs.map(pick));
-	const byReason = Object.fromEntries(
-		REASONS.map((r) => [
-			r,
-			sum((x) => x.winter.sacked[r] + x.summer.sacked[r]),
-		]),
-	) as Record<SackReason, number>;
-	const m = mean(totals);
-	const min = totals.length ? Math.min(...totals) : 0;
-	const max = totals.length ? Math.max(...totals) : 0;
-	const ok = m >= MARKET_SACKINGS_RANGE.min && m <= MARKET_SACKINGS_RANGE.max;
-	const upsets = sum((x) => x.upsets);
+	const world = summaryOf(all);
+	const upsets = meanOf(all, (x) => x.upsets);
+	const present = [...(all[0]?.countries.keys() ?? [])];
+	const seasonsOf = (country: CareerCountry, xs: MarketSeason[]) =>
+		xs.map((x) => x.countries.get(country) as CountrySeason);
+	const countries = present.map((country): CountryReport => {
+		const own = seasonsOf(country, all);
+		const summary = summaryOf(own);
+		const range = marketSackingsRange(country);
+		return {
+			...summary,
+			country,
+			range,
+			ok: summary.mean >= range.min && summary.mean <= range.max,
+			fromAbroad: meanOf(own, (x) => x.winter.fromAbroad + x.summer.fromAbroad),
+		};
+	});
+	const failed = countries.filter((c) => !c.ok);
 
 	const rows: string[] = [];
 	for (let s = 0; s < seasons; s++) {
 		const xs = runs.flatMap((run) => (run[s] ? [run[s] as MarketSeason] : []));
-		const t = xs.map((x) => x.sackings);
-		const sacked = (w: "winter" | "summer") =>
-			sum((x) => REASONS.reduce((acc, r) => acc + x[w].sacked[r], 0), xs);
-		rows.push(
-			`${String(s + 1).padStart(4)} ${f(mean(t)).padStart(6)} ${String(Math.min(...t)).padStart(4)} ${String(Math.max(...t)).padStart(4)} ${f(sacked("winter")).padStart(6)} ${f(sacked("summer")).padStart(6)} ${f(sum((x) => x.upsets, xs)).padStart(7)}`,
-		);
+		for (const country of present) {
+			const own = seasonsOf(country, xs);
+			const t = own.map((x) => x.sackings);
+			rows.push(
+				`${String(s + 1).padStart(4)} ${COUNTRY_LABELS[country].padEnd(9)} ${f(mean(t)).padStart(6)} ${String(Math.min(...t)).padStart(4)} ${String(Math.max(...t)).padStart(4)} ${f(meanOf(own, (x) => sackedIn(x.winter))).padStart(6)} ${f(meanOf(own, (x) => sackedIn(x.summer))).padStart(6)}`,
+			);
+		}
 	}
-	const hired = (k: "unemployed" | "poached" | "new") =>
-		sum((x) => x.winter.hired[k] + x.summer.hired[k]);
+	const rangeText = ({ min, max }: CountryReport["range"]) =>
+		`${Number(f(min))}–${Number(f(max))}`;
 
 	const lines = [
 		`okna trenerów: sezonów ${seasons}, przebiegów ${runCount}, seed ${seed}, ${Math.round(now() - t0)} ms`,
 		"proxy: serie porażek z meczów ligowych między oknami (kolejki → kroki, zima po kroku 23), punkty trenera = seedPoints miejsca klubu w tabeli w oknie, puchar losowany i rozstrzygany analitycznie",
 		`reguły: seria ${COACH_MARKET.lossRun} porażek → ${COACH_MARKET.lossRunSackChance}, spadek ${COACH_MARKET.relegationSackChance}, odpadnięcie z niższym ${COACH_MARKET.cupUpsetSackChance}, losowo ${COACH_MARKET.randomSackChance}/okno, podkupienie ≥ ${COACH_MARKET.poachMinShare} × mediana`,
-		`sez. ${"zwoln.".padStart(6)} ${"min".padStart(4)} ${"max".padStart(4)} ${"zima".padStart(6)} ${"lato".padStart(6)} ${"niespodz.".padStart(7)}`,
+		`sez. ${"kraj".padEnd(9)} ${"zwoln.".padStart(6)} ${"min".padStart(4)} ${"max".padStart(4)} ${"zima".padStart(6)} ${"lato".padStart(6)}`,
 		...rows,
-		`zwolnienia na sezon (poziomy 1–4, oba okna): średnio ${f(m, 2)}, min ${min}, max ${max}`,
-		`powody na sezon: seria porażek ${f(byReason.losses, 2)}, spadek ${f(byReason.relegation, 2)}, puchar ${f(byReason.cupUpset, 2)}, losowo ${f(byReason.random, 2)}`,
-		`zatrudnienia na sezon: bezrobotni ${f(hired("unemployed"), 2)}, podkupieni ${f(hired("poached"), 2)}, nowi ${f(hired("new"), 2)}`,
+		...countries.flatMap((c) =>
+			summaryLines(COUNTRY_LABELS[c.country], c, seasonsOf(c.country, all)),
+		),
+		...(countries.length > 1
+			? [
+					...summaryLines("razem", world, all),
+					`zatrudnienia przez granicę na sezon: ${countries.map((c) => `do kraju ${COUNTRY_LABELS[c.country]} ${f(c.fromAbroad, 2)}`).join(", ")}`,
+				]
+			: []),
 		`niespodzianki pucharowe na sezon (odpadnięcie z klubem niższego poziomu): ${f(upsets, 2)}`,
-		ok
-			? `→ PASS (średnia w ${MARKET_SACKINGS_RANGE.min}–${MARKET_SACKINGS_RANGE.max})`
-			: `→ FAIL (średnia ${f(m, 2)} poza ${MARKET_SACKINGS_RANGE.min}–${MARKET_SACKINGS_RANGE.max})`,
+		failed.length === 0
+			? `→ PASS (średnia: ${countries.map((c) => `${COUNTRY_LABELS[c.country]} w ${rangeText(c.range)}`).join(", ")})`
+			: `→ FAIL (${failed.map((c) => `${COUNTRY_LABELS[c.country]}: średnia ${f(c.mean, 2)} poza ${rangeText(c.range)}`).join(", ")})`,
 	];
 	return {
+		...world,
 		lines,
-		exitCode: ok ? 0 : 1,
-		mean: m,
-		min,
-		max,
-		byReason,
+		exitCode: failed.length === 0 ? 0 : 1,
+		countries,
 		upsets,
 		runs,
 	};

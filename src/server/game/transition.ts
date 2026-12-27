@@ -41,6 +41,8 @@ import {
 	spanishClubLocation,
 } from "~/import/world/spain-clubs";
 
+export { blamelessRelegations } from "~/engine/season-transition";
+
 export type MatchResult = {
 	fixtureId: number;
 	homeGoals: number;
@@ -241,19 +243,20 @@ export const promotionWinners = (results: PlayoffResult[]): Set<number> =>
 		...spanishOutcomesOf(results).finals,
 	]);
 
+/** What Spain's rules need about its clubs, whatever the season. */
+export type SpanishClubData = Pick<
+	SpanishInput,
+	"seniors" | "locations" | "centres"
+>;
+
 /**
- * What Spain's rules need, from the final tables of a season; null for a career without Spain.
+ * The seats and senior teams of the Spanish clubs `clubIds`, read from the source keys of `clubs`.
  * Throws with the club's name for a club without a known seat or whose senior team is missing.
  */
-export function spanishInputOf(
-	finals: Map<number, TableRow[]>,
-	clubs: ClubRef[],
-	seed: number,
-): SpanishInput | null {
-	const tables = [...finals].filter(
-		([leagueApiId]) => findCareerLeague(leagueApiId)?.country === "Spain",
-	);
-	if (tables.length === 0) return null;
+export function spanishClubDataOf(
+	clubIds: readonly number[],
+	clubs: readonly ClubRef[],
+): SpanishClubData {
 	const refOf = new Map(clubs.map((c) => [c.clubId, c]));
 	const idOf = new Map(
 		clubs.flatMap((c): [string, number][] =>
@@ -265,7 +268,7 @@ export function spanishInputOf(
 		number,
 		NonNullable<ReturnType<typeof spanishClubLocation>>,
 	][] = [];
-	for (const { clubId } of tables.flatMap(([, rows]) => rows)) {
+	for (const clubId of clubIds) {
 		const ref = refOf.get(clubId);
 		const name = ref?.name ?? `#${clubId}`;
 		const key = ref?.sourceKey;
@@ -286,10 +289,31 @@ export function spanishInputOf(
 		seniors.set(clubId, senior);
 	}
 	return {
-		tables: Object.fromEntries(tables),
 		seniors,
 		locations: new Map(locations),
 		centres: SPANISH_GROUP_CENTRES,
+	};
+}
+
+/**
+ * What Spain's rules need, from the final tables of a season; null for a career without Spain.
+ * Throws as spanishClubDataOf.
+ */
+export function spanishInputOf(
+	finals: Map<number, TableRow[]>,
+	clubs: ClubRef[],
+	seed: number,
+): SpanishInput | null {
+	const tables = [...finals].filter(
+		([leagueApiId]) => findCareerLeague(leagueApiId)?.country === "Spain",
+	);
+	if (tables.length === 0) return null;
+	return {
+		tables: Object.fromEntries(tables),
+		...spanishClubDataOf(
+			tables.flatMap(([, rows]) => rows.map((r) => r.clubId)),
+			clubs,
+		),
 		seed,
 	};
 }
@@ -349,30 +373,6 @@ export function worldTransitionOf(
 		seed,
 	);
 	return { tables: input.tables, ...transitionWorld(input) };
-}
-
-/**
- * Reserve teams that went down only because their senior team did, from a place that keeps a club
- * up: their coaches are not blamed (no relegation penalty, no risk of the sack for it). One that
- * finished in a relegation place would have gone down anyway.
- */
-export function blamelessRelegations({
-	tables,
-	dragged,
-}: Pick<
-	ReturnType<typeof worldTransitionOf>,
-	"tables" | "dragged"
->): Set<number> {
-	return new Set(
-		dragged
-			.filter(
-				({ clubId, leagueApiId }) =>
-					(tables[leagueApiId] ?? []).indexOf(clubId) <
-					CAREER_LEAGUE_SIZES[leagueApiId] -
-						CAREER_RULES[leagueApiId].relegated,
-			)
-			.map((d) => d.clubId),
-	);
 }
 
 /** The leagues of the career world with a promotion play-off. */

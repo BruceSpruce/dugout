@@ -9,8 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Play with only Docker installed (#93): `docker compose up` builds the game, sets up the database and starts it at http://localhost:3000. Careers live in a Docker volume; a start after an upgrade applies the migrations. See "Play with Docker" in the README.
-- Spanish leagues in the background of a new career: La Liga, Segunda División, Primera Federación, Segunda Federación and a non-league pool, 262 clubs with their own coach and transfer markets. A country picker on the round screen and in the season summary shows their tables and results. Careers still start in England. Running careers go on without Spain; before a new career run `npm run open:load`, `npm run squads:generate` and `npm run pool:generate` (Docker does it itself).
+- Spanish leagues in the background of a new career: La Liga, Segunda División, Primera Federación, Segunda Federación and a non-league pool, 262 clubs with their own transfer market. A country picker on the round screen and in the season summary shows their tables and results. Careers still start in England. Running careers go on without Spain; before a new career run `npm run open:load`, `npm run squads:generate` and `npm run pool:generate` (Docker does it itself).
 - Play-offs, promotion and relegation in Spain by the rules of 2024/25: two-legged ties, also the final (level after extra time, the higher placed club goes through), a play-off against relegation in the fourth tier, reserve teams never on the tier of their first team, and regional groups drawn up every season.
+- Jobs in Spain: English and Spanish clubs share one coach market. Coaches move between the countries, and your job offers can come from both; the offers and the coach windows name the country. Take a Spanish club, play its league and play-offs, and come back with a later offer. If you are unemployed, at least one offer comes from the country of your last club. A user at a Spanish club gets no messages about the English cup draws. Running careers with Spain get the shared market from their next window.
 - Fresh legs (#57): a player who comes on during a match gets a random boost of 5-15% that fades away over 5-15 minutes. It works for both teams, in live and background matches, and the match screen shows the current boost next to the player.
 
 ### Changed
@@ -18,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Playing a round is faster (#18): the appearances of a round are written in one statement; a league round takes about 440 ms instead of 600 ms in `career:smoke`.
 - Playing a round is faster again: the states of all players (fitness, form, cards, bans, injuries) are written in one statement too; a league round takes about 320 ms instead of 450 ms in `career:smoke`.
 - The manager ranking reads the last match of every coach straight from an index (#13). Run `npm run db:migrate`: the migration replaces one index.
+- `npm run market:report` plays England and Spain together and checks the number of sackings in each country.
 
 ## [0.5.0] - 2026-12-25
 

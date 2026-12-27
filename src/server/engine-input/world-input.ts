@@ -1,10 +1,12 @@
-// Engine input of the world reports (development:report, market:report): the English leagues of the
-// career world (39-42 and the pool groups, REPORT_LEAGUES) at season POOL_SEASON, one club per player as in the
-// game, attributes from the source league's tier, the coaches' tactics and birth dates. Read-only.
+// Engine input of the world reports: the leagues of the career world at season POOL_SEASON, those of
+// England (REPORT_LEAGUES) or of the countries asked for (market:report: both), one club per player as
+// in the game, attributes from the source league's tier, the coaches' tactics and birth dates.
+// Read-only.
 
 import { sql } from "drizzle-orm";
 
 import type { PlayerAttributes } from "~/engine/attributes";
+import { type CareerCountry, careerLeagueOf } from "~/engine/career-leagues";
 import type {
 	DevelopmentLeague,
 	DevelopmentReportInput,
@@ -19,7 +21,14 @@ import {
 	type SquadSource,
 } from "~/server/engine-input/competition-season";
 import { loadSeasonInput } from "~/server/engine-input/season-input";
-import { POOL_TIER, REPORT_LEAGUES, worldSquads } from "~/server/game/world";
+import { spanishClubDataOf } from "~/server/game/transition";
+import {
+	POOL_TIER,
+	REPORT_LEAGUES,
+	START_COUNTRY,
+	WORLD_LEAGUES,
+	worldSquads,
+} from "~/server/game/world";
 
 export type WorldInput = {
 	input: DevelopmentReportInput;
@@ -29,20 +38,27 @@ export type WorldInput = {
 };
 
 /**
- * The world of a career's season 1; `source` picks the version of leagues 39-42 (the pool groups
- * use their only version). Throws when a league season is not loaded.
+ * The world of a career's season 1; `source` picks the version of leagues 39-42 (every other league
+ * uses its default version). `countries` (default START_COUNTRY alone) in the order of the registry;
+ * with Spain also what its season end needs about the clubs. Throws when a league season is not
+ * loaded.
  */
 export async function loadWorldInput(
 	db: Db,
 	source?: SquadSource,
+	opts: { countries?: readonly CareerCountry[] } = {},
 ): Promise<WorldInput> {
+	const { countries } = opts;
+	const world = countries
+		? WORLD_LEAGUES.filter((l) => countries.includes(l.country))
+		: REPORT_LEAGUES;
 	const loaded = [];
-	for (const { tier, leagueApiId } of REPORT_LEAGUES) {
+	for (const { country, tier, leagueApiId } of world) {
 		const id = await findCompetitionSeason(
 			db,
 			leagueApiId,
 			POOL_SEASON,
-			tier === POOL_TIER ? undefined : source,
+			country === START_COUNTRY && tier !== POOL_TIER ? source : undefined,
 		);
 		const input = id === undefined ? null : await loadSeasonInput(db, id);
 		if (!input) {
@@ -91,14 +107,36 @@ export async function loadWorldInput(
 		sql`select id, birth_date::text as birth_date from dugout_player
 			where id = any(${`{${ids.join(",")}}`}::int[])`,
 	);
+	const spanish = leagues
+		.filter((l) => careerLeagueOf(l.leagueApiId).country === "Spain")
+		.flatMap((l) => l.clubs);
 	return {
 		input: {
 			leagues,
 			squads,
 			tactics,
 			birthDates: new Map(births.map((b) => [Number(b.id), b.birth_date])),
+			...(spanish.length > 0
+				? { spain: await loadSpanishClubData(db, spanish) }
+				: {}),
 		},
 		players: ids.length,
 		knownBirths: births.filter((b) => b.birth_date !== null).length,
 	};
+}
+
+async function loadSpanishClubData(
+	db: Db,
+	clubs: { clubId: number; name: string }[],
+) {
+	const ids = clubs.map((c) => c.clubId);
+	const rows = await db.execute<{ id: number; source_key: string | null }>(
+		sql`select id, source_key from dugout_club
+			where id = any(${`{${ids.join(",")}}`}::int[])`,
+	);
+	const keys = new Map(rows.map((r) => [Number(r.id), r.source_key]));
+	return spanishClubDataOf(
+		ids,
+		clubs.map((c) => ({ ...c, sourceKey: keys.get(c.clubId) })),
+	);
 }
