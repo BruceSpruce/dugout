@@ -1315,6 +1315,7 @@
 	},
 	"cup": {
 		"title": "Cups",
+		"other": "Other",
 		"rounds": "Rounds",
 		"own": "Your matches",
 		"scorers": "Cup scorers",

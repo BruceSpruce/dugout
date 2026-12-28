@@ -4,7 +4,6 @@ import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { Panel } from "~/components/ui/panel";
-import type { TabItem } from "~/components/ui/tabs";
 import { isCupId } from "~/engine/cups";
 import type { CupId } from "~/engine/world-calendar";
 import { cupKeyOf, cupRoundKey } from "~/i18n/labels";
@@ -173,20 +172,37 @@ export default async function CupPage({
 		if (e instanceof TRPCError && e.code === "NOT_FOUND") notFound();
 		throw e;
 	}
-	const shown = first.cups.filter((c) => c.available || c.cup === first.cup);
-	const screens = await Promise.all(
-		shown.map((c) =>
-			c.cup === first.cup ? first : api.game.cup({ gameId, cup: c.cup }),
-		),
+	const shown = first.countries.flatMap((group) => {
+		const cups = group.cups
+			.filter((c) => c.available || c.cup === first.cup)
+			.map((c) => c.cup);
+		const [start] = cups;
+		if (start === undefined) return [];
+		const cup = cups.includes(group.cup) ? group.cup : start;
+		return [{ country: group.country, cup, cups }];
+	});
+	const loaded = await Promise.all(
+		shown.map(async (group) => ({
+			...group,
+			screens: await Promise.all(
+				group.cups.map((cup) =>
+					cup === first.cup ? first : api.game.cup({ gameId, cup }),
+				),
+			),
+		})),
 	);
 	const t = await getTranslations("cup");
 	const tc = await getTranslations("common");
 	const tl = await getTranslations("career.league");
 
-	const tabs: TabItem[] = screens.map((screen) => ({
-		id: String(screen.cup),
-		label: tl(cupKeyOf(screen.cup)),
-		content: <CupSections gameId={gameId} screen={screen} />,
+	const groups = loaded.map(({ country, cup, screens }) => ({
+		country,
+		cup: String(cup),
+		tabs: screens.map((screen) => ({
+			id: String(screen.cup),
+			label: tl(cupKeyOf(screen.cup)),
+			content: <CupSections gameId={gameId} screen={screen} />,
+		})),
 	}));
 
 	return (
@@ -199,7 +215,7 @@ export default async function CupPage({
 				</p>
 			</div>
 
-			<CupTabs initial={String(first.cup)} tabs={tabs} />
+			<CupTabs groups={groups} initial={String(first.cup)} />
 		</PageShell>
 	);
 }

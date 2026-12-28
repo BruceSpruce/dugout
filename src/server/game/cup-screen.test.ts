@@ -16,6 +16,7 @@ import {
 	buildCupScreen,
 	type CupScreenInput,
 	chosenCup,
+	cupCountries,
 	cupTabs,
 	nearestCup,
 } from "./cup-screen";
@@ -341,5 +342,46 @@ describe("cupTabs / nearestCup (fa-cup p2)", () => {
 		expect(shown(0, ENGLAND, full)).toBe(COMMUNITY_SHIELD_ID);
 		// Without a choice the missed cup is out, but its tab opens on request.
 		expect(chosenCup(SUPERCOPA_ID, both, 30, SPAIN, old)).toBe(SUPERCOPA_ID);
+	});
+});
+
+describe("cupCountries (screen-pack-2 p3)", () => {
+	const english: CupId[] = [COMMUNITY_SHIELD_ID, LEAGUE_CUP_ID, FA_CUP_ID];
+	const spanish: CupId[] = [COPA_DEL_REY_ID, SUPERCOPA_ID];
+	const all = new Set<CupId>([...english, ...spanish]);
+	const shown = (
+		step: number,
+		country: "England" | "Spain",
+		inSeason: ReadonlySet<CupId> = all,
+	) =>
+		cupCountries(cupTabs(country, BOTH), step, country, inSeason).map((g) => ({
+			...g,
+			cups: g.cups.map((t) => t.cup),
+		}));
+
+	it("the user's country first, each country with the cup of its nearest round", () => {
+		expect(shown(0, "England")).toEqual([
+			{ country: ENGLAND, cup: COMMUNITY_SHIELD_ID, cups: english },
+			{ country: SPAIN, cup: COPA_DEL_REY_ID, cups: spanish },
+		]);
+		const semi = CALENDAR.positionOfCupRound(SUPERCOPA_ID, 1);
+		expect(shown(semi, "Spain")).toEqual([
+			{ country: SPAIN, cup: SUPERCOPA_ID, cups: spanish },
+			{ country: ENGLAND, cup: LEAGUE_CUP_ID, cups: english },
+		]);
+	});
+
+	it("a career of England alone has one group", () => {
+		const tabs = cupTabs(ENGLAND, new Set([ENGLAND]));
+		expect(cupCountries(tabs, 1, "England", all)).toEqual([
+			{ country: ENGLAND, cup: LEAGUE_CUP_ID, cups: tabs },
+		]);
+	});
+
+	it("a country without its cups in the season opens its first cup", () => {
+		const spain = shown(30, "England", new Set()).find(
+			(g) => g.country === SPAIN,
+		);
+		expect(spain?.cup).toBe(COPA_DEL_REY_ID);
 	});
 });

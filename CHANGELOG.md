@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Copa del Rey: 126 Spanish clubs, all first teams of La Liga and Segunda División and the best of the third and fourth tier; reserve teams and the non-league pool do not play. Last season's top four of La Liga enter in the round of 32. The club from the lower league is at home up to the quarter-final, the semi-final has two legs decided on aggregate, and the final is on neutral ground. Level ties go to extra time and penalties.
 - At a Spanish club you play the Copa and get messages about its draws. Winning it brings the coach the biggest cup bonus: 7 match stakes of his league (FA Cup 4, League Cup 3). Its top five scorers count for the season-end bonus too.
-- The cup screen has a Copa del Rey tab in every career with Spain and shows the cups of your country first. Cup records, coach achievements and the season summary include the Copa; a two-legged semi-final counts there as one tie with the goals of both matches.
+- The cup screen has a Copa del Rey tab in every career with Spain. Cup records, coach achievements and the season summary include the Copa; a two-legged semi-final counts there as one tie with the goals of both matches.
 - Community Shield: a season now starts with one match before the first matchday, the champion of England against the FA Cup winner (against the runner-up after a double). A level match goes straight to penalties (#64).
 - Supercopa de España: the champion and the runner-up of La Liga and both finalists of the Copa del Rey, two semi-finals and a final on neutral ground in the middle of the season.
 - In the first season of a career both have the real pairs of 2024/25: Manchester City - Manchester United, Real Madrid - Mallorca and Athletic - Barcelona. Winning the Shield brings the coach 1 match stake of his league, the Supercopa 2. Both have a tab on the cup screen and a coach achievement; nothing is drawn, so they send no draw messages.
@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The summer transfer window closes when you play the Community Shield stage, also when your club is not in it; it used to stay open until the first matchday.
 - `npm run market:report` plays the Copa del Rey too, so a defeat there can cost a coach his job in the report as in the game.
+- The cup screen shows the cups of your country as tabs; those of the other countries are under "Other", by country (#106).
 
 ### Fixed
 

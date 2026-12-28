@@ -2,6 +2,7 @@
 // the user's cup matches, the cup's top scorers of the season and the winners of past finals, plus
 // the cups the screen can show. Pure assembly over the loaders' rows (cup.ts), no DB.
 
+import { CAREER_COUNTRIES, type CareerCountry } from "~/engine/career-leagues";
 import { CUP_RULES } from "~/engine/cups";
 import {
 	CALENDAR,
@@ -68,6 +69,13 @@ export type CupScreen = {
 
 /** A cup the screen can show: available = it has rounds in the calendar. */
 export type CupTab = { cup: CupId; available: boolean };
+
+/** The cups of one country on the screen; `cup` = the one to open with the country. */
+export type CupCountry = {
+	country: CareerCountry;
+	cup: CupId;
+	cups: CupTab[];
+};
 
 /**
  * Every cup in screen order for a user of `country`: the cups of his country first, then those of the
@@ -146,6 +154,30 @@ export function chosenCup(
 	return wanted !== undefined && tabs.some((t) => t.cup === wanted)
 		? wanted
 		: nearestCup(step, country, CALENDAR, inSeason);
+}
+
+/**
+ * The tabs by country for a user of `country`: his country first, then the others in the order of
+ * CAREER_COUNTRIES; a country without a cup in `tabs` is left out. The cup to open is nearestCup of
+ * the country, or its first cup when the season has and can still get none of them.
+ */
+export function cupCountries(
+	tabs: readonly CupTab[],
+	step: number,
+	country: CareerCountry,
+	inSeason: ReadonlySet<CupId>,
+	calendar: WorldCalendar = CALENDAR,
+): CupCountry[] {
+	return [country, ...CAREER_COUNTRIES.filter((c) => c !== country)].flatMap(
+		(c) => {
+			const cups = tabs.filter((t) => CUP_RULES[t.cup].country === c);
+			const [first] = cups;
+			if (!first) return [];
+			const nearest = nearestCup(step, c, calendar, inSeason);
+			const cup = cups.some((t) => t.cup === nearest) ? nearest : first.cup;
+			return [{ country: c, cup, cups }];
+		},
+	);
 }
 
 export function buildCupScreen(input: CupScreenInput): CupScreen {

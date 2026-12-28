@@ -1315,6 +1315,7 @@
 	},
 	"cup": {
 		"title": "Puchary",
+		"other": "Inne",
 		"rounds": "Rundy",
 		"own": "Twoje mecze",
 		"scorers": "Strzelcy Pucharu",
