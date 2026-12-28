@@ -42,6 +42,7 @@ import { writeAttributeValues } from "./development";
 import { loadPlayerStates, sortSquad } from "./lineup";
 import { lockGamePosition } from "./load-match";
 import type { GamePosition, RoundFinish } from "./match-flow";
+import { loadNationalities } from "./nationalities";
 import { loadGameSquads } from "./player-attributes";
 import type { SeatRow } from "./ranking";
 import { leagueStepsOf } from "./training";
@@ -648,6 +649,7 @@ export type TrainingView = {
 	players: {
 		playerId: number;
 		name: string;
+		nationality: string | null;
 		position: PlayerAttributes["position"];
 		overall: number;
 	}[];
@@ -681,6 +683,7 @@ export async function loadTrainingView(
 					.select({ id: player.id, name: player.name })
 					.from(player)
 					.where(inArray(player.id, ids));
+	const nationalities = await loadNationalities(db, idsOf(squad));
 	return {
 		seasonNo: human.seasonNo,
 		round: human.round,
@@ -694,6 +697,7 @@ export async function loadTrainingView(
 		players: squad.map((p) => ({
 			playerId: p.playerId,
 			name: p.name,
+			nationality: nationalities.get(p.playerId) ?? null,
 			position: p.position,
 			overall: p.overall,
 		})),

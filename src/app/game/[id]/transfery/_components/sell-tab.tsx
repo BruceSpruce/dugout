@@ -9,6 +9,7 @@ import { PotentialStars } from "~/components/ui/potential-stars";
 import { SortHeader } from "~/components/ui/sort-header";
 import { useTable } from "~/components/ui/use-table";
 import type { TransferMarketView } from "~/server/game/user-transfers";
+import { PlayerFlag } from "../../_components/player-flag";
 import { SQUAD_ACCESSORS } from "./market-view";
 import { BuyerList, PlayerLink, type Trade } from "./trade-parts";
 
@@ -90,6 +91,7 @@ export function SellTab({
 								<Fragment key={p.playerId}>
 									<tr className="border-border border-t">
 										<td className="px-1.5 py-1">
+											<PlayerFlag nationality={p.nationality} />
 											<PlayerLink
 												gameId={gameId}
 												name={p.name}

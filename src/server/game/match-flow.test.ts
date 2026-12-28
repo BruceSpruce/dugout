@@ -516,6 +516,32 @@ describe("matchView", () => {
 	});
 });
 
+describe("matchView: narodowość", () => {
+	it("bierze narodowosc z mapy po id (boisko i lawka), bez wpisu null", () => {
+		const row = started(baseInput(world()));
+		const plain = matchView(row, world().clubs, []);
+		const starter = plain.home.slots[0]?.player?.playerId ?? -1;
+		const sub = plain.home.bench[0]?.playerId ?? -1;
+		const view = matchView(
+			row,
+			world().clubs,
+			[],
+			null,
+			null,
+			new Map(),
+			false,
+			new Map([
+				[starter, "Poland"],
+				[sub, "Spain"],
+			]),
+		);
+		expect(view.home.slots[0]?.player?.nationality).toBe("Poland");
+		expect(view.home.bench[0]?.nationality).toBe("Spain");
+		expect(view.away.bench[0]?.nationality).toBeNull();
+		expect(plain.home.bench[0]?.nationality).toBeNull();
+	});
+});
+
 describe("matchView: formationPreview", () => {
 	const formations = Object.keys(FORMATIONS) as FormationId[];
 	const idsOf = (slots: { player: { playerId: number } | null }[]) =>

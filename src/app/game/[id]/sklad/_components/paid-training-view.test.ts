@@ -13,6 +13,7 @@ import {
 const player = (playerId: number) => ({
 	playerId,
 	name: `P${playerId}`,
+	nationality: null,
 	position: "Midfielder" as const,
 	overall: 60,
 });

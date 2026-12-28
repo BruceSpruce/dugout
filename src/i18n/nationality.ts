@@ -211,3 +211,16 @@ export function nationalityLabel(
 		? (subregionNames[code] ?? null)
 		: null;
 }
+
+/**
+ * A player's name with his nationality as plain text (an <option>): the flag after the name, so
+ * that typing the name still finds the option; without a flag the country name in brackets.
+ */
+export function withNationality(
+	name: string,
+	flag: string | null,
+	label: string | null,
+): string {
+	if (flag) return `${name} ${flag}`;
+	return label ? `${name} (${label})` : name;
+}

@@ -361,6 +361,24 @@ describe("marketLists", () => {
 		).toBe(true);
 	});
 
+	it("carries the nationality of every listed player, null without one", () => {
+		const named = marketLists(
+			state({ waiting }),
+			new Map(),
+			new Map([[A, "Poland"]]),
+		);
+		const all = [
+			...named.requests.map((r) => r.player),
+			...named.market,
+			...named.squad,
+		];
+		expect(all.some((p) => p.playerId === A)).toBe(true);
+		for (const p of all) {
+			expect(p.nationality).toBe(p.playerId === A ? "Poland" : null);
+		}
+		expect(lists.squad.every((p) => p.nationality === null)).toBe(true);
+	});
+
 	it("shows what can happen now: offers, buyers, requests in order and the trades left", () => {
 		expect(lists.market).toHaveLength(offers.length);
 		expect(

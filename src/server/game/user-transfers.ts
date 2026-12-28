@@ -37,6 +37,7 @@ import { prospectStars } from "./generations";
 import { sortSquad } from "./lineup";
 import { lockGamePosition } from "./load-match";
 import type { GamePosition } from "./match-flow";
+import { loadNationalities } from "./nationalities";
 import {
 	loadUserTransferWorld,
 	loadWindowProgress,
@@ -220,6 +221,8 @@ export function decideKeep(
 export type MarketPlayer = {
 	playerId: number;
 	name: string;
+	/** Raw nationality name; null = unknown. */
+	nationality: string | null;
 	position: Position;
 	/** Full years in the season; null = unknown. */
 	age: number | null;
@@ -285,6 +288,7 @@ export type TransferMarketView = {
 export function marketLists(
 	{ input, user, waiting }: TradeState,
 	clubNames: ReadonlyMap<number, string>,
+	nationalities: ReadonlyMap<number, string | null> = new Map(),
 ): Pick<
 	TransferMarketView,
 	| "spendable"
@@ -304,6 +308,7 @@ export function marketLists(
 		return {
 			playerId: p.playerId,
 			name: p.name,
+			nationality: nationalities.get(p.playerId) ?? null,
 			position: p.position,
 			age,
 			overall: p.overall,
@@ -665,14 +670,24 @@ export async function loadTransferMarket(
 	}
 	const state = await loadTradeState(db, gameId, { seasonNo, window }, hooks);
 	const clubIds = state.input.clubs.map((c) => c.clubId);
-	const names = await db
-		.select({ id: club.id, name: club.name })
-		.from(club)
-		.where(inArray(club.id, clubIds));
+	const [names, nationalities] = await Promise.all([
+		db
+			.select({ id: club.id, name: club.name })
+			.from(club)
+			.where(inArray(club.id, clubIds)),
+		loadNationalities(
+			db,
+			[...state.input.squads.values()].flat().map((p) => p.playerId),
+		),
+	]);
 	return {
 		...base,
 		block: tradeBlock(facts, state.waiting.length),
-		...marketLists(state, new Map(names.map((n) => [n.id, n.name]))),
+		...marketLists(
+			state,
+			new Map(names.map((n) => [n.id, n.name])),
+			nationalities,
+		),
 	};
 }
 

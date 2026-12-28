@@ -13,6 +13,7 @@ import {
 const row = (playerId: number, over: Partial<MarketRow> = {}): MarketRow => ({
 	playerId,
 	name: `P${playerId}`,
+	nationality: null,
 	position: "Defender",
 	age: 25,
 	overall: 60,

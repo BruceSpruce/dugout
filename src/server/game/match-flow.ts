@@ -1197,6 +1197,8 @@ export type MatchViewKick = {
 export type MatchViewPlayer = {
 	playerId: number;
 	name: string;
+	/** Raw nationality name; null = unknown. */
+	nationality: string | null;
 	position: PlayerAttributes["position"];
 	/** Pre-match overall (effectiveOverall), one decimal. */
 	overall: number;
@@ -1440,6 +1442,8 @@ export function matchView(
 	leagueOfClub: ReadonlyMap<number, number> = new Map(),
 	/** The user's match belongs to the play-out against relegation. */
 	playout = false,
+	/** By player id; the setup does not hold it. */
+	nationalities: ReadonlyMap<number, string | null> = new Map(),
 ): MatchView {
 	const names = new Map(clubs.map((c) => [c.clubId, c.name]));
 	const club = (clubId: number): ClubName => ({
@@ -1489,6 +1493,7 @@ export function matchView(
 		return {
 			playerId: id,
 			name: p.name,
+			nationality: nationalities.get(id) ?? null,
 			position: p.position,
 			overall: round1(p.overall),
 			fitness: round1(liveFit ?? row.setup.states[id]?.fitness ?? 100),

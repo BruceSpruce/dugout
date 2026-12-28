@@ -29,6 +29,7 @@ import {
 	type LiveRowLite,
 	matchView,
 } from "~/server/game/match-flow";
+import { loadNationalities } from "~/server/game/nationalities";
 import {
 	dropStaleRowOnRoundMoved,
 	exitInTx,
@@ -63,7 +64,13 @@ const randomSeed = () => Math.floor(Math.random() * 2 ** 31);
 type Ctx = { db: Parameters<typeof loadViewContext>[0] };
 
 async function viewOf(ctx: Ctx, row: LiveRowLite) {
-	const context = await loadViewContext(ctx.db, row.gameId);
+	const playerIds = [row.setup.home, row.setup.away].flatMap((team) =>
+		[...team.eleven, ...team.bench].flatMap((p) => (p ? [p.playerId] : [])),
+	);
+	const [context, nationalities] = await Promise.all([
+		loadViewContext(ctx.db, row.gameId),
+		loadNationalities(ctx.db, playerIds),
+	]);
 	if (!context) {
 		throw gameNotFound();
 	}
@@ -75,6 +82,7 @@ async function viewOf(ctx: Ctx, row: LiveRowLite) {
 		context.competitionSeasonId,
 		context.leagueOfClub,
 		context.playout,
+		nationalities,
 	);
 	return {
 		...view,

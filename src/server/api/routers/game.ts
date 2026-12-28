@@ -104,6 +104,7 @@ import {
 	loadPlayoffFinals,
 	loadSeasonOutcome,
 } from "~/server/game/load-transition";
+import { loadNationalities } from "~/server/game/nationalities";
 import {
 	loadSeasonTrainingGains,
 	loadTrainingView,
@@ -913,6 +914,10 @@ export const gameRouter = createTRPCRouter({
 				seasonNo,
 				data.squad.map((p) => p.playerId),
 			);
+			const nationalities = await loadNationalities(
+				ctx.db,
+				data.squad.map((p) => p.playerId),
+			);
 			const birthDates = await loadBirthDates(
 				ctx.db,
 				input.gameId,
@@ -941,6 +946,7 @@ export const gameRouter = createTRPCRouter({
 								),
 							},
 							values: visibleValues(values),
+							nationality: nationalities.get(p.playerId) ?? null,
 							trainingGains: trainingGains.get(p.playerId) ?? [],
 						})),
 					await loadCareerMinutes(

@@ -11,6 +11,7 @@ import type { TrainingArea } from "~/engine/player-development";
 import { appErrorOf, errorText } from "~/i18n/error-text";
 import type { TrainingView } from "~/server/game/paid-training";
 import { api } from "~/trpc/react";
+import { useNameWithFlag } from "../../_components/player-flag";
 import {
 	isCurrentSession,
 	kindFacts,
@@ -44,6 +45,7 @@ export function PaidTraining({
 	const tPos = useTranslations("labels.position");
 	const te = useTranslations();
 	const format = useFormatter();
+	const nameWithFlag = useNameWithFlag();
 	const router = useRouter();
 	const utils = api.useUtils();
 	const [refreshing, startRefresh] = useTransition();
@@ -195,7 +197,7 @@ export function PaidTraining({
 								{options.map((p) => (
 									<option key={p.playerId} value={p.playerId}>
 										{t("playerOption", {
-											name: p.name,
+											name: nameWithFlag(p.name, p.nationality),
 											position: tPos(p.position),
 											overall: format.number(p.overall, {
 												maximumFractionDigits: 0,

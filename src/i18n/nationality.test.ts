@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { flagEmoji, nationalityCode, nationalityLabel } from "./nationality";
+import {
+	flagEmoji,
+	nationalityCode,
+	nationalityLabel,
+	withNationality,
+} from "./nationality";
 
 // Every distinct dugout_player.nationality value of the database (142), taken once by query.
 const DB_NATIONALITIES = [
@@ -221,5 +226,29 @@ describe("nationalityLabel", () => {
 		expect(nationalityLabel(null, "pl", subregions)).toBeNull();
 		expect(nationalityLabel("GB-WLS", "pl", subregions)).toBeNull();
 		expect(nationalityLabel("toString", "pl", {})).toBeNull();
+	});
+});
+
+describe("withNationality", () => {
+	const option = (nationality: string | null) => {
+		const code = nationalityCode(nationality);
+		const flag = flagEmoji(code);
+		const label =
+			nationalityLabel(code, "pl", { "GB-NIR": "Irlandia Północna" }) ??
+			nationality;
+		return withNationality("J. Kowalski", flag, flag ? null : label);
+	};
+
+	it("puts the flag after the name", () => {
+		expect(option("Poland")).toBe("J. Kowalski \u{1F1F5}\u{1F1F1}");
+	});
+
+	it("names the country without a flag, also one outside the map", () => {
+		expect(option("Northern Ireland")).toBe("J. Kowalski (Irlandia Północna)");
+		expect(option("Atlantis")).toBe("J. Kowalski (Atlantis)");
+	});
+
+	it("leaves the name alone without a nationality", () => {
+		expect(option(null)).toBe("J. Kowalski");
 	});
 });

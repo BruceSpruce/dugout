@@ -28,6 +28,7 @@ import { errorText } from "~/i18n/error-text";
 import { isStyle, POSITION_IDS, STYLE_IDS } from "~/i18n/labels";
 import { slotOptions } from "~/server/game/sub-hints";
 import { api } from "~/trpc/react";
+import { PlayerFlag, useNameWithFlag } from "../../_components/player-flag";
 import { effectClass, effectFormat } from "../../_components/points-format";
 import { cleanSaved, placePlayer } from "./lineup-slots";
 import { PlayerAttributesPanel } from "./player-attributes-panel";
@@ -50,6 +51,8 @@ type SquadPlayer = Omit<
 	PlayerAttributes,
 	"values" | "minutes" | "potential"
 > & {
+	/** Raw nationality name; null = unknown. */
+	nationality: string | null;
 	/** Potential of a prospect as 1-5 stars; null above 23 or when unknown. */
 	potentialStars: number | null;
 	seasonMinutes: number;
@@ -105,8 +108,9 @@ function yellows(t: LineupT, s: PlayerStatus): string {
 function PlayerOption({ p, role }: { p: SquadPlayer; role?: Role }) {
 	const t = useTranslations("lineup");
 	const format = useFormatter();
+	const nameWithFlag = useNameWithFlag();
 	const parts = [
-		`${p.name} · ${p.status.effectiveOverall}`,
+		`${nameWithFlag(p.name, p.nationality)} · ${p.status.effectiveOverall}`,
 		`${Math.round(p.status.fitness)}%`,
 	];
 	if (role && ROLE_POSITION[role] !== p.position) {
@@ -664,6 +668,7 @@ export function LineupEditor({
 											{tl(`position.${p.position}`)}
 										</td>
 										<td className="py-1 pr-2">
+											<PlayerFlag nationality={p.nationality} />
 											<button
 												aria-label={tAttr("show", { name: p.name })}
 												className="text-left hover:underline"

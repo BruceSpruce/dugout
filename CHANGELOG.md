@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Supercopa de España: the champion and the runner-up of La Liga and both finalists of the Copa del Rey, two semi-finals and a final on neutral ground in the middle of the season.
 - In the first season of a career both have the real pairs of 2024/25: Manchester City - Manchester United, Real Madrid - Mallorca and Athletic - Barcelona. Winning the Shield brings the coach 1 match stake of his league, the Supercopa 2. Both have a tab on the cup screen and a coach achievement; nothing is drawn, so they send no draw messages.
 - Every screen shows the game version in the bottom left corner (#103).
+- The line-up, training, substitution, buying and selling lists show the nationality of each player (#105).
 
 ### Changed
 

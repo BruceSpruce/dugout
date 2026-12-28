@@ -11,6 +11,7 @@ import { useTable } from "~/components/ui/use-table";
 import type { Position } from "~/engine/attributes";
 import { TRANSFER_TIERS } from "~/server/game/transfer-history";
 import type { TransferMarketView } from "~/server/game/user-transfers";
+import { PlayerFlag } from "../../_components/player-flag";
 import { deltaClass, deltaFormat } from "../../_components/points-format";
 import { POSITION_RANK } from "../../_components/position-rank";
 import { useSeveralCountries, useTierName } from "../../_components/tier-name";
@@ -212,6 +213,7 @@ export function BuyTab({
 										<Fragment key={r.playerId}>
 											<tr className="border-border border-t">
 												<td className="px-1.5 py-1">
+													<PlayerFlag nationality={r.nationality} />
 													<PlayerLink
 														gameId={gameId}
 														name={r.name}

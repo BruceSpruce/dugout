@@ -28,6 +28,7 @@ import { offList, onOptions } from "~/server/game/sub-hints";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { LeagueBadge } from "../../_components/league-badge";
 import { LeagueTable } from "../../_components/league-table";
+import { useNameWithFlag } from "../../_components/player-flag";
 import {
 	deltaClass,
 	deltaFormat,
@@ -667,6 +668,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 		tp("label", { id: stage, stage: tp(`stage.${stage}`) });
 	const tr = useTranslations("ranking");
 	const format = useFormatter();
+	const nameWithFlag = useNameWithFlag();
 	const utils = api.useUtils();
 	const query = api.match.view.useQuery(
 		{ gameId },
@@ -1060,7 +1062,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 	const offEntries = offList(offCandidates, user?.vacancies ?? []);
 	const offLabel = (o: (typeof offCandidates)[number]): string =>
 		joinParts([
-			o.player.name,
+			nameWithFlag(o.player.name, o.player.nationality),
 			tl(`position.${o.player.position}`),
 			`${Math.round(o.fitness)}%`,
 			o.rating?.toFixed(1),
@@ -1072,14 +1074,17 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 		o.kind === "injured" ? o.playerId : o.candidate.playerId;
 	const offKey = (group: string, o: OffEntryOf): string =>
 		`${group}-${o.kind}-${offValue(o)}`;
+	/** An injured player has left the pitch already: his nationality comes from that list. */
+	const injuredText = (playerId: number): string => {
+		const name =
+			view.events.find((e) => e.kind === "injury" && e.playerId === playerId)
+				?.playerName ?? tm("playerFallback");
+		const nationality =
+			user?.left.find((p) => p.playerId === playerId)?.nationality ?? null;
+		return `${nameWithFlag(name, nationality)} ${tm("injured")}`;
+	};
 	const offText = (o: OffEntryOf): string =>
-		o.kind === "injured"
-			? `${
-					view.events.find(
-						(e) => e.kind === "injury" && e.playerId === o.playerId,
-					)?.playerName ?? tm("playerFallback")
-				} ${tm("injured")}`
-			: offLabel(o.candidate);
+		o.kind === "injured" ? injuredText(o.playerId) : offLabel(o.candidate);
 	const outRole =
 		user?.slots.find((s) => s.player && String(s.player.playerId) === outId)
 			?.role ?? user?.slots.find((s) => s.player === null)?.role;
@@ -1370,7 +1375,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 									{onList.map((o) => (
 										<option key={o.player.playerId} value={o.player.playerId}>
 											{joinParts([
-												o.player.name,
+												nameWithFlag(o.player.name, o.player.nationality),
 												tl(`position.${o.player.position}`),
 												tm("expectedPct", { pct: o.expectedPct }),
 												`${Math.round(o.player.fitness)}%`,
