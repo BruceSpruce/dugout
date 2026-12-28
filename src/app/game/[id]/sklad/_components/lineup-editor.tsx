@@ -668,18 +668,20 @@ export function LineupEditor({
 											{tl(`position.${p.position}`)}
 										</td>
 										<td className="py-1 pr-2">
-											<PlayerFlag nationality={p.nationality} />
-											<button
-												aria-label={tAttr("show", { name: p.name })}
-												className="text-left hover:underline"
-												onClick={(e) => {
-													e.stopPropagation();
-													setDetailId(p.playerId);
-												}}
-												type="button"
-											>
-												{p.name}
-											</button>
+											<span className="flex items-baseline">
+												<PlayerFlag nationality={p.nationality} />
+												<button
+													aria-label={tAttr("show", { name: p.name })}
+													className="text-left hover:underline"
+													onClick={(e) => {
+														e.stopPropagation();
+														setDetailId(p.playerId);
+													}}
+													type="button"
+												>
+													{p.name}
+												</button>
+											</span>
 											{wantsAway.includes(p.playerId) ? (
 												<Link
 													className="border-warning text-foreground ml-1.5 rounded-full border px-1.5 text-xs font-semibold whitespace-nowrap hover:underline"

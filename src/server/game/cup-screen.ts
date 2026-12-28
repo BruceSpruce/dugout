@@ -141,8 +141,25 @@ export function nearestCup(
 }
 
 /**
- * The cup of the screen: the `wanted` one when the career has it (`tabs`), else nearestCup among those
- * the season has or can still get (`inSeason` = the cups with matches in it).
+ * The cup to open for `country`: its nearestCup among `cups` (the cups of that country), or the first
+ * of them when the season has and can still get none (a career older than those cups).
+ */
+function openedCup(
+	cups: readonly CupTab[],
+	step: number,
+	country: string,
+	inSeason: ReadonlySet<CupId>,
+	calendar: WorldCalendar,
+): CupId {
+	const nearest = nearestCup(step, country, calendar, inSeason);
+	return cups.some((t) => t.cup === nearest)
+		? nearest
+		: (cups[0]?.cup ?? nearest);
+}
+
+/**
+ * The cup of the screen: the `wanted` one when the career has it (`tabs`), else the one to open for
+ * `country` (`inSeason` = the cups with matches in the season).
  */
 export function chosenCup(
 	wanted: CupId | undefined,
@@ -151,9 +168,9 @@ export function chosenCup(
 	country: string,
 	inSeason: ReadonlySet<CupId>,
 ): CupId {
-	return wanted !== undefined && tabs.some((t) => t.cup === wanted)
-		? wanted
-		: nearestCup(step, country, CALENDAR, inSeason);
+	if (wanted !== undefined && tabs.some((t) => t.cup === wanted)) return wanted;
+	const cups = tabs.filter((t) => CUP_RULES[t.cup].country === country);
+	return openedCup(cups, step, country, inSeason, CALENDAR);
 }
 
 /**
@@ -171,10 +188,8 @@ export function cupCountries(
 	return [country, ...CAREER_COUNTRIES.filter((c) => c !== country)].flatMap(
 		(c) => {
 			const cups = tabs.filter((t) => CUP_RULES[t.cup].country === c);
-			const [first] = cups;
-			if (!first) return [];
-			const nearest = nearestCup(step, c, calendar, inSeason);
-			const cup = cups.some((t) => t.cup === nearest) ? nearest : first.cup;
+			if (cups.length === 0) return [];
+			const cup = openedCup(cups, step, c, inSeason, calendar);
 			return [{ country: c, cup, cups }];
 		},
 	);

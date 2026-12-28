@@ -326,6 +326,14 @@ describe("cupTabs / nearestCup (fa-cup p2)", () => {
 		);
 	});
 
+	it("chosenCup: a user in Spain without its cups in the season stays with his country (screen-pack-2)", () => {
+		const both = cupTabs(SPAIN, BOTH);
+		const english = new Set<CupId>([LEAGUE_CUP_ID, FA_CUP_ID]);
+		expect(chosenCup(undefined, both, 30, SPAIN, english)).toBe(
+			COPA_DEL_REY_ID,
+		);
+	});
+
 	it("chosenCup: never a cup the season missed, while its round 1 is ahead it counts (super-cups p2)", () => {
 		const both = cupTabs(SPAIN, BOTH);
 		const old = new Set<CupId>([LEAGUE_CUP_ID, FA_CUP_ID, COPA_DEL_REY_ID]);
