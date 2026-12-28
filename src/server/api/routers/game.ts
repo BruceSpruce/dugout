@@ -600,7 +600,13 @@ export const gameRouter = createTRPCRouter({
 					career.competitions.map((c) => careerLeagueOf(c.leagueApiId).country),
 				),
 			);
-			const cup = chosenCup(input.cup, cups, career.step, country);
+			const cup = chosenCup(
+				input.cup,
+				cups,
+				career.step,
+				country,
+				new Set(career.cup.map((c) => c.leagueApiId).filter(isCupId)),
+			);
 			const [matches, goals, finals, reveal] = await Promise.all([
 				loadCupMatches(ctx.db, input.gameId, seasonNo, cup),
 				loadCupGoals(ctx.db, input.gameId, seasonNo, cup),

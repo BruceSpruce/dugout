@@ -31,7 +31,7 @@ import { BoardGoal } from "./board-goal";
 import { CoachOffers } from "./coach-offers";
 import { CoachRankingTable } from "./coach-ranking-table";
 import { CountryTabs } from "./country-tabs";
-import { isDrawnRound } from "./cup-draw";
+import { isDrawnRound, pendingPairsKey } from "./cup-draw";
 import { CupDrawLive } from "./cup-draw-live";
 import { CupFinalSummary, CupMatches, FirstLeg } from "./cup-round";
 import { DevelopmentPanel } from "./development-panel";
@@ -218,7 +218,7 @@ export function RoundDashboard({
 		.map(ownPairOf)
 		.find((m) => m?.firstLeg && !m.result);
 	const upcomingText = (u: NonNullable<typeof upcoming>) => {
-		if (u.matches.length === 0) return tcup("upcomingDrawPending");
+		if (u.matches.length === 0) return tcup(pendingPairsKey(u.cup, u.round));
 		const own = u.ownFixture;
 		if (!own) return tcup("upcomingNoOwnMatch");
 		const league = leagueShortKeyOf(own.opponentLeagueApiId);

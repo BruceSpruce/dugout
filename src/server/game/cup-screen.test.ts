@@ -5,6 +5,7 @@ import {
 	COMMUNITY_SHIELD_ID,
 	COPA_DEL_REY_ID,
 	CUP_SLOTS,
+	type CupId,
 	calendarOf,
 	FA_CUP_ID,
 	LEAGUE_CUP_ID,
@@ -315,9 +316,30 @@ describe("cupTabs / nearestCup (fa-cup p2)", () => {
 
 	it("chosenCup: the wanted cup, else the nearest one when the career does not have it", () => {
 		const both = cupTabs(SPAIN, BOTH);
-		expect(chosenCup(FA_CUP_ID, both, 1, SPAIN)).toBe(FA_CUP_ID);
-		expect(chosenCup(undefined, both, 1, SPAIN)).toBe(COPA_DEL_REY_ID);
+		const none = new Set<CupId>();
+		expect(chosenCup(FA_CUP_ID, both, 1, SPAIN, none)).toBe(FA_CUP_ID);
+		expect(chosenCup(undefined, both, 1, SPAIN, none)).toBe(COPA_DEL_REY_ID);
 		const england = cupTabs(ENGLAND, new Set([ENGLAND]));
-		expect(chosenCup(COPA_DEL_REY_ID, england, 1, ENGLAND)).toBe(LEAGUE_CUP_ID);
+		expect(chosenCup(COPA_DEL_REY_ID, england, 1, ENGLAND, none)).toBe(
+			LEAGUE_CUP_ID,
+		);
+	});
+
+	it("chosenCup: never a cup the season missed, while its round 1 is ahead it counts (super-cups p2)", () => {
+		const both = cupTabs(SPAIN, BOTH);
+		const old = new Set<CupId>([LEAGUE_CUP_ID, FA_CUP_ID, COPA_DEL_REY_ID]);
+		const full = new Set<CupId>([...old, COMMUNITY_SHIELD_ID, SUPERCOPA_ID]);
+		const shown = (step: number, country: string, inSeason: Set<CupId>) =>
+			chosenCup(undefined, both, step, country, inSeason);
+		// Position 19 still gets the Supercopa with the write entering 20.
+		expect(shown(19, SPAIN, old)).toBe(SUPERCOPA_ID);
+		for (let p = 20; p <= CALENDAR.SEASON_END_POSITION; p++) {
+			expect(shown(p, SPAIN, old), `position ${p}`).toBe(COPA_DEL_REY_ID);
+		}
+		expect(shown(20, SPAIN, full)).toBe(SUPERCOPA_ID);
+		expect(shown(27, SPAIN, full)).toBe(SUPERCOPA_ID);
+		expect(shown(0, ENGLAND, full)).toBe(COMMUNITY_SHIELD_ID);
+		// Without a choice the missed cup is out, but its tab opens on request.
+		expect(chosenCup(SUPERCOPA_ID, both, 30, SPAIN, old)).toBe(SUPERCOPA_ID);
 	});
 });

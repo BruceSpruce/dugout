@@ -98,6 +98,7 @@ export function PlayStageButton({
 			key={position}
 			label={cup ? t("cup.playRound") : t("playoffs.playStage")}
 			open={transferWindow}
+			stage
 		>
 			{(label) => (
 				<OnceButton

@@ -75,13 +75,14 @@ export function TransferWindowPanel({
 
 /**
  * Wraps a control that starts play. In an open window the first click only asks: the window closes
- * with the match. While players ask to leave, a link to the transfers stands in for the start.
+ * with the match or the stage. While players ask to leave, a link to the transfers stands in for the start.
  */
 export function TransferStartGate({
 	gameId,
 	open,
 	label,
 	size,
+	stage = false,
 	disabled = false,
 	children,
 }: {
@@ -90,6 +91,8 @@ export function TransferStartGate({
 	/** Label of the start when nothing has to be asked. */
 	label: string;
 	size?: ButtonSize;
+	/** The start plays a stage without a match of the user (a cup or play-off round). */
+	stage?: boolean;
 	disabled?: boolean;
 	/** The control that really starts, with the label to show. */
 	children: (label: string) => ReactNode;
@@ -117,7 +120,7 @@ export function TransferStartGate({
 	return (
 		<div className="border-primary bg-highlight text-foreground flex flex-col items-start gap-2 rounded-lg border p-3">
 			<p className="text-sm font-semibold" role="alert">
-				{t("confirm")}
+				{t(stage ? "confirmStage" : "confirm")}
 			</p>
 			<div className="flex flex-wrap items-center gap-2">
 				<Link className={buttonClass("primary", size)} href={href}>

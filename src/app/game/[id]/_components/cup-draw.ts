@@ -54,6 +54,13 @@ export const isSeededRound = (cup: CupId, round: number): boolean =>
 export const isDrawnRound = (cup: CupId, round: number): boolean =>
 	CUP_RULES[cup].isDrawn(round);
 
+/** The `round.cup` text of an announced round without its pairs: they wait for a draw, or only to be known. */
+export const pendingPairsKey = (
+	cup: CupId,
+	round: number,
+): "upcomingDrawPending" | "upcomingPairsPending" =>
+	isDrawnRound(cup, round) ? "upcomingDrawPending" : "upcomingPairsPending";
+
 /**
  * The balls of a drawn round in draw order: per pair the home club, then the away club (the first
  * club drawn plays at home). In a seeded round the club of the higher league of a pair is in the

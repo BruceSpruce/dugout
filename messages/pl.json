@@ -520,6 +520,7 @@
 			"winner": "Zdobywca: {club}",
 			"upcoming": "Po tej kolejce: {cup} — {round}.",
 			"upcomingDrawPending": "Losowanie po kolejce.",
+			"upcomingPairsPending": "Pary poznasz po kolejce.",
 			"upcomingNoOwnMatch": "Twój klub nie gra w tej rundzie pucharu.",
 			"firstLeg": "Pierwszy mecz: {home} {homeGoals}:{awayGoals} {away}",
 			"draw": {
@@ -796,6 +797,7 @@
 		"exit": "Wyjdź",
 		"injuryNotice": "Kontuzja: {player} ({minute}'). Zegar zatrzymany: zrób zmianę w panelu zmian, inaczej zostanie wykonana automatycznie.",
 		"playerFallback": "zawodnik",
+		"noOthers": "Brak innych meczów.",
 		"tab": {
 			"feed": "Relacja",
 			"lineups": "Składy",
@@ -1359,10 +1361,11 @@
 			"left": "Zostało: zakupy {purchases} z {purchasesMax}, sprzedaże {sales} z {salesMax}.",
 			"balance": "Punkty trenera: {points}",
 			"requests": "{n, plural, one {# piłkarz chce odejść} few {# piłkarze chcą odejść} many {# piłkarzy chce odejść} other {# piłkarza chce odejść}}",
-			"closes": "Okno zamknie się z następnym meczem.",
+			"closes": "Okno zamknie się, gdy zagrasz następny mecz albo rundę.",
 			"go": "Przejdź do transferów",
 			"goRequests": "Zdecyduj o odejściach",
 			"confirm": "Ten mecz zamknie okno transferowe.",
+			"confirmStage": "Ta runda zamknie okno transferowe.",
 			"goOn": "Zagraj mimo to",
 			"cancel": "Anuluj"
 		},

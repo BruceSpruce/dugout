@@ -1261,6 +1261,42 @@ describe("buildRoundScreen: League Cup", () => {
 			// A career past the semi-finals before the update has no Supercopa this season.
 			expect(spain(26, [])).toBeNull();
 		});
+
+		it("a career saved at 19 before the update: announced, its pairs not known yet (super-cups p2)", () => {
+			const s = buildRoundScreen({
+				...base,
+				leagueApiId: 140,
+				currentStep: 19,
+				totalRounds: 42,
+				cupMatches: [],
+			});
+			expect(s.upcomingCup).toMatchObject({
+				cup: SUPERCOPA_ID,
+				round: 1,
+				matches: [],
+			});
+		});
+
+		it("position 0 has no previous round; then the Shield is the cup's previous one (super-cups p2)", () => {
+			const start = buildRoundScreen({
+				...base,
+				currentStep: 0,
+				currentRound: 1,
+				cupMatches: [shield],
+			});
+			expect(start.previousRound).toBeNull();
+			expect(start.round).toBe(1);
+			expect(start.currentRoundFixtures).toEqual([]);
+			const played = {
+				...shield,
+				result: { homeGoals: 2, awayGoals: 1, extraTime: false },
+			};
+			expect(at(1, [played]).cup).toMatchObject({
+				cup: COMMUNITY_SHIELD_ID,
+				round: null,
+				previous: { round: 1, matches: [{ fixtureId: 1 }] },
+			});
+		});
 	});
 
 	it("the final is on a neutral pitch with extra time shown in the previous results", () => {

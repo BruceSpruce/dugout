@@ -102,15 +102,22 @@ export function cupTabs(
 /**
  * The cup to show a user of `country` without a choice, a cup of his country: the one of the nearest
  * cup position at or after `step`; after the last one the cup of the latest cup position; the League
- * Cup when the calendar has none of his country.
+ * Cup when the calendar has none of his country. `inSeason` = the cups with matches in the season
+ * (missing = all): another one counts only before its round 1, as a career from before that cup, past
+ * its round 1, gets it from the next season.
  */
 export function nearestCup(
 	step: number,
 	country: string,
 	calendar: WorldCalendar = CALENDAR,
+	inSeason?: ReadonlySet<CupId>,
 ): CupId {
+	const played = (cup: CupId) =>
+		!inSeason ||
+		inSeason.has(cup) ||
+		(calendar.cupRounds(cup) > 0 && step < calendar.positionOfCupRound(cup, 1));
 	const positions = cupsInOrder(country, calendar)
-		.filter((cup) => CUP_RULES[cup].country === country)
+		.filter((cup) => CUP_RULES[cup].country === country && played(cup))
 		.flatMap((cup) =>
 			calendar.cupSlots(cup).map((_, i) => ({
 				cup,
@@ -125,16 +132,20 @@ export function nearestCup(
 	);
 }
 
-/** The cup of the screen: the `wanted` one when the career has it (`tabs`), else nearestCup. */
+/**
+ * The cup of the screen: the `wanted` one when the career has it (`tabs`), else nearestCup among those
+ * the season has or can still get (`inSeason` = the cups with matches in it).
+ */
 export function chosenCup(
 	wanted: CupId | undefined,
 	tabs: readonly CupTab[],
 	step: number,
 	country: string,
+	inSeason: ReadonlySet<CupId>,
 ): CupId {
 	return wanted !== undefined && tabs.some((t) => t.cup === wanted)
 		? wanted
-		: nearestCup(step, country);
+		: nearestCup(step, country, CALENDAR, inSeason);
 }
 
 export function buildCupScreen(input: CupScreenInput): CupScreen {

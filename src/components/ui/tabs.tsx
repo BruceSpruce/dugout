@@ -56,7 +56,7 @@ export function Tabs({
 
 	return (
 		<div className={className ? `flex flex-col ${className}` : "flex flex-col"}>
-			<div className="flex gap-1" role="tablist">
+			<div className="flex flex-wrap gap-1" role="tablist">
 				{tabs.map((t, i) => {
 					const selected = t.id === active;
 					return (

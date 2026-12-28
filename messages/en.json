@@ -520,6 +520,7 @@
 			"winner": "Winner: {club}",
 			"upcoming": "After this round: {cup} — {round}.",
 			"upcomingDrawPending": "Draw after the round.",
+			"upcomingPairsPending": "Pairs known after the round.",
 			"upcomingNoOwnMatch": "Your club does not play in this cup round.",
 			"firstLeg": "First leg: {home} {homeGoals}:{awayGoals} {away}",
 			"draw": {
@@ -796,6 +797,7 @@
 		"exit": "Leave",
 		"injuryNotice": "Injury: {player} ({minute}'). Clock stopped: make a substitution in the substitution panel, otherwise it will be made automatically.",
 		"playerFallback": "player",
+		"noOthers": "No other matches.",
 		"tab": {
 			"feed": "Commentary",
 			"lineups": "Line-ups",
@@ -1359,10 +1361,11 @@
 			"left": "Left: {purchases} of {purchasesMax} purchases, {sales} of {salesMax} sales.",
 			"balance": "Coach points: {points}",
 			"requests": "{n, plural, one {# player wants to leave} other {# players want to leave}}",
-			"closes": "The window closes with your next match.",
+			"closes": "The window closes when you play the next match or round.",
 			"go": "Go to transfers",
 			"goRequests": "Decide who leaves",
 			"confirm": "This match closes the transfer window.",
+			"confirmStage": "This round closes the transfer window.",
 			"goOn": "Play anyway",
 			"cancel": "Cancel"
 		},

@@ -7,6 +7,7 @@ import {
 	drawBalls,
 	isDrawnRound,
 	isSeededRound,
+	pendingPairsKey,
 	potContents,
 	tierOfLeague,
 } from "./cup-draw";
@@ -48,6 +49,13 @@ describe("isDrawnRound", () => {
 		expect(isDrawnRound(528, 1)).toBe(false);
 		expect(isDrawnRound(556, 1)).toBe(false);
 		expect(isDrawnRound(556, 2)).toBe(false);
+	});
+
+	it("pendingPairsKey: a super cup never waits for a draw (super-cups p2)", () => {
+		expect(pendingPairsKey(48, 1)).toBe("upcomingDrawPending");
+		expect(pendingPairsKey(143, 1)).toBe("upcomingDrawPending");
+		expect(pendingPairsKey(556, 1)).toBe("upcomingPairsPending");
+		expect(pendingPairsKey(528, 1)).toBe("upcomingPairsPending");
 	});
 });
 

@@ -1106,6 +1106,9 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 
 	const others = (
 		<Panel>
+			{view.others.length === 0 ? (
+				<p className="text-muted-foreground">{tm("noOthers")}</p>
+			) : null}
 			<ul className="flex flex-col">
 				{view.others.map((m) => (
 					<li
