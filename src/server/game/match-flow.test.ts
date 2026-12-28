@@ -15,7 +15,12 @@ import {
 	OUT_OF_POSITION_FACTOR,
 	teamRatings,
 } from "~/engine/tactics";
-import { CALENDAR, LEAGUE_CUP_ID, WORLD_STEPS } from "~/engine/world-calendar";
+import {
+	CALENDAR,
+	COPA_DEL_REY_ID,
+	LEAGUE_CUP_ID,
+	WORLD_STEPS,
+} from "~/engine/world-calendar";
 import type { AppErrorData } from "~/server/app-error";
 import { aiProposal, validateAvailability } from "./lineup";
 import {
@@ -3167,6 +3172,149 @@ describe("kraje w tle (background-countries p1)", () => {
 			}
 		},
 	);
+
+	describe("Copa del Rey (copa-del-rey p1)", () => {
+		const COPA = 143;
+		const SEMI1 = CALENDAR.positionOfCupRound(COPA_DEL_REY_ID, 7);
+		const SEMI2 = CALENDAR.positionOfCupRound(COPA_DEL_REY_ID, 8);
+		/** The other country as Spain with a Copa semi-final: 31 v 32 and 33 v 34, then swapped. */
+		const spainWorld = (over: Partial<StartInput>, copa = true) => {
+			const input = twoCountries({});
+			const legs = [
+				[600, 7, 31, 32],
+				[601, 7, 33, 34],
+				[610, 8, 32, 31],
+				[611, 8, 34, 33],
+			] as const;
+			const copaCompetition: NonNullable<StartInput["cup"]>[number] = {
+				competitionSeasonId: COPA,
+				cup: COPA_DEL_REY_ID,
+				country: "Spain",
+				totalRounds: 9,
+				matchModel: MATCH_MODEL,
+			};
+			return {
+				...input,
+				ownCompetitionSeasonId: FAR_1,
+				competitions: input.competitions.map((c) =>
+					c.country === FAR ? { ...c, country: "Spain", totalRounds: 42 } : c,
+				),
+				playoffs: input.playoffs?.filter((c) => c.country === HOME),
+				cup: [
+					...(input.cup ?? []).filter((c) => c.country === HOME),
+					...(copa ? [copaCompetition] : []),
+				],
+				fixtures: [
+					...input.fixtures,
+					// An English tie at the only-English position 12.
+					{
+						fixtureId: 3200,
+						round: 3,
+						homeClubId: 1,
+						awayClubId: 3,
+						competitionSeasonId: CUP_HOME,
+					},
+					{
+						fixtureId: 3300,
+						round: 1,
+						homeClubId: 5,
+						awayClubId: 6,
+						competitionSeasonId: CUP_HOME,
+					},
+					...legs.map(([fixtureId, round, homeClubId, awayClubId]) => ({
+						fixtureId,
+						round,
+						homeClubId,
+						awayClubId,
+						competitionSeasonId: COPA,
+					})),
+				],
+				clubId: 31,
+				...over,
+			};
+		};
+		const results = (homeGoals: number, awayGoals: number) =>
+			[600, 601].map((fixtureId) => ({ fixtureId, homeGoals, awayGoals }));
+
+		it.each([
+			[3, 3300],
+			[12, 3200],
+		])(
+			"a user in Spain at position %i, where only England has a cup: playStage plays it",
+			(step, fixtureId) => {
+				for (const copa of [true, false]) {
+					const input = spainWorld({ step }, copa);
+					expect(CALENDAR.cupAt(step, "Spain")).toBeNull();
+					expect(errorOf(startRound(input))).toEqual({ code: "noOwnFixture" });
+					const r = done(playStage(input));
+					expect(r.results.map((x) => x.fixtureId)).toEqual([fixtureId]);
+					expect(r.next).toEqual({ seasonNo: 1, round: step + 1 });
+					expect(done(idleStep({ ...input, clubId: null }))).toEqual(r);
+				}
+			},
+		);
+
+		it("the first leg ends at 90 with any result", () => {
+			let draws = 0;
+			for (let seed = 1; seed <= 60; seed++) {
+				const row = started(spainWorld({ step: SEMI1, seed }));
+				expect(row.fixtureId).toBe(600);
+				expect(row.setup.knockout).toEqual({
+					decides: false,
+					countYellows: false,
+				});
+				expect(endOfMatch(row)).toBe(90);
+				const r = done(finishRound(atMinute(row, 120)));
+				for (const x of r.results.filter((y) => y.fixtureId >= 600)) {
+					expect(x.homePens).toBeUndefined();
+					expect(x.extraTime).toBeUndefined();
+					if (x.fixtureId < 700 && x.homeGoals === x.awayGoals) draws++;
+				}
+			}
+			expect(draws).toBeGreaterThan(0);
+		});
+
+		it("the second leg is decided by both legs", () => {
+			const legOf = (cupResults: StartInput["cupResults"], seed: number) => {
+				const row = started(spainWorld({ step: SEMI2, seed, cupResults }));
+				expect(row.fixtureId).toBe(610);
+				const { results: list } = done(finishRound(atMinute(row, 120)));
+				return {
+					row,
+					own: list.find((x) => x.fixtureId === 610),
+					other: list.find((x) => x.fixtureId === 611),
+				};
+			};
+			const seen = { decided: 0, level: 0 };
+			for (let seed = 1; seed <= 80; seed++) {
+				const { row, own, other } = legOf(results(1, 0), seed);
+				// The club at home now was away in the first leg.
+				expect(row.setup.knockout).toEqual({
+					countYellows: false,
+					firstLeg: { home: 0, away: 1 },
+				});
+				for (const x of [own, other]) {
+					if (!x) throw new Error("no second leg");
+					const level = x.homeGoals === x.awayGoals + 1;
+					expect(x.homePens !== undefined).toBe(level);
+					if (level) seen.level++;
+					else seen.decided++;
+				}
+			}
+			expect(seen.level).toBeGreaterThan(0);
+			expect(seen.decided).toBeGreaterThan(0);
+			// 9:0 before: nothing to play for after 90 minutes, a draw included.
+			for (let seed = 1; seed <= 20; seed++) {
+				expect(legOf(results(9, 0), seed).own?.extraTime).toBeUndefined();
+			}
+		});
+
+		it("throws for a second leg without the result of the first one", () => {
+			expect(() => startRound(spainWorld({ step: SEMI2 }))).toThrow(
+				/no first leg result/,
+			);
+		});
+	});
 
 	describe("kalendarz kraju (spain-promotion-relegation p2)", () => {
 		const LAST_ENGLISH = CALENDAR.positionOfLeagueStep(46);

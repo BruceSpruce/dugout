@@ -45,7 +45,7 @@ export type DrawBall = {
 
 /** Whether round `round` of `cup` is drawn from a seeded and an unseeded pot. */
 export const isSeededRound = (cup: CupId, round: number): boolean =>
-	round <= CUP_RULES[cup].seededRounds;
+	CUP_RULES[cup].isSeeded(round);
 
 /**
  * The balls of a drawn round in draw order: per pair the home club, then the away club (the first

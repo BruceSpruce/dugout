@@ -9,7 +9,7 @@
 // (league rounds mapped to world steps, split after WINTER_WINDOW_AFTER_LEAGUE_STEP; cup matches
 // count only as upsets), coach points are the seed points of the club's place in the league table
 // at the window (the unemployed keep the points they had when sacked), and every cup of the calendar
-// (CALENDAR.cups) is drawn with its rules (cups.ts) and decided with outcomeProbabilities of the
+// (CALENDAR.cups) whose country is in the world is drawn with its rules (cups.ts) and decided with outcomeProbabilities of the
 // clubs' mean kickoff ratings.
 // Every club is AI (no human seat).
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
@@ -36,7 +36,8 @@ import {
 	WINTER_WINDOW_AFTER_LEAGUE_STEP,
 } from "./coach-market";
 import { seedPoints } from "./coach-points";
-import { CUP_RULES } from "./cups";
+import { type CopaClub, copaOrder } from "./copa-del-rey";
+import { CUP_RULES, secondLegPairs } from "./cups";
 import {
 	type DevelopmentReportInput,
 	simulateWorld,
@@ -53,6 +54,7 @@ import {
 } from "./season-transition";
 import {
 	CALENDAR,
+	COPA_DEL_REY_ID,
 	type CupId,
 	LEAGUE_CUP_ID,
 	stepOfRound,
@@ -90,8 +92,11 @@ const CUP_ENTRANTS = 1;
 const CUP_DRAW = 100;
 const CUP_RESULT = 200;
 
-/** League whose model plays the cup (the Championship, as the game). */
-const CUP_MODEL_LEAGUE = 40;
+/** League whose model plays the cups of a country (tier 2, as the game). */
+const CUP_MODEL_LEAGUE: Readonly<Record<CareerCountry, CareerLeagueId>> = {
+	England: 40,
+	Spain: 141,
+};
 
 const REASONS: SackReason[] = ["losses", "relegation", "cupUpset", "random"];
 
@@ -109,12 +114,12 @@ export type CountrySeason = {
 	summer: WindowCounts;
 	/** Sackings in both windows. */
 	sackings: number;
+	/** Cup exits of a tier 1-4 club against a lower-tier club in the cups of the country. */
+	upsets: number;
 };
 
 /** One season of one run (winter window of the season, then the summer window after it). */
 export type MarketSeason = CountrySeason & {
-	/** Cup exits of a tier 1-4 club against a lower-tier club. */
-	upsets: number;
 	/** The countries of the world, which the counts above add up. */
 	countries: ReadonlyMap<CareerCountry, CountrySeason>;
 };
@@ -150,10 +155,12 @@ function addCounts(all: WindowCounts[]): WindowCounts {
 const countrySeason = (
 	winter: WindowCounts,
 	summer: WindowCounts,
+	upsets: number,
 ): CountrySeason => ({
 	winter,
 	summer,
 	sackings: sackedIn(winter) + sackedIn(summer),
+	upsets,
 });
 
 /** Seed of a country's sackings in a window; England keeps the window's own (as in the game). */
@@ -165,8 +172,10 @@ const isWinterStep = (step: number) => step <= WINTER_WINDOW_AFTER_LEAGUE_STEP;
 /**
  * A cup of a season (`cup`, default the League Cup): entrants and draws of its rules (CUP_RULES),
  * each tie won by the home club with P(home win) + P(draw) / 2 of outcomeProbabilities (a draw
- * goes to a coin-flip shootout). `clubsByTier` holds the clubs of the cup's tiers. Returns the
- * upsets: ties won by a club of a lower tier (a higher tier number).
+ * goes to a coin-flip shootout). A two-legged tie draws both legs and goes to the club that won more
+ * of them, else to a coin flip; it counts once, at its second leg. `clubsByTier` holds the clubs of
+ * the cup's tiers (of the Copa del Rey from copaOrder). Returns the upsets: ties won by a club of a
+ * lower tier (a higher tier number).
  */
 export function playCup(input: {
 	cup?: CupId;
@@ -181,7 +190,39 @@ export function playCup(input: {
 	const upsets: CupUpset[] = [];
 	let winners: number[] = [];
 	const fallback = { attack: 1, defense: 1 };
+	const chancesOf = (home: number, away: number) =>
+		outcomeProbabilities(
+			input.ratings.get(home) ?? fallback,
+			input.ratings.get(away) ?? fallback,
+			input.model,
+		);
+	const decided = (round: number, winner: number, loser: number) => {
+		if (input.tierOf(winner) > input.tierOf(loser)) {
+			upsets.push({ cup, round, loser, winner });
+		}
+		return winner;
+	};
+	/** The pairs of the last first leg with 1 / 0 / -1 = won, drawn or lost by its home club. */
+	let firstLegs: { home: number; away: number; result: number }[] = [];
 	for (let round = 1; round <= rules.rounds; round++) {
+		const leg = rules.legOf(round);
+		const rng = createRng(deriveSeed(input.seed, CUP_RESULT + round));
+		/** 1 / 0 / -1 = the home club wins, draws or loses a leg. */
+		const playLeg = (home: number, away: number) => {
+			const p = chancesOf(home, away);
+			const x = rng();
+			return x < p.home ? 1 : x < p.home + p.draw ? 0 : -1;
+		};
+		if (leg === 2) {
+			winners = secondLegPairs(firstLegs).map(({ home, away }, i) => {
+				const lead = playLeg(home, away) - (firstLegs[i]?.result ?? 0);
+				const homeWins = lead === 0 ? rng() < 0.5 : lead > 0;
+				return homeWins
+					? decided(round, home, away)
+					: decided(round, away, home);
+			});
+			continue;
+		}
 		const entrants = rules.entrants(
 			round,
 			input.clubsByTier,
@@ -194,19 +235,19 @@ export function playCup(input: {
 			input.tierOf,
 			createRng(deriveSeed(input.seed, CUP_DRAW + round)),
 		);
-		const rng = createRng(deriveSeed(input.seed, CUP_RESULT + round));
+		if (leg === 1) {
+			firstLegs = pairs.map(({ home, away }) => ({
+				home,
+				away,
+				result: playLeg(home, away),
+			}));
+			continue;
+		}
 		winners = pairs.map(({ home, away }) => {
-			const p = outcomeProbabilities(
-				input.ratings.get(home) ?? fallback,
-				input.ratings.get(away) ?? fallback,
-				input.model,
-			);
-			const homeWins = rng() < p.home + 0.5 * p.draw;
-			const [winner, loser] = homeWins ? [home, away] : [away, home];
-			if (input.tierOf(winner) > input.tierOf(loser)) {
-				upsets.push({ cup, round, loser, winner });
-			}
-			return winner;
+			const p = chancesOf(home, away);
+			return rng() < p.home + 0.5 * p.draw
+				? decided(round, home, away)
+				: decided(round, away, home);
 		});
 	}
 	const winner = winners[0];
@@ -245,9 +286,21 @@ export function simulateMarket(
 	const countries = CAREER_COUNTRIES.filter((c) =>
 		input.leagues.some((l) => careerLeagueOf(l.leagueApiId).country === c),
 	);
-	const cupModel =
-		input.leagues.find((l) => l.leagueApiId === CUP_MODEL_LEAGUE)?.model ??
-		MATCH_MODEL;
+	const cupModelOf = (country: CareerCountry) =>
+		input.leagues.find((l) => l.leagueApiId === CUP_MODEL_LEAGUE[country])
+			?.model ?? MATCH_MODEL;
+	/** Place of every club in the season before, for the order of the Copa del Rey. */
+	let previousPlaces = new Map<number, CopaClub["previous"]>(
+		input.leagues.flatMap((l) =>
+			l.clubs.map(({ clubId }, i) => [
+				clubId,
+				{
+					tier: l.tier,
+					position: input.spain?.startPlaces?.get(clubId)?.position ?? i + 1,
+				},
+			]),
+		),
+	);
 	const coachOf = new Map<number, number>();
 	const points = new Map<number, number>();
 	/** Coaches without a club, with the country of the last one. */
@@ -362,15 +415,34 @@ export function simulateMarket(
 		return counts;
 	};
 
+	/** The first teams per tier from the best one of the season before (copaOrder). */
+	const copaClubsOf = (
+		clubsByTier: ReadonlyMap<number, readonly number[]>,
+		places: ReadonlyMap<number, CopaClub["previous"]>,
+	) =>
+		copaOrder(
+			[...clubsByTier].flatMap(([tier, clubs]) =>
+				clubs.map((clubId) => {
+					const previous = places.get(clubId);
+					if (!previous) {
+						throw new Error(`coach-market-report: club ${clubId} has no place`);
+					}
+					const reserve = input.spain?.seniors.has(clubId) ?? false;
+					return { clubId, tier, reserve, previous };
+				}),
+			),
+		);
+
 	const onSeason = (ws: WorldSeason) => {
 		const s = ws.season;
 		const tierOf = new Map<number, number>();
 		for (const l of ws.leagues) {
 			for (const c of l.clubIds) tierOf.set(c, l.tier);
 		}
-		// Every cup with slots in the calendar, each on its own seed (the League Cup's as before).
+		// Every cup of the world's countries, each on its own seed (the League Cup's as before).
 		const upsets = CALENDAR.cups.flatMap((cupId) => {
 			const { country, tiers } = CUP_RULES[cupId];
+			if (!countries.includes(country)) return [];
 			const clubsByTier = new Map<number, number[]>();
 			for (const l of ws.leagues) {
 				if (careerLeagueOf(l.leagueApiId).country !== country) continue;
@@ -382,16 +454,36 @@ export function simulateMarket(
 			}
 			return playCup({
 				cup: cupId,
-				clubsByTier,
+				clubsByTier:
+					cupId === COPA_DEL_REY_ID
+						? copaClubsOf(clubsByTier, previousPlaces)
+						: clubsByTier,
 				tierOf: (c) => tierOf.get(c) ?? 99,
 				ratings: ws.ratings,
-				model: cupModel,
+				model: cupModelOf(country),
 				seed:
 					cupId === LEAGUE_CUP_ID
 						? deriveSeed(opts.runSeed, s, KEY_CUP)
 						: deriveSeed(opts.runSeed, s, KEY_CUP, cupId),
 			}).upsets;
 		});
+		previousPlaces = new Map(
+			ws.leagues.flatMap((l) =>
+				leagueTable(
+					l.results,
+					l.clubIds.map((clubId) => ({ clubId, name: "" })),
+				).map(({ clubId, points, goalDiff, goalsFor }) => [
+					clubId,
+					{
+						tier: l.tier,
+						position: l.table.indexOf(clubId) + 1,
+						points,
+						goalDiff,
+						goalsFor,
+					},
+				]),
+			),
+		);
 		const winterUpset = new Set<number>();
 		const summerUpset = new Set<number>();
 		for (const u of upsets) {
@@ -485,14 +577,15 @@ export function simulateMarket(
 			...countrySeason(
 				addCounts([...winter.values()]),
 				addCounts([...summer.values()]),
+				upsets.length,
 			),
-			upsets: upsets.length,
 			countries: new Map(
 				countries.map((c) => [
 					c,
 					countrySeason(
 						winter.get(c) as WindowCounts,
 						summer.get(c) as WindowCounts,
+						upsets.filter((u) => CUP_RULES[u.cup].country === c).length,
 					),
 				]),
 			),

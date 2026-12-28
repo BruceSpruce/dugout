@@ -3,14 +3,9 @@
 
 import { z } from "zod";
 import type { GoalOutcome } from "~/engine/board-goal";
-import { CUP_RULES } from "~/engine/cups";
+import { CUP_RULES, isCupId } from "~/engine/cups";
 import type { ClubMove } from "~/engine/season-transition";
-import {
-	CUP_DRAW_LEAD,
-	type CupId,
-	FA_CUP_ID,
-	LEAGUE_CUP_ID,
-} from "~/engine/world-calendar";
+import { CUP_DRAW_LEAD, type CupId } from "~/engine/world-calendar";
 
 export type InboxKind =
 	| "cupDraw"
@@ -71,7 +66,7 @@ const count = int.min(0);
 const PARAMS_SCHEMAS = {
 	cupDraw: z
 		.object({
-			cup: z.union([z.literal(LEAGUE_CUP_ID), z.literal(FA_CUP_ID)]),
+			cup: z.custom<CupId>((v) => typeof v === "number" && isCupId(v)),
 			round: int.min(1),
 			userIn: z.boolean(),
 			opponentClubId: int.nullable(),

@@ -10,6 +10,8 @@ import {
 import { MATCH_MODEL } from "~/engine/match";
 import {
 	CALENDAR,
+	COPA_DEL_REY_ID,
+	type CupId,
 	FA_CUP_ID,
 	LEAGUE_CUP_ID,
 	WORLD_STEPS,
@@ -238,6 +240,40 @@ describe("pointsInputOf", () => {
 				competitionSeasonId: CUP,
 				tier: 2,
 			});
+		});
+
+		it("two cups at one position: the user's match belongs to the cup of his country", () => {
+			const step = CALENDAR.positionOfCupRound(COPA_DEL_REY_ID, 9);
+			expect(CALENDAR.positionOfCupRound(FA_CUP_ID, 9)).toBe(step);
+			const spanish = seats.map((s) => ({
+				...s,
+				coach_id: s.coach_id + 100,
+				club_id: s.club_id + 100,
+				league_api_id: 140,
+			}));
+			const both = new Map<CupId, number>([
+				[FA_CUP_ID, 4500],
+				[COPA_DEL_REY_ID, 14300],
+			]);
+			const competitionOf = (homeClubId: number, awayClubId: number) =>
+				pointsInputOf(
+					7,
+					1,
+					[...seats, ...spanish],
+					{
+						matches: [
+							match({
+								competitionSeasonId: null,
+								step,
+								homeClubId,
+								awayClubId,
+							}),
+						],
+					},
+					both,
+				).matches[0]?.competitionSeasonId;
+			expect(competitionOf(1, 2)).toBe(4500);
+			expect(competitionOf(101, 102)).toBe(14300);
 		});
 
 		it("throws for a cup match of a club without a league tier", () => {

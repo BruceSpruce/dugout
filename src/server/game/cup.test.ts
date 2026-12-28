@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { cupBonus } from "~/engine/board-goal";
+import { careerLeagueOf } from "~/engine/career-leagues";
 import { FA_CUP_ROUNDS } from "~/engine/fa-cup";
 import {
 	cupEntrants,
@@ -10,16 +11,20 @@ import {
 } from "~/engine/league-cup";
 import {
 	CALENDAR,
+	COPA_DEL_REY_ID,
 	CUP_SLOTS,
 	calendarOf,
 	FA_CUP_ID,
 	LEAGUE_CUP_ID,
 	stepOfRound,
 } from "~/engine/world-calendar";
+import { seniorClubKeyOf } from "~/import/world/spain-clubs";
+import { CareerSeason } from "~/test-kit/career-season";
 import {
 	CUP_DEFS,
 	type CupFinal,
 	type CupLeagueFixture,
+	copaClubsOf,
 	cupCalendarFixtures,
 	cupClubsByTier,
 	cupFinalWinner,
@@ -28,6 +33,7 @@ import {
 	cupRoundMatches,
 	cupSourceKey,
 	cupTrophyBonus,
+	loadCupsPlayedAt,
 	seasonCupDelta,
 } from "./cup";
 
@@ -135,6 +141,12 @@ describe("CUP_DEFS", () => {
 		);
 		expect(CUP_DEFS[FA_CUP_ID].rounds).toBe(FA_CUP_ROUNDS);
 		expect(CUP_DEFS[FA_CUP_ID].rounds).toBe(CUP_SLOTS[FA_CUP_ID].length);
+		expect(CUP_DEFS[COPA_DEL_REY_ID]).toMatchObject({
+			id: COPA_DEL_REY_ID,
+			rounds: CUP_SLOTS[COPA_DEL_REY_ID].length,
+			tiers: [1, 2, 3, 4],
+			country: "Spain",
+		});
 		expect(CUP_DEFS[LEAGUE_CUP_ID].tiers).toEqual([1, 2, 3, 4]);
 		expect(CUP_DEFS[FA_CUP_ID].tiers).toEqual([1, 2, 3, 4, 5]);
 	});
@@ -435,5 +447,165 @@ describe("cupFirstRoundsDue (cup-draw-earlier)", () => {
 
 	it("draws nothing in a calendar without cups", () => {
 		expect(cupFirstRoundsDue(1, 2, calendarOf({}))).toEqual([]);
+	});
+});
+
+describe("Copa del Rey (copa-del-rey p1)", () => {
+	const season = new CareerSeason();
+	const SPAIN = [140, 141, 435, 436, 875, 876, 877, 878, 879];
+	const refs = season.outcome().clubs;
+	const keys = new Map(refs.map((c) => [c.clubId, c.sourceKey ?? null]));
+	const reserves = new Set(
+		refs.flatMap((c) =>
+			seniorClubKeyOf(c.sourceKey ?? "") === undefined ? [] : [c.clubId],
+		),
+	);
+	const byTier = new Map<number, number[]>();
+	const places = new Map<number, { tier: number; position: number }>();
+	const tiers = new Map<number, number>();
+	for (const id of SPAIN) {
+		const { tier } = careerLeagueOf(id);
+		const table = season.tables[id] ?? [];
+		byTier.set(tier, [...(byTier.get(tier) ?? []), ...table]);
+		table.forEach((clubId, i) => {
+			places.set(clubId, { tier, position: i + 1 });
+			tiers.set(clubId, tier);
+		});
+	}
+	const clubsByTier = copaClubsOf(byTier, places, keys);
+	const kickoffAt = new Date(START);
+	const roundOf = (
+		round: number,
+		previous: Parameters<typeof cupRoundMatches>[0]["previous"],
+	) =>
+		cupRoundMatches({
+			gameId: 7,
+			seasonNo: 1,
+			cup: COPA_DEL_REY_ID,
+			round,
+			clubsByTier,
+			previous,
+			kickoffAt,
+		});
+	const homeWins = (matches: ReturnType<typeof roundOf>) =>
+		matches.map((m) => ({ ...m, homeGoals: 1, awayGoals: 0 }));
+
+	it("leaves out the reserve teams and starts each tier with the best places", () => {
+		expect(reserves.size).toBeGreaterThan(20);
+		const all = [...clubsByTier.values()].flat();
+		expect(all).toHaveLength(
+			[...byTier.values()].flat().length - reserves.size,
+		);
+		expect(all.some((c) => reserves.has(c))).toBe(false);
+		expect(clubsByTier.get(1)).toEqual(season.tables[140]);
+		// The winners of the five groups first, by id.
+		const winners = [875, 876, 877, 878, 879].map((id) => season.at(id, 1));
+		expect(clubsByTier.get(4)?.slice(0, 5)).toEqual(
+			winners.sort((a, b) => a - b),
+		);
+	});
+
+	it("throws for a club without a place in the season before", () => {
+		expect(() => copaClubsOf(byTier, new Map(), keys)).toThrow(/no place/);
+	});
+
+	it("nine rounds without a reserve team; the second leg swaps the sides even after draws", () => {
+		let previous: Parameters<typeof cupRoundMatches>[0]["previous"] = [];
+		const sizes: number[] = [];
+		for (let round = 1; round <= 7; round++) {
+			const matches = roundOf(round, previous);
+			sizes.push(matches.length);
+			for (const m of matches) {
+				expect(reserves.has(m.home) || reserves.has(m.away)).toBe(false);
+				if (round > 6) continue;
+				expect(tiers.get(m.home)).toBeGreaterThanOrEqual(
+					tiers.get(m.away) ?? 9,
+				);
+			}
+			previous = homeWins(matches);
+		}
+		expect(sizes).toEqual([10, 56, 28, 16, 8, 4, 2]);
+		const level = previous.map((m) => ({ ...m, homeGoals: 1, awayGoals: 1 }));
+		const second = roundOf(8, level);
+		expect(second.map((m) => [m.home, m.away])).toEqual(
+			previous.map((m) => [m.away, m.home]),
+		);
+		// Both second legs lost 0:1 after a 3:0 of the first one: the clubs at home go through.
+		const final = roundOf(
+			9,
+			second.map((m) => ({
+				...m,
+				homeGoals: 0,
+				awayGoals: 1,
+				firstLeg: { home: 3, away: 0 },
+			})),
+		);
+		expect(final).toHaveLength(1);
+		expect([final[0]?.home, final[0]?.away].sort()).toEqual(
+			second.map((m) => m.home).sort(),
+		);
+		expect(final[0]?.sourceKey).toMatch(/^game:7:1:143:cup:9:\d+$/);
+	});
+
+	it("the first round is due in the write reaching position 6, only with Spanish leagues", () => {
+		expect(cupFirstRoundsDue(5, 6)).toEqual([COPA_DEL_REY_ID]);
+		expect(cupFirstRoundsDue(6, 7)).toEqual([COPA_DEL_REY_ID]);
+		expect(cupFirstRoundsDue(7, 8)).toEqual([]);
+		expect(cupFirstRoundsDue(5, 6, CALENDAR, ["England"])).toEqual([]);
+		expect(cupFirstRoundsDue(1, 2, CALENDAR, ["England"])).toEqual([
+			LEAGUE_CUP_ID,
+		]);
+	});
+
+	it("the cups played at a position: without a Copa the season does not have", async () => {
+		const at = CALENDAR.positionOfCupRound(FA_CUP_ID, FA_CUP_ROUNDS);
+		const fa = { cup: FA_CUP_ID, round: 9 };
+		const played = (rows: { competition_season_id: number }[]) => {
+			let reads = 0;
+			const tx = {
+				execute: async () => {
+					reads++;
+					return rows;
+				},
+			} as unknown as Parameters<typeof loadCupsPlayedAt>[0];
+			return loadCupsPlayedAt(tx, 1, 1, at).then((cups) => ({ cups, reads }));
+		};
+		expect(await played([])).toEqual({ cups: [fa], reads: 1 });
+		expect((await played([{ competition_season_id: 5 }])).cups).toEqual([
+			fa,
+			{ cup: COPA_DEL_REY_ID, round: 9 },
+		]);
+	});
+
+	it("two finals at one position: each winner's coach gets the bonus of his cup", () => {
+		const final = (cup: CupFinal["cup"], fixtureId: number, home: number) => ({
+			cup,
+			seasonNo: 1,
+			fixtureId,
+			home: { clubId: home, name: "Home" },
+			away: { clubId: 99, name: "Away" },
+			homeLeagueApiId: null,
+			awayLeagueApiId: null,
+			result: {
+				homeGoals: 1,
+				awayGoals: 0,
+				extraTime: false,
+				homePens: null,
+				awayPens: null,
+			},
+		});
+		const fa = final(FA_CUP_ID, 1, 10);
+		const copa = final(COPA_DEL_REY_ID, 2, 20);
+		const seats = [
+			{ coachId: 1, clubId: 10, tier: 2 },
+			{ coachId: 2, clubId: 20, tier: 1 },
+		];
+		const delta = (f: CupFinal) =>
+			seasonCupDelta(f, [fa, copa], seats, new Set([f.fixtureId]));
+		expect(delta(fa)).toMatchObject({
+			coachId: 1,
+			cupDelta: cupBonus(2, FA_CUP_ID),
+		});
+		expect(delta(copa)).toMatchObject({ coachId: 2, cupDelta: 1400 });
 	});
 });

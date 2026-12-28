@@ -86,7 +86,13 @@ export function InboxList({
 
 	/** Season and the calendar place the message belongs to. */
 	const placeOf = (m: Item) => {
-		const cupRound = CALENDAR.cupAt(m.position);
+		const p = m.params;
+		const cupRound =
+			m.kind === "cupDraw" && "userIn" in p
+				? { cup: p.cup, round: p.round }
+				: (CALENDAR.cupAt(m.position, query.data.country) ??
+					CALENDAR.cupsAt(m.position)[0] ??
+					null);
 		if (cupRound !== null) {
 			return tround("cup.subtitle", {
 				season: m.seasonNo,

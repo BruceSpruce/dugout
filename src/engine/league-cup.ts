@@ -187,12 +187,19 @@ export type CupResult = CupPair & {
 	awayGoals: number;
 	/** Shootout score; missing = no shootout. */
 	penalties?: { home: number; away: number };
+	/** Second leg: goals of THIS match's home and away club in the first one; missing = a single match. */
+	firstLeg?: { home: number; away: number };
 };
 
-/** Club id winning a cup match: more goals, else the shootout (as tieWinner). Throws without a winner. */
+/**
+ * Club id winning a cup match, or the tie of a second leg: more goals (of both legs together, no
+ * away goals rule), else the shootout (as tieWinner). Throws without a winner.
+ */
 export function cupWinner(result: CupResult): number {
-	if (result.homeGoals !== result.awayGoals) {
-		return result.homeGoals > result.awayGoals ? result.home : result.away;
+	const homeGoals = result.homeGoals + (result.firstLeg?.home ?? 0);
+	const awayGoals = result.awayGoals + (result.firstLeg?.away ?? 0);
+	if (homeGoals !== awayGoals) {
+		return homeGoals > awayGoals ? result.home : result.away;
 	}
 	const pens = result.penalties;
 	if (!pens || pens.home === pens.away) {

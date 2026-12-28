@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { CALENDAR, LEAGUE_CUP_ID } from "~/engine/world-calendar";
+import {
+	CALENDAR,
+	COPA_DEL_REY_ID,
+	type CupId,
+	FA_CUP_ID,
+	LEAGUE_CUP_ID,
+} from "~/engine/world-calendar";
 import { AppError } from "~/server/app-error";
 import type { LeagueAggregate } from "./leagues";
 import {
@@ -344,13 +350,30 @@ describe("squadSourcesOf", () => {
 });
 
 describe("careerStageOf", () => {
+	const CUPS = new Set<CupId>([LEAGUE_CUP_ID, FA_CUP_ID, COPA_DEL_REY_ID]);
+
+	it("a shared cup position: the cup of the user's country, only a cup played this season", () => {
+		const copa = { kind: "cup", cup: COPA_DEL_REY_ID, round: 2 };
+		const fa = { kind: "cup", cup: FA_CUP_ID, round: 1 };
+		const english = new Set<CupId>([LEAGUE_CUP_ID, FA_CUP_ID]);
+		expect(careerStageOf(15, 42, "Spain", CUPS)).toEqual(copa);
+		expect(careerStageOf(15, 46, "England", CUPS)).toEqual(fa);
+		expect(careerStageOf(15, 42, "Spain", english)).toEqual(fa);
+		// Only an English cup is played there.
+		expect(careerStageOf(3, 42, "Spain", CUPS)).toEqual({
+			kind: "cup",
+			cup: LEAGUE_CUP_ID,
+			round: 1,
+		});
+	});
+
 	it("Spain: the last round at position 60, the play-offs from 62 (spain-promotion-relegation p2)", () => {
-		expect(careerStageOf(60, 42, "Spain")).toEqual({
+		expect(careerStageOf(60, 42, "Spain", CUPS)).toEqual({
 			kind: "round",
 			round: 42,
 		});
-		expect(careerStageOf(62, 42, "Spain")).toEqual({ kind: "playoffs" });
-		expect(careerStageOf(62, 46, "England")).toEqual({
+		expect(careerStageOf(62, 42, "Spain", CUPS)).toEqual({ kind: "playoffs" });
+		expect(careerStageOf(62, 46, "England", CUPS)).toEqual({
 			kind: "round",
 			round: 46,
 		});
@@ -359,23 +382,23 @@ describe("careerStageOf", () => {
 	it("maps a league step onto the league's round, then play-offs and season end", () => {
 		// A 38-round league pauses in step 1, so step 3 is its round 2.
 		expect(
-			careerStageOf(CALENDAR.positionOfLeagueStep(3), 38, "England"),
+			careerStageOf(CALENDAR.positionOfLeagueStep(3), 38, "England", CUPS),
 		).toEqual({
 			kind: "round",
 			round: 2,
 		});
 		expect(
-			careerStageOf(CALENDAR.positionOfLeagueStep(46), 46, "England"),
+			careerStageOf(CALENDAR.positionOfLeagueStep(46), 46, "England", CUPS),
 		).toEqual({
 			kind: "round",
 			round: 46,
 		});
 		// Position 47 is league step 35 (six League Cup and six FA Cup rounds before it).
-		expect(careerStageOf(47, 46, "England")).toEqual({
+		expect(careerStageOf(47, 46, "England", CUPS)).toEqual({
 			kind: "round",
 			round: 35,
 		});
-		expect(careerStageOf(5, null, "England")).toEqual({
+		expect(careerStageOf(5, null, "England", CUPS)).toEqual({
 			kind: "round",
 			round: 4,
 		});
@@ -385,6 +408,7 @@ describe("careerStageOf", () => {
 				CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 1),
 				46,
 				"England",
+				CUPS,
 			),
 		).toEqual({
 			kind: "cup",
@@ -396,6 +420,7 @@ describe("careerStageOf", () => {
 				CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 7),
 				38,
 				"England",
+				CUPS,
 			),
 		).toEqual({
 			kind: "cup",
@@ -403,9 +428,13 @@ describe("careerStageOf", () => {
 			round: 7,
 		});
 		for (const step of Object.values(CALENDAR.PLAYOFF_POSITIONS)) {
-			expect(careerStageOf(step, 46, "England")).toEqual({ kind: "playoffs" });
+			expect(careerStageOf(step, 46, "England", CUPS)).toEqual({
+				kind: "playoffs",
+			});
 		}
-		expect(careerStageOf(CALENDAR.SEASON_END_POSITION, 46, "England")).toEqual({
+		expect(
+			careerStageOf(CALENDAR.SEASON_END_POSITION, 46, "England", CUPS),
+		).toEqual({
 			kind: "seasonEnd",
 		});
 	});

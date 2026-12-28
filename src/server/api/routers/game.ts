@@ -7,10 +7,11 @@ import {
 	type PlayerAttributeValues,
 } from "~/engine/attributes";
 import { careerLeagueOf } from "~/engine/career-leagues";
+import { isCupId } from "~/engine/cups";
 import { TRAINING_AREAS } from "~/engine/paid-training";
 import type { TrainingArea } from "~/engine/player-development";
 import { bestElevenFor, teamRatings } from "~/engine/tactics";
-import { FA_CUP_ID, LEAGUE_CUP_ID } from "~/engine/world-calendar";
+import type { CupId } from "~/engine/world-calendar";
 import { isKnownNationality } from "~/i18n/nationality";
 import type { Db, Tx } from "~/import/api-football/load";
 import {
@@ -576,7 +577,7 @@ export const gameRouter = createTRPCRouter({
 			z.object({
 				gameId,
 				cup: z
-					.union([z.literal(LEAGUE_CUP_ID), z.literal(FA_CUP_ID)])
+					.custom<CupId>((v) => typeof v === "number" && isCupId(v))
 					.optional(),
 			}),
 		)

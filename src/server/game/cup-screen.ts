@@ -79,14 +79,15 @@ export function cupTabs(calendar: WorldCalendar = CALENDAR): CupTab[] {
 }
 
 /**
- * The cup to show without a choice: the cup of the nearest cup position at or after `step`; after
- * the last one the cup of the latest cup position; the League Cup in a calendar without cups.
+ * The cup to show without a choice, one of the cups the screen can show (cupTabs): the cup of the
+ * nearest cup position at or after `step`; after the last one the cup of the latest cup position; the
+ * League Cup in a calendar without cups.
  */
 export function nearestCup(
 	step: number,
 	calendar: WorldCalendar = CALENDAR,
 ): CupId {
-	const positions = calendar.cups.flatMap((cup) =>
+	const positions = cupTabs(calendar).flatMap(({ cup }) =>
 		calendar.cupSlots(cup).map((_, i) => ({
 			cup,
 			position: calendar.positionOfCupRound(cup, i + 1),

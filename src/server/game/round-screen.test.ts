@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { CALENDAR, LEAGUE_CUP_ID, WORLD_STEPS } from "~/engine/world-calendar";
+import {
+	CALENDAR,
+	COPA_DEL_REY_ID,
+	type CupId,
+	FA_CUP_ID,
+	LEAGUE_CUP_ID,
+	WORLD_STEPS,
+} from "~/engine/world-calendar";
 import { zonesFor } from "./league-zones";
 import { buildRoundScreen, type RoundScreenInput } from "./round-screen";
 
@@ -1044,6 +1051,70 @@ describe("buildRoundScreen: League Cup", () => {
 
 		it("null after the cup position", () => {
 			expect(screen(cup1 + 1, [row(4, 1, 5, 6)]).upcomingCup).toBeNull();
+		});
+	});
+
+	describe("two countries (copa-del-rey p1)", () => {
+		const copa = (
+			fixtureId: number,
+			round: number,
+			result: RoundScreenInput["cupMatches"][number]["result"] = null,
+		) => ({
+			...row(fixtureId, round, 1, 2, result),
+			cup: COPA_DEL_REY_ID as CupId,
+		});
+		const fa = (fixtureId: number, round: number) => ({
+			...row(fixtureId, round, 7, 8),
+			cup: FA_CUP_ID as CupId,
+		});
+		const won = {
+			homeGoals: 1,
+			awayGoals: 0,
+			extraTime: false,
+			homePens: null,
+			awayPens: null,
+		};
+		const screen = (
+			currentStep: number,
+			cupMatches: RoundScreenInput["cupMatches"],
+			leagueApiId = 140,
+		) => buildRoundScreen({ ...base, currentStep, leagueApiId, cupMatches });
+		// FA Cup round 1 and Copa round 2.
+		const shared = CALENDAR.positionOfCupRound(FA_CUP_ID, 1);
+
+		it("a shared position: the cup of the user's country", () => {
+			const drawn = [copa(1, 2), fa(2, 1)];
+			expect(screen(shared, drawn).cup).toMatchObject({
+				cup: COPA_DEL_REY_ID,
+				round: 2,
+				ownFixture: { fixtureId: 1 },
+			});
+			expect(screen(shared, drawn, 39).cup).toMatchObject({
+				cup: FA_CUP_ID,
+				round: 1,
+			});
+		});
+
+		it("a career from before the Copa: a user in Spain still has a cup round to play", () => {
+			expect(screen(shared, [fa(2, 1)]).cup).toMatchObject({
+				cup: FA_CUP_ID,
+				round: 1,
+				ownFixture: null,
+			});
+		});
+
+		it("a position with an English cup only: that round; between the cups his country's", () => {
+			const matches = [copa(1, 1, won), row(3, 3, 7, 8, won), fa(2, 1)];
+			const lc3 = CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 3);
+			expect(screen(lc3, matches).cup).toMatchObject({
+				cup: LEAGUE_CUP_ID,
+				round: 3,
+			});
+			expect(screen(lc3 + 1, matches).cup).toMatchObject({
+				cup: COPA_DEL_REY_ID,
+				round: null,
+			});
+			expect(screen(lc3 + 1, matches, 39).cup?.cup).toBe(LEAGUE_CUP_ID);
 		});
 	});
 

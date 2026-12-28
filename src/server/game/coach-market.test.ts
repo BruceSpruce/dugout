@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest";
-
 import { COACH_MARKET, newCoachPoints } from "~/engine/coach-market";
 import { hashString } from "~/engine/rng";
+import { COPA_DEL_REY_ID, FA_CUP_ID } from "~/engine/world-calendar";
 import {
 	coachCountries,
 	coachWindowSeed,
 	planCoachWindow,
 	type WindowLedgerRow,
+	type WindowMatchRow,
 	type WindowPlan,
 	type WindowSeat,
 	windowInputs,
+	windowLedgerOf,
 } from "./coach-market";
 
 const seat = (
@@ -739,5 +741,58 @@ describe("the window of two countries", () => {
 			};
 			expect(forced(over)).toEqual(plan(over));
 		});
+	});
+});
+
+describe("windowLedgerOf (copa-del-rey p1)", () => {
+	const match = (
+		over: Partial<WindowMatchRow> & Pick<WindowMatchRow, "cup" | "round">,
+	): WindowMatchRow => ({
+		...row(11, 1, 49, { stage: "cup", opponentClubId: 2 }),
+		fixtureId: 1,
+		...over,
+	});
+	const tiers = new Map([
+		[1, 1],
+		[2, 2],
+	]);
+	const upset = (rows: WindowMatchRow[], winners: [number, number][] = []) =>
+		windowInputs(
+			[seat({ clubId: 1, tier: 1, coachId: 11 })],
+			windowLedgerOf(rows, new Map(winners)),
+			tiers,
+		).get(11)?.cupUpset;
+	const leg1 = match({ cup: COPA_DEL_REY_ID, round: 7, score: 0 });
+	const leg2 = match({
+		cup: COPA_DEL_REY_ID,
+		round: 8,
+		fixtureId: 2,
+		step: 53,
+		score: 1,
+	});
+
+	it("a semi-final is judged by the winner of the tie, not by a leg", () => {
+		// The first leg lost to a lower league, the tie won.
+		expect(upset([leg1, leg2], [[2, 1]])).toBe(false);
+		expect(upset([leg1])).toBe(false);
+		// The second leg won, the tie lost.
+		expect(upset([leg1, leg2], [[2, 2]])).toBe(true);
+		expect(() => upset([leg1, leg2])).toThrow(/tie winner/);
+	});
+
+	it("leaves single matches and the league as they are", () => {
+		expect(upset([match({ cup: COPA_DEL_REY_ID, round: 6, score: 0 })])).toBe(
+			true,
+		);
+		expect(upset([match({ cup: FA_CUP_ID, round: 8, score: 0.25 })])).toBe(
+			true,
+		);
+		const league = row(11, 1, 5);
+		expect(
+			windowLedgerOf(
+				[{ ...league, fixtureId: 3, cup: null, round: 7 }],
+				new Map(),
+			),
+		).toEqual([league]);
 	});
 });

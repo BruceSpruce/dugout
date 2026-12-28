@@ -83,7 +83,13 @@ export type DevelopmentReportInput = {
 	/** Birth date per player id; missing or null = unknown age (DEVELOPMENT_MODEL.unknownAge). */
 	birthDates: Map<number, string | null>;
 	/** Set when `leagues` has those of Spain: what its season end needs about the clubs. */
-	spain?: Pick<SpanishInput, "seniors" | "locations" | "centres">;
+	spain?: Pick<SpanishInput, "seniors" | "locations" | "centres"> & {
+		/**
+		 * Start place of the clubs in their league (startPlaces), the Copa del Rey of season 1 orders them
+		 * by it; missing = their place in `clubs` of the league.
+		 */
+		startPlaces?: ReadonlyMap<number, { position: number }>;
+	};
 };
 
 export type DevelopmentReportOptions = {

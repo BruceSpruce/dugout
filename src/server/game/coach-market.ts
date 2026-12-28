@@ -35,10 +35,13 @@ import {
 	type SackReason,
 	sackings,
 } from "~/engine/coach-market";
+import { CUP_RULES } from "~/engine/cups";
+import { cupWinner } from "~/engine/league-cup";
 import { deriveSeed } from "~/engine/live-match";
 import { createRng, hashString } from "~/engine/rng";
 import {
 	CALENDAR,
+	type CupId,
 	WINTER_WINDOW_AFTER_LEAGUE_STEP,
 } from "~/engine/world-calendar";
 import { generateCoach } from "~/import/synthetic/generate";
@@ -51,6 +54,7 @@ import {
 import type { DbOrTx } from "~/server/db/types";
 import { lastSpellClubId, type SpellRow } from "./career-club";
 import { rerankCoaches } from "./coach-ranking";
+import { cupIdOf, loadCupCompetitionId, loadCupResults } from "./cup";
 import { insertMessage } from "./inbox";
 import { yearOf } from "./load-transition";
 import { START_COUNTRY } from "./world";
@@ -185,6 +189,67 @@ export type WindowPlan = {
 	/** Loss run and cup upset of every seat (by coach id). */
 	inputs: Map<number, { lossRun: number; cupUpset: boolean }>;
 };
+
+/** A ledger row as the window loads it, with the cup and round of a cup match. */
+export type WindowMatchRow = WindowLedgerRow & {
+	fixtureId: number;
+	/** The cup of a cup match; null in the league. */
+	cup: CupId | null;
+	round: number;
+};
+
+/**
+ * The ledger rows of a window with a two-legged cup tie as one row: the first leg is left out and
+ * the second one scores 1 or 0 by the winner of the tie (`tieWinners`: club id per fixture of a second
+ * leg). Every other row is unchanged. Throws for a second leg without a winner.
+ */
+export function windowLedgerOf(
+	rows: readonly WindowMatchRow[],
+	tieWinners: ReadonlyMap<number, number>,
+): WindowLedgerRow[] {
+	return rows.flatMap(({ fixtureId, cup, round, ...row }) => {
+		const leg = cup === null ? null : CUP_RULES[cup].legOf(round);
+		if (leg === null) return [row];
+		if (leg === 1) return [];
+		const winner = tieWinners.get(fixtureId);
+		if (winner === undefined) {
+			throw new Error(`coach-market: no tie winner for fixture ${fixtureId}`);
+		}
+		return [{ ...row, score: winner === row.clubId ? 1 : 0 }];
+	});
+}
+
+/** The winner of every tie whose second leg is in `rows`, by the fixture of that leg. */
+async function loadTieWinners(
+	tx: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+	rows: readonly { cup: CupId | null; round: number }[],
+): Promise<Map<number, number>> {
+	const winners = new Map<number, number>();
+	const legs = new Map(
+		rows.flatMap(({ cup, round }) =>
+			cup !== null && CUP_RULES[cup].legOf(round) === 2
+				? [[`${cup}:${round}`, { cup, round }] as const]
+				: [],
+		),
+	);
+	for (const { cup, round } of legs.values()) {
+		const id = await loadCupCompetitionId(tx, gameId, seasonNo, cup);
+		if (id === null) continue;
+		for (const r of await loadCupResults(
+			tx,
+			gameId,
+			seasonNo,
+			cup,
+			id,
+			round,
+		)) {
+			winners.set(r.fixtureId, cupWinner(r));
+		}
+	}
+	return winners;
+}
 
 /**
  * Loss run and cup upset of every seat from the ledger rows since the last window: only the rows
@@ -771,8 +836,12 @@ export async function runCoachWindow(
 		score: number;
 		stage: "league" | "cup";
 		opponent_club_id: number;
+		fixture_id: number;
+		cup: number | null;
+		round: number;
 	}>(
-		sql`select m.coach_id, m.club_id, m.step, m.score, gc.stage,
+		sql`select m.coach_id, m.club_id, m.step, m.score, gc.stage, f.id as fixture_id, f.round,
+				case when gc.stage = 'cup' then cs.league_api_id end as cup,
 				case when f.home_club_id = m.club_id then f.away_club_id else f.home_club_id end
 					as opponent_club_id
 			from dugout_game_coach_match m
@@ -780,8 +849,22 @@ export async function runCoachWindow(
 			join dugout_fixture f on f.id = m.fixture_id
 			join dugout_game_competition gc on gc.game_id = m.game_id
 				and gc.season_no = m.season_no and gc.competition_season_id = f.competition_season_id
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
 			where m.game_id = ${gameId} and m.season_no = ${ledgerSeason}
 				and gc.stage in ('league', 'cup') and ${range}`,
+	);
+	const matches = ledger.map(
+		(r): WindowMatchRow => ({
+			coachId: r.coach_id,
+			clubId: r.club_id,
+			step: r.step,
+			score: Number(r.score),
+			stage: r.stage,
+			opponentClubId: r.opponent_club_id,
+			fixtureId: r.fixture_id,
+			cup: r.cup === null ? null : cupIdOf(r.cup),
+			round: r.round,
+		}),
 	);
 	const { inputs, sacked, hires, offers } = planCoachWindow({
 		countryOf: coachCountries(
@@ -795,14 +878,10 @@ export async function runCoachWindow(
 		window,
 		year: yearOf(seasonNo),
 		seats,
-		ledger: ledger.map((r) => ({
-			coachId: r.coach_id,
-			clubId: r.club_id,
-			step: r.step,
-			score: Number(r.score),
-			stage: r.stage,
-			opponentClubId: r.opponent_club_id,
-		})),
+		ledger: windowLedgerOf(
+			matches,
+			await loadTieWinners(tx, gameId, ledgerSeason, matches),
+		),
 		ledgerTiers,
 		unemployed,
 		coachCount: coaches.length,

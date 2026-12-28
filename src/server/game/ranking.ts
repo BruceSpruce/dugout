@@ -69,7 +69,7 @@ export type PointsFinish = Pick<RoundFinish, "matches" | "models" | "ownModel">;
 /**
  * The input of pointsOfWrite for the matches of `finish`: the user's match (no competition in the
  * row) gets its home club's one (after the league steps of its country: the play-off competition; at a cup
- * position: the competition of the cup played there, from `cups`) and the model it was started
+ * position: the competition of the cup its country plays there, from `cups`) and the model it was started
  * with. A match of a play-off competition (the one its clubs' seats name) counts with the tier of
  * its clubs and `playoff: true`;
  * a match of any cup competition (`cups`: the season's cup competitions by cup) with its own
@@ -120,12 +120,21 @@ export function pointsInputOf(
 			CALENDAR.playoffRoundOf(step, country) !== null ? playoffOf : leagueOf
 		).get(clubId);
 	};
+	/** Competition of the cup the clubs of the user's match play at a cup position. */
+	const ownCupOf = (
+		step: number,
+		m: { homeClubId: number; awayClubId: number },
+	) => {
+		const country = countryOf.get(m.homeClubId) ?? countryOf.get(m.awayClubId);
+		const at = country === undefined ? null : CALENDAR.cupAt(step, country);
+		return at === null ? undefined : cups.get(at.cup);
+	};
 	const matches: PointsMatch[] = [];
 	for (const m of finish.matches) {
 		const competitionSeasonId =
 			m.competitionSeasonId ??
 			(CALENDAR.isCupPosition(m.step)
-				? cups.get(CALENDAR.cupAt(m.step)?.cup as CupId)
+				? ownCupOf(m.step, m)
 				: ownCompetitionOf(m.step, m.homeClubId));
 		if (competitionSeasonId === undefined) {
 			throw new Error(

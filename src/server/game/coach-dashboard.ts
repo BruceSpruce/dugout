@@ -4,7 +4,7 @@
 
 import { sql } from "drizzle-orm";
 import { ageAt } from "~/engine/player-development";
-import { type CupId, FA_CUP_ID } from "~/engine/world-calendar";
+import { type CupId, FA_CUP_ID, LEAGUE_CUP_ID } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { type GoalView, loadPlayerGoal } from "./coach-goals";
 import {
@@ -254,6 +254,12 @@ export function coachCupWins(
 		.sort((a, b) => a.seasonNo - b.seasonNo || b.cup - a.cup);
 }
 
+/** The achievement of winning each cup; the Copa del Rey has none yet. */
+const CUP_ACHIEVEMENTS: Partial<Record<CupId, AchievementId>> = {
+	[LEAGUE_CUP_ID]: "leagueCup",
+	[FA_CUP_ID]: "faCup",
+};
+
 /** Fixed order of ids within a season. */
 const ACHIEVEMENT_ORDER: AchievementId[] = [
 	"title",
@@ -316,8 +322,10 @@ export function achievements(input: {
 		}
 	}
 	for (const w of input.cupWins ?? []) {
+		const id = CUP_ACHIEVEMENTS[w.cup];
+		if (id === undefined) continue;
 		out.push({
-			id: w.cup === FA_CUP_ID ? "faCup" : "leagueCup",
+			id,
 			seasonNo: w.seasonNo,
 			club: { clubId: w.clubId, name: w.name },
 		});

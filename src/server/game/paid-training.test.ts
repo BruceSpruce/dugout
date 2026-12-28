@@ -81,7 +81,10 @@ describe("trainingStepOf", () => {
 	it("a league position: its own step; a cup position: the league step after it", () => {
 		expect(trainingStepOf(1, "England")).toBe(1);
 		expect(trainingStepOf(2, "England")).toBe(2);
-		expect(CALENDAR.cupAt(3)).toEqual({ cup: LEAGUE_CUP_ID, round: 1 });
+		expect(CALENDAR.cupAt(3, "England")).toEqual({
+			cup: LEAGUE_CUP_ID,
+			round: 1,
+		});
 		expect(trainingStepOf(3, "England")).toBe(3);
 		expect(trainingStepOf(4, "England")).toBe(3);
 	});

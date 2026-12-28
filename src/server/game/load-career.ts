@@ -27,6 +27,7 @@ import type { DbOrTx } from "~/server/db/types";
 import { lastSpellClubId, viewedLeague } from "./career-club";
 import { assignSeasonGoals, squadMinutes } from "./coach-goals";
 import { seedCoachPoints } from "./coach-ranking";
+import { cupIdOf } from "./cup";
 import { loadLeagueAggregates } from "./leagues";
 import { loadSeasonClubs } from "./load-round-screen";
 import { loadGameSquads, snapshotWorldAttributes } from "./player-attributes";
@@ -300,10 +301,17 @@ export async function loadCareerList(db: DbOrTx): Promise<CareerListItem[]> {
 		total_rounds: number | null;
 		season_no: number;
 		current_round: number;
+		cups: number[];
 		created_at: Date | string;
 	}>(
 		sql`select g.id as game_id, h.name as coach_name, h.club_id, c.name as club_name, l.name as league_name,
-				l.league_api_id, l.total_rounds, g.season_no, g.current_round, g.created_at
+				l.league_api_id, l.total_rounds, g.season_no, g.current_round, g.created_at,
+				-- The cups of the season; a competition is created with its first round.
+				array(
+					select cs.league_api_id from dugout_game_competition gc
+					join dugout_competition_season cs on cs.id = gc.competition_season_id
+					where gc.game_id = g.id and gc.season_no = g.season_no and gc.stage = 'cup'
+				) as cups
 			from dugout_game g
 			-- The human's current club; none while he is unemployed (the career stays listed).
 			join dugout_game_coach h on h.game_id = g.id and h.is_human
@@ -346,6 +354,7 @@ export async function loadCareerList(db: DbOrTx): Promise<CareerListItem[]> {
 			r.league_api_id === null
 				? START_COUNTRY
 				: careerLeagueOf(r.league_api_id).country,
+			new Set(r.cups.map(cupIdOf)),
 		),
 		createdAt: new Date(r.created_at),
 	}));

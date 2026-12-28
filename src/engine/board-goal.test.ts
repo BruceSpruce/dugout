@@ -21,7 +21,7 @@ import {
 	type CareerLeagueId,
 	transitionWorld,
 } from "./season-transition";
-import { FA_CUP_ID, LEAGUE_CUP_ID } from "./world-calendar";
+import { COPA_DEL_REY_ID, FA_CUP_ID, LEAGUE_CUP_ID } from "./world-calendar";
 
 const LEAGUES: CareerLeagueId[] = [39, 40, 41, 42, 900001, 900002];
 
@@ -525,6 +525,17 @@ describe("cupBonus (league-cup p1, fa-cup p1)", () => {
 		expect(cupBonus(1, FA_CUP_ID)).toBe(800);
 		for (const tier of [1, 2, 3, 4, 5]) {
 			expect(cupBonus(tier, FA_CUP_ID)).toBeCloseTo(4 * bonusStake(tier), 12);
+		}
+	});
+
+	it("Copa del Rey: 7 stakes of the winner's league", () => {
+		expect(BOARD_GOAL.bonus.copaWon).toBe(7);
+		expect(cupBonus(1, COPA_DEL_REY_ID)).toBe(1400);
+		for (const tier of [1, 2, 3, 4]) {
+			expect(cupBonus(tier, COPA_DEL_REY_ID)).toBeCloseTo(
+				7 * bonusStake(tier),
+				12,
+			);
 		}
 	});
 });

@@ -1463,6 +1463,22 @@ describe("mecz pucharowy (season-transition p1)", () => {
 		expect(r.outcome?.extraTime).toBe(false);
 	});
 
+	it("a match that does not decide the tie ends at 90 with any result, as a league match", () => {
+		const first = finalOf(null, { decides: false, countYellows: false });
+		expect(endMinuteOf(first, { home: 1, away: 1 })).toBe(90);
+		const draws = { n: 0 };
+		for (let seed = 1; seed <= 100; seed++) {
+			const r = full(first, seed);
+			expect(r.minute).toBe(90);
+			expect(r.finished).toBe(true);
+			expect(r.outcome?.penalties).toBeUndefined();
+			expect(r.outcome?.extraTime).toBe(false);
+			expect(r.events).toEqual(at90(AI, seed).events);
+			if (level(r)) draws.n++;
+		}
+		expect(draws.n).toBeGreaterThan(5);
+	});
+
 	it("remis po 120' to seria karnych z rozstrzygnieciem, forma jak po remisie", () => {
 		const seed = drawSeed(AI, level);
 		const r = full(AI, seed);

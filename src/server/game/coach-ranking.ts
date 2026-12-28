@@ -14,7 +14,12 @@ import { gameCoachMatch } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
 import { loadSeasonMatchModel } from "~/server/engine-input/competition-season";
 import { evaluateSeasonGoals } from "./coach-goals";
-import { awardCupBonus, CUP_DEFS, loadCupCompetitionIds } from "./cup";
+import {
+	awardCupBonus,
+	CUP_DEFS,
+	loadCupCompetitionIds,
+	loadCupsPlayedAt,
+} from "./cup";
 import { leaguesLiteral } from "./load-transition";
 import {
 	type LiveRowLite,
@@ -407,23 +412,28 @@ export async function applyCoachPoints(
 			.returning({ coachId: gameCoachMatch.coachId });
 		inserted = added.length;
 	}
-	// The write that leaves a cup's final: the trophy bonus of the winner's coach (before the
-	// season-end evaluation, which never touches cup_delta).
-	const leaving = CALENDAR.cupAt(finish.from.round);
-	const awarded =
-		leaving !== null && leaving.round === CUP_DEFS[leaving.cup].rounds
-			? await awardCupBonus(
-					tx,
-					gameId,
-					seasonNo,
-					leaving.cup,
-					seats.map((s) => ({
-						coachId: s.coach_id,
-						clubId: s.club_id,
-						tier: s.tier,
-					})),
-				)
-			: 0;
+	// The write that leaves a cup's final (two cups can have theirs at one position): the trophy bonus
+	// of the winner's coach (before the season-end evaluation, which never touches cup_delta).
+	let awarded = 0;
+	for (const { cup, round } of await loadCupsPlayedAt(
+		tx,
+		gameId,
+		seasonNo,
+		finish.from.round,
+	)) {
+		if (round !== CUP_DEFS[cup].rounds) continue;
+		awarded += await awardCupBonus(
+			tx,
+			gameId,
+			seasonNo,
+			cup,
+			seats.map((s) => ({
+				coachId: s.coach_id,
+				clubId: s.club_id,
+				tier: s.tier,
+			})),
+		);
+	}
 	// The write that ends the season: the top-scorer bonus first, so the goal evaluation's penalty
 	// cap (loadPointSums) already counts it.
 	const seasonEnd = finish.next.round === CALENDAR.SEASON_END_POSITION;

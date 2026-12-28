@@ -337,6 +337,7 @@
 			"42": "League Two",
 			"48": "Puchar Ligi",
 			"45": "Puchar Anglii",
+			"143": "Copa del Rey",
 			"900001": "Pula spoza ligi A",
 			"900002": "Pula spoza ligi B",
 			"140": "La Liga",
@@ -486,6 +487,17 @@
 					"6": "5. runda",
 					"7": "ćwierćfinał",
 					"8": "półfinał",
+					"9": "finał"
+				},
+				"143": {
+					"1": "runda wstępna",
+					"2": "1. runda",
+					"3": "2. runda",
+					"4": "1/16 finału",
+					"5": "1/8 finału",
+					"6": "ćwierćfinał",
+					"7": "półfinał, 1. mecz",
+					"8": "półfinał, rewanż",
 					"9": "finał"
 				}
 			},

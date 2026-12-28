@@ -6,6 +6,7 @@
 import { CAREER_LEAGUES, type CareerCountry } from "~/engine/career-leagues";
 import { leagueTable } from "~/engine/club-strength";
 import { rankCoaches, seedPoints } from "~/engine/coach-points";
+import { shownCupAt } from "~/engine/cups";
 import { DEFAULT_TACTIC } from "~/engine/tactics";
 import type { Tier } from "~/engine/tier-strength";
 import {
@@ -221,18 +222,20 @@ export type CareerStage =
 
 /**
  * The stage of a game at world position `step`: the round of the user's league (`totalRounds`;
- * null = unknown, the step itself; `country` = the country of that league), a cup round (its cup and round), the play-offs after the last league step, or the finished
- * season.
+ * null = unknown, the step itself; `country` = the country of that league), a cup round (shownCupAt:
+ * the cup of his country, else another one; `cups` = those with matches in the season), the play-offs
+ * after the last league step, or the finished season.
  */
 export function careerStageOf(
 	step: number,
 	totalRounds: number | null,
 	country: string,
+	cups: ReadonlySet<CupId>,
 ): CareerStage {
 	if (step >= CALENDAR.SEASON_END_POSITION) return { kind: "seasonEnd" };
 	if (CALENDAR.playoffRoundOf(step, country) !== null)
 		return { kind: "playoffs" };
-	const cup = CALENDAR.cupAt(step);
+	const cup = shownCupAt(step, country, cups);
 	if (cup !== null) return { kind: "cup", cup: cup.cup, round: cup.round };
 	const lastStep = lastLeagueStepOf(country);
 	const leagueStep = Math.min(CALENDAR.upcomingLeagueStep(step), lastStep);

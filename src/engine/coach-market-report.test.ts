@@ -26,7 +26,7 @@ import {
 	CAREER_LEAGUE_SIZES,
 	type CareerLeagueId,
 } from "./season-transition";
-import { FA_CUP_ID } from "./world-calendar";
+import { COPA_DEL_REY_ID, FA_CUP_ID } from "./world-calendar";
 
 const LEAGUES: [CareerLeagueId, number][] = [
 	[39, 1],
@@ -224,7 +224,9 @@ describe("simulateMarket with Spain", () => {
 			if (!england || !spain) throw new Error("no country");
 			expect(england.winter.sacked).toEqual(alone[i]?.winter.sacked);
 			expect(england.summer.sacked).toEqual(alone[i]?.summer.sacked);
-			expect(s.upsets).toBe(alone[i]?.upsets);
+			expect(england.upsets).toBe(alone[i]?.upsets);
+			expect(spain.upsets).toBeGreaterThan(0);
+			expect(s.upsets).toBe(england.upsets + spain.upsets);
 			expect(s.sackings).toBe(england.sackings + spain.sackings);
 			expect(alone[i]?.winter.fromAbroad).toBe(0);
 			expect(alone[i]?.summer.fromAbroad).toBe(0);
@@ -323,5 +325,57 @@ describe("buildMarketReport", () => {
 		expect(report.max).toBeGreaterThanOrEqual(report.mean);
 		const byReason = Object.values(report.byReason).reduce((a, b) => a + b, 0);
 		expect(byReason).toBeCloseTo(report.mean, 9);
+	});
+});
+
+describe("playCup: Copa del Rey", () => {
+	const world = reportWorld(["Spain"]);
+	const tiers = new Map(
+		world.leagues.flatMap((l) => l.clubs.map((c) => [c.clubId, l.tier])),
+	);
+	const tierOf = (c: number) => tiers.get(c) ?? 99;
+	const seniors = world.spain?.seniors ?? new Map();
+	const clubsByTier = new Map<number, number[]>();
+	for (const l of world.leagues) {
+		clubsByTier.set(l.tier, [
+			...(clubsByTier.get(l.tier) ?? []),
+			...l.clubs.map((c) => c.clubId).filter((c) => !seniors.has(c)),
+		]);
+	}
+	const play = (seed: number, strong?: number) =>
+		playCup({
+			cup: COPA_DEL_REY_ID,
+			clubsByTier,
+			tierOf,
+			ratings: new Map(
+				[...tiers.keys()].map((c) => [
+					c,
+					c === strong
+						? { attack: 60, defense: 60 }
+						: { attack: 1, defense: 1 },
+				]),
+			),
+			model: MATCH_MODEL,
+			seed,
+		});
+
+	it("counts a two-legged semi-final once, at its second leg", () => {
+		const semis = [];
+		for (let seed = 1; seed <= 60; seed++) {
+			const { upsets } = play(seed);
+			expect(upsets.some((u) => u.round === 7)).toBe(false);
+			const semi = upsets.filter((u) => u.round === 8);
+			expect(semi.length).toBeLessThanOrEqual(2);
+			semis.push(...semi);
+			for (const u of upsets) expect(seniors.has(u.winner)).toBe(false);
+		}
+		expect(semis.length).toBeGreaterThan(0);
+	});
+
+	it("a far stronger club wins both legs and the cup", () => {
+		const strong = clubsByTier.get(1)?.[5] as number;
+		for (let seed = 1; seed <= 10; seed++) {
+			expect(play(seed, strong).winner).toBe(strong);
+		}
 	});
 });

@@ -39,6 +39,8 @@ import {
 	cupFirstRoundsDue,
 	cupIdOf,
 	loadCupCompetitionId,
+	loadCupResults,
+	loadCupsPlayedAt,
 } from "./cup";
 import { writeCupDrawMessage } from "./inbox";
 import { loadPlayerStates } from "./lineup";
@@ -62,6 +64,7 @@ import type {
 	LiveMatchRow,
 	LiveRowLite,
 	LiveStatus,
+	PlayedLeg,
 	PlayedResult,
 	RoundAppearance,
 	RoundFinish,
@@ -275,6 +278,24 @@ export async function loadStartInput(
 							inArray(fixture.competitionSeasonId, playoffIds),
 						),
 					);
+	// The first legs of the cup ties whose second leg is played at the game's position.
+	const cupResults: PlayedLeg[] = [];
+	for (const c of cup) {
+		const round = CALENDAR.cupsAt(career.step).find(
+			(r) => r.cup === c.cup,
+		)?.round;
+		if (round === undefined || CUP_DEFS[c.cup].legOf(round) !== 2) continue;
+		cupResults.push(
+			...(await loadCupResults(
+				db,
+				gameId,
+				career.seasonNo,
+				c.cup,
+				c.competitionSeasonId,
+				round - 1,
+			)),
+		);
+	}
 	const ids = [
 		...career.competitions.map((c) => c.competitionSeasonId),
 		...playoffIds,
@@ -327,6 +348,7 @@ export async function loadStartInput(
 		playoffs,
 		playoffResults,
 		cup,
+		cupResults,
 		fixtures,
 		squads,
 		states: await loadPlayerStates(db, gameId),
@@ -456,7 +478,10 @@ export async function loadViewContext(
 } | null> {
 	const career = await loadCareer(db, gameId);
 	if (!career) return null;
-	const cupAt = CALENDAR.cupAt(career.step);
+	const cupAt = CALENDAR.cupAt(
+		career.step,
+		careerLeagueOf(career.human.leagueApiId).country,
+	);
 	const cup = cupAt
 		? career.cup.find((c) => c.leagueApiId === cupAt.cup)
 		: undefined;
@@ -737,10 +762,9 @@ async function resetYellowCards(
 /**
  * Writes a step (of a live row or of playStage): results, goals and appearances of every match of
  * its steps in `finish.from.seasonNo` (on conflict do nothing), player states (upsert);
- * what the play-offs of a country need at the position after it (enterPlayoffRounds); per cup its
- * round 1 when the range reaches its draw position (cupFirstRoundsDue, not drawn yet), after its
- * round k (not the final)
- * round k + 1; then moves the game to `finish.next` guarded by
+ * what the play-offs of a country need at the position after it (enterPlayoffRounds); per cup of the
+ * career's countries its round 1 when the range reaches its draw position (cupFirstRoundsDue, not
+ * drawn yet), after its round k (not the final) round k + 1; then moves the game to `finish.next` guarded by
  * `finish.from` (the step it started at).
  */
 export async function writeRoundFinish(
@@ -790,7 +814,10 @@ export async function writeRoundFinish(
 	// the cup position; a career saved there before it was drawn gets it in the write entering the
 	// cup position), every later round in the write of the round before (after its results above,
 	// which decide the winners).
-	for (const cup of cupFirstRoundsDue(finish.from.round, finish.next.round)) {
+	const due = cupFirstRoundsDue(finish.from.round, finish.next.round);
+	const countries = due.length > 0 ? await loadCareerCountries(db, gameId) : [];
+	for (const cup of due) {
+		if (!countries.includes(CUP_DEFS[cup].country)) continue;
 		if (
 			(await loadCupCompetitionId(db, gameId, finish.from.seasonNo, cup)) !==
 			null
@@ -806,16 +833,30 @@ export async function writeRoundFinish(
 			await createCupRound(db, gameId, finish.from.seasonNo, cup, 1),
 		);
 	}
-	const leaving = CALENDAR.cupAt(finish.from.round);
-	if (leaving !== null && leaving.round < CUP_DEFS[leaving.cup].rounds) {
-		const next = leaving.round + 1;
+	for (const { cup, round } of await loadCupsPlayedAt(
+		db,
+		gameId,
+		finish.from.seasonNo,
+		finish.from.round,
+	)) {
+		if (round >= CUP_DEFS[cup].rounds) continue;
+		const next = round + 1;
+		const pairs = await createCupRound(
+			db,
+			gameId,
+			finish.from.seasonNo,
+			cup,
+			next,
+		);
+		// A second leg is not drawn.
+		if (CUP_DEFS[cup].legOf(next) === 2) continue;
 		await writeCupDrawMessage(
 			db,
 			gameId,
 			finish.from.seasonNo,
-			leaving.cup,
+			cup,
 			next,
-			await createCupRound(db, gameId, finish.from.seasonNo, leaving.cup, next),
+			pairs,
 		);
 	}
 	const advanced = await db.execute(

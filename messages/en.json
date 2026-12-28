@@ -337,6 +337,7 @@
 			"42": "League Two",
 			"48": "League Cup",
 			"45": "FA Cup",
+			"143": "Copa del Rey",
 			"900001": "Non-League A",
 			"900002": "Non-League B",
 			"140": "La Liga",
@@ -486,6 +487,17 @@
 					"6": "5th round",
 					"7": "quarter-final",
 					"8": "semi-final",
+					"9": "final"
+				},
+				"143": {
+					"1": "preliminary round",
+					"2": "1st round",
+					"3": "2nd round",
+					"4": "round of 32",
+					"5": "round of 16",
+					"6": "quarter-final",
+					"7": "semi-final, 1st leg",
+					"8": "semi-final, 2nd leg",
 					"9": "final"
 				}
 			},

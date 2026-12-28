@@ -3,8 +3,8 @@
 // of season 2), plays the world steps of season 1 (league steps, League Cup and FA Cup rounds and
 // play-off stages; the user's match with the AI lineup: start, clock to the end, finish; a stage
 // without his match: playStage; his first cup match and his first play-off match are left at 37'
-// instead), checks both cups (rounds, entrants, winners, shootouts, cup yellows; the FA Cup format
-// in checkFaCup), the
+// instead), checks the cups of the career's countries (rounds, entrants, winners, shootouts, cup
+// yellows; the FA Cup format in checkFaCup, the Copa del Rey in checkCopa), the
 // evaluation of the goals, the bonuses, points and ranks after the final and prints the outcomes
 // per tier, then starts season 2 and plays some of its steps. Prints per step ms and queries,
 // matches and player states written; then sum, median and max, consistency checks of the world, of
@@ -35,7 +35,8 @@
 // Needs: DATABASE_URL in .env and a loaded career world (every league of CAREER_LEAGUES, or of
 //          --countries).
 // --steps: positions of season 1 to play, up to 65 (CALENDAR: League Cup rounds at 3, 7, 12, 20,
-//          30, 40, 49; FA Cup rounds at 15, 22, 27, 35, 42, 46, 53, 58, 61; 63..65 = play-offs; a
+//          30, 40, 49; FA Cup rounds at 15, 22, 27, 35, 42, 46, 53, 58, 61; Copa del Rey rounds at
+//          7, 15, 22, 30, 35, 42, 49, 53, 61; 63..65 = play-offs; a
 //          start of the human's league after a pause covers several). 65 reaches the end of the
 //          season, then season 2 starts.
 // --season2-steps: world steps of season 2 to play after its start.
@@ -69,8 +70,8 @@
 //          finish of a league step with the user's match, the other countries computed in the
 //          finish), no-user-match-median-ms (a league step played without him: idle steps, and in
 //          a world of several countries also IDLE_PROBE_STEPS, played in a transaction that is
-//          rolled back; England alone gets samples only with --sack-human), create-ms and
-//          season-start-ms.
+//          rolled back; England alone gets samples only with --sack-human), cup-position-max-ms (the
+//          slowest cup position, start and finish), create-ms and season-start-ms.
 // Exit:  0 consistency OK, 3 a consistency check failed, 1 error.
 
 import { eq, sql } from "drizzle-orm";
@@ -126,6 +127,7 @@ import { START_SWAPS } from "../src/engine/start-swap";
 import { bestElevenFor } from "../src/engine/tactics";
 import {
 	CALENDAR,
+	COPA_DEL_REY_ID,
 	type CupId,
 	FA_CUP_ID,
 	LEAGUE_CUP_ID,
@@ -170,8 +172,10 @@ import {
 	cupFinalWinner,
 	cupIdOf,
 	loadCupCompetitionId,
+	loadCupCompetitionIds,
 	loadCupFinals,
 	loadCupMatches,
+	loadCupsPlayedAt,
 	loadRevealPosition,
 } from "../src/server/game/cup";
 import {
@@ -191,6 +195,7 @@ import { loadPlayerStates } from "../src/server/game/lineup";
 import {
 	createCareer,
 	loadCareer,
+	loadCareerCountries,
 	loadTotalRounds,
 } from "../src/server/game/load-career";
 import {
@@ -1420,6 +1425,14 @@ async function checkSpanishCards(
 	);
 }
 
+/** The cups of the countries with leagues in the game's current season, in the order of CALENDAR.cups. */
+async function loadCareerCups(db: DbOrTx, gameId: number): Promise<CupId[]> {
+	const countries = await loadCareerCountries(db, gameId);
+	return CALENDAR.cups.filter((cup) =>
+		countries.includes(CUP_DEFS[cup].country),
+	);
+}
+
 /** League tier of every club of the season's leagues of `tiers` (default 1-4), only of `country` when given. */
 async function loadCupTiers(
 	db: DbOrTx,
@@ -1460,7 +1473,8 @@ async function loadCupTiers(
  * 16, 8, 4, 2, 1), the winners of a round (goals, else the shootout) are exactly the clubs of the
  * next round that played it (every club of a round that keeps the halving played the round
  * before), a shootout only after a level match and every level match with one, extra time only in
- * the rounds whose kind allows it. League Cup: every club of tiers 1-4 enters once (round 1, or
+ * the rounds whose kind allows it. Of a two-legged tie the first leg has no winner and no shootout and
+ * the second one counts both legs. League Cup: every club of tiers 1-4 enters once (round 1, or
  * round 2 without having played round 1). Prints the share of the matches between tiers won by
  * the lower-tier club.
  */
@@ -1515,13 +1529,28 @@ async function checkCup(
 		`season ${seasonNo} ${name} fixtures per round: ${counts.join(", ")} (expected ${expected.join(", ")})`,
 	);
 	/** Whether round `round` of the cup may go to extra time. */
-	const extraAllowed = (round: number) => def.kind(round).extraTime !== false;
+	const extraAllowed = (round: number) =>
+		def.kind(round).extraTime !== false && def.kind(round).decides !== false;
+	/** Goals of this match's clubs in the first leg of a second one. */
+	const firstLegOf = (r: CupRow) => {
+		if (def.legOf(r.round) !== 2) return undefined;
+		const first = rows.find(
+			(x) =>
+				x.round === r.round - 1 &&
+				x.home_club_id === r.away_club_id &&
+				x.away_club_id === r.home_club_id,
+		);
+		return { home: first?.away_goals ?? 0, away: first?.home_goals ?? 0 };
+	};
 	const unplayed = rows.filter(
 		(r) => r.home_goals === null || r.away_goals === null,
 	).length;
 	const badShootout = rows.filter((r) => {
 		if (r.home_goals === null || r.away_goals === null) return false;
-		const level = r.home_goals === r.away_goals;
+		const first = firstLegOf(r);
+		const level =
+			def.legOf(r.round) !== 1 &&
+			r.home_goals + (first?.home ?? 0) === r.away_goals + (first?.away ?? 0);
 		const pens = r.home_pens !== null && r.away_pens !== null;
 		return level !== pens || (pens && r.home_pens === r.away_pens);
 	}).length;
@@ -1540,13 +1569,18 @@ async function checkCup(
 			away: r.away_club_id,
 			homeGoals: r.home_goals ?? 0,
 			awayGoals: r.away_goals ?? 0,
+			firstLeg: firstLegOf(r),
 			...(r.home_pens !== null && r.away_pens !== null
 				? { penalties: { home: r.home_pens, away: r.away_pens } }
 				: {}),
 		});
 	const clubsOf = (round: number) =>
 		(byRound.get(round) ?? []).flatMap((r) => [r.home_club_id, r.away_club_id]);
-	const winnersOf = (round: number) => (byRound.get(round) ?? []).map(winnerOf);
+	/** The clubs that go on after round `round`: all of a first leg, else the winners. */
+	const winnersOf = (round: number) =>
+		def.legOf(round) === 1
+			? clubsOf(round)
+			: (byRound.get(round) ?? []).map(winnerOf);
 	const tiers = await loadCupTiers(
 		db,
 		gameId,
@@ -1578,6 +1612,9 @@ async function checkCup(
 	if (cup === FA_CUP_ID) {
 		await checkFaCup(db, check, gameId, seasonNo, rows, tiers, winnerOf);
 	}
+	if (cup === COPA_DEL_REY_ID) {
+		await checkCopa(db, check, gameId, seasonNo, rows, tiers);
+	}
 	const wrongAdvance: string[] = [];
 	for (let round = 2; round <= def.rounds; round++) {
 		const winners = new Set(winnersOf(round - 1));
@@ -1601,6 +1638,7 @@ async function checkCup(
 	let between = 0;
 	let lowerWins = 0;
 	for (const r of rows) {
+		if (def.legOf(r.round) === 1) continue;
 		const home = tiers.get(r.home_club_id);
 		const away = tiers.get(r.away_club_id);
 		if (home === undefined || away === undefined || home === away) continue;
@@ -1766,12 +1804,196 @@ async function checkFaCup(
 	);
 }
 
+/** Copa del Rey fixtures per round (preliminary, R1-R3, R16, QF, SF legs, F), as the format says. */
+const COPA_FIXTURES = [10, 56, 28, 16, 8, 4, 2, 2, 1] as const;
+const COPA_RULES = {
+	clubs: 126,
+	/** Round (1-based) in which the four best clubs of La Liga of the season before enter. */
+	topFour: 4,
+	/** Rounds 1..6: the club of the lower league at home. */
+	lowerAtHome: 6,
+	firstLeg: 7,
+	secondLeg: 8,
+	/** The trophy in stakes of the winner's tier (owner's decision). */
+	stakes: 7,
+} as const;
+
+/**
+ * The Copa del Rey format of a season after its final, by the rules written here (checkCup has the
+ * generic checks): fixtures per round; 126 clubs, all of tier 1 and every first team of tier 2, no
+ * reserve team and no pool club, a club of tier 4 only when every first team of tier 3 plays; 20 clubs
+ * open the cup, the other 102 enter in round 2 and exactly four, of tier 1, in round 4 (in season 1
+ * the top four of the real table of the season before); the club of the lower league at home up to the
+ * quarter-final; the second leg has the pairs of the first one the other way round and its winner on
+ * aggregate plays the final; extra time exactly when level (on aggregate) after 90', none in the first
+ * leg.
+ */
+async function checkCopa(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	seasonNo: number,
+	rows: readonly {
+		fixture_id: number;
+		round: number;
+		home_club_id: number;
+		away_club_id: number;
+		home_goals: number | null;
+		away_goals: number | null;
+		extra_time: boolean | null;
+		home_pens: number | null;
+		away_pens: number | null;
+	}[],
+	tiers: ReadonlyMap<number, number>,
+) {
+	const name = `season ${seasonNo} Copa del Rey (${COPA_DEL_REY_ID})`;
+	const roundRows = (round: number) => rows.filter((r) => r.round === round);
+	const clubsOf = (round: number) =>
+		roundRows(round).flatMap((r) => [r.home_club_id, r.away_club_id]);
+	const counts = COPA_FIXTURES.map((_, i) => roundRows(i + 1).length);
+	const twice = COPA_FIXTURES.map((_, i) => i + 1).filter(
+		(round) => new Set(clubsOf(round)).size !== clubsOf(round).length,
+	);
+	check(
+		counts.join() === COPA_FIXTURES.join() && twice.length === 0,
+		`${name} format: fixtures per round ${counts.join("/")} (expected ${COPA_FIXTURES.join("/")}), rounds with a club twice: ${twice.join(",") || "none"}`,
+	);
+	const keys = await db.execute<{ id: number; source_key: string | null }>(
+		sql`select id, source_key from dugout_club
+			where id in (${sql.join(
+				[...tiers.keys()].map((c) => sql`${c}`),
+				sql`, `,
+			)})`,
+	);
+	const reserves = new Set(
+		keys
+			.filter((k) => seniorClubKeyOf(k.source_key ?? "") !== undefined)
+			.map((k) => k.id),
+	);
+	const entered = new Set(
+		rows.flatMap((r) => [r.home_club_id, r.away_club_id]),
+	);
+	const firstTeams = (tier: number) =>
+		[...tiers].flatMap(([c, t]) => (t === tier && !reserves.has(c) ? [c] : []));
+	const out = (tier: number) =>
+		firstTeams(tier).filter((c) => !entered.has(c)).length;
+	const strangers = [...entered].filter(
+		(c) => reserves.has(c) || !tiers.has(c),
+	).length;
+	const tier4 = [...entered].filter((c) => tiers.get(c) === 4).length;
+	check(
+		entered.size === COPA_RULES.clubs &&
+			strangers === 0 &&
+			reserves.size > 0 &&
+			out(1) === 0 &&
+			out(2) === 0 &&
+			(tier4 === 0 || out(3) === 0),
+		`${name} entrants: ${entered.size} clubs (expected ${COPA_RULES.clubs}), ${strangers} reserve teams (of ${reserves.size} in the leagues) or pool clubs; first teams left out per tier ${[1, 2, 3, 4].map(out).join("/")}`,
+	);
+	const firstRound = (club: number) =>
+		Math.min(
+			...rows
+				.filter((r) => r.home_club_id === club || r.away_club_id === club)
+				.map((r) => r.round),
+		);
+	const entering = COPA_FIXTURES.map(
+		(_, i) => [...entered].filter((c) => firstRound(c) === i + 1).length,
+	);
+	const late = [...entered]
+		.filter((c) => firstRound(c) === COPA_RULES.topFour)
+		.sort((a, b) => a - b);
+	const top =
+		seasonNo === 1
+			? await db.execute<{ club_id: number }>(
+					sql`select x.club_id from dugout_game_competition gc
+						join dugout_competition_season cs on cs.id = gc.competition_season_id
+							and cs.league_api_id = 140
+						join dugout_fixture f on f.competition_season_id = cs.id
+						cross join lateral (values
+							(f.home_club_id, f.home_goals, f.away_goals),
+							(f.away_club_id, f.away_goals, f.home_goals)) as x(club_id, own, other)
+						where gc.game_id = ${gameId} and gc.season_no = 1
+						group by x.club_id
+						order by sum(case when own > other then 3 when own = other then 1 else 0 end) desc,
+							sum(own - other) desc, sum(own) desc
+						limit 4`,
+				)
+			: null;
+	const topIds = top?.map((r) => r.club_id).sort((a, b) => a - b);
+	check(
+		entering.join() === "20,102,0,4,0,0,0,0,0" &&
+			late.every((c) => tiers.get(c) === 1) &&
+			(topIds === undefined || topIds.join() === late.join()),
+		`${name} entry rounds: ${entering.join("/")} clubs enter (expected 20/102/0/4), in round ${COPA_RULES.topFour} clubs ${late.join(",")}${topIds ? ` (top four of the season before: ${topIds.join(",")})` : ""}`,
+	);
+	const wrongHost = rows.filter(
+		(r) =>
+			r.round <= COPA_RULES.lowerAtHome &&
+			(tiers.get(r.home_club_id) ?? 0) < (tiers.get(r.away_club_id) ?? 0),
+	).length;
+	const legs = roundRows(COPA_RULES.firstLeg);
+	const second = roundRows(COPA_RULES.secondLeg);
+	const firstOf = (r: (typeof rows)[number]) =>
+		legs.find(
+			(x) =>
+				x.home_club_id === r.away_club_id && x.away_club_id === r.home_club_id,
+		);
+	const through = second.map((r) => {
+		const first = firstOf(r);
+		const home = (r.home_goals ?? 0) + (first?.away_goals ?? 0);
+		const away = (r.away_goals ?? 0) + (first?.home_goals ?? 0);
+		const lead = home - away || (r.home_pens ?? 0) - (r.away_pens ?? 0);
+		return lead > 0 ? r.home_club_id : r.away_club_id;
+	});
+	const finalists = clubsOf(COPA_FIXTURES.length);
+	check(
+		wrongHost === 0 &&
+			second.every((r) => firstOf(r) !== undefined) &&
+			through.length === 2 &&
+			finalists.every((c) => through.includes(c)),
+		`${name} pairs: ${wrongHost} hosts from the higher league, ${second.filter(firstOf).length} of ${second.length} second legs reversed, finalists ${finalists.join(",")} = winners on aggregate ${through.join(",")}`,
+	);
+	const goals = await db.execute<{
+		fixture_id: number;
+		home90: number;
+		away90: number;
+	}>(
+		sql`select g.fixture_id,
+				count(*) filter (where g.side = 'home' and g.minute <= 90)::int as home90,
+				count(*) filter (where g.side = 'away' and g.minute <= 90)::int as away90
+			from dugout_game_goal g
+			where g.game_id = ${gameId} and g.season_no = ${seasonNo}
+				and g.fixture_id in (${sql.join(
+					rows.map((r) => sql`${r.fixture_id}`),
+					sql`, `,
+				)})
+			group by g.fixture_id`,
+	);
+	const goalsOf = new Map(goals.map((g) => [g.fixture_id, g]));
+	const extraWrong = rows.filter((r) => {
+		const g = goalsOf.get(r.fixture_id);
+		const first = r.round === COPA_RULES.secondLeg ? firstOf(r) : undefined;
+		const lead =
+			(g?.home90 ?? 0) +
+			(first?.away_goals ?? 0) -
+			(g?.away90 ?? 0) -
+			(first?.home_goals ?? 0);
+		const expected = r.round !== COPA_RULES.firstLeg && lead === 0;
+		return (r.extra_time === true) !== expected;
+	}).length;
+	const legPens = legs.filter((r) => r.home_pens !== null).length;
+	check(
+		extraWrong === 0 && legPens === 0,
+		`${name} extra time: ${rows.filter((r) => r.extra_time).length} aet, ${rows.filter((r) => r.home_pens !== null).length} shootouts; ${extraWrong} not matching a level score after 90', ${legPens} shootouts in a first leg`,
+	);
+}
+
 /**
  * The drawn cup rounds the user has to have a message about (`season|cup|round`), with the club it is
  * about (-1 = he had none), written here apart from the game. A round is told when it is drawn (a
  * later round in the write of the round before, round 1 in the write that reaches its draw position)
  * and told again for every club he takes before he has been shown it; the last one counts. Nothing
- * for a cup of another country than that of his club, without one of his last club.
+ * for a second leg (it is not drawn) and for a cup of another country than that of his club, without one of his last club.
  */
 async function cupDrawReaders(
 	db: DbOrTx,
@@ -1827,6 +2049,7 @@ async function cupDrawReaders(
 	for (const r of drawn) {
 		const cup = r.cup as CupId;
 		const season = r.season_no;
+		if (cup === COPA_DEL_REY_ID && r.round === COPA_RULES.secondLeg) continue;
 		const countryOf = (clubId: number) =>
 			leagues.get(season)?.get(clubId)?.country;
 		const drawAt = CALENDAR.cupDrawPosition(cup, r.round);
@@ -2315,6 +2538,7 @@ async function checkCupBonus(
 	seasonNo: number,
 ) {
 	const finals = await loadCupFinals(db, gameId, seasonNo);
+	const cups = await loadCareerCups(db, gameId);
 	const expected = new Map<string, number>();
 	const parts: string[] = [];
 	let missing = 0;
@@ -2340,8 +2564,13 @@ async function checkCupBonus(
 		}
 		const key = `${seat.coach_id}:${winner}`;
 		const bonus = cupBonus(seat.tier, final.cup);
-		// The trophy in stakes of the winner's tier: League Cup 3, FA Cup 4 (owner's decision).
-		const stakes = final.cup === FA_CUP_ID ? 4 : 3;
+		// The trophy in stakes of the winner's tier: League Cup 3, FA Cup 4, Copa del Rey 7 (owner's
+		// decisions).
+		const stakes = {
+			[LEAGUE_CUP_ID]: 3,
+			[FA_CUP_ID]: 4,
+			[COPA_DEL_REY_ID]: COPA_RULES.stakes,
+		}[final.cup];
 		if (Math.abs(bonus - stakes * bonusStake(seat.tier)) >= 1e-9) {
 			missing++;
 			parts.push(`${final.cup}: cupBonus ${bonus} is not ${stakes} stakes`);
@@ -2369,11 +2598,11 @@ async function checkCupBonus(
 		rows.some((r) => `${r.coach_id}:${r.club_id}` === k),
 	).length;
 	check(
-		finals.length === CALENDAR.cups.length &&
+		finals.length === cups.length &&
 			missing === 0 &&
 			wrong === 0 &&
 			found === expected.size,
-		`season ${seasonNo} cup trophy bonus: ${finals.length} finals of ${CALENDAR.cups.length} cups (${parts.join("; ")}); ${wrong} of ${rows.length} season rows with cup_delta != the sum of their bonuses`,
+		`season ${seasonNo} cup trophy bonus: ${finals.length} finals of ${cups.length} cups (${parts.join("; ")}); ${wrong} of ${rows.length} season rows with cup_delta != the sum of their bonuses`,
 	);
 }
 
@@ -2553,7 +2782,7 @@ async function cupDrawTimingAt(
 			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 			where gc.game_id = ${gameId} and gc.season_no = ${g.season_no} and gc.stage = 'cup'`,
 	);
-	for (const cup of CALENDAR.cups) {
+	for (const cup of await loadCareerCups(db, gameId)) {
 		const t = timing.get(cup) ?? {
 			checked: 0,
 			violations: [],
@@ -2598,7 +2827,8 @@ async function cupDrawTimingAt(
 
 /**
  * The write of a played cup position once more (its finish, from the finished live row): the
- * position guard gives `roundMoved` and rolls it back; then the creation of the next round again
+ * position guard gives `roundMoved` and rolls it back; then the creation of the next round of every
+ * cup played there again
  * (inside a rolled-back transaction) adds no fixture. Cup fixtures and results are unchanged.
  */
 async function checkRepeatedCupWrite(
@@ -2611,9 +2841,10 @@ async function checkRepeatedCupWrite(
 		.select()
 		.from(schema.gameLiveMatch)
 		.where(eq(schema.gameLiveMatch.gameId, gameId));
-	const cupAt = row ? CALENDAR.cupAt(row.round) : null;
-	if (!row || cupAt === null) throw new Error("no finished cup row");
-	const { cup, round: cupRound } = cupAt;
+	const played = row
+		? await loadCupsPlayedAt(db, gameId, seasonNo, row.round)
+		: [];
+	if (!row || played.length === 0) throw new Error("no finished cup row");
 	const finish = finishRound({ ...row, status: row.status as LiveStatus });
 	if (!finish.ok) throw new Error(finish.error.code);
 	const count = async (tx: DbOrTx) => {
@@ -2643,8 +2874,10 @@ async function checkRepeatedCupWrite(
 	let recreated = "";
 	try {
 		await db.transaction(async (tx) => {
-			if (cupRound < CUP_DEFS[cup].rounds) {
-				await createCupRound(tx, gameId, seasonNo, cup, cupRound + 1);
+			for (const { cup, round } of played) {
+				if (round < CUP_DEFS[cup].rounds) {
+					await createCupRound(tx, gameId, seasonNo, cup, round + 1);
+				}
 			}
 			// Round 1 of every cup already drawn (its competition exists: drawn in the write that
 			// reached its draw position); a cup whose round 1 lies ahead is not drawn yet.
@@ -2663,7 +2896,7 @@ async function checkRepeatedCupWrite(
 	const after = await count(db);
 	check(
 		again === "roundMoved" && before === after && recreated === before,
-		`repeated write of cup round ${cupRound}: ${again}; cup ${after} (before ${before}, rounds created again: ${recreated})`,
+		`repeated write of cup round ${played.map((p) => `${p.cup}/${p.round}`).join(", ")}: ${again}; cup ${after} (before ${before}, rounds created again: ${recreated})`,
 	);
 }
 
@@ -3762,7 +3995,8 @@ async function checkRepeatedSeasonEnd(
 /**
  * The human's half season abroad, at the end of season 1 (--abroad): his club is in ABROAD, every
  * match of its league and all its own matches since the winter are played and in his ledger, his season row is
- * evaluated, he bought training there, and the inbox shows him no cup draw of the time after he left.
+ * evaluated, he bought training there, and the inbox shows him the draws of the cup there and none of
+ * England of the time after he left.
  */
 async function checkAbroad(
 	db: DbOrTx,
@@ -3829,12 +4063,26 @@ async function checkAbroad(
 		sessions > 0,
 		`--abroad: ${sessions} paid training sessions at the club in ${ABROAD}`,
 	);
-	const late = (await loadInbox(db, gameId)).filter(
-		(m) => m.kind === "cupDraw" && m.position >= (r?.from_position ?? 0),
+	// The Copa rounds drawn since then, the second leg of the semi-finals has no draw.
+	const from = r?.from_position ?? 0;
+	const shown = (await loadInbox(db, gameId)).flatMap((m) => {
+		if (m.kind !== "cupDraw" || m.position < from) return [];
+		const { cup, round } = m.params as { cup: CupId; round: number };
+		return [{ cup, round }];
+	});
+	const abroadRounds = shown.filter((m) => CUP_DEFS[m.cup].country === ABROAD);
+	const drawn = COPA_FIXTURES.map((_, i) => i + 1).filter(
+		(round) =>
+			round !== COPA_RULES.secondLeg &&
+			CALENDAR.cupDrawPosition(COPA_DEL_REY_ID, round) >= from,
 	);
 	check(
-		late.length === 0,
-		`--abroad: ${late.length} cup draws of ${START_COUNTRY} shown since he works in ${ABROAD}`,
+		abroadRounds.length === shown.length &&
+			abroadRounds
+				.map((m) => m.round)
+				.sort((a, b) => a - b)
+				.join() === drawn.join(),
+		`--abroad: ${shown.length - abroadRounds.length} cup draws of ${START_COUNTRY} shown since he works in ${ABROAD}, Copa del Rey rounds ${abroadRounds.map((m) => m.round).join(",") || "none"} (expected ${drawn.join(",")})`,
 	);
 }
 
@@ -5905,6 +6153,7 @@ async function checkPayloads(
 		"game.cup": [
 			api.game.cup({ gameId, cup: LEAGUE_CUP_ID }),
 			api.game.cup({ gameId, cup: FA_CUP_ID }),
+			api.game.cup({ gameId, cup: COPA_DEL_REY_ID }),
 		],
 		"game.ranking": [api.game.ranking(g)],
 		"game.coach": [api.game.coach({ gameId, coachId: who.coach_id })],
@@ -7100,7 +7349,7 @@ async function checkClubDashboards(
 	const reveal =
 		(await loadRevealPosition(db, gameId))?.position ?? cur?.current_round ?? 1;
 	const revealedCupRounds = sql.join(
-		([LEAGUE_CUP_ID, FA_CUP_ID] as CupId[]).map(
+		CALENDAR.cups.map(
 			(cup) =>
 				sql`(${cup}::int, ${
 					CALENDAR.cupSlots(cup).filter(
@@ -8267,6 +8516,8 @@ async function main(): Promise<number> {
 		const clubDashboardMs: number[] = [];
 		const playerDashboardMs: number[] = [];
 		let exited = false;
+		/** Start and finish of every cup position, over both seasons. */
+		const cupPositionMs: number[] = [];
 		let cupExited = false;
 		let replayed = false;
 		/** Whether the answer about a live match of season 2 was checked. */
@@ -8289,8 +8540,9 @@ async function main(): Promise<number> {
 			const leagueMs: number[] = [];
 			const playoffMs: number[] = [];
 			const cupMs: number[] = [];
-			/** Cup position times per cup (cupMs split by CALENDAR.cupAt). */
+			/** Cup position times per cup played there (a shared position counts for both). */
 			const cupMsOf = new Map<CupId, number[]>();
+			const careerCups = await loadCareerCups(db, id);
 			let played = 0;
 			let step = 1;
 			const idleMs: number[] = [];
@@ -8308,7 +8560,12 @@ async function main(): Promise<number> {
 			while (played < count && step < CALENDAR.SEASON_END_POSITION) {
 				const country = await humanCountry();
 				const playoffRound = CALENDAR.playoffRoundOf(step, country);
-				const cupAt = CALENDAR.cupAt(step);
+				// The cup of the user's country; at a cup position without one only others play.
+				const cupPosition = CALENDAR.isCupPosition(step);
+				const cupsHere = cupPosition
+					? await loadCupsPlayedAt(db, id, seasonNo, step)
+					: [];
+				const cupAt = CALENDAR.cupAt(step, country);
 				const cupRound = cupAt?.round ?? null;
 				await cupDrawTimingAt(db, id, drawTiming);
 				const spanishPlayoffs =
@@ -8319,13 +8576,23 @@ async function main(): Promise<number> {
 				}
 				const userClub = await humanClub();
 				const idle = userClub === null;
-				if (country !== START_COUNTRY && cupAt === null && !idle) {
-					// No cup of the country he does not work in is announced to him.
+				if (country !== START_COUNTRY && !idle) {
+					// No cup of the country he does not work in is announced to him; at a cup position the
+					// screen has a round to play, that of his country when it plays one.
 					const screen = await api.game.roundScreen({ gameId: id });
-					if (screen.upcomingCup !== null || screen.country !== country) {
+					const announced = screen.upcomingCup?.cup;
+					const shown = screen.cup;
+					if (
+						screen.country !== country ||
+						(announced !== undefined &&
+							CUP_DEFS[announced].country !== country) ||
+						(cupPosition &&
+							(shown?.round == null ||
+								(cupAt !== null && shown.cup !== cupAt.cup)))
+					) {
 						check(
 							false,
-							`round screen at position ${step} of a club in ${country}: country ${screen.country}, announces cup ${screen.upcomingCup?.cup ?? "none"}`,
+							`round screen at position ${step} of a club in ${country}: country ${screen.country}, announces cup ${announced ?? "none"}, shows cup ${shown?.cup ?? "none"} round ${shown?.round ?? "none"}`,
 						);
 					}
 				}
@@ -8337,7 +8604,14 @@ async function main(): Promise<number> {
 						db,
 						career?.human.competitionSeasonId ?? -1,
 					);
-					const stage = JSON.stringify(careerStageOf(step, rounds, country));
+					const stage = JSON.stringify(
+						careerStageOf(
+							step,
+							rounds,
+							country,
+							new Set((await loadCupCompetitionIds(db, id, seasonNo)).keys()),
+						),
+					);
 					check(
 						item?.clubId === null &&
 							item.leagueApiId === null &&
@@ -8400,14 +8674,15 @@ async function main(): Promise<number> {
 					? false
 					: playoffRound !== null
 						? await hasStageMatch(userClub, seasonNo, "playoff", playoffRound)
-						: cupAt !== null
-							? await hasStageMatch(
+						: cupPosition
+							? cupAt !== null &&
+								(await hasStageMatch(
 									userClub,
 									seasonNo,
 									"cup",
 									cupAt.round,
 									cupAt.cup,
-								)
+								))
 							: true;
 				if (
 					severalCountries &&
@@ -8417,7 +8692,7 @@ async function main(): Promise<number> {
 				) {
 					await probeIdleStep(seasonNo, step);
 				}
-				const yellowsBefore = cupRound === null ? null : await yellowCounts();
+				const yellowsBefore = cupPosition ? await yellowCounts() : null;
 				let from = step;
 				let to = step;
 				let start: { ms: number; q: number } | null = null;
@@ -8637,7 +8912,7 @@ async function main(): Promise<number> {
 					cupReplayed = true;
 					await checkRepeatedCupWrite(db, check, id, seasonNo);
 				}
-				if (yellowsBefore !== null && cupRound !== null) {
+				if (yellowsBefore !== null && cupsHere.length > 0) {
 					const after = await yellowCounts();
 					// The write after the FA Cup final also resets the cards of Spain (its play-offs).
 					const resets =
@@ -8653,8 +8928,10 @@ async function main(): Promise<number> {
 								and gc.competition_season_id = f.competition_season_id
 							join dugout_competition_season cs on cs.id = gc.competition_season_id
 							where pm.game_id = ${id} and pm.season_no = ${seasonNo}
-								and gc.stage = 'cup' and cs.league_api_id = ${cupAt?.cup ?? -1}
-								and f.round = ${cupRound} and pm.yellow`,
+								and gc.stage = 'cup' and pm.yellow and (cs.league_api_id, f.round) in (${sql.join(
+									cupsHere.map((c) => sql`(${c.cup}::int, ${c.round}::int)`),
+									sql`, `,
+								)})`,
 					);
 					const changed = [...after].filter(
 						([playerId, n]) =>
@@ -8678,17 +8955,18 @@ async function main(): Promise<number> {
 				finishMs.push(finish.ms);
 				(playoffRound !== null
 					? playoffMs
-					: cupRound !== null
+					: cupPosition
 						? cupMs
 						: leagueMs
 				).push((start?.ms ?? 0) + finish.ms);
 				if (CALENDAR.isLeaguePosition(from, country)) {
 					(idle ? noMatchMs : leagueStepMs).push((start?.ms ?? 0) + finish.ms);
 				}
-				if (cupAt !== null) {
-					const list = cupMsOf.get(cupAt.cup) ?? [];
+				if (cupPosition) cupPositionMs.push((start?.ms ?? 0) + finish.ms);
+				for (const { cup } of cupsHere) {
+					const list = cupMsOf.get(cup) ?? [];
 					list.push((start?.ms ?? 0) + finish.ms);
-					cupMsOf.set(cupAt.cup, list);
+					cupMsOf.set(cup, list);
 				}
 				if (summary.nextRound === CALENDAR.SEASON_END_POSITION) {
 					console.log(
@@ -8727,7 +9005,7 @@ async function main(): Promise<number> {
 			console.log(`league step   ${stats(leagueMs)}`);
 			console.log(`play-off step ${stats(playoffMs)}`);
 			console.log(`cup position  ${stats(cupMs)}`);
-			for (const cup of CALENDAR.cups) {
+			for (const cup of careerCups) {
 				console.log(
 					`  ${CUP_DEFS[cup].name.padEnd(11)} ${stats(cupMsOf.get(cup) ?? [])}`,
 				);
@@ -8741,7 +9019,7 @@ async function main(): Promise<number> {
 				);
 			}
 			await cupDrawTimingAt(db, id, drawTiming);
-			for (const cup of CALENDAR.cups) {
+			for (const cup of careerCups) {
 				const t = drawTiming.get(cup);
 				check(
 					t !== undefined && t.violations.length === 0,
@@ -8783,7 +9061,9 @@ async function main(): Promise<number> {
 			// A rolled back insert still takes ids from the sequences: with England alone the smoke has to
 			// store exactly the rows it stored before there were other countries.
 			if (spain) await checkRepeatedPlayoffs(db, check, id, 1);
-			for (const cup of CALENDAR.cups) await checkCup(db, check, id, 1, cup);
+			for (const cup of await loadCareerCups(db, id)) {
+				await checkCup(db, check, id, 1, cup);
+			}
 			await checkCupBonus(db, check, id, 1);
 			await checkScorerBonus(db, check, id, 1);
 			await checkBonusView(db, check, id, 1);
@@ -9311,6 +9591,11 @@ async function main(): Promise<number> {
 		] as const) {
 			console.log(
 				`TIMING ${name}-median-ms=${median(ms).toFixed(0)} samples=${ms.length}`,
+			);
+		}
+		if (cupPositionMs.length > 0) {
+			console.log(
+				`TIMING cup-position-max-ms=${Math.max(...cupPositionMs).toFixed(0)}`,
 			);
 		}
 		console.log(`TIMING create-ms=${creation.ms.toFixed(0)}`);

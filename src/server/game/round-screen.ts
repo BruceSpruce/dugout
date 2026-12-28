@@ -1,13 +1,12 @@
 // Round screen model: pure function, no DB. Uses only the game's own results.
 
 import { type CareerCountry, careerLeagueOf } from "~/engine/career-leagues";
-import { CUP_RULES } from "~/engine/cups";
+import { CUP_RULES, shownCupAt } from "~/engine/cups";
 import type { LiveChange } from "~/engine/live-match";
 import {
 	CALENDAR,
 	type CupId,
 	isSingleFinal,
-	LEAGUE_CUP_ID,
 	lastLeagueStepOf,
 	type PlayoffStage,
 	playoffStageOf,
@@ -434,9 +433,8 @@ function upcomingCupOf(input: RoundScreenInput): RoundScreen["upcomingCup"] {
 	if (!CALENDAR.isLeaguePosition(input.currentStep, countryOf(input))) {
 		return null;
 	}
-	const at = CALENDAR.cupAt(roundRevealPosition(input) + 1);
-	if (at === null || CUP_RULES[at.cup].country !== countryOf(input))
-		return null;
+	const at = CALENDAR.cupAt(roundRevealPosition(input) + 1, countryOf(input));
+	if (at === null) return null;
 	const { clubId } = input;
 	const drawn = input.cupMatches
 		.filter((m) => m.cup === at.cup && m.round === at.round)
@@ -463,34 +461,44 @@ function upcomingCupOf(input: RoundScreenInput): RoundScreen["upcomingCup"] {
 }
 
 /**
- * The cup the round screen shows at position `step`: the cup played there; else the cup of the
- * latest cup position before it (its results); else the cup of the next cup position; the League
- * Cup in a calendar without cups.
+ * The cup the round screen shows a user of `country` at position `step`: the cup played there
+ * (shownCupAt: his country's, else another one, so a cup position always has a round to play); between
+ * the cup positions the cup of his country, the one with the latest position before it (its results),
+ * else with the next one; when his country has none, another one by the same rule. Only the cups of
+ * `inSeason` (those with matches in the season); null without one.
  */
-export function screenCupOf(step: number): CupId {
-	const at = CALENDAR.cupAt(step);
+export function screenCupOf(
+	step: number,
+	country: string,
+	inSeason: ReadonlySet<CupId>,
+): CupId | null {
+	const at = shownCupAt(step, country, inSeason);
 	if (at) return at.cup;
-	let latest: CupId | null = null;
-	let next: CupId | null = null;
-	for (let p = step - 1; p >= 1 && latest === null; p--) {
-		latest = CALENDAR.cupAt(p)?.cup ?? null;
+	const own = [...inSeason].filter((c) => CUP_RULES[c].country === country);
+	const cups = own.length > 0 ? new Set(own) : inSeason;
+	for (let p = step - 1; p >= 1; p--) {
+		const latest = shownCupAt(p, country, cups);
+		if (latest) return latest.cup;
 	}
-	for (
-		let p = step + 1;
-		p < CALENDAR.SEASON_END_POSITION && next === null;
-		p++
-	) {
-		next = CALENDAR.cupAt(p)?.cup ?? null;
+	for (let p = step + 1; p < CALENDAR.SEASON_END_POSITION; p++) {
+		const next = shownCupAt(p, country, cups);
+		if (next) return next.cup;
 	}
-	return latest ?? next ?? LEAGUE_CUP_ID;
+	return null;
 }
 
 /** The cup part of the screen (see RoundScreen.cup); null while its first round is not drawn. */
 function cupOf(input: RoundScreenInput): RoundScreen["cup"] {
-	const cup = screenCupOf(input.currentStep);
-	const round = CALENDAR.cupAt(input.currentStep)?.round ?? null;
+	const cup = screenCupOf(
+		input.currentStep,
+		countryOf(input),
+		new Set(input.cupMatches.map((m) => m.cup)),
+	);
+	if (cup === null) return null;
+	const round =
+		CALENDAR.cupsAt(input.currentStep).find((r) => r.cup === cup)?.round ??
+		null;
 	const ownCup = input.cupMatches.filter((m) => m.cup === cup);
-	if (ownCup.length === 0) return null;
 	const { clubId } = input;
 	const sorted = [...ownCup].sort(
 		(a, b) => a.round - b.round || a.fixtureId - b.fixtureId,

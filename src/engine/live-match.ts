@@ -199,6 +199,11 @@ export type LiveTeam = {
 export type Knockout = {
 	/** Goals of THIS match's home and away club in the first leg; missing = a single match. */
 	firstLeg?: { home: number; away: number };
+	/**
+	 * false = the first leg of a two-legged tie: 90 minutes and any result, no extra time, no
+	 * penalties. Missing = the match decides the tie.
+	 */
+	decides?: false;
 	/** Neutral pitch: no home advantage. */
 	neutral?: boolean;
 	/** false = no extra time: level after 90' goes straight to penalties; missing = extra time. */
@@ -247,7 +252,9 @@ export function isLevel(
 
 /** True for a knockout match that plays extra time when level after 90'. */
 const hasExtraTime = (setup: Pick<LiveSetup, "knockout">): boolean =>
-	setup.knockout !== undefined && setup.knockout.extraTime !== false;
+	setup.knockout !== undefined &&
+	setup.knockout.decides !== false &&
+	setup.knockout.extraTime !== false;
 
 /**
  * Last minute of the match given the score after 90': 120 for a knockout match with extra time
@@ -1238,8 +1245,12 @@ class Replay {
 		});
 	}
 
-	/** Ends a knockout match whose tie is still level: Knockout.tieBreak, or nothing when decided. */
+	/**
+	 * Ends a knockout match whose tie is still level: Knockout.tieBreak, or nothing when decided or
+	 * when this match does not decide it (a first leg).
+	 */
 	private breakTie(knockout: Knockout) {
+		if (knockout.decides === false) return;
 		if (!isLevel(knockout, this.score)) return;
 		if (knockout.tieBreak === "home") {
 			this.push({

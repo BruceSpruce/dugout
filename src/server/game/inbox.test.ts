@@ -2,7 +2,12 @@ import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 
-import { CALENDAR, FA_CUP_ID, LEAGUE_CUP_ID } from "~/engine/world-calendar";
+import {
+	CALENDAR,
+	COPA_DEL_REY_ID,
+	FA_CUP_ID,
+	LEAGUE_CUP_ID,
+} from "~/engine/world-calendar";
 import type { DbOrTx } from "~/server/db/types";
 import { type NewMessage, rewriteCupDraws, writeCupDrawMessage } from "./inbox";
 
@@ -110,5 +115,37 @@ describe("rewriteCupDraws", () => {
 		await rewriteCupDraws(tx, 7, 1, reveal);
 		expect(deletes).toHaveLength(1);
 		expect(messages).toEqual([]);
+	});
+});
+
+describe("rewriteCupDraws of two cups at one position (copa-del-rey p1)", () => {
+	const drawn: CupRow[] = [
+		{ league_api_id: FA_CUP_ID, round: 4, home: 3, away: 4 },
+		{ league_api_id: COPA_DEL_REY_ID, round: 5, home: 500, away: 501 },
+		{ league_api_id: COPA_DEL_REY_ID, round: 5, home: 502, away: 503 },
+		{ league_api_id: COPA_DEL_REY_ID, round: 8, home: 501, away: 500 },
+	];
+	const at = CALENDAR.positionOfCupRound(COPA_DEL_REY_ID, 5);
+
+	it("each user gets the draw of his country's cup, a second leg has no message", async () => {
+		expect(CALENDAR.positionOfCupRound(FA_CUP_ID, 4)).toBe(at);
+		const spain = fakeTx(501, 140, drawn);
+		await rewriteCupDraws(spain.tx, 7, 1, at - 3);
+		expect(spain.messages).toMatchObject([
+			{
+				position: at,
+				params: {
+					cup: COPA_DEL_REY_ID,
+					round: 5,
+					userIn: true,
+					opponentClubId: 500,
+				},
+			},
+		]);
+		const england = fakeTx(4, 42, drawn);
+		await rewriteCupDraws(england.tx, 7, 1, at - 3);
+		expect(england.messages.map((m) => m.params)).toEqual([
+			{ cup: FA_CUP_ID, round: 4, userIn: true, opponentClubId: 3 },
+		]);
 	});
 });

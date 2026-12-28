@@ -127,18 +127,21 @@ export async function rewriteCupDraws(
 			order by f.id`,
 	);
 	const drawn = new Map<
-		number,
-		{ cup: CupId; round: number; pairs: CupPair[] }
+		string,
+		{ cup: CupId; round: number; at: number; pairs: CupPair[] }
 	>();
 	for (const { league_api_id, round, home, away } of rows) {
 		const cup = cupIdOf(league_api_id);
 		const at = CALENDAR.cupDrawPosition(cup, round);
-		if (at <= reveal) continue;
-		const draw = drawn.get(at) ?? { cup, round, pairs: [] };
+		// A second leg is not drawn, it has no message.
+		if (at <= reveal || CUP_RULES[cup].legOf(round) === 2) continue;
+		// Two cups can have a draw at one position.
+		const key = `${cup}:${round}`;
+		const draw = drawn.get(key) ?? { cup, round, at, pairs: [] };
 		draw.pairs.push({ home, away });
-		drawn.set(at, draw);
+		drawn.set(key, draw);
 	}
-	for (const [, d] of [...drawn].sort(([a], [b]) => a - b)) {
+	for (const d of [...drawn.values()].sort((a, b) => a.at - b.at)) {
 		await writeCupDrawMessage(tx, gameId, seasonNo, d.cup, d.round, d.pairs);
 	}
 }

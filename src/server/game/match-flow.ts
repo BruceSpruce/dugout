@@ -79,6 +79,13 @@ import {
 import { buildStandings, type StandingRow } from "./standings";
 import { nextYellowBan } from "./sub-hints";
 
+/** Result of a played first leg. */
+export type PlayedLeg = {
+	fixtureId: number;
+	homeGoals: number;
+	awayGoals: number;
+};
+
 export type FlowFixture = {
 	fixtureId: number;
 	/** Round of the fixture's own league. */
@@ -369,11 +376,9 @@ export type StartInput = {
 	 */
 	cup?: CupFlowCompetition[];
 	/** Results of the play-off matches already played (the first legs of the second legs). */
-	playoffResults?: {
-		fixtureId: number;
-		homeGoals: number;
-		awayGoals: number;
-	}[];
+	playoffResults?: PlayedLeg[];
+	/** Results of the first legs of the cup ties whose second leg is played at this position. */
+	cupResults?: PlayedLeg[];
 	/** Fixtures of the world season (or only of the steps to play), play-offs and cup included. */
 	fixtures: FlowFixture[];
 	/** Squad per club (base attributes), one club per player (worldSquads). */
@@ -527,6 +532,31 @@ type StageStep = {
 };
 
 /**
+ * Goals of the first leg of the tie whose second leg is `f`, from the view of this match (its home
+ * club was the away one); throws when that leg has no result.
+ */
+function firstLegOf(
+	f: FlowFixture,
+	fixtures: readonly FlowFixture[],
+	results: readonly PlayedLeg[],
+): NonNullable<Knockout["firstLeg"]> {
+	const first = fixtures.find(
+		(x) =>
+			x.competitionSeasonId === f.competitionSeasonId &&
+			x.round === f.round - 1 &&
+			x.homeClubId === f.awayClubId &&
+			x.awayClubId === f.homeClubId,
+	);
+	const result = results.find((r) => r.fixtureId === first?.fixtureId);
+	if (!result) {
+		throw new Error(
+			`match-flow: no first leg result for fixture ${f.fixtureId}`,
+		);
+	}
+	return { home: result.awayGoals, away: result.homeGoals };
+}
+
+/**
  * Play-off round `round` of `country`: the matches of that round of its play-off competitions
  * (`input`: the world of that country). A second leg gets the goals its clubs scored in the first
  * one (throws when that one has no result) and, in a tie decided by the seeding, the tie break
@@ -541,29 +571,12 @@ function playoffStepOf(
 	const competitions = new Map(
 		(input.playoffs ?? []).map((c) => [c.competitionSeasonId, c]),
 	);
-	const results = new Map(
-		(input.playoffResults ?? []).map((r) => [r.fixtureId, r]),
-	);
 	const final = isSingleFinal(round, country);
 	const knockoutOf = (f: FlowFixture): Knockout | undefined => {
 		if (final) return { neutral: true };
 		if (round % 2 === 1) return undefined;
-		const first = input.fixtures.find(
-			(x) =>
-				x.competitionSeasonId === f.competitionSeasonId &&
-				x.round === round - 1 &&
-				x.homeClubId === f.awayClubId &&
-				x.awayClubId === f.homeClubId,
-		);
-		const result = first ? results.get(first.fixtureId) : undefined;
-		if (!result) {
-			throw new Error(
-				`match-flow: no first leg result for fixture ${f.fixtureId}`,
-			);
-		}
-		// From the view of this match: its home club was the away one.
 		return {
-			firstLeg: { home: result.awayGoals, away: result.homeGoals },
+			firstLeg: firstLegOf(f, input.fixtures, input.playoffResults ?? []),
 			...(f.seedDecides ? { tieBreak: "home" as const } : {}),
 		};
 	};
@@ -594,7 +607,9 @@ function playoffStepOf(
 /**
  * Round `at.round` of cup `at.cup`: the matches of that cup only, with the knockout of its round
  * (CUP_RULES kind: League Cup penalties after 90' and the final on a neutral pitch with extra time;
- * FA Cup extra time every round, semi-final and final neutral; cup yellows never count).
+ * FA Cup extra time every round, semi-final and final neutral; Copa del Rey extra time but in the
+ * first leg of its semi-final; cup yellows never count). A second leg gets the goals its clubs scored
+ * in the first one (throws when that one has no result).
  */
 function cupStepOf(input: WorldInput, at: CupRound): StageStep {
 	const competitions = new Map(
@@ -604,6 +619,7 @@ function cupStepOf(input: WorldInput, at: CupRound): StageStep {
 	);
 	const { round } = at;
 	const knockout = CUP_RULES[at.cup].kind(round);
+	const secondLeg = CUP_RULES[at.cup].legOf(round) === 2;
 	const fixtures: EngineFixture[] = [];
 	for (const f of input.fixtures) {
 		const c = competitions.get(f.competitionSeasonId);
@@ -612,7 +628,12 @@ function cupStepOf(input: WorldInput, at: CupRound): StageStep {
 			...f,
 			model: c.matchModel,
 			totalRounds: c.totalRounds,
-			knockout,
+			knockout: secondLeg
+				? {
+						...knockout,
+						firstLeg: firstLegOf(f, input.fixtures, input.cupResults ?? []),
+					}
+				: knockout,
 		});
 	}
 	fixtures.sort((a, b) => a.fixtureId - b.fixtureId);
@@ -629,16 +650,17 @@ function cupStepOf(input: WorldInput, at: CupRound): StageStep {
 
 /**
  * The stage of `country` at the game's position (a play-off or cup round); null at a league position
- * of the country. `input` is the world of that country (worldOfCountry).
+ * of the country and where only other countries play a cup. `input` is the world of that country (worldOfCountry).
  */
 function stageStepOf(input: WorldInput, country: string): StageStep | null {
 	const playoffRound = CALENDAR.playoffRoundOf(input.step, country);
 	if (playoffRound !== null) {
 		return playoffStepOf(input, country, playoffRound);
 	}
-	const cup = CALENDAR.cupAt(input.step);
-	if (cup !== null) return cupStepOf(input, cup);
-	return null;
+	const cup = CALENDAR.cupsAt(input.step).find((at) =>
+		input.cup?.some((c) => c.cup === at.cup),
+	);
+	return cup ? cupStepOf(input, cup) : null;
 }
 
 const involves = (f: FlowFixture, clubId: number | null) =>
@@ -1599,10 +1621,13 @@ export function matchView(
 			awayGoals: live.score.away,
 		},
 	];
-	const cupAt = CALENDAR.cupAt(row.round);
-	const cupRound = cupAt?.round ?? null;
 	const country =
 		leagueApiId === null ? undefined : findCareerLeague(leagueApiId)?.country;
+	const cupAt =
+		(country === undefined ? null : CALENDAR.cupAt(row.round, country)) ??
+		CALENDAR.cupsAt(row.round)[0] ??
+		null;
+	const cupRound = cupAt?.round ?? null;
 	const playoffRound =
 		country === undefined ? null : CALENDAR.playoffRoundOf(row.round, country);
 	const playoff = playoffRound !== null;
@@ -2071,10 +2096,18 @@ function playPosition(input: StartInput): RoundFinish {
 }
 
 /**
- * A play-off or cup step of the user's country without his match: every match of the position, in
- * every country (another one may play its league there), played in the background and written as one
- * step (no live row). `notStagePosition` outside the play-off and cup positions of his country,
- * `stageHasOwnMatch` when the user has a match there
+ * Whether the game's position is played as a stage by a user of `country`: a play-off round of his
+ * country or a cup position, also one where only another country has a cup.
+ */
+const isStagePosition = (input: WorldInput, country: string): boolean =>
+	CALENDAR.isCupPosition(input.step) ||
+	CALENDAR.playoffRoundOf(input.step, country) !== null;
+
+/**
+ * A play-off step of the user's country or a cup step (of any country) without his match: every match
+ * of the position, in every country (another one may play its league there), played in the background
+ * and written as one step (no live row). `notStagePosition` outside those positions
+ * (isStagePosition), `stageHasOwnMatch` when the user has a match there
  * (startRound plays it).
  * `roundMoved` when `expected` (the position the caller saw) is no longer the game's. Throws when
  * no country has a match at the step.
@@ -2091,7 +2124,7 @@ export function playStage(
 	}
 	if (input.existing === "live") return fail("matchInProgress");
 	const own = ownCountryOf(input);
-	if (stageStepOf(worldOfCountry(input, own), own) === null) {
+	if (!isStagePosition(input, own)) {
 		return fail("notStagePosition");
 	}
 	const { step } = input;
@@ -2111,7 +2144,7 @@ export function playStage(
 
 /**
  * One position played fully in the background while the user has no club (the unemployed
- * career): at a play-off or cup position of his country the stage as playStage plays it, at a league
+ * career): at a play-off position of his country or a cup position the stage as playStage plays it, at a league
  * position every fixture of that position in every country, written as one step (no live
  * row, no user's match: `played` empty, no `ownModel`). `employed` when the user has a club,
  * `seasonOver` at CALENDAR.SEASON_END_POSITION (startSeason opens the next one), `roundMoved`
@@ -2131,7 +2164,7 @@ export function idleStep(
 	if (input.existing === "live") return fail("matchInProgress");
 	if (input.step >= CALENDAR.SEASON_END_POSITION) return fail("seasonOver");
 	const own = ownCountryOf(input);
-	if (stageStepOf(worldOfCountry(input, own), own) !== null) {
+	if (isStagePosition(input, own)) {
 		return playStage(input, expected);
 	}
 	return { ok: true, ...playPosition(input) };

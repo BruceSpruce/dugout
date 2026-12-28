@@ -21,6 +21,7 @@ import {
 	type SquadSource,
 } from "~/server/engine-input/competition-season";
 import { loadSeasonInput } from "~/server/engine-input/season-input";
+import { loadStartPlaces } from "~/server/game/start-places";
 import { spanishClubDataOf } from "~/server/game/transition";
 import {
 	POOL_TIER,
@@ -68,6 +69,7 @@ export async function loadWorldInput(
 			...input,
 			tier,
 			leagueApiId: leagueApiId as CareerLeagueId,
+			competitionSeasonId: id as number,
 		});
 	}
 	// One club per player, as in the game; attributes from the source league's tier.
@@ -107,9 +109,10 @@ export async function loadWorldInput(
 		sql`select id, birth_date::text as birth_date from dugout_player
 			where id = any(${`{${ids.join(",")}}`}::int[])`,
 	);
-	const spanish = leagues
-		.filter((l) => careerLeagueOf(l.leagueApiId).country === "Spain")
-		.flatMap((l) => l.clubs);
+	const spanishLeagues = loaded.filter(
+		(l) => careerLeagueOf(l.leagueApiId).country === "Spain",
+	);
+	const spanish = spanishLeagues.flatMap((l) => l.clubs);
 	return {
 		input: {
 			leagues,
@@ -117,7 +120,12 @@ export async function loadWorldInput(
 			tactics,
 			birthDates: new Map(births.map((b) => [Number(b.id), b.birth_date])),
 			...(spanish.length > 0
-				? { spain: await loadSpanishClubData(db, spanish) }
+				? {
+						spain: {
+							...(await loadSpanishClubData(db, spanish)),
+							startPlaces: await loadStartPlaces(db, spanishLeagues),
+						},
+					}
 				: {}),
 		},
 		players: ids.length,

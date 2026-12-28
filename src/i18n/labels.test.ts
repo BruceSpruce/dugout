@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { CAREER_LEAGUES } from "~/engine/career-leagues";
 import { CUP_RULES } from "~/engine/cups";
-import { FA_CUP_ID, LEAGUE_CUP_ID } from "~/engine/world-calendar";
+import {
+	COPA_DEL_REY_ID,
+	FA_CUP_ID,
+	LEAGUE_CUP_ID,
+} from "~/engine/world-calendar";
 import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
 import {
@@ -20,6 +24,7 @@ describe("cup keys", () => {
 	it("are the cups' api ids and have a name in both languages", () => {
 		expect(cupKeyOf(LEAGUE_CUP_ID)).toBe(String(LEAGUE_CUP_ID));
 		expect(cupKeyOf(FA_CUP_ID)).toBe(String(FA_CUP_ID));
+		expect(cupKeyOf(COPA_DEL_REY_ID)).toBe(String(COPA_DEL_REY_ID));
 		for (const key of CUP_KEYS) {
 			expect(pl.career.league[key]).toBeTruthy();
 			expect(en.career.league[key]).toBeTruthy();
@@ -36,7 +41,7 @@ describe("cup keys", () => {
 
 describe("cupRoundKey", () => {
 	it("names every round of every cup in both languages", () => {
-		for (const cup of [LEAGUE_CUP_ID, FA_CUP_ID] as const) {
+		for (const cup of [LEAGUE_CUP_ID, FA_CUP_ID, COPA_DEL_REY_ID] as const) {
 			for (let round = 1; round <= CUP_RULES[cup].rounds; round++) {
 				const [, id, n] = cupRoundKey(cup, round).split(".");
 				expect(n).toBe(String(round));
