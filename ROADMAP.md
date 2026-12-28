@@ -17,12 +17,12 @@ The world grows beyond one country: Spanish leagues next to the English ones, on
 ### Done (after v0.6.0)
 
 - **Copa del Rey**: 126 Spanish clubs, a two-legged semi-final, played by you at a Spanish club and in the background otherwise.
+- **Super cups**: the Community Shield before the season and the Supercopa de España in the middle of it ([#64](https://github.com/BruceSpruce/dugout/issues/64)).
 
 ### Next
 
 - Transfers between England and Spain.
 - A career start in Spain.
-- Super cups: Supercopa de España and the Community Shield ([#64](https://github.com/BruceSpruce/dugout/issues/64)).
 
 ## Earlier milestones
 

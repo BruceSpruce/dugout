@@ -31,14 +31,15 @@ The game is available in English and Polish, in a light or dark theme (switches 
 - Spain, in the background until you take a job there: La Liga, Segunda División, Primera Federación (2 groups), Segunda Federación (5 groups) and five generated pool groups play every round with the same match engine and have their own transfer market; the coach market is shared with England. Pick the country above the league tabs to see their tables, results, clubs, coaches and players. The season ends by the real Spanish rules: two-legged play-offs, promotion and relegation on every tier, and reserve teams kept below their first team. Careers created before Spain was added go on without it.
 - Your coach: name, nationality and birth date on the new-career form; leave the name empty and one is drawn to fit the nationality, and the nationality and age are drawn when you open the form.
 - Start swap: after a random start below the top tier the board brings in one player from a club of the league above; you compare every attribute of the candidates with the player who would leave (the best values stand out), look at your squad on the same screen, and pick one or pass.
-- Manager ranking: coach points weighted by the level of the league, with bonuses for the League Cup, the FA Cup, the Copa del Rey and for top-5 scorers of your squad.
+- Manager ranking: coach points weighted by the level of the league, with bonuses for every cup and for top-5 scorers of your squad.
 - Board objective for every season, with a review at the end.
 - Promotions and relegations between all English tiers, including the pool, with play-offs in the Championship, League One and League Two; the next seasons follow.
 - League Cup: 92 clubs of tiers 1-4, seven single-match rounds between league matchdays.
 - FA Cup: the 92 clubs of tiers 1-4 and 32 of the pool clubs, nine single-match rounds (qualifying round, rounds 1-5, quarter-final, semi-final, final) between league matchdays, extra time and penalties in every round, neutral semi-final and final, so a small club can knock out a big one.
 - Copa del Rey: 126 Spanish clubs, all first teams of the top two tiers and the best of the third and fourth (no reserve teams), with last season's top four of La Liga entering in the round of 32. In the rounds before the semi-final the club from the lower league plays at home; the semi-final has two legs, the final is on neutral ground. You play it with a Spanish club and can follow it from England.
+- Super cups: the Community Shield before the first matchday and the Supercopa de España (four clubs) in the middle of the season, in the first season with the real pairs of 2024/25.
 - Cup screen: one tab per cup, the cups of your country first.
-- Cup draw: every round is drawn a league matchday ahead (the second leg of a semi-final needs no draw); open the draw window, watch the clubs leave the pots ball by ball or draw to the end.
+- Cup draw: every round is drawn a league matchday ahead (the second leg of a semi-final and the super cups need no draw); open the draw window, watch the clubs leave the pots ball by ball or draw to the end.
 - Cup records: the biggest upsets and the furthest run of every league tier, also on the coach dashboard.
 - Coach market: in a summer and a winter window coaches of tiers 1-4 are sacked and hired, you included. You can get up to 3 job offers from clubs with a vacancy, in England or Spain; play waits until you accept one or decline them all. At a Spanish club you play its league, the Copa del Rey and its season end (the English cups go on without you), and you can come back with a later offer. If you are sacked, the world plays on while you are unemployed (next round, or skip to the window) and the next window brings 1-3 offers that fit your ranking, at least one of them from the country of your last club.
 - Transfers: in the same two windows AI clubs buy and sell players for coach points. The price follows the player's overall, his age, the potential of a youngster and the level of the league. The transfers screen lists every window by league, and the club and player dashboards show the moves.
@@ -207,6 +208,7 @@ npm run build
 - There are no club crests; the player dashboard shows badges with initials ([#27](https://github.com/BruceSpruce/dugout/issues/27)).
 - Single-player and offline: no multiplayer, no synchronisation.
 - A career starts in England; you can move to Spain only by a job offer. Players do not move between the two countries. The first season is 2024/25.
+- A career saved before a cup was added gets it when that cup's first round is still ahead, otherwise from its next season.
 
 See the [open issues](https://github.com/BruceSpruce/dugout/issues) for more.
 
