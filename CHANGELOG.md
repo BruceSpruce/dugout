@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - In the first season of a career both have the real pairs of 2024/25: Manchester City - Manchester United, Real Madrid - Mallorca and Athletic - Barcelona. Winning the Shield brings the coach 1 match stake of his league, the Supercopa 2. Both have a tab on the cup screen and a coach achievement; nothing is drawn, so they send no draw messages.
 - Every screen shows the game version in the bottom left corner (#103).
 - The line-up, training, substitution, buying and selling lists show the nationality of each player (#105).
+- The pre-season swap screen shows the nationality of the player leaving and of each candidate, in the attribute comparison too (#109).
 
 ### Changed
 
@@ -26,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - The Polish name of the marking attribute is written in full, not as its column abbreviation (#104).
+- On a phone the Buy and Sell tabs of the transfer screen no longer scroll the whole page sideways, only their tables (#110).
 
 ### Upgrading
 

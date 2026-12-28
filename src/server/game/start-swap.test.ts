@@ -93,6 +93,10 @@ describe("buildSwapState", () => {
 				[20, "Up A"],
 			]),
 			birthDates: new Map([[2, "2000-01-01"]]),
+			nationalities: new Map([
+				[1, "England"],
+				[2, null],
+			]),
 		});
 		expect(s.open).toBe(true);
 		if (!s.open) return;
@@ -100,6 +104,9 @@ describe("buildSwapState", () => {
 		expect(s.total).toBe(1);
 		expect(s.leaving.clubName).toBe("Mine");
 		expect(s.leaving.age).toBeNull();
+		expect(s.leaving.nationality).toBe("England");
+		// Stored as unknown, and missing from the map.
+		expect(s.candidates.map((c) => c.nationality)).toEqual([null, null]);
 		expect(s.candidates.map((c) => c.clubName)).toEqual(["Up A", "#21"]);
 		expect(s.candidates[0]?.age).toBeGreaterThan(20);
 		expect(s.candidates[0]?.overall).toBe(60);
@@ -116,6 +123,7 @@ describe("buildSwapState", () => {
 			players,
 			clubNames: new Map(),
 			birthDates: new Map(),
+			nationalities: new Map(),
 		});
 		expect(s.open && s.candidates).toEqual([]);
 	});

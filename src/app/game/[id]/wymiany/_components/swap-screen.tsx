@@ -10,6 +10,7 @@ import { Button, buttonClass } from "~/components/ui/button";
 import { Panel } from "~/components/ui/panel";
 import { errorText } from "~/i18n/error-text";
 import { api, type RouterOutputs } from "~/trpc/react";
+import { PlayerFlag } from "../../_components/player-flag";
 import { ClubSquad } from "../../klub/[clubId]/_components/club-squad";
 import { AttributeCompare } from "./attribute-compare";
 
@@ -125,7 +126,10 @@ export function SwapScreen({
 				</h2>
 			) : null}
 			<Panel bodyClassName="flex flex-col gap-2" title={t("leaving")}>
-				<span className="text-lg font-bold">{state.leaving.name}</span>
+				<span className="text-lg font-bold">
+					<PlayerFlag nationality={state.leaving.nationality} />
+					{state.leaving.name}
+				</span>
 				<PlayerFacts player={state.leaving} />
 			</Panel>
 			<div className="flex flex-col items-start gap-2">
@@ -159,7 +163,10 @@ export function SwapScreen({
 						{state.candidates.map((c) => (
 							<li key={c.playerId}>
 								<Panel bodyClassName="flex flex-col gap-3" className="h-full">
-									<span className="font-bold">{c.name}</span>
+									<span className="font-bold">
+										<PlayerFlag nationality={c.nationality} />
+										{c.name}
+									</span>
 									<PlayerFacts player={c} />
 									<Button
 										disabled={busy}
@@ -182,7 +189,12 @@ export function SwapScreen({
 			<AttributeCompare
 				columns={[state.leaving, ...state.candidates].map((p) => ({
 					key: String(p.playerId),
-					name: p.name,
+					name: (
+						<>
+							<PlayerFlag nationality={p.nationality} />
+							{p.name}
+						</>
+					),
 					values: p.attributes,
 				}))}
 			/>

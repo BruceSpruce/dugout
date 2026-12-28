@@ -1,6 +1,7 @@
 "use client";
 
 import { useFormatter, useTranslations } from "next-intl";
+import type { ReactNode } from "react";
 import { Panel } from "~/components/ui/panel";
 import type { AttributeId } from "~/engine/attributes";
 import {
@@ -11,7 +12,7 @@ import { bestValueIndexes, shownValue } from "./best-values";
 
 type Column = {
 	key: string;
-	name: string;
+	name: ReactNode;
 	values: Record<AttributeId, number>;
 };
 

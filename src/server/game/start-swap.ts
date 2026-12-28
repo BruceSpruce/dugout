@@ -43,6 +43,8 @@ export type SwapPlayer = {
 	playerId: number;
 	name: string;
 	position: PlayerAttributes["position"];
+	/** Raw nationality name; null = unknown. */
+	nationality: string | null;
 	/** Age in season 1; null without a birth date. */
 	age: number | null;
 	clubId: number;
@@ -102,6 +104,7 @@ export function buildSwapState(input: {
 	players: Map<number, PlayerAttributes>;
 	clubNames: Map<number, string>;
 	birthDates: Map<number, string | null>;
+	nationalities: Map<number, string | null>;
 }): StartSwapState {
 	const view = (playerId: number): SwapPlayer => {
 		const p = input.players.get(playerId);
@@ -112,6 +115,7 @@ export function buildSwapState(input: {
 			playerId,
 			name: p.name,
 			position: p.position,
+			nationality: input.nationalities.get(playerId) ?? null,
 			age: ageAt(input.birthDates.get(playerId) ?? null, seasonYearOf(1)),
 			clubId: p.clubId,
 			clubName: input.clubNames.get(p.clubId) ?? `#${p.clubId}`,
@@ -283,8 +287,12 @@ async function currentSwap(
 
 	const players = new Map([...squad, ...pool].map((p) => [p.playerId, p]));
 	const wanted = [draw.leavingId, ...draw.candidateIds];
-	const births = await tx
-		.select({ id: player.id, birthDate: player.birthDate })
+	const facts = await tx
+		.select({
+			id: player.id,
+			birthDate: player.birthDate,
+			nationality: player.nationality,
+		})
 		.from(player)
 		.where(inArray(player.id, wanted));
 	const state = buildSwapState({
@@ -292,7 +300,8 @@ async function currentSwap(
 		draw,
 		players,
 		clubNames: new Map(names.map((n) => [n.id, n.name])),
-		birthDates: new Map(births.map((b) => [b.id, b.birthDate])),
+		birthDates: new Map(facts.map((p) => [p.id, p.birthDate])),
+		nationalities: new Map(facts.map((p) => [p.id, p.nationality])),
 	});
 	return {
 		state,
