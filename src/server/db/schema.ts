@@ -59,7 +59,7 @@ export const competitionSeason = createTable(
 		logBaseGoals: doublePrecision("log_base_goals"),
 		// Null = an imported (global) competition. Set = a competition of one game, deleted with
 		// it: squad_source "game" (a league of season N+1), "game_playoff" (the play-offs of
-		// season N), "game_playout" (Spain's play-off against relegation) or "game_cup" (a cup of season N: league_api_id 48 the League Cup, 45 the FA Cup). Import,
+		// season N), "game_playout" (Spain's play-off against relegation) or "game_cup" (a cup of season N: league_api_id 48 the League Cup, 45 the FA Cup, 143 the Copa del Rey). Import,
 		// calibration and reports read global rows only.
 		gameId: integer("game_id").references(() => game.id, {
 			onDelete: "cascade",
@@ -626,8 +626,8 @@ export const gameCoachSeason = createTable(
 		// Bonus points as applied (a penalty already cut so that points do not drop below zero).
 		goalDelta: doublePrecision("goal_delta").notNull().default(0),
 		moveDelta: doublePrecision("move_delta").notNull().default(0),
-		// Trophy bonuses of the cup winners' coach: League Cup 3 stakes, FA Cup 4, the sum when the
-		// coach won both (0 for every other seat).
+		// Trophy bonuses of the cup winners' coach: League Cup 3 stakes, FA Cup 4, Copa del Rey 7,
+		// the sum when the coach won more than one (0 for every other seat).
 		cupDelta: doublePrecision("cup_delta").notNull().default(0),
 		// Season-end bonus for the coach's players in the top 5 scorers of the league and of each
 		// cup (#40), only for a coach who led the club the whole season; 0 for every other seat.

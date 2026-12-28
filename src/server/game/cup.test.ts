@@ -1,3 +1,5 @@
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 
 import { cupBonus } from "~/engine/board-goal";
@@ -35,6 +37,7 @@ import {
 	cupSourceKey,
 	cupTrophyBonus,
 	firstLegsOf,
+	loadCopaClubs,
 	loadCupsPlayedAt,
 	seasonCupDelta,
 } from "./cup";
@@ -557,6 +560,20 @@ describe("Copa del Rey (copa-del-rey p1)", () => {
 		expect(cupFirstRoundsDue(1, 2, CALENDAR, ["England"])).toEqual([
 			LEAGUE_CUP_ID,
 		]);
+	});
+
+	it("from season 2 on the order comes from the tables of the finished season before", async () => {
+		const queries: { sql: string; params: unknown[] }[] = [];
+		const tx = {
+			execute: async (q: SQL) => {
+				queries.push(new PgDialect().sqlToQuery(q));
+				return [];
+			},
+		} as unknown as Parameters<typeof loadCopaClubs>[0];
+		await loadCopaClubs(tx, 77, 5, new Map());
+		const results = queries.filter((q) => q.sql.includes("dugout_game_result"));
+		expect(results).toHaveLength(1);
+		expect(results[0]?.params).toEqual([77, 4]);
 	});
 
 	it("the cups played at a position: without a Copa the season does not have", async () => {

@@ -39,7 +39,8 @@
 //          7, 15, 22, 30, 35, 42, 49, 53, 61; 63..65 = play-offs; a
 //          start of the human's league after a pause covers several). 65 reaches the end of the
 //          season, then season 2 starts.
-// --season2-steps: world steps of season 2 to play after its start.
+// --season2-steps: world steps of season 2 to play after its start; 6 reach round 1 of the Copa del
+//          Rey, 22 the round in which its top four enter (checkCopaOrder).
 // --club:  the human's club (a club of tiers 1-4); default a random League Two club.
 // --sack-human: the season 1 winter window sacks the human (test hook forceSackHuman of the step
 //          writes, never passed by the routers); with --steps 65 the smoke then plays idle steps,
@@ -239,7 +240,7 @@ import {
 	skipToWindowInDb,
 	startInDb,
 } from "../src/server/game/round-tx";
-import { startSeason } from "../src/server/game/season-start";
+import { startSeason, startSeasonInTx } from "../src/server/game/season-start";
 import {
 	type SeasonTransition,
 	seasonOverview,
@@ -1985,6 +1986,276 @@ async function checkCopa(
 	check(
 		extraWrong === 0 && legPens === 0,
 		`${name} extra time: ${rows.filter((r) => r.extra_time).length} aet, ${rows.filter((r) => r.home_pens !== null).length} shootouts; ${extraWrong} not matching a level score after 90', ${legPens} shootouts in a first leg`,
+	);
+}
+
+/**
+ * The clubs of the Copa del Rey of season `seasonNo` by the tables of the season before, in the order
+ * written here: today's tier, then tier, place, points, goal difference and goals of the season before,
+ * then the club id; the first teams only. The last 20 of the first 126 play round 1, the first four
+ * enter in round 4. Called with the game at `position`: round 1 must be there from its draw position on,
+ * round 4 after round 3 is played.
+ */
+async function checkCopaOrder(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	seasonNo: number,
+	position: number,
+) {
+	const tiers = await loadCupTiers(db, gameId, seasonNo, [1, 2, 3, 4], ABROAD);
+	const keys = await db.execute<{ id: number; source_key: string | null }>(
+		sql`select id, source_key from dugout_club
+			where id in (${sql.join(
+				[...tiers.keys()].map((c) => sql`${c}`),
+				sql`, `,
+			)})`,
+	);
+	const before = new Map(
+		[...(await loadRecords(db, gameId, seasonNo - 1))].flatMap(
+			([league, table]) =>
+				table.map(
+					(r, i) =>
+						[
+							r.clubId,
+							[
+								careerLeagueOf(league).tier,
+								i + 1,
+								-r.points,
+								-r.diff,
+								-r.scored,
+								r.clubId,
+							],
+						] as const,
+				),
+		),
+	);
+	const order = keys
+		.filter((k) => seniorClubKeyOf(k.source_key ?? "") === undefined)
+		.map(({ id }) => ({
+			id,
+			key: [tiers.get(id) ?? 0, ...(before.get(id) ?? [])],
+		}))
+		.sort((a, b) => {
+			const i = a.key.findIndex((x, n) => x !== b.key[n]);
+			return i < 0 ? 0 : (a.key[i] ?? 0) - (b.key[i] ?? 0);
+		})
+		.slice(0, COPA_RULES.clubs)
+		.map((c) => c.id);
+	const rows = await loadCupMatches(db, gameId, seasonNo, COPA_DEL_REY_ID);
+	const clubsOf = (round: number) =>
+		rows
+			.filter((r) => r.round === round)
+			.flatMap((r) => [r.homeClubId, r.awayClubId]);
+	const list = (clubs: readonly number[]) =>
+		[...clubs].sort((a, b) => a - b).join(",");
+	const compare = (round: number, entering: number[], expected: number[]) => {
+		const drawn =
+			round === 1
+				? position >= CALENDAR.cupDrawPosition(COPA_DEL_REY_ID, 1)
+				: position > CALENDAR.positionOfCupRound(COPA_DEL_REY_ID, round - 1);
+		if (!drawn) {
+			console.log(
+				`skipped the entrants of Copa del Rey round ${round} of season ${seasonNo}: not drawn before position ${position}`,
+			);
+			return;
+		}
+		check(
+			before.size > 0 && list(entering) === list(expected),
+			`season ${seasonNo} Copa del Rey round ${round} by the tables of season ${seasonNo - 1}: ${entering.length} clubs enter, ${entering.filter((c) => !expected.includes(c)).length} others than the ${expected.length} expected (${list(expected.slice(0, 4))}${expected.length > 4 ? ",..." : ""})`,
+		);
+	};
+	compare(1, clubsOf(1), order.slice(-20));
+	const earlier = new Set([1, 2, 3].flatMap(clubsOf));
+	compare(
+		COPA_RULES.topFour,
+		clubsOf(COPA_RULES.topFour).filter((c) => !earlier.has(c)),
+		order.slice(0, 4),
+	);
+}
+
+/**
+ * The coaches with a cup upset for a coach window, counted from the stored matches: who led the loser of
+ * a cup tie against a club of a lower league, in the window's part of the ledger season (up to the
+ * winter window or after it), and held that club when the window ran at `at`. A Copa del Rey semi-final
+ * counts once, at its second leg, by the goals of both legs and then the shootout. Read before the user
+ * decides on his offers.
+ */
+async function cupUpsetCoaches(
+	db: DbOrTx,
+	gameId: number,
+	window: CoachWindow,
+	at: { seasonNo: number; position: number },
+): Promise<number[]> {
+	const season = window === "winter" ? at.seasonNo : at.seasonNo - 1;
+	const winterEnd = CALENDAR.positionOfLeagueStep(
+		WINTER_WINDOW_AFTER_LEAGUE_STEP,
+	);
+	const rows = await db.execute<{ coach_id: number }>(
+		sql`with tier as (
+				select distinct f.home_club_id as club_id, gc.tier
+				from dugout_game_competition gc
+				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+				where gc.game_id = ${gameId} and gc.season_no = ${season} and gc.stage = 'league'
+			), tie as (
+				select f.id, f.home_club_id, f.away_club_id,
+					r.home_goals + coalesce(first.away_goals, 0) as home,
+					r.away_goals + coalesce(first.home_goals, 0) as away,
+					coalesce(r.home_pens, 0) - coalesce(r.away_pens, 0) as pens
+				from dugout_game_competition gc
+				join dugout_competition_season cs on cs.id = gc.competition_season_id
+				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+				join dugout_game_result r on r.game_id = gc.game_id and r.season_no = gc.season_no
+					and r.fixture_id = f.id
+				left join lateral (
+					select r1.home_goals, r1.away_goals
+					from dugout_fixture f1
+					join dugout_game_result r1 on r1.game_id = gc.game_id
+						and r1.season_no = gc.season_no and r1.fixture_id = f1.id
+					where cs.league_api_id = ${COPA_DEL_REY_ID} and f.round = ${COPA_RULES.secondLeg}
+						and f1.competition_season_id = f.competition_season_id
+						and f1.round = ${COPA_RULES.firstLeg}
+						and f1.home_club_id = f.away_club_id and f1.away_club_id = f.home_club_id
+				) first on true
+				where gc.game_id = ${gameId} and gc.season_no = ${season} and gc.stage = 'cup'
+					and not (cs.league_api_id = ${COPA_DEL_REY_ID} and f.round = ${COPA_RULES.firstLeg})
+			), lost as (
+				select id,
+					case when home < away or (home = away and pens < 0) then home_club_id else away_club_id end as loser,
+					case when home < away or (home = away and pens < 0) then away_club_id else home_club_id end as winner
+				from tie
+			)
+			select distinct m.coach_id
+			from lost
+			join tier l on l.club_id = lost.loser
+			join tier w on w.club_id = lost.winner and w.tier > l.tier
+			join dugout_game_coach_match m on m.game_id = ${gameId} and m.season_no = ${season}
+				and m.fixture_id = lost.id and m.club_id = lost.loser
+				and ${window === "winter" ? sql`m.step <= ${winterEnd}` : sql`m.step > ${winterEnd}`}
+			join dugout_game_coach_spell s on s.game_id = m.game_id and s.coach_id = m.coach_id
+				and s.club_id = m.club_id
+				and (s.from_season, s.from_position) < (${at.seasonNo}::int, ${at.position}::int)
+				and (s.to_season is null
+					or (s.to_season, s.to_position) >= (${at.seasonNo}::int, ${at.position}::int))`,
+	);
+	return rows.map((r) => r.coach_id);
+}
+
+/** The cup upsets the window of `at` saw against cupUpsetCoaches. */
+async function checkCupUpsets(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	window: CoachWindow,
+	at: { seasonNo: number; position: number },
+	seen: number,
+) {
+	const coaches = await cupUpsetCoaches(db, gameId, window, at);
+	check(
+		seen === coaches.length,
+		`season ${at.seasonNo} ${window} window: ${seen} coaches with a cup upset, ${coaches.length} counted from the matches`,
+	);
+}
+
+/**
+ * The summer window with both Copa del Rey semi-finals of season `seasonNo` played against clubs of the
+ * pool (rolled back; a semi-final between two leagues is too rare to wait for): the first favourite loses
+ * the first leg 0-1 and wins the tie 3-1, which is no upset, the other one loses it 0-2 and goes out
+ * although he wins the second leg 1-0, which is one.
+ */
+async function checkSemiFinalUpsets(
+	db: Db,
+	check: Check,
+	gameId: number,
+	seasonNo: number,
+) {
+	const legs = (
+		await loadCupMatches(db, gameId, seasonNo, COPA_DEL_REY_ID)
+	).filter(
+		(r) => r.round === COPA_RULES.firstLeg || r.round === COPA_RULES.secondLeg,
+	);
+	const ties = legs
+		.filter((r) => r.round === COPA_RULES.firstLeg)
+		.map((first) => ({
+			first,
+			second: legs.find(
+				(r) =>
+					r.round === COPA_RULES.secondLeg && r.awayClubId === first.homeClubId,
+			),
+		}));
+	const pool = await loadCupTiers(db, gameId, seasonNo, [5], ABROAD);
+	/** Goals of the favourite and of his opponent per leg. */
+	const courses = [
+		{ first: [0, 1], second: [3, 0], upset: false },
+		{ first: [0, 2], second: [1, 0], upset: true },
+	] as const;
+	let text = "no semi-finals";
+	let right = false;
+	const next = { seasonNo: seasonNo + 1, position: 1 };
+	try {
+		await db.transaction(async (tx) => {
+			const favourites: { coachId: number; upset: boolean }[] = [];
+			for (const [i, course] of courses.entries()) {
+				const tie = ties[i];
+				const outsider = [...pool.keys()][i];
+				if (!tie?.second || outsider === undefined) return;
+				const club = tie.first.homeClubId;
+				const [coach] = await tx.execute<{ id: number }>(
+					sql`select id from dugout_game_coach
+						where game_id = ${gameId} and club_id = ${club}`,
+				);
+				if (!coach) return;
+				favourites.push({ coachId: coach.id, upset: course.upset });
+				for (const { fixtureId, atHome, goals } of [
+					{
+						fixtureId: tie.first.fixtureId,
+						atHome: true,
+						goals: course.first,
+					},
+					{
+						fixtureId: tie.second.fixtureId,
+						atHome: false,
+						goals: course.second,
+					},
+				]) {
+					const [own, other] = goals;
+					await tx.execute(
+						sql`update dugout_fixture
+							set home_club_id = ${atHome ? club : outsider}, away_club_id = ${atHome ? outsider : club}
+							where id = ${fixtureId}`,
+					);
+					await tx.execute(
+						sql`update dugout_game_result
+							set home_goals = ${atHome ? own : other}, away_goals = ${atHome ? other : own},
+								extra_time = false, home_pens = null, away_pens = null
+							where game_id = ${gameId} and season_no = ${seasonNo} and fixture_id = ${fixtureId}`,
+					);
+					await tx.execute(
+						sql`delete from dugout_game_coach_match
+							where game_id = ${gameId} and season_no = ${seasonNo}
+								and fixture_id = ${fixtureId} and club_id <> ${club}`,
+					);
+					await tx.execute(
+						sql`update dugout_game_coach_match
+							set coach_id = ${coach.id}, score = ${own > other ? 1 : 0}
+							where game_id = ${gameId} and season_no = ${seasonNo} and fixture_id = ${fixtureId}`,
+					);
+				}
+			}
+			const { coachWindow } = await startSeasonInTx(tx, gameId, seasonNo);
+			const counted = await cupUpsetCoaches(tx, gameId, "summer", next);
+			right =
+				coachWindow.atRisk.cupUpset === counted.length &&
+				favourites.every((f) => counted.includes(f.coachId) === f.upset);
+			text = `${coachWindow.atRisk.cupUpset} coaches with a cup upset in the window, ${counted.length} counted from the matches`;
+			throw new Rollback();
+		});
+	} catch (e) {
+		if (!(e instanceof Rollback)) throw e;
+	}
+	check(
+		right,
+		`semi-finals of the Copa del Rey judged by both legs (forced against the pool, rolled back): ${text}`,
 	);
 }
 
@@ -8850,6 +9121,14 @@ async function main(): Promise<number> {
 					console.log(
 						`winter coach window in the write ${from}-${to} -> ${summary.nextRound}: ${((start?.ms ?? 0) + finish.ms).toFixed(0)} ms (finish ${finish.ms.toFixed(0)} ms, ${finish.q} queries); at risk: loss run ${w.atRisk.losses}, cup upset ${w.atRisk.cupUpset}; sacked ${w.sacked.length} (${w.sacked.map((x) => x.reason).join(", ") || "-"}), hired ${w.hires.length} (${w.hires.map((h) => h.source).join(", ") || "-"})`,
 					);
+					await checkCupUpsets(
+						db,
+						check,
+						id,
+						"winter",
+						{ seasonNo, position: summary.nextRound },
+						w.atRisk.cupUpset,
+					);
 					if (w.sacked.some((x) => x.coachId === humanCoachId)) {
 						market.sackedAt = `season ${seasonNo} winter, position ${summary.nextRound}`;
 					}
@@ -9093,6 +9372,9 @@ async function main(): Promise<number> {
 			await checkDevelopment(db, check, id, 1);
 			await checkCoachOffsets(db, check, id, 1);
 			await checkRepeatedSeasonEnd(db, check, id, 1, stepSeed());
+			if ((await loadCareerCups(db, id)).includes(COPA_DEL_REY_ID)) {
+				await checkSemiFinalUpsets(db, check, id, 1);
+			}
 			const developed = await developmentDigest(db, id);
 			const clubsBefore = await playerClubs(db, id);
 			// A lineup with the user's oldest players: it must not survive a retirement among them.
@@ -9134,6 +9416,14 @@ async function main(): Promise<number> {
 			);
 			console.log(
 				`startSeason (with the summer coach window): ${started.ms.toFixed(0)} ms, ${started.q} queries, ${started.value.fixtures} fixtures of season ${started.value.seasonNo}; retired ${started.value.retired}, joined ${started.value.joined}; at risk: loss run ${summer.atRisk.losses}, cup upset ${summer.atRisk.cupUpset}, relegated ${summer.atRisk.relegated}; sacked ${summer.sacked.length} (${summer.sacked.map((x) => x.reason).join(", ") || "-"}), hired ${summer.hires.length} (${summer.hires.map((h) => h.source).join(", ") || "-"})`,
+			);
+			await checkCupUpsets(
+				db,
+				check,
+				id,
+				"summer",
+				{ seasonNo: 2, position: 1 },
+				summer.atRisk.cupUpset,
 			);
 			await checkGenerations(
 				db,
@@ -9270,6 +9560,9 @@ async function main(): Promise<number> {
 				`human's club ${clubNow ?? "none"}${clubNow === created.clubId ? `: place ${place} in ${first.human.leagueApiId} ->` : ` (career club ${created.clubId} left):`} season 2 in ${now?.human.leagueApiId ?? "?"} (fixtures: ${clubLeague ?? "?"})`,
 			);
 			at = await playSteps(2, season2Steps);
+			if ((await loadCareerCups(db, id)).includes(COPA_DEL_REY_ID)) {
+				await checkCopaOrder(db, check, id, 2, at.step);
+			}
 			await checkInbox(db, check, id, "season 2 steps", 1, true);
 			if (season2Steps > 0) await checkSeasonTwoPoints(db, check, id);
 			await checkRetired(db, check, id, "season 2 steps");

@@ -66,7 +66,16 @@ describe("messageKey", () => {
 
 describe("messageHref", () => {
 	it("links every kind", () => {
-		expect(messageHref(7, { ...cup, seasonNo: 2 })).toBe("/game/7/puchar");
+		expect(messageHref(7, { ...cup, seasonNo: 2 })).toBe(
+			"/game/7/puchar?cup=48",
+		);
+		expect(
+			messageHref(7, {
+				kind: "cupDraw",
+				params: { ...cup.params, cup: 143 },
+				seasonNo: 2,
+			}),
+		).toBe("/game/7/puchar?cup=143");
 		expect(messageHref(7, { ...window, seasonNo: 2 })).toBe(
 			"/game/7/okno#s2-winter",
 		);

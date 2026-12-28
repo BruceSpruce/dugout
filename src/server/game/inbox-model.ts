@@ -136,7 +136,7 @@ export function messageHref(
 ): string {
 	switch (message.kind) {
 		case "cupDraw":
-			return `/game/${gameId}/puchar`;
+			return `/game/${gameId}/puchar?cup=${message.params.cup}`;
 		case "coachWindow":
 			return `/game/${gameId}/okno#s${message.seasonNo}-${message.params.window}`;
 		case "seasonEnd":

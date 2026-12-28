@@ -1,3 +1,5 @@
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import { COACH_MARKET, newCoachPoints } from "~/engine/coach-market";
 import { hashString } from "~/engine/rng";
@@ -6,6 +8,7 @@ import {
 	coachCountries,
 	coachWindowSeed,
 	planCoachWindow,
+	runCoachWindow,
 	type WindowLedgerRow,
 	type WindowMatchRow,
 	type WindowPlan,
@@ -794,5 +797,84 @@ describe("windowLedgerOf (copa-del-rey p1)", () => {
 				new Map(),
 			),
 		).toEqual([league]);
+	});
+
+	/** The winter window of two seats, clubs 1 (tier 1) and 2 (tier 2), after a semi-final between them. */
+	const windowOf = (
+		legs: { round: number; home: [number, number]; away: [number, number] }[],
+	) => {
+		const answer = (text: string, params: unknown[]): unknown[] => {
+			if (text.includes("select distinct f.home_club_id as club_id")) {
+				return [
+					{ club_id: 1, tier: 1, league_api_id: 140 },
+					{ club_id: 2, tier: 2, league_api_id: 141 },
+				];
+			}
+			if (text.includes("select id as coach_id")) {
+				return [1, 2].map((club) => ({
+					coach_id: club + 10,
+					club_id: club,
+					is_human: false,
+					points: 100,
+				}));
+			}
+			if (text.includes("from dugout_game_coach_match")) {
+				return legs.flatMap(({ round, home, away }) =>
+					[[home, away] as const, [away, home] as const].map(
+						([own, other]) => ({
+							coach_id: own[0] + 10,
+							club_id: own[0],
+							step: round,
+							score: own[1] > other[1] ? 1 : own[1] < other[1] ? 0 : 0.5,
+							stage: "cup",
+							opponent_club_id: other[0],
+							fixture_id: round,
+							cup: COPA_DEL_REY_ID,
+							round,
+						}),
+					),
+				);
+			}
+			if (text.includes("left join dugout_game_result")) {
+				return legs
+					.filter((l) => l.round === params.at(-1))
+					.map(({ round, home, away }) => ({
+						fixture_id: round,
+						home_club_id: home[0],
+						away_club_id: away[0],
+						home_goals: home[1],
+						away_goals: away[1],
+						home_pens: null,
+						away_pens: null,
+					}));
+			}
+			if (text.includes("select gc.competition_season_id")) {
+				return [{ competition_season_id: 900 }];
+			}
+			if (text.includes("from dugout_game_coach_spell")) return [];
+			throw new Error(`unexpected query: ${text}`);
+		};
+		const tx = {
+			execute: async (q: SQL) => {
+				const { sql: text, params } = new PgDialect().sqlToQuery(q);
+				return answer(text, params);
+			},
+		} as unknown as Parameters<typeof runCoachWindow>[0];
+		return runCoachWindow(tx, 1, 1, "winter", { position: 32 });
+	};
+
+	it("the window itself judges a semi-final by both legs", async () => {
+		// Club 1 loses the first leg 0-1 and wins the tie 3-1.
+		const through = await windowOf([
+			{ round: 7, home: [1, 0], away: [2, 1] },
+			{ round: 8, home: [2, 0], away: [1, 3] },
+		]);
+		expect(through.atRisk.cupUpset).toBe(0);
+		// It loses the first leg 0-2, wins the second one 1-0 and is out.
+		const out = await windowOf([
+			{ round: 7, home: [1, 0], away: [2, 2] },
+			{ round: 8, home: [2, 0], away: [1, 1] },
+		]);
+		expect(out.atRisk.cupUpset).toBe(1);
 	});
 });

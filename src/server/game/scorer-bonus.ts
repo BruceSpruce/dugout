@@ -1,6 +1,6 @@
 // Season-end ranking points for a coach's players in the top 5 scorers (GitHub #40): one scorers
-// list per league competition of the game (its tier) and one per cup competition (League Cup and
-// FA Cup each its own list with its own top 5, weighted as tier 1: owner's decision for #40, "a cup
+// list per league competition of the game (its tier) and one per cup competition (League Cup,
+// FA Cup and Copa del Rey each its own list with its own top 5, weighted as tier 1: owner's decision for #40, "a cup
 // has its own scorers list with its own top 5, weighted by the higher league"; a pool scorer in a
 // cup's top 5 earns at tier-1 weight like any cup scorer; play-offs excluded), scorerAwards per list, each club's award to the coach who led the club the whole
 // season (a spell opened before the season or at its position 1 and not closed within it), summed
@@ -19,7 +19,7 @@ import {
 /** The goals of one scorers list and the tier its points are weighted with. */
 export type ScorerList = {
 	tier: number;
-	/** `dugout_competition_season.league_api_id` of the competition (48 League Cup, 45 FA Cup). */
+	/** `dugout_competition_season.league_api_id` of the competition (48 League Cup, 45 FA Cup, 143 Copa del Rey). */
 	leagueApiId: number;
 	fixtures: StandingsFixture[];
 	goals: StandingsGoal[];
@@ -185,7 +185,7 @@ export async function loadScorerLists(
 export type ScorerBonusPlayer = {
 	playerId: number;
 	name: string;
-	/** The league of the list (48 League Cup, 45 FA Cup). */
+	/** The league of the list (48 League Cup, 45 FA Cup, 143 Copa del Rey). */
 	leagueApiId: number;
 	rank: number;
 	goals: number;

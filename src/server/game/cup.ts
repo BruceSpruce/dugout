@@ -280,7 +280,7 @@ export function cupRoundMatches(input: {
  * (copaOrder): its final tables, in season 1 the start places of the career. `clubsByTier` = every
  * club of the tiers this season (cupClubsByTier). Throws for a club without a place there.
  */
-async function loadCopaClubs(
+export async function loadCopaClubs(
 	tx: DbOrTx,
 	gameId: number,
 	seasonNo: number,
@@ -1064,7 +1064,7 @@ const finalRounds = () =>
 
 /**
  * The cup finals of a game (every season, or only `seasonNo`; every cup, or only `cup`), each its
- * cup's own last round, with their results; by season, then League Cup before FA Cup.
+ * cup's own last round, with their results; by season, then by cup id, the highest first.
  */
 export async function loadCupFinals(
 	db: DbOrTx,
