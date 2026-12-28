@@ -8,3 +8,4 @@ The title picture of the home page: one bench from the lower leagues to a Europe
 - Changes: retouched (the title baked into the picture, the pattern on a board, the stripes on tracksuits and a shoe, and the lettering on shirts and a vest removed), converted to WebP.
 - All people, clubs and stadiums in the picture are invented.
 - Part of this repository, MIT, see [LICENSE](../../LICENSE).
+- `docs/screenshots/banner.webp` (README) is the same picture, 1600 px wide, with the original title kept.

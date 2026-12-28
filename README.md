@@ -1,5 +1,7 @@
 # Dugout
 
+![Dugout: one team bench running from a rainy lower-league ground to a European cup night](docs/screenshots/banner.webp)
+
 A single-player, offline football manager game that runs on your own machine. You start a coaching career in the English football pyramid, can move to a club in Spain when a job offer comes, pick the lineup and tactics, play every matchday minute by minute with live commentary and substitutions, and carry your club from one season into the next.
 
 The game is available in English and Polish, in a light or dark theme (switches in the top-right corner, next to the sound switch).
