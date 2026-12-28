@@ -439,10 +439,11 @@ export function simulateMarket(
 		for (const l of ws.leagues) {
 			for (const c of l.clubIds) tierOf.set(c, l.tier);
 		}
-		// Every cup of the world's countries, each on its own seed (the League Cup's as before).
+		// Every cup of the world's countries but the super cups (a defeat there sacks nobody), each on its
+		// own seed (the League Cup's as before).
 		const upsets = CALENDAR.cups.flatMap((cupId) => {
-			const { country, tiers } = CUP_RULES[cupId];
-			if (!countries.includes(country)) return [];
+			const { country, tiers, superCup } = CUP_RULES[cupId];
+			if (superCup || !countries.includes(country)) return [];
 			const clubsByTier = new Map<number, number[]>();
 			for (const l of ws.leagues) {
 				if (careerLeagueOf(l.leagueApiId).country !== country) continue;

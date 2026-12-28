@@ -1,6 +1,7 @@
 // Cup records of a career (#78): the biggest upsets (a club of a lower league knocks out a club of
 // a higher one) and the furthest run per league tier, over every season of the game. One loader
-// reads all played cup matches with the clubs' tiers and coaches; the pure functions compose the
+// reads all played cup matches with the clubs' tiers and coaches (the super cups count only as upsets:
+// a run there would be a final at once); the pure functions compose the
 // records of the world and of one coach from them. Two legs are one tie: decided by the goals of
 // both, one upset and one stage (the round of the second leg).
 
@@ -79,8 +80,10 @@ export type CupRecords = {
 	runs: (CupRun & { mine: boolean })[];
 };
 
-/** Cups in display order: FA Cup, League Cup, Copa del Rey (by cup id). */
-const CUP_ORDER: readonly CupId[] = Object.values(CUP_RULES).map((r) => r.id);
+/** Cups with runs in display order: FA Cup, League Cup, Copa del Rey (by cup id), no super cup. */
+const CUP_ORDER: readonly CupId[] = Object.values(CUP_RULES)
+	.filter((r) => !r.superCup)
+	.map((r) => r.id);
 
 /** The first leg of a two-legged tie: it decides nothing. */
 const isFirstLeg = (t: CupTie) => CUP_RULES[t.cup].legOf(t.round) === 1;
@@ -163,8 +166,8 @@ export function cupUpsets(ties: readonly CupTie[]): CupUpset[] {
 type ClubRun = Omit<CupRun, "times">;
 
 /**
- * Every (cup, season, club) run with a known tier. Both legs are one stage, that of the second one,
- * also while only the first is played.
+ * Every (cup, season, club) run with a known tier, without the super cups. Both legs are one stage,
+ * that of the second one, also while only the first is played.
  */
 function allRuns(ties: readonly CupTie[]): ClubRun[] {
 	type Acc = {
@@ -176,6 +179,7 @@ function allRuns(ties: readonly CupTie[]): ClubRun[] {
 	};
 	const acc = new Map<string, Acc>();
 	for (const t of ties) {
+		if (CUP_RULES[t.cup].superCup) continue;
 		const winnerSide = tieWinnerSide(t);
 		for (const s of ["home", "away"] as const) {
 			const side = t[s];

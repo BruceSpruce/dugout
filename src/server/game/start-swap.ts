@@ -21,6 +21,7 @@ import {
 	type StartSwapDraw,
 	startSwapSeed,
 } from "~/engine/start-swap";
+import { isSummerPosition } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { seasonYearOf } from "~/import/world/england";
 import { AppError } from "~/server/app-error";
@@ -176,7 +177,8 @@ async function currentSwap(
 		.from(game)
 		.where(eq(game.id, gameId));
 	const [g] = await (lock ? gameQuery.for("update") : gameQuery);
-	if (g?.seasonNo !== 1 || g.currentRound !== 1) return CLOSED;
+	// Open until the first league match: at the Community Shield and after it.
+	if (g?.seasonNo !== 1 || !isSummerPosition(g.currentRound)) return CLOSED;
 	const live = await tx
 		.select({ gameId: gameLiveMatch.gameId })
 		.from(gameLiveMatch)

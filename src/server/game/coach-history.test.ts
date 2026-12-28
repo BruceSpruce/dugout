@@ -50,6 +50,24 @@ describe("coachSpells / clubCoaches", () => {
 		expect(clubCoaches(rows).map((r) => r.toSeason)).toEqual([1, 2]);
 	});
 
+	it("the summer at position 0 as at 1 of an older career; a spell from 0 keeps its season", () => {
+		const rows = [
+			spell({
+				fromPosition: 0,
+				toSeason: 2,
+				toPosition: 0,
+				endReason: "sacked",
+			}),
+			spell({ fromSeason: 2, fromPosition: 0, toSeason: 3, toPosition: 1 }),
+			spell({ fromSeason: 3, fromPosition: 1, toSeason: 3, toPosition: 33 }),
+		];
+		expect(coachSpells(rows).map((r) => [r.fromSeason, r.toSeason])).toEqual([
+			[1, 1],
+			[2, 2],
+			[3, 3],
+		]);
+	});
+
 	it("orders a coach's spells chronologically with the end reason, the open one last", () => {
 		const rows = [
 			spell({ clubId: 11, clubName: "Beta", fromSeason: 2, fromPosition: 1 }),

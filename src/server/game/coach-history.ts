@@ -5,6 +5,7 @@
 import { type SQL, sql } from "drizzle-orm";
 
 import { type CareerCountry, findCareerLeague } from "~/engine/career-leagues";
+import { isSummerPosition } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 
 export type SpellEnd = "sacked" | "poached";
@@ -49,12 +50,14 @@ const byStart = (
 ): number => a.fromSeason - b.fromSeason || a.fromPosition - b.fromPosition;
 
 /**
- * Last season of a spell as shown: a spell closed by the summer window (position 1 of the new
- * season) ended with the previous season, since no match of the new one was played.
+ * Last season of a spell as shown: a spell closed by the summer window of a season
+ * (isSummerPosition) ended with the previous season, since no match of the new one was played.
  */
 function lastSeasonOf(r: SpellRow): number | null {
 	if (r.toSeason === null) return null;
-	return r.toPosition === 1 ? r.toSeason - 1 : r.toSeason;
+	return r.toPosition !== null && isSummerPosition(r.toPosition)
+		? r.toSeason - 1
+		: r.toSeason;
 }
 
 /** The spells of a coach in chronological order (pure). */

@@ -27,7 +27,12 @@ import type { DbOrTx } from "~/server/db/types";
 import { lastSpellClubId, viewedLeague } from "./career-club";
 import { assignSeasonGoals, squadMinutes } from "./coach-goals";
 import { seedCoachPoints } from "./coach-ranking";
-import { cupIdOf } from "./cup";
+import {
+	createSeasonOpener,
+	cupIdOf,
+	type SuperCupHook,
+	seasonStartOf,
+} from "./cup";
 import { loadLeagueAggregates } from "./leagues";
 import { loadSeasonClubs } from "./load-round-screen";
 import { loadGameSquads, snapshotWorldAttributes } from "./player-attributes";
@@ -439,7 +444,8 @@ export async function loadWorldClubs(
  * Creates a career in one transaction: the game, the world of season 1 (game_competition), a
  * coaching seat for every club of the world, the human's at `clubId` (a club of tiers 1-4 of
  * START_COUNTRY) or at a random League Two club, the attributes of the world's players (dugout_game_player_attributes),
- * the seats' start points and ranking and their goals of season 1.
+ * the seats' start points and ranking, their goals of season 1 and its Community Shield (the career
+ * starts there, seasonStartOf).
  * `clubNotInWorld` for a club outside those tiers and that country, `worldSquadTooSmall` when a club of the world
  * keeps fewer than 11 players after the world's player assignment.
  */
@@ -454,7 +460,7 @@ export async function createCareer(
 		 * leagues of these countries, START_COUNTRY among them.
 		 */
 		countries?: readonly CareerCountry[];
-	},
+	} & SuperCupHook,
 ): Promise<
 	| { ok: true; gameId: number; clubId: number; startSwaps: boolean }
 	| { ok: false; error: AppErrorData }
@@ -490,12 +496,13 @@ export async function createCareer(
 	const startSwaps =
 		input.clubId === undefined &&
 		world.some((c) => c.tier > 1 && c.clubs.some((k) => k.clubId === clubId));
+	const start = seasonStartOf(input);
 	let gameId: number | null;
 	try {
 		gameId = await db.transaction(async (tx) => {
 			const [created] = await tx
 				.insert(game)
-				.values({})
+				.values({ currentRound: start })
 				.returning({ id: game.id });
 			if (!created) return null;
 			await tx.insert(gameCompetition).values(
@@ -521,7 +528,7 @@ export async function createCareer(
 									coachId: h.id,
 									clubId: h.clubId,
 									fromSeason: 1,
-									fromPosition: 1,
+									fromPosition: start,
 								},
 							],
 				),
@@ -550,6 +557,7 @@ export async function createCareer(
 					})),
 				);
 			}
+			await createSeasonOpener(tx, created.id, 1, start);
 			return created.id;
 		});
 	} catch (e) {

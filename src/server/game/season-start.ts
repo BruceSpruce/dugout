@@ -1,7 +1,9 @@
 // "Start season N+1": from a finished season (position CALENDAR.SEASON_END_POSITION) the leagues after promotion
 // and relegation, their competitions and schedules of the game, the retirements and academy players
-// (generations.ts), the summer coach and transfer windows, fresh fitness and card counts and the coaches' goals, in one transaction guarded by the game's
-// position. newSeasonPlans is pure; the rest is the DB layer.
+// (generations.ts), the summer coach and transfer windows, fresh fitness and card counts, the coaches'
+// goals and the Community Shield, in one transaction guarded by the game's position. The new season
+// starts at one position (seasonStartOf): its windows, messages and spells hold it. newSeasonPlans is
+// pure; the rest is the DB layer.
 
 import { sql } from "drizzle-orm";
 
@@ -21,6 +23,7 @@ import {
 	type WindowResult,
 } from "./coach-market";
 import { assertNoPendingOffers } from "./coach-offers";
+import { createSeasonOpener, type SuperCupHook, seasonStartOf } from "./cup";
 import { runGenerations } from "./generations";
 import { insertMessage } from "./inbox";
 import { loadWorldSquads } from "./load-career";
@@ -79,18 +82,21 @@ export type SeasonStart = {
 	transfers: number;
 };
 
+/** Test hooks of a season start, for career:smoke only (the router never passes them). */
+export type SeasonStartHooks = WindowHooks & TransferHooks & SuperCupHook;
+
 /**
  * startSeason inside a transaction. `gameNotFound`; `offersPending` while the human's offers wait
  * for his decision; `roundMoved` when the game is not at the end
  * of a season (also on a repeated call after a successful one), or the finished season is not
- * `expectedSeasonNo` (the one the caller saw). `hooks` are test hooks of the two windows
- * (career:smoke); the router never passes them.
+ * `expectedSeasonNo` (the one the caller saw). `hooks` are test hooks of the two windows and the
+ * super cups (career:smoke); the router never passes them.
  */
 export async function startSeasonInTx(
 	tx: DbOrTx,
 	gameId: number,
 	expectedSeasonNo?: number,
-	hooks: WindowHooks & TransferHooks = {},
+	hooks: SeasonStartHooks = {},
 ): Promise<SeasonStart> {
 	// The row lock makes a concurrent call wait and then see the new position.
 	const [at] = await tx.execute<{ season_no: number; current_round: number }>(
@@ -106,6 +112,7 @@ export async function startSeasonInTx(
 	await assertNoPendingOffers(tx, gameId);
 	const finished = at.season_no;
 	const next = finished + 1;
+	const start = seasonStartOf(hooks);
 
 	const transition = worldTransitionOf(
 		await loadSeasonOutcome(tx, gameId, finished),
@@ -122,11 +129,11 @@ export async function startSeasonInTx(
 	);
 	// Before the windows: they see the squads of the new season, and the message goes to the human of
 	// the club he led until now.
-	const generations = await runGenerations(tx, gameId, next);
+	const generations = await runGenerations(tx, gameId, next, start);
 	// The summer coach window: after promotion and relegation (the new season's competitions
 	// exist), before the goals, so the hired coaches get the new season's rows.
 	const coachWindow = await runCoachWindow(tx, gameId, next, "summer", {
-		position: 1,
+		position: start,
 		relegated: new Set(
 			moves
 				.filter((m) => m.kind === "relegated" && !blameless.has(m.clubId))
@@ -139,7 +146,7 @@ export async function startSeasonInTx(
 		await insertMessage(tx, gameId, {
 			kind: "coachWindow",
 			seasonNo: next,
-			position: 1,
+			position: start,
 			params: {
 				window: "summer",
 				sacked: coachWindow.sacked.length,
@@ -155,7 +162,7 @@ export async function startSeasonInTx(
 		gameId,
 		next,
 		"summer",
-		1,
+		start,
 		hooks,
 	);
 	// The promotions and relegations belong to the finished season.
@@ -202,7 +209,7 @@ export async function startSeasonInTx(
 		);
 	}
 	const advanced = await tx.execute(
-		sql`update dugout_game set season_no = ${next}, current_round = 1
+		sql`update dugout_game set season_no = ${next}, current_round = ${start}
 			where id = ${gameId} and season_no = ${finished}
 				and current_round = ${CALENDAR.SEASON_END_POSITION}
 			returning id`,
@@ -211,6 +218,7 @@ export async function startSeasonInTx(
 		// Throwing rolls back the whole transaction.
 		throw new AppError("roundMoved");
 	}
+	await createSeasonOpener(tx, gameId, next, start, tables);
 	return {
 		seasonNo: next,
 		fixtures: plans.reduce((n, p) => n + p.matches.length, 0),
@@ -224,6 +232,6 @@ export const startSeason = (
 	db: Db,
 	gameId: number,
 	expectedSeasonNo?: number,
-	hooks: WindowHooks & TransferHooks = {},
+	hooks: SeasonStartHooks = {},
 ): Promise<SeasonStart> =>
 	db.transaction((tx) => startSeasonInTx(tx, gameId, expectedSeasonNo, hooks));

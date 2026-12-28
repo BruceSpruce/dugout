@@ -133,8 +133,8 @@ export async function rewriteCupDraws(
 	for (const { league_api_id, round, home, away } of rows) {
 		const cup = cupIdOf(league_api_id);
 		const at = CALENDAR.cupDrawPosition(cup, round);
-		// A second leg is not drawn, it has no message.
-		if (at <= reveal || CUP_RULES[cup].legOf(round) === 2) continue;
+		// A second leg and a super cup are not drawn, they have no message.
+		if (at <= reveal || !CUP_RULES[cup].isDrawn(round)) continue;
 		// Two cups can have a draw at one position.
 		const key = `${cup}:${round}`;
 		const draw = drawn.get(key) ?? { cup, round, at, pairs: [] };

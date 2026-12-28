@@ -7,11 +7,13 @@ import {
 	CALENDAR,
 	type CupId,
 	isSingleFinal,
+	isSummerPosition,
 	lastLeagueStepOf,
 	type PlayoffStage,
 	playoffStageOf,
 	revealPosition,
 	roundAtStep,
+	SEASON_START_POSITION,
 } from "~/engine/world-calendar";
 import type { CupMatchRow } from "./cup";
 import type { RatingInput } from "./league-ratings";
@@ -93,7 +95,7 @@ export type RoundScreenInput = {
 	cupMatches: CupMatchRow[];
 	/**
 	 * Last play-off round with matches in season seasonNo - 1; 0 = it ended with the league.
-	 * Loaded only for step 1 of a season > 1.
+	 * Loaded only for the first positions (isSummerPosition) of a season > 1.
 	 */
 	previousPlayoffRound: number;
 	/** The game's game_live_match row (only what the screen needs); null when none. */
@@ -481,7 +483,7 @@ export function screenCupOf(
 	if (at) return at.cup;
 	const own = [...inSeason].filter((c) => CUP_RULES[c].country === country);
 	const cups = own.length > 0 ? new Set(own) : inSeason;
-	for (let p = step - 1; p >= 1; p--) {
+	for (let p = step - 1; p >= SEASON_START_POSITION; p--) {
 		const latest = shownCupAt(p, country, cups);
 		if (latest) return latest.cup;
 	}
@@ -778,23 +780,19 @@ function lastPositionWith(playoffRound: number, country: string): number {
 
 function aiFinishedOf(input: RoundScreenInput): RoundScreen["aiFinished"] {
 	const live = input.liveMatch;
-	// The live row's step is the step before the game's: step 1 of a later season follows the
-	// last step of the one before (its final, or the last league step without play-offs).
-	const previous =
-		input.currentStep > 1
-			? { seasonNo: input.seasonNo, round: input.currentStep - 1 }
-			: {
-					seasonNo: input.seasonNo - 1,
-					round: lastPositionWith(input.previousPlayoffRound, countryOf(input)),
-				};
-	if (
-		live?.status !== "finished" ||
-		previous.seasonNo < 1 ||
-		live.seasonNo !== previous.seasonNo ||
-		live.round !== previous.round
-	) {
-		return null;
-	}
+	if (live?.status !== "finished") return null;
+	// The live row's step is the step before the game's. The first positions of a later season
+	// follow the last step of the one before (its final, or the last league step without play-offs):
+	// at league step 1 too, when he did not play in the Community Shield.
+	const inSeason =
+		live.seasonNo === input.seasonNo && live.round === input.currentStep - 1;
+	const inPrevious =
+		input.seasonNo > 1 &&
+		isSummerPosition(input.currentStep) &&
+		live.seasonNo === input.seasonNo - 1 &&
+		live.round ===
+			lastPositionWith(input.previousPlayoffRound, countryOf(input));
+	if (!inSeason && !inPrevious) return null;
 	const fromMinute = aiTakeover(live.changes);
 	if (fromMinute === null) return null;
 	// From the row's own season and stage: `fixtures` hold only the current league.

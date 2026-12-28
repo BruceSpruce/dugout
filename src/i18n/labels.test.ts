@@ -3,9 +3,12 @@ import { describe, expect, it } from "vitest";
 import { CAREER_LEAGUES } from "~/engine/career-leagues";
 import { CUP_RULES } from "~/engine/cups";
 import {
+	CALENDAR,
+	COMMUNITY_SHIELD_ID,
 	COPA_DEL_REY_ID,
 	FA_CUP_ID,
 	LEAGUE_CUP_ID,
+	SUPERCOPA_ID,
 } from "~/engine/world-calendar";
 import en from "../../messages/en.json";
 import pl from "../../messages/pl.json";
@@ -26,6 +29,9 @@ describe("cup keys", () => {
 		expect(cupKeyOf(LEAGUE_CUP_ID)).toBe(String(LEAGUE_CUP_ID));
 		expect(cupKeyOf(FA_CUP_ID)).toBe(String(FA_CUP_ID));
 		expect(cupKeyOf(COPA_DEL_REY_ID)).toBe(String(COPA_DEL_REY_ID));
+		expect(cupKeyOf(COMMUNITY_SHIELD_ID)).toBe("528");
+		expect(cupKeyOf(SUPERCOPA_ID)).toBe("556");
+		expect(CUP_KEYS.map(Number).sort()).toEqual([...CALENDAR.cups].sort());
 		for (const key of CUP_KEYS) {
 			expect(pl.career.league[key]).toBeTruthy();
 			expect(en.career.league[key]).toBeTruthy();
@@ -42,7 +48,7 @@ describe("cup keys", () => {
 
 describe("cupStageKey", () => {
 	it("names either leg of a tie as the tie, every other round as cupRoundKey", () => {
-		for (const cup of [LEAGUE_CUP_ID, FA_CUP_ID, COPA_DEL_REY_ID] as const) {
+		for (const cup of CALENDAR.cups) {
 			for (let round = 1; round <= CUP_RULES[cup].rounds; round++) {
 				expect(cupStageKey(cup, round)).toBe(
 					CUP_RULES[cup].legOf(round) === null
@@ -57,7 +63,7 @@ describe("cupStageKey", () => {
 
 describe("cupRoundKey", () => {
 	it("names every round of every cup in both languages", () => {
-		for (const cup of [LEAGUE_CUP_ID, FA_CUP_ID, COPA_DEL_REY_ID] as const) {
+		for (const cup of CALENDAR.cups) {
 			for (let round = 1; round <= CUP_RULES[cup].rounds; round++) {
 				const [, id, n] = cupRoundKey(cup, round).split(".");
 				expect(n).toBe(String(round));

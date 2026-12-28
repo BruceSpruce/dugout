@@ -395,6 +395,23 @@ describe("achievements", () => {
 			{ id: "copaDelRey", seasonNo: 1, club: { clubId: 3, name: "Club" } },
 		]);
 	});
+	it("the super cups are achievements after the cups (super-cups p1)", () => {
+		const r = achievements({
+			...none,
+			seasons: [],
+			cupWins: [556, 528, 143].map((cup) => ({
+				cup: cup as 143 | 528 | 556,
+				seasonNo: 1,
+				clubId: 3,
+				name: "Club",
+			})),
+		});
+		expect(r.map((a) => a.id)).toEqual([
+			"copaDelRey",
+			"communityShield",
+			"supercopa",
+		]);
+	});
 	it("short runs and rank 11 give nothing", () => {
 		const r = achievements({
 			matches: results(

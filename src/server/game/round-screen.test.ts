@@ -2,14 +2,20 @@ import { describe, expect, it } from "vitest";
 
 import {
 	CALENDAR,
+	COMMUNITY_SHIELD_ID,
 	COPA_DEL_REY_ID,
 	type CupId,
 	FA_CUP_ID,
 	LEAGUE_CUP_ID,
+	SUPERCOPA_ID,
 	WORLD_STEPS,
 } from "~/engine/world-calendar";
 import { zonesFor } from "./league-zones";
-import { buildRoundScreen, type RoundScreenInput } from "./round-screen";
+import {
+	buildRoundScreen,
+	type RoundScreenInput,
+	screenCupOf,
+} from "./round-screen";
 
 const P = CALENDAR.PLAYOFF_POSITIONS;
 const END = CALENDAR.SEASON_END_POSITION;
@@ -255,6 +261,30 @@ describe("aiFinished", () => {
 			fromMinute: 60,
 		});
 		expect(s.previousRound).toBeNull();
+	});
+
+	it("position 0 of season 2 as step 1: the end of season 1; after the Shield its own row (super-cups p1)", () => {
+		const live = seasonTurn.liveMatch;
+		if (!live) throw new Error("fixture");
+		const start = { ...seasonTurn, currentStep: 0 };
+		expect(buildRoundScreen(start).aiFinished).toMatchObject({
+			home: "Delta",
+			fromMinute: 60,
+		});
+		expect(
+			buildRoundScreen({
+				...seasonTurn,
+				liveMatch: { ...live, seasonNo: 2, round: 0 },
+			}).aiFinished,
+		).toMatchObject({ home: "Delta", fromMinute: 60 });
+		// Season 1 has no season before it.
+		expect(
+			buildRoundScreen({
+				...start,
+				seasonNo: 1,
+				liveMatch: { ...live, seasonNo: 0 },
+			}).aiFinished,
+		).toBeNull();
 	});
 
 	it("step 1 after play-offs: only a row of the final (position 56) is reported", () => {
@@ -1166,6 +1196,70 @@ describe("buildRoundScreen: League Cup", () => {
 				round: null,
 			});
 			expect(screen(lc3 + 1, matches, 39).cup?.cup).toBe(LEAGUE_CUP_ID);
+		});
+	});
+
+	describe("super cups (super-cups p1)", () => {
+		const shield = {
+			...row(1, 1, 1, 2),
+			cup: COMMUNITY_SHIELD_ID as CupId,
+		};
+		const semis = [row(2, 1, 1, 2), row(3, 1, 3, 4)].map((m) => ({
+			...m,
+			cup: SUPERCOPA_ID as CupId,
+		}));
+
+		it("position 0: the Shield, the user's match or a stage without him", () => {
+			const own = at(0, [shield]);
+			expect(own.cup).toMatchObject({
+				cup: COMMUNITY_SHIELD_ID,
+				round: 1,
+				ownFixture: { fixtureId: 1, neutral: true },
+			});
+			expect(own.upcomingCup).toBeNull();
+			expect(at(0, [shield], 3).cup).toMatchObject({
+				round: 1,
+				ownFixture: null,
+			});
+			// A user in Spain plays the position as a stage too.
+			expect(
+				buildRoundScreen({
+					...base,
+					leagueApiId: 140,
+					clubId: 3,
+					currentStep: 0,
+					cupMatches: [shield],
+				}).cup,
+			).toMatchObject({ cup: COMMUNITY_SHIELD_ID, ownFixture: null });
+		});
+
+		it("screenCupOf looks back to position 0", () => {
+			expect(screenCupOf(1, "England", new Set([COMMUNITY_SHIELD_ID]))).toBe(
+				COMMUNITY_SHIELD_ID,
+			);
+			// An older career without the Shield: the next cup, as before.
+			expect(screenCupOf(1, "England", new Set([LEAGUE_CUP_ID]))).toBe(
+				LEAGUE_CUP_ID,
+			);
+		});
+
+		it("the semi-finals are announced at 19, the final at 26 once it is known", () => {
+			const spain = (step: number, cupMatches: typeof semis) =>
+				buildRoundScreen({
+					...base,
+					leagueApiId: 140,
+					currentStep: step,
+					totalRounds: 42,
+					cupMatches,
+				}).upcomingCup;
+			expect(spain(19, semis)).toMatchObject({
+				cup: SUPERCOPA_ID,
+				round: 1,
+				ownFixture: { neutral: true },
+			});
+			expect(spain(26, semis)).toMatchObject({ round: 2, ownFixture: null });
+			// A career past the semi-finals before the update has no Supercopa this season.
+			expect(spain(26, [])).toBeNull();
 		});
 	});
 

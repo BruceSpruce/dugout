@@ -13,12 +13,14 @@ import {
 } from "~/engine/league-cup";
 import {
 	CALENDAR,
+	COMMUNITY_SHIELD_ID,
 	COPA_DEL_REY_ID,
 	CUP_SLOTS,
 	type CupId,
 	calendarOf,
 	FA_CUP_ID,
 	LEAGUE_CUP_ID,
+	SUPERCOPA_ID,
 	stepOfRound,
 } from "~/engine/world-calendar";
 import { seniorClubKeyOf } from "~/import/world/spain-clubs";
@@ -28,6 +30,7 @@ import {
 	type CupFinal,
 	type CupLeagueFixture,
 	copaClubsOf,
+	createSeasonOpener,
 	cupCalendarFixtures,
 	cupClubsByTier,
 	cupFinalWinner,
@@ -36,10 +39,15 @@ import {
 	cupRoundMatches,
 	cupSourceKey,
 	cupTrophyBonus,
+	finishedFinalOf,
 	firstLegsOf,
+	firstSeasonPairs,
 	loadCopaClubs,
 	loadCupsPlayedAt,
+	loadSuperCupPairs,
 	seasonCupDelta,
+	seasonStartOf,
+	superCupPairs,
 } from "./cup";
 
 const DAY = 86_400_000;
@@ -668,5 +676,181 @@ describe("firstLegsOf (copa-del-rey p2)", () => {
 
 	it("throws for a second leg without its first one", () => {
 		expect(() => legs([[COPA_DEL_REY_ID, 1, 8, 2, 1]])).toThrow(/no first leg/);
+	});
+});
+
+describe("super cups (super-cups p1)", () => {
+	const SHIELD = COMMUNITY_SHIELD_ID;
+	const kickoffAt = new Date(START);
+	const result = (home: number, away: number, homeGoals = 1) => ({
+		home,
+		away,
+		homeGoals,
+		awayGoals: 0,
+	});
+	const finalOf = (
+		cup: CupId,
+		home: number,
+		away: number,
+		played = true,
+	): CupFinal => ({
+		cup,
+		seasonNo: 1,
+		fixtureId: 1,
+		home: { clubId: home, name: "Home" },
+		away: { clubId: away, name: "Away" },
+		homeLeagueApiId: null,
+		awayLeagueApiId: null,
+		result: played
+			? {
+					homeGoals: 0,
+					awayGoals: 1,
+					extraTime: false,
+					homePens: null,
+					awayPens: null,
+				}
+			: null,
+	});
+
+	it("the Shield kicks off 3 days before the first league match of England", () => {
+		const england = cupCalendarFixtures(
+			[...world(), ...league(1, 140, 900, 20, 38, "Spain")],
+			SHIELD,
+		);
+		const first = Math.min(...england.map((f) => f.kickoffAt.getTime()));
+		expect(cupKickoff(england, SHIELD, 1).getTime()).toBe(first - 3 * DAY);
+		expect(() => cupKickoff([], SHIELD, 1)).toThrow();
+	});
+
+	it("round 1 has the given pairs, the final the winners in their order", () => {
+		const input = {
+			gameId: 7,
+			seasonNo: 2,
+			cup: SUPERCOPA_ID as CupId,
+			clubsByTier: new Map<number, number[]>(),
+			kickoffAt,
+		};
+		const pairs = [
+			{ home: 1, away: 4 },
+			{ home: 2, away: 3 },
+		];
+		expect(
+			cupRoundMatches({ ...input, round: 1, previous: [], pairs }),
+		).toMatchObject([
+			{ ...pairs[0], round: 1, sourceKey: "game:7:2:556:cup:1:1" },
+			{ ...pairs[1], round: 1 },
+		]);
+		expect(() => cupRoundMatches({ ...input, round: 1, previous: [] })).toThrow(
+			/no pairs/,
+		);
+		expect(
+			cupRoundMatches({
+				...input,
+				round: 2,
+				previous: [{ ...result(1, 4, 0), awayGoals: 1 }, result(2, 3)],
+			}),
+		).toMatchObject([{ home: 4, away: 2, round: 2 }]);
+	});
+
+	it("season 1: the real pairs of 2024/25; none when a club is not in the league", () => {
+		const clubs = new Map([
+			["of:manchester-city-fc", 16],
+			["of:manchester-united-fc", 3],
+			["of:real-madrid-cf", 82],
+			["of:rcd-mallorca", 81],
+			["of:athletic-club", 67],
+			["of:fc-barcelona", 78],
+		]);
+		expect(firstSeasonPairs(SHIELD, clubs)).toEqual([{ home: 16, away: 3 }]);
+		expect(firstSeasonPairs(SUPERCOPA_ID, clubs)).toEqual([
+			{ home: 82, away: 81 },
+			{ home: 67, away: 78 },
+		]);
+		clubs.delete("of:rcd-mallorca");
+		expect(firstSeasonPairs(SUPERCOPA_ID, clubs)).toBeNull();
+		expect(firstSeasonPairs(FA_CUP_ID, clubs)).toBeNull();
+	});
+
+	it("later: the table and the cup final of the season before", () => {
+		const table = [1, 2, 3, 4, 5];
+		// The away club won.
+		const fa = finishedFinalOf(finalOf(FA_CUP_ID, 9, 5));
+		expect(fa).toEqual({ winner: 5, runnerUp: 9 });
+		expect(superCupPairs(SHIELD, table, fa)).toEqual([{ home: 1, away: 5 }]);
+		expect(superCupPairs(SUPERCOPA_ID, table, fa)).toEqual([
+			{ home: 1, away: 9 },
+			{ home: 2, away: 5 },
+		]);
+		expect(finishedFinalOf(undefined)).toBeNull();
+		expect(finishedFinalOf(finalOf(FA_CUP_ID, 9, 5, false))).toBeNull();
+		expect(() => superCupPairs(FA_CUP_ID, table, null)).toThrow(/no super cup/);
+	});
+
+	/** A transaction answering each query by the first matching text. */
+	const fakeTx = (answers: [text: string, rows: unknown[]][]) => {
+		const queries: { sql: string; params: unknown[] }[] = [];
+		const tx = {
+			execute: async (q: SQL) => {
+				const query = new PgDialect().sqlToQuery(q);
+				queries.push(query);
+				return answers.find(([text]) => query.sql.includes(text))?.[1] ?? [];
+			},
+		} as unknown as Parameters<typeof loadSuperCupPairs>[0];
+		return { tx, queries };
+	};
+
+	it("loads season 1 by the source keys of the league's clubs", async () => {
+		const { tx } = fakeTx([
+			[
+				"select id, source_key",
+				[
+					{ id: 16, source_key: "of:manchester-city-fc" },
+					{ id: 3, source_key: "of:manchester-united-fc" },
+				],
+			],
+			["gc.season_no = 1", [{ competition_season_id: 39 }]],
+		]);
+		expect(await loadSuperCupPairs(tx, 7, 1, SHIELD)).toEqual([
+			{ home: 16, away: 3 },
+		]);
+	});
+
+	it("takes the tables of the season start and reads only the final", async () => {
+		const { tx, queries } = fakeTx([]);
+		expect(
+			await loadSuperCupPairs(tx, 7, 3, SHIELD, { 39: [11, 12, 13] }),
+		).toEqual([{ home: 11, away: 12 }]);
+		expect(queries).toHaveLength(1);
+		expect(queries[0]?.params).toEqual(
+			expect.arrayContaining([7, 2, FA_CUP_ID]),
+		);
+	});
+
+	it("the season starts at 0; with the hook off at 1 without a query", async () => {
+		expect(seasonStartOf({})).toBe(0);
+		expect(seasonStartOf({ superCups: true })).toBe(0);
+		expect(seasonStartOf({ superCups: false })).toBe(1);
+		const { tx, queries } = fakeTx([]);
+		await createSeasonOpener(tx, 7, 1, seasonStartOf({ superCups: false }));
+		expect(queries).toEqual([]);
+	});
+
+	it("the Supercopa is due in the write reaching 19, never past 20; the Shield never", () => {
+		expect(cupFirstRoundsDue(18, 19)).toEqual([SUPERCOPA_ID]);
+		expect(cupFirstRoundsDue(19, 20)).toEqual([SUPERCOPA_ID]);
+		expect(cupFirstRoundsDue(20, 21)).toEqual([]);
+		expect(cupFirstRoundsDue(18, 19, CALENDAR, ["England"])).toEqual([]);
+		for (let p = 0; p < CALENDAR.SEASON_END_POSITION; p++) {
+			expect(cupFirstRoundsDue(p, p + 1)).not.toContain(SHIELD);
+		}
+	});
+
+	it("the bonus of a super cup adds to another trophy of the season", () => {
+		const shield = { ...finalOf(SHIELD, 9, 1), fixtureId: 1 };
+		const fa = { ...finalOf(FA_CUP_ID, 9, 1), fixtureId: 2 };
+		const seats = [{ coachId: 5, clubId: 1, tier: 1 }];
+		expect(
+			seasonCupDelta(fa, [shield, fa], seats, new Set([1, 2]))?.cupDelta,
+		).toBe(200 + 800);
 	});
 });

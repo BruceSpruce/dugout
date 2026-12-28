@@ -338,6 +338,8 @@
 			"48": "League Cup",
 			"45": "FA Cup",
 			"143": "Copa del Rey",
+			"528": "Community Shield",
+			"556": "Supercopa de España",
 			"900001": "Non-League A",
 			"900002": "Non-League B",
 			"140": "La Liga",
@@ -500,6 +502,13 @@
 					"8": "semi-final, 2nd leg",
 					"9": "final",
 					"semi": "semi-final"
+				},
+				"528": {
+					"1": "final"
+				},
+				"556": {
+					"1": "semi-final",
+					"2": "final"
 				}
 			},
 			"fixture": "{opponent}{league, select, none {} other { ({league})}} ({venue, select, home {home} away {away} other {neutral venue}}) — {date}",
@@ -636,6 +645,8 @@
 				"leagueCup": "League Cup winner",
 				"faCup": "FA Cup winner",
 				"copaDelRey": "Copa del Rey winner",
+				"communityShield": "Community Shield winner",
+				"supercopa": "Supercopa de España winner",
 				"survival": "Survived after promotion",
 				"unbeaten10": "Unbeaten run: {value} matches",
 				"wins5": "Winning run: {value} matches",

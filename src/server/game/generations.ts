@@ -236,12 +236,14 @@ async function writeJoined(
  * the development rows of the finished season, injuries from the stored states. Writes the
  * retirements, the academy players and one `generations` message for the club the human holds now, in
  * a constant number of queries. The caller's position guard makes a repeat throw `roundMoved`; the
- * unique source key and the ledger's primary key reject a second run.
+ * unique source key and the ledger's primary key reject a second run. `position` = the season's start
+ * position (seasonStartOf).
  */
 export async function runGenerations(
 	tx: DbOrTx,
 	gameId: number,
 	seasonNo: number,
+	position: number,
 ): Promise<{ retired: number; joined: number }> {
 	const seasonYear = seasonYearOf(seasonNo);
 	const clubs = await loadLeagueClubs(tx, gameId, seasonNo);
@@ -280,7 +282,7 @@ export async function runGenerations(
 			plan.retired,
 		),
 		seasonNo,
-		position: 1,
+		position,
 	});
 	return { retired: plan.retired.length, joined: joined.length };
 }

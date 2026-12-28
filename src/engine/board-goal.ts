@@ -16,10 +16,12 @@ import {
 	type ClubMove,
 } from "./season-transition";
 import {
+	COMMUNITY_SHIELD_ID,
 	COPA_DEL_REY_ID,
 	type CupId,
 	FA_CUP_ID,
 	LEAGUE_CUP_ID,
+	SUPERCOPA_ID,
 } from "./world-calendar";
 
 /**
@@ -28,8 +30,8 @@ import {
  * - luck: every squad score is multiplied by a random factor in 1 - luck .. 1 + luck.
  * - previousShare: share of last year's place in the expected place (the rest is the squad place).
  * - bonus: one-off points at the end of a season, in stakes (COACH_POINTS.base x tier weight);
- *   cupWon / faCupWon / copaWon are the trophy bonuses of the League Cup / FA Cup / Copa del Rey
- *   winner.
+ *   cupWon / faCupWon / copaWon / communityShieldWon / supercopaWon are the trophy bonuses of the
+ *   League Cup / FA Cup / Copa del Rey / Community Shield / Supercopa de España winner.
  * - maxPenaltyShare: the penalties of a season take at most this share of the coach's points.
  */
 export const BOARD_GOAL = {
@@ -48,6 +50,10 @@ export const BOARD_GOAL = {
 		faCupWon: 4,
 		/** The Copa del Rey winner's coach (cupBonus). */
 		copaWon: 7,
+		/** The Community Shield winner's coach (cupBonus). */
+		communityShieldWon: 1,
+		/** The Supercopa de España winner's coach (cupBonus). */
+		supercopaWon: 2,
 	},
 	maxPenaltyShare: 0.5,
 };
@@ -391,12 +397,16 @@ function trophyStakes(cup: CupId): number {
 			return BOARD_GOAL.bonus.faCupWon;
 		case COPA_DEL_REY_ID:
 			return BOARD_GOAL.bonus.copaWon;
+		case COMMUNITY_SHIELD_ID:
+			return BOARD_GOAL.bonus.communityShieldWon;
+		case SUPERCOPA_ID:
+			return BOARD_GOAL.bonus.supercopaWon;
 	}
 }
 
 /**
- * Trophy bonus of the winner's coach of `cup` (League Cup 3 stakes, FA Cup 4, Copa del Rey 7), in
- * stakes of his league `tier`; no luck and never cut (it is positive).
+ * Trophy bonus of the winner's coach of `cup` (League Cup 3 stakes, FA Cup 4, Copa del Rey 7,
+ * Community Shield 1, Supercopa 2), in stakes of his league `tier`; no luck and never cut (it is positive).
  */
 export const cupBonus = (tier: number, cup: CupId): number =>
 	bonusStake(tier) * trophyStakes(cup);

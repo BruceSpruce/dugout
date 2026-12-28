@@ -3,7 +3,12 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import { COACH_MARKET, newCoachPoints } from "~/engine/coach-market";
 import { hashString } from "~/engine/rng";
-import { COPA_DEL_REY_ID, FA_CUP_ID } from "~/engine/world-calendar";
+import {
+	COMMUNITY_SHIELD_ID,
+	COPA_DEL_REY_ID,
+	FA_CUP_ID,
+	SUPERCOPA_ID,
+} from "~/engine/world-calendar";
 import {
 	coachCountries,
 	coachWindowSeed,
@@ -781,6 +786,19 @@ describe("windowLedgerOf (copa-del-rey p1)", () => {
 		// The second leg won, the tie lost.
 		expect(upset([leg1, leg2], [[2, 2]])).toBe(true);
 		expect(() => upset([leg1, leg2])).toThrow(/tie winner/);
+	});
+
+	it("a defeat in a super cup is no upset (super-cups p1)", () => {
+		const lost = [
+			match({ cup: COMMUNITY_SHIELD_ID, round: 1, step: 0, score: 0 }),
+			match({ cup: SUPERCOPA_ID, round: 1, step: 20, score: 0 }),
+			match({ cup: SUPERCOPA_ID, round: 2, step: 27, score: 0.25 }),
+		];
+		expect(windowLedgerOf(lost, new Map())).toEqual([]);
+		expect(upset(lost)).toBe(false);
+		expect(
+			upset([...lost, match({ cup: FA_CUP_ID, round: 8, score: 0 })]),
+		).toBe(true);
 	});
 
 	it("leaves single matches and the league as they are", () => {

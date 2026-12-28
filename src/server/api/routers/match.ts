@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { EXTRA_TIME_END } from "~/engine/live-match";
+import { SEASON_START_POSITION } from "~/engine/world-calendar";
 import {
 	appTRPCError,
 	createTRPCRouter,
@@ -42,6 +43,8 @@ import {
 const MAX_INT = 2147483647;
 const id = z.number().int().positive().max(MAX_INT);
 const gameId = id;
+/** A position of the season (CALENDAR), from SEASON_START_POSITION on. */
+const position = z.number().int().min(SEASON_START_POSITION).max(MAX_INT);
 
 const changeInput = z.discriminatedUnion("kind", [
 	z.object({ kind: z.literal("sub"), out: id, in: id }),
@@ -140,7 +143,7 @@ export const matchRouter = createTRPCRouter({
 	 * `roundMoved` when the game is no longer at that position (another tab).
 	 */
 	playStage: publicProcedure
-		.input(z.object({ gameId, seasonNo: id, step: id }))
+		.input(z.object({ gameId, seasonNo: id, step: position }))
 		.mutation(async ({ ctx, input }) => {
 			return mapped(() =>
 				playStageInDb(ctx.db, input.gameId, randomSeed(), {
@@ -157,7 +160,7 @@ export const matchRouter = createTRPCRouter({
 	 * when the game is no longer at that position (another tab).
 	 */
 	idleStep: publicProcedure
-		.input(z.object({ gameId, seasonNo: id, step: id }))
+		.input(z.object({ gameId, seasonNo: id, step: position }))
 		.mutation(async ({ ctx, input }) => {
 			return mapped(() =>
 				idleStepInDb(ctx.db, input.gameId, randomSeed(), {

@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { CUP_RULES } from "~/engine/cups";
 import {
+	COMMUNITY_SHIELD_ID,
 	COPA_DEL_REY_ID,
 	FA_CUP_ID,
 	LEAGUE_CUP_ID,
+	SUPERCOPA_ID,
 } from "~/engine/world-calendar";
 import {
 	buildCupRecords,
@@ -283,5 +285,25 @@ describe("a tie of two legs (copa-del-rey p2)", () => {
 		const order = [FA_CUP_ID, LEAGUE_CUP_ID, COPA_DEL_REY_ID];
 		expect(cupRuns(ties).map((r) => r.cup)).toEqual(order);
 		expect(coachCupRecords(ties, 10).runs.map((r) => r.cup)).toEqual(order);
+	});
+});
+
+describe("super cups (super-cups p1)", () => {
+	const ties = [
+		tie(side(1, 2, 10), side(2, 1), [1, 0], {
+			cup: COMMUNITY_SHIELD_ID,
+			round: 1,
+		}),
+		tie(side(1, 2, 10), side(3, 1), [2, 0], { cup: SUPERCOPA_ID, round: 2 }),
+	];
+
+	it("are no furthest run but count as upsets", () => {
+		expect(cupRuns(ties)).toEqual([]);
+		expect(coachCupRecords(ties, 10).runs).toEqual([]);
+		expect(
+			cupUpsets(ties)
+				.map((u) => u.cup)
+				.sort(),
+		).toEqual([COMMUNITY_SHIELD_ID, SUPERCOPA_ID]);
 	});
 });

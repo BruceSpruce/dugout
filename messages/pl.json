@@ -338,6 +338,8 @@
 			"48": "Puchar Ligi",
 			"45": "Puchar Anglii",
 			"143": "Copa del Rey",
+			"528": "Tarcza Wspólnoty",
+			"556": "Superpuchar Hiszpanii",
 			"900001": "Pula spoza ligi A",
 			"900002": "Pula spoza ligi B",
 			"140": "La Liga",
@@ -500,6 +502,13 @@
 					"8": "półfinał, rewanż",
 					"9": "finał",
 					"semi": "półfinał"
+				},
+				"528": {
+					"1": "finał"
+				},
+				"556": {
+					"1": "półfinał",
+					"2": "finał"
 				}
 			},
 			"fixture": "{opponent}{league, select, none {} other { ({league})}} ({venue, select, home {u siebie} away {na wyjeździe} other {boisko neutralne}}) — {date}",
@@ -636,6 +645,8 @@
 				"leagueCup": "Zdobycie Pucharu Ligi",
 				"faCup": "Zdobycie Pucharu Anglii",
 				"copaDelRey": "Zdobycie Copa del Rey",
+				"communityShield": "Zdobycie Tarczy Wspólnoty",
+				"supercopa": "Zdobycie Superpucharu Hiszpanii",
 				"survival": "Utrzymanie po awansie",
 				"unbeaten10": "Seria meczów bez porażki: {value}",
 				"wins5": "Seria zwycięstw: {value}",

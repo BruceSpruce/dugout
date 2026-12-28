@@ -275,7 +275,7 @@ export const game = createTable("game", {
 		.$type<TrainingFocus>()
 		.notNull()
 		.default("balanced"),
-	// CALENDAR position of the latest transfer window (1 = summer, else winter): the user may trade
+	// CALENDAR position of the latest transfer window (0, or 1 in older careers = summer, else winter): the user may trade
 	// while current_round equals it. Null = no window yet since the user can trade.
 	transferWindowPosition: integer("transfer_window_position"),
 });
@@ -486,7 +486,7 @@ export const gameTransfer = createTable(
 		seasonNo: integer("season_no").notNull(),
 		window: text().$type<"summer" | "winter">().notNull(),
 		seq: integer().notNull(),
-		// CALENDAR position from which the move holds: paid BEFORE its matches (1 in summer).
+		// CALENDAR position from which the move holds: paid BEFORE its matches (0 or 1 in summer).
 		position: integer().notNull(),
 		playerId: integer("player_id")
 			.notNull()
@@ -682,7 +682,7 @@ export const gameCoachSpell = createTable(
 
 // Log of the coach windows (src/server/game/coach-market.ts): one row per sacking and per hire,
 // in the order the window made them (seq). `position` is the CALENDAR position from which the
-// move holds (the first position of the new coach; 1 for the summer window).
+// move holds (the first position of the new coach; 0 or 1 for the summer window).
 export const gameCoachMove = createTable(
 	"game_coach_move",
 	{

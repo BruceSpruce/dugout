@@ -43,6 +43,12 @@ describe("isDrawnRound", () => {
 		);
 		expect(notDrawn).toEqual([[143, 8]]);
 	});
+
+	it("no round of the super cups (super-cups p1)", () => {
+		expect(isDrawnRound(528, 1)).toBe(false);
+		expect(isDrawnRound(556, 1)).toBe(false);
+		expect(isDrawnRound(556, 2)).toBe(false);
+	});
 });
 
 describe("tierOfLeague", () => {

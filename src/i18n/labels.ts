@@ -5,10 +5,12 @@ import type { Position } from "~/engine/attributes";
 import { CUP_RULES } from "~/engine/cups";
 import type { Style } from "~/engine/tactics";
 import {
+	COMMUNITY_SHIELD_ID,
 	COPA_DEL_REY_ID,
 	type CupId,
 	FA_CUP_ID,
 	LEAGUE_CUP_ID,
+	SUPERCOPA_ID,
 } from "~/engine/world-calendar";
 
 /** Play styles in the order the style pickers show them. */
@@ -57,8 +59,11 @@ export const LEAGUE_KEYS = [
 ] as const;
 export type LeagueKey = (typeof LEAGUE_KEYS)[number];
 
-/** Message keys of the cups (`career.league.<id>`, the cup's competition id): League Cup, FA Cup, Copa del Rey. */
-export const CUP_KEYS = ["48", "45", "143"] as const;
+/**
+ * Message keys of the cups (`career.league.<id>`, the cup's competition id): League Cup, FA Cup, Copa
+ * del Rey, Community Shield, Supercopa de España.
+ */
+export const CUP_KEYS = ["48", "45", "143", "528", "556"] as const;
 export type CupKey = (typeof CUP_KEYS)[number];
 
 /** The `career.league` key of a cup's name. */
@@ -70,6 +75,10 @@ export function cupKeyOf(cup: CupId): CupKey {
 			return "45";
 		case COPA_DEL_REY_ID:
 			return "143";
+		case COMMUNITY_SHIELD_ID:
+			return "528";
+		case SUPERCOPA_ID:
+			return "556";
 	}
 }
 
@@ -130,6 +139,8 @@ const CUP_ROUND_KEYS = {
 		"rounds.143.8",
 		"rounds.143.9",
 	],
+	[COMMUNITY_SHIELD_ID]: ["rounds.528.1"],
+	[SUPERCOPA_ID]: ["rounds.556.1", "rounds.556.2"],
 } as const;
 export type CupRoundKey =
 	| (typeof CUP_ROUND_KEYS)[CupId][number]
@@ -138,7 +149,8 @@ export type CupRoundKey =
 /**
  * The `round.cup` message key of a cup round's name: League Cup 1st round ... final (1–7), FA Cup
  * qualifying round, rounds 1–5, quarter-final, semi-final, final (1–9), Copa del Rey preliminary
- * round ... both legs of the semi-final, final (1–9). Out-of-range rounds clamp.
+ * round ... both legs of the semi-final, final (1–9), Community Shield final (1), Supercopa
+ * semi-final, final (1–2). Out-of-range rounds clamp.
  */
 export function cupRoundKey(cup: CupId, round: number): CupRoundKey {
 	const keys: readonly CupRoundKey[] = CUP_ROUND_KEYS[cup];

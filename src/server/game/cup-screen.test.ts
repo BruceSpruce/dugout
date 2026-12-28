@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
 	CALENDAR,
+	COMMUNITY_SHIELD_ID,
 	COPA_DEL_REY_ID,
 	CUP_SLOTS,
 	calendarOf,
 	FA_CUP_ID,
 	LEAGUE_CUP_ID,
+	SUPERCOPA_ID,
 } from "~/engine/world-calendar";
 import type { CupFinal, CupMatchRow } from "./cup";
 import {
@@ -253,8 +255,9 @@ const SPAIN = "Spain";
 const BOTH = new Set([ENGLAND, SPAIN]);
 
 describe("cupTabs / nearestCup (fa-cup p2)", () => {
-	it("a career of England alone has both English cups (fa-cup p3)", () => {
+	it("a career of England alone has the English cups (fa-cup p3)", () => {
 		expect(cupTabs(ENGLAND, new Set([ENGLAND]))).toEqual([
+			{ cup: COMMUNITY_SHIELD_ID, available: true },
 			{ cup: LEAGUE_CUP_ID, available: true },
 			{ cup: FA_CUP_ID, available: true },
 		]);
@@ -279,22 +282,35 @@ describe("cupTabs / nearestCup (fa-cup p2)", () => {
 
 	it("a career with Spain: a tab per cup, those of the user's country first (copa-del-rey p2)", () => {
 		expect(cupTabs(ENGLAND, BOTH).map((t) => t.cup)).toEqual([
+			COMMUNITY_SHIELD_ID,
 			LEAGUE_CUP_ID,
 			FA_CUP_ID,
 			COPA_DEL_REY_ID,
+			SUPERCOPA_ID,
 		]);
 		expect(cupTabs(SPAIN, BOTH).map((t) => t.cup)).toEqual([
 			COPA_DEL_REY_ID,
+			SUPERCOPA_ID,
+			COMMUNITY_SHIELD_ID,
 			LEAGUE_CUP_ID,
 			FA_CUP_ID,
 		]);
 	});
 
-	it("without a choice a user in Spain gets the Copa at every position, one in England never", () => {
-		for (let p = 1; p <= CALENDAR.SEASON_END_POSITION; p++) {
-			expect(nearestCup(p, SPAIN)).toBe(COPA_DEL_REY_ID);
-			expect(nearestCup(p, ENGLAND)).not.toBe(COPA_DEL_REY_ID);
+	it("without a choice a user gets a cup of his country at every position", () => {
+		for (let p = 0; p <= CALENDAR.SEASON_END_POSITION; p++) {
+			// The Supercopa from the Copa round before each of its two (15, 22) to its own (20, 27).
+			const supercopa = (p > 15 && p <= 20) || (p > 22 && p <= 27);
+			expect(nearestCup(p, SPAIN), `position ${p}`).toBe(
+				supercopa ? SUPERCOPA_ID : COPA_DEL_REY_ID,
+			);
+			expect([
+				LEAGUE_CUP_ID,
+				FA_CUP_ID,
+				...(p === 0 ? [COMMUNITY_SHIELD_ID] : []),
+			]).toContain(nearestCup(p, ENGLAND));
 		}
+		expect(nearestCup(0, ENGLAND)).toBe(COMMUNITY_SHIELD_ID);
 	});
 
 	it("chosenCup: the wanted cup, else the nearest one when the career does not have it", () => {

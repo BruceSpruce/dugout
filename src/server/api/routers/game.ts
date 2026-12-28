@@ -11,7 +11,7 @@ import { isCupId } from "~/engine/cups";
 import { TRAINING_AREAS } from "~/engine/paid-training";
 import type { TrainingArea } from "~/engine/player-development";
 import { bestElevenFor, teamRatings } from "~/engine/tactics";
-import type { CupId } from "~/engine/world-calendar";
+import { type CupId, SEASON_START_POSITION } from "~/engine/world-calendar";
 import { isKnownNationality } from "~/i18n/nationality";
 import type { Db, Tx } from "~/import/api-football/load";
 import {
@@ -155,6 +155,8 @@ const gameNotFound = () => appTRPCError("NOT_FOUND", appError("gameNotFound"));
 const MAX_INT = 2147483647;
 const id = z.number().int().positive().max(MAX_INT);
 const gameId = id;
+/** A position of the season (CALENDAR), from SEASON_START_POSITION on. */
+const position = z.number().int().min(SEASON_START_POSITION).max(MAX_INT);
 const formationInput = z.enum(FORMATION_IDS);
 const styleInput = z.enum(STYLE_IDS);
 const bench = z.array(id).max(9);
@@ -204,7 +206,7 @@ async function clubSquadOf(
 }
 
 /** Position a trade was decided at and the points the user saw (exact: JSON keeps a double). */
-const tradeInput = { gameId, seasonNo: id, round: id, playerId: id };
+const tradeInput = { gameId, seasonNo: id, round: position, playerId: id };
 const seenPoints = z.number().finite().nonnegative();
 
 /** Runs a trade in a transaction; `gameNotFound` becomes NOT_FOUND, any other AppError BAD_REQUEST. */
@@ -1102,7 +1104,7 @@ export const gameRouter = createTRPCRouter({
 			z.object({
 				gameId,
 				seasonNo: id,
-				round: id,
+				round: position,
 				choice: z.discriminatedUnion("kind", [
 					z.object({ kind: z.literal("team"), area: trainingArea }),
 					z.object({

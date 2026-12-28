@@ -19,6 +19,7 @@ import {
 } from "./coach-market";
 import { assertNoPendingOffers, countPendingOffers } from "./coach-offers";
 import { applyCoachPoints } from "./coach-ranking";
+import type { SuperCupHook } from "./cup";
 import { developWorld } from "./development";
 import { insertMessage, loadHumanClubId } from "./inbox";
 import { lastUserFormation, saveMatchFormation } from "./last-formation";
@@ -55,7 +56,10 @@ import { settleBeforeStart } from "./user-transfers";
 type CountryHook = { countryOf?: (leagueApiId: number) => string };
 
 /** Test hooks of a step write, for career:smoke only (the routers never pass them). */
-export type StepHooks = WindowHooks & TransferHooks & CountryHook;
+export type StepHooks = WindowHooks &
+	TransferHooks &
+	CountryHook &
+	SuperCupHook;
 
 /**
  * Starts the round: loads the world input, plays the background steps of the user's country up to
@@ -206,7 +210,7 @@ async function writeStep(
 ): Promise<FinishSummary> {
 	await lockGamePosition(tx, gameId, finish.from);
 	await assertNoPendingOffers(tx, gameId);
-	await writeRoundFinish(tx, gameId, finish);
+	await writeRoundFinish(tx, gameId, finish, hooks);
 	await stampTrainingSteps(tx, gameId, finish.from, finish.next);
 	await applyCoachPoints(tx, gameId, finish);
 	await runAiTraining(tx, gameId, finish);

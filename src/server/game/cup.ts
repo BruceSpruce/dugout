@@ -5,6 +5,9 @@
 // position before the cup position; at the latest the write entering the cup position), a later
 // round in the write leaving the round before. Every round is revealed once its draw position is
 // at most the game's reveal position (revealPosition, loadRevealPosition).
+// The super cups (CupRules.superCup) are not drawn: their pairs come from the season before
+// (loadSuperCupPairs). The Community Shield, at the first position of a season, is created by the
+// career creation and the season start (createSeasonOpener), the Supercopa by the step writes.
 // The rules (entrants, draw, winner) are in ~/engine/cups.ts; CUP_DEFS adds what the game needs
 // (name, match model, rng streams). The pure part here builds a round's matches, the SQL part
 // stores and reads them. Every query picks a cup by competition_season.league_api_id.
@@ -14,6 +17,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { cupBonus } from "~/engine/board-goal";
 import {
 	CAREER_COUNTRIES,
+	CAREER_LEAGUES,
 	type CareerCountry,
 	careerLeagueOf,
 } from "~/engine/career-leagues";
@@ -30,16 +34,31 @@ import {
 	secondLegPairs,
 } from "~/engine/cups";
 import { faCupRng } from "~/engine/fa-cup";
-import { type CupResult, cupRng, cupWinner } from "~/engine/league-cup";
+import {
+	type CupPair,
+	type CupResult,
+	cupRng,
+	cupWinner,
+} from "~/engine/league-cup";
 import type { Rng } from "~/engine/rng";
 import {
+	communityShieldPair,
+	type FinishedCupFinal,
+	superCupNextRound,
+	supercopaPairs,
+} from "~/engine/super-cups";
+import {
 	CALENDAR,
+	COMMUNITY_SHIELD_ID,
 	COPA_DEL_REY_ID,
 	type CupId,
 	type CupRound,
 	FA_CUP_ID,
+	FIRST_LEAGUE_POSITION,
 	LEAGUE_CUP_ID,
 	revealPosition,
+	SEASON_START_POSITION,
+	SUPERCOPA_ID,
 	stepOfRound,
 	type WorldCalendar,
 } from "~/engine/world-calendar";
@@ -66,6 +85,11 @@ export type CupDef = CupRules & {
 	entrantsRng(gameId: number, seasonNo: number): Rng;
 	/** The draw stream of round `round` of a season. */
 	drawRng(gameId: number, seasonNo: number, round: number): Rng;
+};
+
+/** The streams of a super cup: it draws nothing. */
+const noRng = (): never => {
+	throw new Error("cup: a super cup has no random stream");
 };
 
 /** Stream offset of the League Cup draws: rounds 1-2 take cupRng(game, season, 1) for the entrants. */
@@ -95,6 +119,20 @@ export const CUP_DEFS: Readonly<Record<CupId, CupDef>> = {
 		// Its entrants draw nothing.
 		entrantsRng: (gameId, seasonNo) => copaRng(gameId, seasonNo, 0),
 		drawRng: (gameId, seasonNo, round) => copaRng(gameId, seasonNo, round),
+	},
+	[COMMUNITY_SHIELD_ID]: {
+		...CUP_RULES[COMMUNITY_SHIELD_ID],
+		name: "Community Shield",
+		modelLeagueApiId: 40,
+		entrantsRng: noRng,
+		drawRng: noRng,
+	},
+	[SUPERCOPA_ID]: {
+		...CUP_RULES[SUPERCOPA_ID],
+		name: "Supercopa de España",
+		modelLeagueApiId: 141,
+		entrantsRng: noRng,
+		drawRng: noRng,
 	},
 };
 
@@ -178,8 +216,8 @@ export function cupCalendarFixtures(
 /**
  * Kickoff of round `round` of `cup`: halfway between the last league match of the step it follows
  * (calendar.cupSlots(cup)) and the first league match of the next step; 3 days after the former
- * when no later match exists. Throws for a round without a slot and without league fixtures up to
- * that step.
+ * when no later match exists. A round before the leagues (slot 0): 3 days before their first match.
+ * Throws for a round without a slot and without league fixtures up to that step.
  */
 export function cupKickoff(
 	fixtures: CupLeagueFixture[],
@@ -199,6 +237,13 @@ export function cupKickoff(
 			f.competitionSeasonId,
 			Math.max(totals.get(f.competitionSeasonId) ?? 0, f.round),
 		);
+	}
+	if (after === 0) {
+		if (fixtures.length === 0) {
+			throw new Error(`cup: no league match after cup ${cup} round ${round}`);
+		}
+		const first = Math.min(...fixtures.map((f) => f.kickoffAt.getTime()));
+		return new Date(first - 3 * 86_400_000);
 	}
 	let before = Number.NEGATIVE_INFINITY;
 	let next = Number.POSITIVE_INFINITY;
@@ -230,6 +275,8 @@ export function cupKickoff(
  * 1), then the draw of the round's stream. A second leg is not drawn: the pairs of `previous` with
  * the home side swapped, whatever their results. Throws when a previous match has no winner.
  * `clubsByTier` of the Copa del Rey in a round clubs enter in: from copaOrder.
+ * A super cup draws nothing: round 1 has the given `pairs` (loadSuperCupPairs), a later one the
+ * winners of `previous` in the order of its pairs.
  */
 export function cupRoundMatches(input: {
 	gameId: number;
@@ -239,11 +286,13 @@ export function cupRoundMatches(input: {
 	clubsByTier: ReadonlyMap<number, readonly number[]>;
 	previous: CupResult[];
 	kickoffAt: Date;
+	/** Round 1 of a super cup only. */
+	pairs?: readonly CupPair[];
 }): CupMatch[] {
 	const { gameId, seasonNo, round } = input;
 	const cup = input.cup ?? LEAGUE_CUP_ID;
 	const def = CUP_DEFS[cup];
-	const toMatches = (pairs: { home: number; away: number }[]): CupMatch[] =>
+	const toMatches = (pairs: readonly CupPair[]): CupMatch[] =>
 		pairs.map((p) => ({
 			round,
 			home: p.home,
@@ -253,6 +302,11 @@ export function cupRoundMatches(input: {
 		}));
 	if (def.legOf(round) === 2) return toMatches(secondLegPairs(input.previous));
 	const winners = round === 1 ? [] : input.previous.map(cupWinner);
+	if (def.superCup) {
+		if (round > 1) return toMatches(superCupNextRound(winners));
+		if (!input.pairs) throw new Error(`cup: no pairs of super cup ${cup}`);
+		return toMatches(input.pairs);
+	}
 	const entrants = def.entrants(
 		round,
 		input.clubsByTier,
@@ -371,6 +425,143 @@ export function copaClubsOf(
 	);
 }
 
+/** The super cups with the club source keys of their real pairs of 2024/25, played in season 1. */
+const FIRST_SEASON_PAIRS: ReadonlyMap<
+	CupId,
+	readonly (readonly [home: string, away: string])[]
+> = new Map([
+	[COMMUNITY_SHIELD_ID, [["of:manchester-city-fc", "of:manchester-united-fc"]]],
+	[
+		SUPERCOPA_ID,
+		[
+			["of:real-madrid-cf", "of:rcd-mallorca"],
+			["of:athletic-club", "of:fc-barcelona"],
+		],
+	],
+]);
+
+/**
+ * The real pairs of super cup `cup` in season 1 among the clubs of its country's top league (club id
+ * by source key); null when any of them is not there.
+ */
+export function firstSeasonPairs(
+	cup: CupId,
+	topClubs: ReadonlyMap<string, number>,
+): CupPair[] | null {
+	const pairs: CupPair[] = [];
+	for (const [homeKey, awayKey] of FIRST_SEASON_PAIRS.get(cup) ?? []) {
+		const home = topClubs.get(homeKey);
+		const away = topClubs.get(awayKey);
+		if (home === undefined || away === undefined) return null;
+		pairs.push({ home, away });
+	}
+	return pairs.length > 0 ? pairs : null;
+}
+
+/**
+ * The pairs of round 1 of super cup `cup` from the season before: `table` = the clubs of the top league
+ * of its country, champion first; `final` = the final of the country's main cup (FA Cup, Copa del
+ * Rey), null when there was none.
+ */
+export function superCupPairs(
+	cup: CupId,
+	table: readonly number[],
+	final: FinishedCupFinal | null,
+): CupPair[] {
+	switch (cup) {
+		case COMMUNITY_SHIELD_ID:
+			return communityShieldPair({ table, cupWinner: final?.winner ?? null });
+		case SUPERCOPA_ID:
+			return supercopaPairs({ table, cupFinal: final });
+		default:
+			throw new Error(`cup: cup ${cup} is no super cup`);
+	}
+}
+
+/** The clubs of a cup final by its result; null without a final or before it is played. */
+export function finishedFinalOf(
+	final: CupFinal | undefined,
+): FinishedCupFinal | null {
+	const winner = final ? cupFinalWinner(final) : null;
+	if (!final || winner === null) return null;
+	const { home, away } = final;
+	return {
+		winner,
+		runnerUp: winner === home.clubId ? away.clubId : home.clubId,
+	};
+}
+
+/**
+ * The pairs of round 1 of super cup `cup` in season `seasonNo` of a game. Season 1: the real ones of
+ * 2024/25 (firstSeasonPairs), else by the start places of the top league as without a cup final.
+ * Later: from the final table of the top league and the cup final of the season before. `tables` =
+ * those tables when the caller has them (club ids, champion first, by league api id).
+ */
+export async function loadSuperCupPairs(
+	tx: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+	cup: CupId,
+	tables?: Readonly<Record<number, readonly number[]>>,
+): Promise<CupPair[]> {
+	const { country } = CUP_DEFS[cup];
+	const top = CAREER_LEAGUES.find(
+		(l) => l.country === country && l.tier === 1,
+	)?.leagueApiId;
+	if (top === undefined) throw new Error(`cup: ${country} has no top league`);
+	if (seasonNo === 1) {
+		const [league] = await tx.execute<{ competition_season_id: number }>(
+			sql`select gc.competition_season_id
+				from dugout_game_competition gc
+				join dugout_competition_season cs on cs.id = gc.competition_season_id
+				where gc.game_id = ${gameId} and gc.season_no = 1 and gc.stage = 'league'
+					and cs.league_api_id = ${top}`,
+		);
+		if (!league) throw new Error(`cup: game ${gameId} has no league ${top}`);
+		const clubs = await tx.execute<{ id: number; source_key: string }>(
+			sql`select id, source_key from dugout_club
+				where source_key is not null and id in (
+					select home_club_id from dugout_fixture
+					where competition_season_id = ${league.competition_season_id})`,
+		);
+		const real = firstSeasonPairs(
+			cup,
+			new Map(clubs.map((c) => [c.source_key, c.id])),
+		);
+		if (real) return real;
+		const places = await loadStartPlaces(tx, [
+			{ competitionSeasonId: league.competition_season_id, tier: 1 },
+		]);
+		const table = [...places]
+			.sort(([a, x], [b, y]) => x.position - y.position || a - b)
+			.map(([clubId]) => clubId);
+		return superCupPairs(cup, table, null);
+	}
+	let table = tables?.[top];
+	if (!table) {
+		const outcome = await loadSeasonOutcome(tx, gameId, seasonNo - 1);
+		table = finalTables(
+			outcome.results,
+			outcome.fixtures.filter((f) => f.leagueApiId === top),
+			outcome.clubs,
+		)
+			.get(top)
+			?.map((r) => r.clubId);
+	}
+	if (!table) {
+		throw new Error(
+			`cup: game ${gameId} season ${seasonNo - 1} has no league ${top}`,
+		);
+	}
+	const [final] = await loadCupFinals(
+		tx,
+		gameId,
+		seasonNo - 1,
+		cup === COMMUNITY_SHIELD_ID ? FA_CUP_ID : COPA_DEL_REY_ID,
+	);
+	return superCupPairs(cup, table, finishedFinalOf(final));
+}
+
 /**
  * The cup rounds played at `position` of a season (CALENDAR.cupsAt) without a cup the season does not
  * have: a cup of another country than START_COUNTRY is missing in a career without that country and
@@ -445,7 +636,8 @@ async function loadCupLeagueFixtures(
  * the write entering the draw position, a write that jumps over it (a league pausing there) and,
  * for a career saved at the draw position before round 1 was drawn there, the write entering the
  * cup position. The caller draws only a cup whose competition does not exist yet. `countries` = the
- * countries with leagues in the season: a cup of another one is never due.
+ * countries with leagues in the season: a cup of another one is never due. The Community Shield is
+ * never due either: no write starts before its position (createSeasonOpener).
  */
 export function cupFirstRoundsDue(
 	from: number,
@@ -697,8 +889,9 @@ export async function loadCupResults(
  * in the write reaching its draw position, cupFirstRoundsDue; a later round after the round before):
  * round 1 also creates the cup's competition (model of modelLeagueApiId in the season) and its
  * game_competition row; a later round draws the winners of the round before (their results must
- * be written), a second leg repeats its pairs. The fixtures are inserted with on conflict do nothing on source_key, so a repeated
- * write adds none. Returns the drawn pairs.
+ * be written), a second leg repeats its pairs. A super cup takes its pairs from the season before
+ * (loadSuperCupPairs, `tables` as there). The fixtures are inserted with on conflict do nothing on
+ * source_key, so a repeated write adds none. Returns the pairs.
  */
 export async function createCupRound(
 	tx: DbOrTx,
@@ -706,6 +899,7 @@ export async function createCupRound(
 	seasonNo: number,
 	cup: CupId,
 	round: number,
+	tables?: Readonly<Record<number, readonly number[]>>,
 ): Promise<{ home: number; away: number }[]> {
 	const def = CUP_DEFS[cup];
 	const leagueFixtures = await loadCupLeagueFixtures(tx, gameId, seasonNo);
@@ -755,6 +949,9 @@ export async function createCupRound(
 						round - 1,
 					),
 		kickoffAt,
+		...(def.superCup && round === 1
+			? { pairs: await loadSuperCupPairs(tx, gameId, seasonNo, cup, tables) }
+			: {}),
 	});
 	await tx
 		.insert(fixture)
@@ -773,6 +970,34 @@ export async function createCupRound(
 	// The draw is deterministic (seed of game, season and round, results of the round before), so
 	// on a repeat these are the pairs already stored.
 	return matches.map((m) => ({ home: m.home, away: m.away }));
+}
+
+/**
+ * Test hook of the career creation, the season start and the step writes, for career:smoke only (the
+ * routers never pass it): false = a career without the super cups, whose seasons start at league
+ * step 1 as they did before them.
+ */
+export type SuperCupHook = { superCups?: boolean };
+
+/** Position a season starts at: every write of a career creation and a season start uses this one. */
+export const seasonStartOf = (hooks: SuperCupHook): number =>
+	hooks.superCups === false ? FIRST_LEAGUE_POSITION : SEASON_START_POSITION;
+
+/**
+ * The cup rounds played at the start position of a season (`start`, seasonStartOf), created with the
+ * season: the Community Shield, none when the season starts with the leagues. `tables` = the final
+ * tables of the season before (loadSuperCupPairs).
+ */
+export async function createSeasonOpener(
+	tx: DbOrTx,
+	gameId: number,
+	seasonNo: number,
+	start: number,
+	tables?: Readonly<Record<number, readonly number[]>>,
+): Promise<void> {
+	for (const { cup, round } of CALENDAR.cupsAt(start)) {
+		await createCupRound(tx, gameId, seasonNo, cup, round, tables);
+	}
 }
 
 /**

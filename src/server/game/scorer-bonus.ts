@@ -2,14 +2,18 @@
 // list per league competition of the game (its tier) and one per cup competition (League Cup,
 // FA Cup and Copa del Rey each its own list with its own top 5, weighted as tier 1: owner's decision for #40, "a cup
 // has its own scorers list with its own top 5, weighted by the higher league"; a pool scorer in a
-// cup's top 5 earns at tier-1 weight like any cup scorer; play-offs excluded), scorerAwards per list, each club's award to the coach who led the club the whole
-// season (a spell opened before the season or at its position 1 and not closed within it), summed
+// cup's top 5 earns at tier-1 weight like any cup scorer; play-offs and the super cups, a match or
+// three each, excluded), scorerAwards per list, each club's award to the coach who led the club the whole
+// season (a spell opened before the season or in its summer and not closed within it), summed
 // into scorer_delta of his season row. The formula is in ~/engine/scorer-bonus.ts.
 
 import { sql } from "drizzle-orm";
 
+import { CUP_RULES } from "~/engine/cups";
 import { scorerAwards } from "~/engine/scorer-bonus";
+import { FIRST_LEAGUE_POSITION } from "~/engine/world-calendar";
 import type { DbOrTx } from "~/server/db/types";
+import { cupIdOf } from "./cup";
 import {
 	type StandingsFixture,
 	type StandingsGoal,
@@ -72,7 +76,7 @@ export async function awardScorerBonus(
 	const seatRows = await tx.execute<{ coach_id: number; club_id: number }>(
 		sql`select coach_id, club_id from dugout_game_coach_spell
 			where game_id = ${gameId}
-				and (from_season < ${seasonNo} or (from_season = ${seasonNo} and from_position = 1))
+				and (from_season < ${seasonNo} or (from_season = ${seasonNo} and from_position <= ${FIRST_LEAGUE_POSITION}))
 				and (to_season is null or to_season > ${seasonNo})`,
 	);
 	if (seatRows.length === 0) return 0;
@@ -117,13 +121,18 @@ export type ScorerGoalRow = {
 
 /**
  * The scorers lists of the goal rows: one per competition (each cup competition its own list,
- * tier 1; a league its tier), in the order of the rows.
+ * tier 1; a league its tier), in the order of the rows; none for a super cup.
  */
 export function scorerListsOf(
 	goalRows: readonly ScorerGoalRow[],
 ): ScorerList[] {
 	const lists = new Map<number, ScorerList & { seen: Set<number> }>();
 	for (const r of goalRows) {
+		if (
+			r.stage === "cup" &&
+			CUP_RULES[cupIdOf(Number(r.league_api_id))].superCup
+		)
+			continue;
 		let list = lists.get(r.competition_season_id);
 		if (!list) {
 			list = {

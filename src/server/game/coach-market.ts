@@ -201,13 +201,15 @@ export type WindowMatchRow = WindowLedgerRow & {
 /**
  * The ledger rows of a window with a two-legged cup tie as one row: the first leg is left out and
  * the second one scores 1 or 0 by the winner of the tie (`tieWinners`: club id per fixture of a second
- * leg). Every other row is unchanged. Throws for a second leg without a winner.
+ * leg). The rows of a super cup are left out: a defeat there is no cup upset. Every other row is
+ * unchanged. Throws for a second leg without a winner.
  */
 export function windowLedgerOf(
 	rows: readonly WindowMatchRow[],
 	tieWinners: ReadonlyMap<number, number>,
 ): WindowLedgerRow[] {
 	return rows.flatMap(({ fixtureId, cup, round, ...row }) => {
+		if (cup !== null && CUP_RULES[cup].superCup) return [];
 		const leg = cup === null ? null : CUP_RULES[cup].legOf(round);
 		if (leg === null) return [row];
 		if (leg === 1) return [];
@@ -753,7 +755,7 @@ export async function applyHires(
  *   `position` = the write's next position (the first one of the new coaches); inputs from the
  *   ledger of the season up to WINTER_WINDOW_LAST_POSITION.
  * - summer: in startSeason of `seasonNo`, after its competitions exist and before its goals;
- *   `position` = 1; inputs from the ledger of the season before after WINTER_WINDOW_LAST_POSITION,
+ *   `position` = the start of the season; inputs from the ledger of the season before after WINTER_WINDOW_LAST_POSITION,
  *   `relegated` = the clubs relegated by the transition (eligibility by the old tier).
  * Applies the plan of the world (planCoachWindow): first every sacking, then the hires in chain order
  * (a poached coach leaves a club of either country before the chain fills it). Closes the spells of

@@ -7,6 +7,7 @@ import {
 	COPA_DEL_REY_ID,
 	FA_CUP_ID,
 	LEAGUE_CUP_ID,
+	SUPERCOPA_ID,
 } from "~/engine/world-calendar";
 import type { DbOrTx } from "~/server/db/types";
 import { type NewMessage, rewriteCupDraws, writeCupDrawMessage } from "./inbox";
@@ -147,5 +148,16 @@ describe("rewriteCupDraws of two cups at one position (copa-del-rey p1)", () => 
 		expect(england.messages.map((m) => m.params)).toEqual([
 			{ cup: FA_CUP_ID, round: 4, userIn: true, opponentClubId: 3 },
 		]);
+	});
+});
+
+describe("rewriteCupDraws with a super cup (super-cups p1)", () => {
+	it("a super cup is not drawn: no message", async () => {
+		const spain = fakeTx(501, 140, [
+			{ league_api_id: SUPERCOPA_ID, round: 1, home: 500, away: 501 },
+			{ league_api_id: SUPERCOPA_ID, round: 1, home: 502, away: 503 },
+		]);
+		await rewriteCupDraws(spain.tx, 7, 1, 1);
+		expect(spain.messages).toEqual([]);
 	});
 });

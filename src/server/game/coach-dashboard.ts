@@ -5,10 +5,12 @@
 import { sql } from "drizzle-orm";
 import { ageAt } from "~/engine/player-development";
 import {
+	COMMUNITY_SHIELD_ID,
 	COPA_DEL_REY_ID,
 	type CupId,
 	FA_CUP_ID,
 	LEAGUE_CUP_ID,
+	SUPERCOPA_ID,
 } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { type GoalView, loadPlayerGoal } from "./coach-goals";
@@ -203,6 +205,8 @@ export type AchievementId =
 	| "leagueCup"
 	| "faCup"
 	| "copaDelRey"
+	| "communityShield"
+	| "supercopa"
 	| "survival"
 	| "unbeaten10"
 	| "wins5"
@@ -217,7 +221,7 @@ export type Achievement = {
 	competitionName?: string;
 	/** Length of the series (unbeaten10, wins5) or the rank (top10). */
 	value?: number;
-	/** The club that won the cup (leagueCup, faCup, copaDelRey only). */
+	/** The club that won the cup (the cup achievements only). */
 	club?: { clubId: number; name: string };
 };
 
@@ -265,6 +269,8 @@ const CUP_ACHIEVEMENTS: Readonly<Record<CupId, AchievementId>> = {
 	[LEAGUE_CUP_ID]: "leagueCup",
 	[FA_CUP_ID]: "faCup",
 	[COPA_DEL_REY_ID]: "copaDelRey",
+	[COMMUNITY_SHIELD_ID]: "communityShield",
+	[SUPERCOPA_ID]: "supercopa",
 };
 
 /** Fixed order of ids within a season. */
@@ -275,6 +281,8 @@ const ACHIEVEMENT_ORDER: AchievementId[] = [
 	"leagueCup",
 	"faCup",
 	"copaDelRey",
+	"communityShield",
+	"supercopa",
 	"survival",
 	"boardGoal",
 	"unbeaten10",
@@ -284,10 +292,11 @@ const ACHIEVEMENT_ORDER: AchievementId[] = [
 
 /**
  * Achievements of a coach, sorted by season, then by the fixed order title, promotion,
- * playoffPromotion, leagueCup, faCup, copaDelRey, survival, boardGoal, unbeaten10, wins5, top10.
+ * playoffPromotion, leagueCup, faCup, copaDelRey, communityShield, supercopa, survival, boardGoal,
+ * unbeaten10, wins5, top10.
  * - title: final place 1 (pool groups too); promotion / playoffPromotion: the season's move;
- * - leagueCup / faCup / copaDelRey: every cup won by the coach (`cupWins`), with the season and the
- *   club;
+ * - leagueCup / faCup / copaDelRey / communityShield / supercopa: every cup won by the coach
+ *   (`cupWins`), with the season and the club;
  * - survival: reported in season N+1 when season N had a promotion (either kind), N+1 is evaluated
  *   (outcome not null) and its move is not relegated;
  * - unbeaten10 / wins5: the longest run, if long enough, in the season of its last match (league,

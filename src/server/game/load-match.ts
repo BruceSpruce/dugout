@@ -41,6 +41,7 @@ import {
 	loadCupCompetitionId,
 	loadCupResults,
 	loadCupsPlayedAt,
+	type SuperCupHook,
 } from "./cup";
 import { writeCupDrawMessage } from "./inbox";
 import { loadPlayerStates } from "./lineup";
@@ -764,13 +765,15 @@ async function resetYellowCards(
  * its steps in `finish.from.seasonNo` (on conflict do nothing), player states (upsert);
  * what the play-offs of a country need at the position after it (enterPlayoffRounds); per cup of the
  * career's countries its round 1 when the range reaches its draw position (cupFirstRoundsDue, not
- * drawn yet), after its round k (not the final) round k + 1; then moves the game to `finish.next` guarded by
+ * drawn yet), after its round k (not the final) round k + 1, each with its cupDraw message when it
+ * is drawn (CupRules.isDrawn; `hooks`: no super cups); then moves the game to `finish.next` guarded by
  * `finish.from` (the step it started at).
  */
 export async function writeRoundFinish(
 	db: DbOrTx,
 	gameId: number,
 	finish: RoundFinish,
+	hooks: SuperCupHook = {},
 ): Promise<void> {
 	if (finish.results.length > 0) {
 		await db
@@ -814,7 +817,9 @@ export async function writeRoundFinish(
 	// the cup position; a career saved there before it was drawn gets it in the write entering the
 	// cup position), every later round in the write of the round before (after its results above,
 	// which decide the winners).
-	const due = cupFirstRoundsDue(finish.from.round, finish.next.round);
+	const due = cupFirstRoundsDue(finish.from.round, finish.next.round).filter(
+		(cup) => hooks.superCups !== false || !CUP_DEFS[cup].superCup,
+	);
 	const countries = due.length > 0 ? await loadCareerCountries(db, gameId) : [];
 	for (const cup of due) {
 		if (!countries.includes(CUP_DEFS[cup].country)) continue;
@@ -824,14 +829,15 @@ export async function writeRoundFinish(
 		) {
 			continue;
 		}
-		await writeCupDrawMessage(
+		const pairs = await createCupRound(
 			db,
 			gameId,
 			finish.from.seasonNo,
 			cup,
 			1,
-			await createCupRound(db, gameId, finish.from.seasonNo, cup, 1),
 		);
+		if (!CUP_DEFS[cup].isDrawn(1)) continue;
+		await writeCupDrawMessage(db, gameId, finish.from.seasonNo, cup, 1, pairs);
 	}
 	for (const { cup, round } of await loadCupsPlayedAt(
 		db,
@@ -848,8 +854,8 @@ export async function writeRoundFinish(
 			cup,
 			next,
 		);
-		// A second leg is not drawn.
-		if (CUP_DEFS[cup].legOf(next) === 2) continue;
+		// A second leg is not drawn, nor is a super cup.
+		if (!CUP_DEFS[cup].isDrawn(next)) continue;
 		await writeCupDrawMessage(
 			db,
 			gameId,

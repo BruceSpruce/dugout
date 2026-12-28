@@ -4,6 +4,7 @@ import { eq, sql } from "drizzle-orm";
 import { careerLeagueOf } from "~/engine/career-leagues";
 import {
 	CALENDAR,
+	isSummerPosition,
 	lastLeagueStepOf,
 	roundAtStep,
 } from "~/engine/world-calendar";
@@ -186,9 +187,9 @@ export async function loadRoundScreenInput(
 		career.playoffs.length > 0
 			? await loadPlayoffMatches(db, gameId, seasonNo)
 			: { matches: [], clubs: [] };
-	// Only world step 1 of a later season needs to know where the one before ended.
+	// Only the first positions of a later season need to know where the one before ended.
 	const previousPlayoffRound =
-		seasonNo > 1 && career.step === 1
+		seasonNo > 1 && isSummerPosition(career.step)
 			? await loadLastPlayoffRound(db, gameId, seasonNo - 1, country)
 			: 0;
 	const cupMatches =

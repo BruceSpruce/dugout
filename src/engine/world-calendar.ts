@@ -5,8 +5,10 @@
 // league of the country; the numbers of rounds whose even spread would pause before a cup round have
 // their own pauses. A "position" is the place in the season (dugout_game.current_round): the league
 // steps with cup rounds inserted after some of them (calendarOf), then the play-offs and the season
-// end. Positions are the same for every country, but one position can be a league step in one country
-// and a play-off round in another, so what is played there is always asked per country.
+// end. Position 0 (SEASON_START_POSITION) comes before league step 1: only a cup round "after step 0"
+// (the Community Shield) is played there, and it moves no other position. Positions are the same for
+// every country, but one position can be a league step in one country and a play-off round in
+// another, so what is played there is always asked per country.
 // Pure module: no imports outside src/engine/.
 
 import { CAREER_COUNTRIES, type CareerCountry } from "./career-leagues";
@@ -200,17 +202,32 @@ export const LEAGUE_CUP_ID = 48;
 export const FA_CUP_ID = 45;
 /** Competition id (API-Football) of the Copa del Rey. */
 export const COPA_DEL_REY_ID = 143;
+/** Competition id (API-Football) of the Community Shield. */
+export const COMMUNITY_SHIELD_ID = 528;
+/** Competition id (API-Football) of the Supercopa de España. */
+export const SUPERCOPA_ID = 556;
 /** A cup of the career, by its competition id. */
 export type CupId =
 	| typeof LEAGUE_CUP_ID
 	| typeof FA_CUP_ID
-	| typeof COPA_DEL_REY_ID;
+	| typeof COPA_DEL_REY_ID
+	| typeof COMMUNITY_SHIELD_ID
+	| typeof SUPERCOPA_ID;
+
+/**
+ * The super cups: their clubs and pairs follow from the season before (super-cups.ts), so no round
+ * is drawn. Everything outside this module reads it as CupRules.superCup.
+ */
+export const isSuperCup = (cup: CupId): boolean =>
+	cup === COMMUNITY_SHIELD_ID || cup === SUPERCOPA_ID;
 
 /** The country whose clubs play each cup. */
 export const CUP_COUNTRY: Readonly<Record<CupId, CareerCountry>> = {
 	[LEAGUE_CUP_ID]: "England",
 	[FA_CUP_ID]: "England",
 	[COPA_DEL_REY_ID]: "Spain",
+	[COMMUNITY_SHIELD_ID]: "England",
+	[SUPERCOPA_ID]: "Spain",
 };
 
 /**
@@ -240,12 +257,37 @@ export const COPA_DEL_REY_AFTER_LEAGUE_STEPS: readonly number[] = [
 	5, 11, 16, 22, 26, 31, 36, 39, 45,
 ];
 
+/** The Community Shield is played before league step 1. */
+export const COMMUNITY_SHIELD_AFTER_LEAGUE_STEPS: readonly number[] = [0];
+
+/**
+ * League steps after which the semi-finals and the final of the Supercopa de España are played:
+ * slots of English cups without a Copa del Rey round, so it adds no position either.
+ */
+export const SUPERCOPA_AFTER_LEAGUE_STEPS: readonly number[] = [15, 20];
+
 /** Slot lists of every cup (round k after slots[k - 1]). */
 export const CUP_SLOTS: Readonly<Record<CupId, readonly number[]>> = {
 	[LEAGUE_CUP_ID]: LEAGUE_CUP_AFTER_LEAGUE_STEPS,
 	[FA_CUP_ID]: FA_CUP_AFTER_LEAGUE_STEPS,
 	[COPA_DEL_REY_ID]: COPA_DEL_REY_AFTER_LEAGUE_STEPS,
+	[COMMUNITY_SHIELD_ID]: COMMUNITY_SHIELD_AFTER_LEAGUE_STEPS,
+	[SUPERCOPA_ID]: SUPERCOPA_AFTER_LEAGUE_STEPS,
 };
+
+/**
+ * Position a season starts at: that of a cup round "after step 0". The summer (windows, messages,
+ * spells) holds this position; careers from before it have 1 there, so read "summer" as
+ * isSummerPosition.
+ */
+export const SEASON_START_POSITION = 0;
+
+/** Position of league step 1; a season without the Community Shield starts here. */
+export const FIRST_LEAGUE_POSITION = 1;
+
+/** Whether a stored position is that of a summer, of a career from before position 0 too. */
+export const isSummerPosition = (position: number): boolean =>
+	position <= FIRST_LEAGUE_POSITION;
 
 /**
  * Positions between the draw of a cup round and the round itself: a round is drawn and shown one
@@ -293,7 +335,9 @@ export type WorldCalendar = {
 	positionOfCupRound(cup: CupId, round: number): number;
 	/**
 	 * Position at which round `round` of `cup` is drawn and revealed: CUP_DRAW_LEAD positions before
-	 * its cup position (always a league position); throws like positionOfCupRound.
+	 * its cup position (always a league position). A super cup has no draw, its round is known from
+	 * here on: round 1 the same lead (at least the season start), a later one right after the round
+	 * before. Throws like positionOfCupRound.
 	 */
 	cupDrawPosition(cup: CupId, round: number): number;
 	/** Play-off round (1..playoffRoundsOf) of `country` at `position`; null outside its play-offs. */
@@ -305,7 +349,8 @@ export type WorldCalendar = {
 	/**
 	 * The league step at `position`, at a cup position the league step after it, after the last
 	 * league position WORLD_STEPS + 1 (the step a league's current round is read at; in a country
-	 * whose leagues have ended every such step gives totalRounds + 1); throws below 1.
+	 * whose leagues have ended every such step gives totalRounds + 1); step 1 at the season start,
+	 * throws below it.
 	 */
 	upcomingLeagueStep(position: number): number;
 	/**
@@ -324,7 +369,13 @@ export type WorldCalendar = {
 const isStep = (step: number) =>
 	Number.isInteger(step) && step >= 1 && step <= WORLD_STEPS;
 
-const CUP_IDS: readonly CupId[] = [FA_CUP_ID, LEAGUE_CUP_ID, COPA_DEL_REY_ID];
+const CUP_IDS: readonly CupId[] = [
+	FA_CUP_ID,
+	LEAGUE_CUP_ID,
+	COPA_DEL_REY_ID,
+	COMMUNITY_SHIELD_ID,
+	SUPERCOPA_ID,
+];
 
 /** Place of a cup's country in CAREER_COUNTRIES. */
 const countryOrder = (cup: CupId): number =>
@@ -332,8 +383,10 @@ const countryOrder = (cup: CupId): number =>
 
 /**
  * The calendar with the rounds of each cup after its league steps `cups[cup]` (strictly
- * increasing, each in 1..WORLD_STEPS - 1; the steps of the cups of one country distinct, cups of
- * two countries can share a step and then its position). With `{}` the positions equal the world steps (play-offs 47-49, end 50).
+ * increasing, each in 0..WORLD_STEPS - 1; step 0 = before the leagues, at SEASON_START_POSITION,
+ * which moves no other position; the steps of the cups of one country distinct, cups of two
+ * countries can share a step and then its position). With `{}` the positions equal the world steps
+ * (play-offs 47-49, end 50).
  */
 export function calendarOf(
 	cups: Partial<Record<CupId, readonly number[]>>,
@@ -346,10 +399,10 @@ export function calendarOf(
 		}
 		const list = cups[cup] ?? [];
 		for (const [i, step] of list.entries()) {
-			const previous = i === 0 ? 0 : (list[i - 1] as number);
+			const previous = i === 0 ? -1 : (list[i - 1] as number);
 			if (!Number.isInteger(step) || step <= previous || step >= WORLD_STEPS) {
 				throw new Error(
-					`world-calendar: cup ${cup} slots ${list.join(",")} not increasing in 1..${WORLD_STEPS - 1}`,
+					`world-calendar: cup ${cup} slots ${list.join(",")} not increasing in 0..${WORLD_STEPS - 1}`,
 				);
 			}
 		}
@@ -371,8 +424,10 @@ export function calendarOf(
 			roundsAfter.set(step, rounds);
 		}
 	}
-	/** League steps followed by a cup position, ascending: one position each. */
-	const cupSteps = [...roundsAfter.keys()].sort((a, b) => a - b);
+	/** League steps followed by a cup position, ascending: one position each (step 0 adds none). */
+	const cupSteps = [...roundsAfter.keys()]
+		.filter((step) => step > 0)
+		.sort((a, b) => a - b);
 	const cupPositions = cupSteps.map((step, i) => step + i + 1);
 	const cupsByPosition = new Map<number, readonly CupRound[]>(
 		cupSteps.map((step, i) => [
@@ -380,6 +435,8 @@ export function calendarOf(
 			roundsAfter.get(step) ?? [],
 		]),
 	);
+	const beforeLeagues = roundsAfter.get(0);
+	if (beforeLeagues) cupsByPosition.set(SEASON_START_POSITION, beforeLeagues);
 	/** Cup positions before league step `step`. */
 	const cupsBefore = (step: number) => cupSteps.filter((s) => s < step).length;
 	const lastLeague = WORLD_STEPS + cupSteps.length;
@@ -438,7 +495,11 @@ export function calendarOf(
 	const positionOfCupRound = (cup: CupId, round: number): number => {
 		const step = cupSlots(cup)[round - 1];
 		const p =
-			step === undefined ? undefined : cupPositions[cupSteps.indexOf(step)];
+			step === undefined
+				? undefined
+				: step === 0
+					? SEASON_START_POSITION
+					: cupPositions[cupSteps.indexOf(step)];
 		if (p === undefined) {
 			throw new Error(
 				`world-calendar: cup ${cup} round ${round} outside 1..${cupSlots(cup).length}`,
@@ -459,8 +520,13 @@ export function calendarOf(
 		cupsAt,
 		isCupPosition: (position) => cupsByPosition.has(position),
 		positionOfCupRound,
-		cupDrawPosition: (cup, round) =>
-			positionOfCupRound(cup, round) - CUP_DRAW_LEAD,
+		cupDrawPosition: (cup, round) => {
+			const position = positionOfCupRound(cup, round);
+			if (!isSuperCup(cup)) return position - CUP_DRAW_LEAD;
+			return round === 1
+				? Math.max(SEASON_START_POSITION, position - CUP_DRAW_LEAD)
+				: positionOfCupRound(cup, round - 1) + 1;
+		},
 		playoffRoundOf: (position, country) => {
 			const round = position - beforePlayoffs(country);
 			return Number.isInteger(round) &&
@@ -480,8 +546,10 @@ export function calendarOf(
 		},
 		isLeaguePosition,
 		upcomingLeagueStep: (position) => {
-			if (!Number.isInteger(position) || position < 1) {
-				throw new Error(`world-calendar: position ${position} below 1`);
+			if (!Number.isInteger(position) || position < SEASON_START_POSITION) {
+				throw new Error(
+					`world-calendar: position ${position} below ${SEASON_START_POSITION}`,
+				);
 			}
 			for (let p = position; p <= lastLeague; p++) {
 				const step = leagueStepOf(p);
@@ -494,8 +562,8 @@ export function calendarOf(
 }
 
 /**
- * The active calendar of every career: the whole app reads positions through it. League Cup rounds
- * at positions 3, 7, 12, 20, 30, 40, 49, FA Cup rounds (Q, R1-R5, QF, SF, F) at 15, 22, 27, 35,
+ * The active calendar of every career: the whole app reads positions through it. The Community
+ * Shield at position 0, the Supercopa de España at 20 and 27, League Cup rounds at positions 3, 7, 12, 20, 30, 40, 49, FA Cup rounds (Q, R1-R5, QF, SF, F) at 15, 22, 27, 35,
  * 42, 46, 53, 58, 61, Copa del Rey rounds at 7, 15, 22, 30, 35, 42, 49, 53, 61; season end 66. England: the last league step at 62, play-offs 63-65; Spain: the
  * last league step at 60, play-offs 62-65.
  */

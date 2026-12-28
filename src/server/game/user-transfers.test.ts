@@ -135,7 +135,10 @@ if (!offer) throw new Error("nobody is for sale");
 const purchase = { playerId: offer.playerId, price: offer.price };
 
 describe("openWindowOf", () => {
-	it("open only at the window's position: 1 is the summer, any other the winter", () => {
+	it("open only at the window's position: 0 and 1 are the summer, any other the winter", () => {
+		expect(openWindowOf(0, 0)).toBe("summer");
+		expect(openWindowOf(1, 0)).toBeNull();
+		expect(openWindowOf(0, null)).toBeNull();
 		expect(openWindowOf(1, 1)).toBe("summer");
 		expect(openWindowOf(32, 32)).toBe("winter");
 		expect(openWindowOf(34, 34)).toBe("winter");

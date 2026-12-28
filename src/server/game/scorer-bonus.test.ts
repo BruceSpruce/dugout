@@ -1,7 +1,10 @@
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 
 import { matchWeight } from "~/engine/coach-points";
 import {
+	awardScorerBonus,
 	type ScorerGoalRow,
 	type ScorerList,
 	scorerBonusPlayers,
@@ -212,6 +215,15 @@ describe("scorerListsOf (fa-cup p2)", () => {
 		player_name: `P${playerId}`,
 	});
 
+	it("a super cup has no list (super-cups p1)", () => {
+		const lists = scorerListsOf([
+			goal(40, "cup", 1, 528, 1, 101),
+			goal(50, "cup", 1, 556, 2, 101),
+			goal(30, "cup", 1, 45, 3, 101),
+		]);
+		expect(lists.map((l) => l.leagueApiId)).toEqual([45]);
+	});
+
 	it("two cups in one season: two cup lists, each tier 1 with its own top 5", () => {
 		const lists = scorerListsOf([
 			goal(10, "league", 5, 900001, 1, 101),
@@ -233,5 +245,21 @@ describe("scorerListsOf (fa-cup p2)", () => {
 				?.delta ?? 0,
 		);
 		expect(deltas[0]?.delta).toBeGreaterThan(cupOnly[0]?.delta ?? 0);
+	});
+});
+
+describe("awardScorerBonus (super-cups p1)", () => {
+	it("a whole season is a spell from its summer, at position 0 or 1", async () => {
+		const queries: { sql: string; params: unknown[] }[] = [];
+		const tx = {
+			execute: async (q: SQL) => {
+				queries.push(new PgDialect().sqlToQuery(q));
+				return [];
+			},
+		} as unknown as Parameters<typeof awardScorerBonus>[0];
+		expect(await awardScorerBonus(tx, 7, 2)).toBe(0);
+		const spells = queries.find((q) => q.sql.includes("coach_spell"));
+		expect(spells?.sql).toMatch(/from_season = \$3 and from_position <= \$4/);
+		expect(spells?.params).toEqual([7, 2, 2, 1, 2]);
 	});
 });

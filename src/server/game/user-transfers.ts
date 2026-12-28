@@ -27,6 +27,7 @@ import {
 	type WindowTime,
 	weakestStarters,
 } from "~/engine/transfers";
+import { isSummerPosition } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { AppError, type AppErrorCode } from "~/server/app-error";
 import { club } from "~/server/db/schema";
@@ -50,7 +51,11 @@ export const openWindowOf = (
 	round: number,
 	windowPosition: number | null,
 ): CoachWindow | null =>
-	windowPosition !== round ? null : round === 1 ? "summer" : "winter";
+	windowPosition !== round
+		? null
+		: isSummerPosition(round)
+			? "summer"
+			: "winter";
 
 /** What decides whether the user may trade, besides the trade itself. */
 export type TradeFacts = {
