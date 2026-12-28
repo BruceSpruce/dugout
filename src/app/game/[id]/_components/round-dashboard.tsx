@@ -494,7 +494,8 @@ export function RoundDashboard({
 							{(cup && cup.rounds.length > 0) || screen.seasonNo > 1 ? (
 								<Link
 									className={buttonClass("secondary", "sm")}
-									href={`/game/${gameId}/puchar${cup ? `?cup=${cup.cup}` : ""}`}
+									// Only a cup round played now picks the tab: else the cup screen opens the nearest cup.
+									href={`/game/${gameId}/puchar${cup && cupRound !== null ? `?cup=${cup.cup}` : ""}`}
 								>
 									{tcup("button")}
 								</Link>
