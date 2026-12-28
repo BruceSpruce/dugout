@@ -5,6 +5,12 @@ import { useEffect, useRef } from "react";
 
 import { TitleArt } from "~/app/_components/title-art";
 
+function dropDoubleClick(event: MouseEvent) {
+	if (event.detail < 2) return;
+	event.preventDefault();
+	event.stopPropagation();
+}
+
 /**
  * The title picture over the whole screen. CSS shows it only while <html data-splash> is set
  * (src/theme/splash.ts) and ends it by itself; this component only skips it.
@@ -19,13 +25,21 @@ export function SplashScreen() {
 		if (!overlay || !root.dataset.splash) return;
 
 		const stopListening = () => {
-			window.removeEventListener("click", end);
+			window.removeEventListener("click", onClick);
 			window.removeEventListener("keydown", onKey);
 			overlay.removeEventListener("animationend", onAnimationEnd);
 		};
 		const end = () => {
 			delete root.dataset.splash;
 			stopListening();
+		};
+		const onClick = () => {
+			end();
+			// The second click of a double click would land on the page below.
+			window.addEventListener("click", dropDoubleClick, {
+				capture: true,
+				once: true,
+			});
 		};
 		const onKey = (event: KeyboardEvent) => {
 			if (event.key === " ") event.preventDefault();
@@ -35,7 +49,7 @@ export function SplashScreen() {
 			if (event.target === event.currentTarget) end();
 		};
 
-		window.addEventListener("click", end);
+		window.addEventListener("click", onClick);
 		window.addEventListener("keydown", onKey);
 		overlay.addEventListener("animationend", onAnimationEnd);
 		// The animation may be over before hydration; left set, it would play again later.
