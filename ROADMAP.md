@@ -14,9 +14,12 @@ The world grows beyond one country: Spanish leagues next to the English ones, on
 - Play with only Docker installed ([#93](https://github.com/BruceSpruce/dugout/issues/93)).
 - Fresh legs for substitutes ([#57](https://github.com/BruceSpruce/dugout/issues/57)) and faster rounds ([#18](https://github.com/BruceSpruce/dugout/issues/18), [#13](https://github.com/BruceSpruce/dugout/issues/13)).
 
+### Done (after v0.6.0)
+
+- **Copa del Rey**: 126 Spanish clubs, a two-legged semi-final, played by you at a Spanish club and in the background otherwise.
+
 ### Next
 
-- Copa del Rey.
 - Transfers between England and Spain.
 - A career start in Spain.
 - Super cups: Supercopa de España and the Community Shield ([#64](https://github.com/BruceSpruce/dugout/issues/64)).

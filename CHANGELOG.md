@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Copa del Rey: 126 Spanish clubs, all first teams of La Liga and Segunda División and the best of the third and fourth tier; reserve teams and the non-league pool do not play. Last season's top four of La Liga enter in the round of 32. The club from the lower league is at home up to the quarter-final, the semi-final has two legs decided on aggregate, and the final is on neutral ground. Level ties go to extra time and penalties.
+- At a Spanish club you play the Copa and get messages about its draws. Winning it brings the coach the biggest cup bonus: 7 match stakes of his league (FA Cup 4, League Cup 3). Its top five scorers count for the season-end bonus too.
+- The cup screen has a Copa del Rey tab in every career with Spain and shows the cups of your country first. Cup records, coach achievements and the season summary include the Copa; a two-legged semi-final counts there as one tie with the goals of both matches.
+
+### Changed
+
+- `npm run market:report` plays the Copa del Rey too, so a defeat there can cost a coach his job in the report as in the game.
+
+### Upgrading
+
+- No database migration. Running careers with Spain play the Copa this season if they have not reached the second round of the League Cup yet, otherwise from next season. Careers without Spain go on without it.
+
 ## [0.6.0] - 2026-12-27
 
 ### Added
