@@ -10,6 +10,7 @@ import { InboxButton } from "~/app/_components/inbox-button";
 import { LocaleSwitcher } from "~/app/_components/locale-switcher";
 import { SoundSwitcher } from "~/app/_components/sound-switcher";
 import { ThemeSwitcher } from "~/app/_components/theme-switcher";
+import { splashInitScript } from "~/theme/splash";
 import { themeInitScript } from "~/theme/theme";
 import { TRPCReactProvider } from "~/trpc/react";
 
@@ -46,6 +47,10 @@ export default async function RootLayout({
 				<script
 					// biome-ignore lint/security/noDangerouslySetInnerHtml: stały skrypt motywu z src/theme/theme.ts, bez danych użytkownika
 					dangerouslySetInnerHTML={{ __html: themeInitScript }}
+				/>
+				<script
+					// biome-ignore lint/security/noDangerouslySetInnerHtml: stały skrypt ekranu startowego z src/theme/splash.ts, bez danych użytkownika
+					dangerouslySetInnerHTML={{ __html: splashInitScript }}
 				/>
 			</head>
 			<body className="relative">

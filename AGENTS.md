@@ -75,6 +75,7 @@ Dugout is a single-user, offline Premier League football manager game. Stack: T3
 - Pastel light and dark themes. Tokens live in `src/styles/globals.css`: values in `:root` and `:root[data-theme="dark"]` (every new token in both blocks; contrast is enforced by `src/styles/theme-contrast.test.ts`), published to Tailwind by `@theme inline` (`bg-surface`, `text-muted-foreground`, `bg-zone-promotion`, `text-rating-top`, `bg-badge-1`, `text-2xs`, ...). The theme is set by `src/theme/theme.ts` (init script in the layout head plus `ThemeSwitcher` next to PL/EN; choice in localStorage, default system).
 - Shared components are in `src/components/ui/`: `Button`/`buttonClass` (also for a Next `<Link>`), `Panel`, `Tabs` (in-page tabs), `PageShell`/`BackLink`. Check there before creating a component.
 - No literal colours (hex, `rgb()`, palette classes such as `bg-green-500`) and no arbitrary values (`-[13px]`) in views: use token classes. `src/styles/no-literal-colors.test.ts` enforces it on the cleaned files (its `SCANNED` list grows as views are cleaned).
+- The title picture `public/art/dugout.webp` (origin in `public/art/SOURCES.md`; no real crests, competition logos, sponsors or lettering in it) is drawn only by `TitleArt` (`src/app/_components/title-art.tsx`), with the game's name as text in `font-title` and the `art-*` tokens. The splash screen shows once per tab session, only when the first page loaded is `/`: the head script of `src/theme/splash.ts` decides it before the first paint and it ends by CSS alone (`SplashScreen` only skips it).
 
 ## Testing
 

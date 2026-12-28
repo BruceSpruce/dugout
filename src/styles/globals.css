@@ -271,6 +271,47 @@
 		);
 	}
 
+	/* Splash screen (src/app/_components/splash-screen.tsx): shown only while the head script of
+	   src/theme/splash.ts has set data-splash; it ends hidden even without JavaScript. */
+	.splash {
+		display: none;
+	}
+
+	:root[data-splash] .splash {
+		display: flex;
+		align-items: center;
+		animation: splash-out 3s linear forwards;
+	}
+
+	/* Not the whole height of a phone, so that the pan is not too fast. */
+	.splash-frame {
+		height: min(100svh, 110vw);
+	}
+
+	/* The frame is lower than the screen: its edges fade into the backdrop. The mask only uses
+	   the alpha of the colour. */
+	@media (max-aspect-ratio: 10 / 11) {
+		.splash .art-picture {
+			mask-image: linear-gradient(
+				to bottom,
+				transparent,
+				var(--art-backdrop) 12%,
+				var(--art-backdrop) 88%,
+				transparent
+			);
+		}
+	}
+
+	/* The whole pan within the splash; with reduced motion there is no animation to time. */
+	.splash .art-picture {
+		animation-duration: 3s;
+	}
+
+	/* The hero pans only once it can be seen. */
+	:root[data-splash] .art-hero .art-picture {
+		animation-play-state: paused;
+	}
+
 	/* The bottom of the hero runs into the page. */
 	.art-fade {
 		position: absolute;
@@ -278,6 +319,18 @@
 		bottom: 0;
 		height: 18%;
 		background: linear-gradient(to bottom, transparent, var(--background));
+	}
+}
+
+@keyframes splash-out {
+	0%,
+	85% {
+		opacity: 1;
+		visibility: visible;
+	}
+	100% {
+		opacity: 0;
+		visibility: hidden;
 	}
 }
 

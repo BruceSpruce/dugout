@@ -319,7 +319,8 @@
 		},
 		"newGame": "New career",
 		"coach": "Coach: {name} · {formation}",
-		"data": "Data: download real squads"
+		"data": "Data: download real squads",
+		"skipSplash": "Click to skip"
 	},
 	"career": {
 		"firstName": "Coach first name",

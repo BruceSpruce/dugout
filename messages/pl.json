@@ -319,7 +319,8 @@
 		},
 		"newGame": "Nowa kariera",
 		"coach": "Trener: {name} · {formation}",
-		"data": "Dane: pobierz prawdziwe kadry"
+		"data": "Dane: pobierz prawdziwe kadry",
+		"skipSplash": "Kliknij, aby pominąć"
 	},
 	"career": {
 		"firstName": "Imię trenera",

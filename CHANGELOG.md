@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Every screen shows the game version in the bottom left corner (#103).
 - The line-up, training, substitution, buying and selling lists show the nationality of each player (#105).
 - The pre-season swap screen shows the nationality of the player leaving and of each candidate, in the attribute comparison too (#109).
+- The home page opens with a picture of one bench from the lower leagues to a European cup night, and the first load of a browser tab shows it full screen for three seconds; a click or a key skips it (#99).
 
 ### Changed
 
