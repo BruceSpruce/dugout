@@ -1,7 +1,7 @@
 import "~/styles/globals.css";
 
 import type { Metadata } from "next";
-import { Geist } from "next/font/google";
+import { Cinzel, Geist } from "next/font/google";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getTranslations } from "next-intl/server";
 
@@ -27,13 +27,18 @@ const geist = Geist({
 	variable: "--font-geist-sans",
 });
 
+const cinzel = Cinzel({
+	subsets: ["latin"],
+	variable: "--font-cinzel",
+});
+
 export default async function RootLayout({
 	children,
 }: Readonly<{ children: React.ReactNode }>) {
 	const locale = await getLocale();
 	return (
 		<html
-			className={`${geist.variable}`}
+			className={`${geist.variable} ${cinzel.variable}`}
 			lang={locale}
 			suppressHydrationWarning
 		>

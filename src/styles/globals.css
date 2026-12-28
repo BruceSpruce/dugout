@@ -55,6 +55,10 @@
 	--player-icon: #ffffff;
 	--player-icon-foreground: #1e293b;
 	--overlay: #1e293b;
+	--art-title-from: #f3e2ad;
+	--art-title-to: #b89248;
+	--art-backdrop: #0b1220;
+	--art-foreground: #e8e4d8;
 }
 
 /* Dark theme: the theme is set on <html> by the inline script from src/theme/theme.ts (and the
@@ -113,6 +117,10 @@
 	--player-icon: #d9e4dc;
 	--player-icon-foreground: #14201a;
 	--overlay: #000000;
+	--art-title-from: #f3e2ad;
+	--art-title-to: #b89248;
+	--art-backdrop: #0b1220;
+	--art-foreground: #e8e4d8;
 }
 
 @theme inline {
@@ -149,6 +157,11 @@
 	--color-player-icon: var(--player-icon);
 	--color-player-icon-foreground: var(--player-icon-foreground);
 	--color-overlay: var(--overlay);
+	--color-art-title-from: var(--art-title-from);
+	--color-art-title-to: var(--art-title-to);
+	--color-art-backdrop: var(--art-backdrop);
+	--color-art-foreground: var(--art-foreground);
+	--font-title: var(--font-cinzel), ui-serif, Georgia, serif;
 	--color-rating-none: var(--rating-none);
 	--color-rating-best: var(--rating-best);
 	--color-rating-top: var(--rating-top);
@@ -179,5 +192,100 @@
 	body {
 		background: var(--background);
 		color: var(--foreground);
+	}
+}
+
+/* Title artwork (src/app/_components/title-art.tsx). The picture keeps its proportions at the
+   height of the frame; where it is wider than the frame it pans once, left to right. */
+@layer components {
+	.art-hero {
+		height: max(20rem, min(60svh, 43vw));
+	}
+
+	@media (width < 40rem) {
+		.art-hero {
+			height: max(18rem, 45svh);
+		}
+	}
+
+	.art-frame {
+		container-type: inline-size;
+		overflow: hidden;
+		background: var(--art-backdrop);
+	}
+
+	/* max-width undoes the preflight cap, which would stop the pan. object-position keeps the
+	   bench in view when the frame is wider than the picture and it gets cropped. */
+	.art-picture {
+		display: block;
+		width: auto;
+		min-width: 100%;
+		max-width: none;
+		height: 100%;
+		object-fit: cover;
+		object-position: center 85%;
+		animation: art-pan 24s ease-in-out both;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.art-picture {
+			animation: none;
+			transform: translateX(calc((100cqw - 100%) / 2));
+		}
+	}
+
+	/* Darkens the sky, which is light on the left, behind the title. */
+	.art-scrim {
+		position: absolute;
+		inset: 0;
+		background: linear-gradient(
+			to bottom,
+			color-mix(in srgb, var(--art-backdrop) 85%, transparent),
+			color-mix(in srgb, var(--art-backdrop) 55%, transparent) 25%,
+			transparent 50%
+		);
+	}
+
+	/* At least 3.5rem from the top: clear of the fixed buttons on a phone. The left padding
+	   balances the letter spacing after the last letter. The shadow is a filter, as text-shadow
+	   would paint over the clipped gradient. */
+	.art-title {
+		position: absolute;
+		inset-inline: 0;
+		top: max(3.5rem, 7%);
+		padding-left: 0.18em;
+		text-align: center;
+		font-size: clamp(2.75rem, 9vw, 7rem);
+		line-height: 1.2;
+		letter-spacing: 0.18em;
+		text-transform: uppercase;
+		color: transparent;
+		background: linear-gradient(
+			to bottom,
+			var(--art-title-from),
+			var(--art-title-to)
+		);
+		background-clip: text;
+		filter: drop-shadow(
+			0 0.15rem 0.3rem color-mix(in srgb, var(--art-backdrop) 90%, transparent)
+		);
+	}
+
+	/* The bottom of the hero runs into the page. */
+	.art-fade {
+		position: absolute;
+		inset-inline: 0;
+		bottom: 0;
+		height: 18%;
+		background: linear-gradient(to bottom, transparent, var(--background));
+	}
+}
+
+@keyframes art-pan {
+	from {
+		transform: translateX(0);
+	}
+	to {
+		transform: translateX(calc(100cqw - 100%));
 	}
 }

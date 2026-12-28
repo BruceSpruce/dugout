@@ -76,6 +76,10 @@ const PAIRS: [string, string][] = [
 	]),
 	["pitch-foreground", "pitch"],
 	["player-icon-foreground", "player-icon"],
+	// The title and the small text of the title artwork.
+	["art-title-from", "art-backdrop"],
+	["art-title-to", "art-backdrop"],
+	["art-foreground", "art-backdrop"],
 ];
 
 describe("theme palettes", () => {
