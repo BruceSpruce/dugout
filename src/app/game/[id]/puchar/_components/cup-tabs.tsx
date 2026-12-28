@@ -1,6 +1,6 @@
 "use client";
 
-// The cup tabs of the cup screen (League Cup | FA Cup) on the shared `Tabs`: every tab's content is
+// The cup tabs of the cup screen (the cups of the career, the user's country first) on the shared `Tabs`: every tab's content is
 // rendered by the server page, switching only swaps it and writes `?cup=<id>` into the URL
 // (history.replaceState, no server round trip), so a reload or a shared link opens the same cup.
 

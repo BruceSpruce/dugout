@@ -381,6 +381,20 @@ describe("achievements", () => {
 			club: { clubId: 3, name: "Club" },
 		});
 	});
+	it("a Copa del Rey is an achievement beside the English cups (copa-del-rey p2)", () => {
+		const r = achievements({
+			...none,
+			seasons: [],
+			cupWins: [
+				{ cup: 143, seasonNo: 1, clubId: 3, name: "Club" },
+				{ cup: 45, seasonNo: 1, clubId: 4, name: "Other" },
+			],
+		});
+		expect(r).toEqual([
+			{ id: "faCup", seasonNo: 1, club: { clubId: 4, name: "Other" } },
+			{ id: "copaDelRey", seasonNo: 1, club: { clubId: 3, name: "Club" } },
+		]);
+	});
 	it("short runs and rank 11 give nothing", () => {
 		const r = achievements({
 			matches: results(

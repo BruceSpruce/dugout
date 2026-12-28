@@ -7276,6 +7276,7 @@ async function checkDashboards(
 			[
 				[LEAGUE_CUP_ID, "leagueCup"],
 				[FA_CUP_ID, "faCup"],
+				[COPA_DEL_REY_ID, "copaDelRey"],
 			] as const
 		).every(([cupId, achievement]) => {
 			const ofCup = won.filter((f) => f.cup === cupId);

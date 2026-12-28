@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { Pagination } from "~/components/ui/pagination";
 import { SortHeader } from "~/components/ui/sort-header";
 import { useTable } from "~/components/ui/use-table";
-import { cupKeyOf, cupRoundKey, leagueShortKeyOf } from "~/i18n/labels";
+import { cupKeyOf, cupStageKey, leagueShortKeyOf } from "~/i18n/labels";
 import type { RouterOutputs } from "~/trpc/react";
 
 type Row = RouterOutputs["game"]["records"]["upsets"][number];
@@ -105,10 +105,11 @@ export function UpsetsTable({
 							>
 								<td className={left}>{r.seasonNo}</td>
 								<td className={left}>{tl(cupKeyOf(r.cup))}</td>
-								<td className={left}>{tcup(cupRoundKey(r.cup, r.round))}</td>
+								<td className={left}>{tcup(cupStageKey(r.cup, r.round))}</td>
 								<td className={left}>{club(r.winner)}</td>
 								<td className={left}>
 									{r.score.winner}–{r.score.loser}
+									{r.twoLegs ? ` ${t("onAggregate")}` : ""}
 									{r.extraTime ? ` ${t("aet")}` : ""}
 									{r.penalties
 										? ` (${t("pens", {

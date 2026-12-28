@@ -31,8 +31,9 @@ import { BoardGoal } from "./board-goal";
 import { CoachOffers } from "./coach-offers";
 import { CoachRankingTable } from "./coach-ranking-table";
 import { CountryTabs } from "./country-tabs";
+import { isDrawnRound } from "./cup-draw";
 import { CupDrawLive } from "./cup-draw-live";
-import { CupFinalSummary, CupMatches } from "./cup-round";
+import { CupFinalSummary, CupMatches, FirstLeg } from "./cup-round";
 import { DevelopmentPanel } from "./development-panel";
 import { groupByCountry, openingLeague } from "./league-countries";
 import { LeagueTable } from "./league-table";
@@ -170,6 +171,7 @@ export function RoundDashboard({
 	const watchDraw =
 		cup &&
 		cupRound !== null &&
+		isDrawnRound(cup.cup, cupRound) &&
 		cup.fixtures.length > 0 &&
 		cupRoundMatches &&
 		cupRoundMatches.length > 0 ? (
@@ -189,7 +191,9 @@ export function RoundDashboard({
 			? screen.upcomingCup
 			: null;
 	const watchUpcomingDraw =
-		upcoming && upcoming.matches.length > 0 ? (
+		upcoming &&
+		isDrawnRound(upcoming.cup, upcoming.round) &&
+		upcoming.matches.length > 0 ? (
 			<Button
 				onClick={() =>
 					setDraw({
@@ -204,6 +208,15 @@ export function RoundDashboard({
 				{tcup("draw.watch")}
 			</Button>
 		) : null;
+	/** The user's match of a cup round. */
+	const ownPairOf = (matches: readonly CupMatchView[] | undefined) =>
+		matches?.find(
+			(m) => m.homeClubId === userClubId || m.awayClubId === userClubId,
+		);
+	/** The user's second leg at this position or in the upcoming round: his first leg is shown. */
+	const ownSecondLeg = [cup?.fixtures, upcoming?.matches]
+		.map(ownPairOf)
+		.find((m) => m?.firstLeg && !m.result);
 	const upcomingText = (u: NonNullable<typeof upcoming>) => {
 		if (u.matches.length === 0) return tcup("upcomingDrawPending");
 		const own = u.ownFixture;
@@ -274,7 +287,7 @@ export function RoundDashboard({
 		const date = formatDate(m.kickoffAt);
 		if (cupRound !== null) {
 			// The opponent's league (a tie across tiers), from the user's own pair of the round.
-			const ownPair = cup?.fixtures.find((f) => f.fixtureId === m.fixtureId);
+			const ownPair = ownPairOf(cup?.fixtures);
 			const opponentLeague = ownPair
 				? leagueShortKeyOf(
 						ownPair.homeClubId === screen.clubId
@@ -614,6 +627,11 @@ export function RoundDashboard({
 						{nextMatch ? (
 							<>
 								<p>{nextMatchText(nextMatch)}</p>
+								{cupRound !== null && ownSecondLeg ? (
+									<p className="text-muted-foreground text-sm">
+										<FirstLeg match={ownSecondLeg} />
+									</p>
+								) : null}
 								<div className="mt-2 flex flex-wrap items-center gap-2">
 									{!live && startGate(screen.transferWindow) === "requests" ? (
 										<Link
@@ -676,6 +694,11 @@ export function RoundDashboard({
 									})}
 								</p>
 								<p>{upcomingText(upcoming)}</p>
+								{ownSecondLeg ? (
+									<p>
+										<FirstLeg match={ownSecondLeg} />
+									</p>
+								) : null}
 								{nextMatch ? null : watchUpcomingDraw ? (
 									<div className="mt-2">{watchUpcomingDraw}</div>
 								) : null}

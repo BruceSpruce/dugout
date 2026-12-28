@@ -775,6 +775,45 @@ export async function createCupRound(
 	return matches.map((m) => ({ home: m.home, away: m.away }));
 }
 
+/**
+ * The first leg of every second leg among `rows` (CupRules.legOf), keyed by the row of the second
+ * leg: the match of the round before in the same cup and season with the home side swapped. `rows`
+ * hold whole rounds of the cups; throws for a second leg without its first one.
+ */
+export function firstLegsOf<T>(
+	rows: readonly T[],
+	matchOf: (row: T) => {
+		seasonNo: number;
+		cup: CupId;
+		round: number;
+		home: number;
+		away: number;
+	},
+): Map<T, T> {
+	const keyOf = (m: ReturnType<typeof matchOf>) =>
+		[m.seasonNo, m.cup, m.round, m.home, m.away].join(":");
+	const firstLegs = new Map<string, T>();
+	for (const row of rows) {
+		const m = matchOf(row);
+		if (CUP_RULES[m.cup].legOf(m.round) === 1) firstLegs.set(keyOf(m), row);
+	}
+	const out = new Map<T, T>();
+	for (const row of rows) {
+		const m = matchOf(row);
+		if (CUP_RULES[m.cup].legOf(m.round) !== 2) continue;
+		const first = firstLegs.get(
+			keyOf({ ...m, round: m.round - 1, home: m.away, away: m.home }),
+		);
+		if (first === undefined) {
+			throw new Error(
+				`cup: no first leg of clubs ${m.home} and ${m.away} in cup ${m.cup}`,
+			);
+		}
+		out.set(row, first);
+	}
+	return out;
+}
+
 /** A cup match of the current season with the clubs' names and its result (null = not played). */
 export type CupMatchRow = {
 	/** The cup of the match. */
@@ -789,6 +828,8 @@ export type CupMatchRow = {
 	/** League (api id) of the home club in the game's season; null when none is found. */
 	homeLeagueApiId: number | null;
 	awayLeagueApiId: number | null;
+	/** Second leg: goals of THIS match's home and away club in the first one; missing = a single match or a first leg. */
+	firstLeg?: { home: number; away: number };
 	result: {
 		/** Goals after 90 or 120 minutes, without the shootout. */
 		homeGoals: number;
@@ -850,7 +891,21 @@ export async function loadCupMatches(
 				and (${cup ?? null}::int is null or cs.league_api_id = ${cup ?? null}::int)
 			order by cs.league_api_id desc, f.round, f.id`,
 	);
+	const firstLegs = firstLegsOf(rows, (r) => ({
+		seasonNo,
+		cup: cupIdOf(r.league_api_id),
+		round: r.round,
+		home: r.home_club_id,
+		away: r.away_club_id,
+	}));
+	const firstLegOf = (r: (typeof rows)[number]) => {
+		const first = firstLegs.get(r);
+		return first && first.home_goals !== null && first.away_goals !== null
+			? { firstLeg: { home: first.away_goals, away: first.home_goals } }
+			: {};
+	};
 	return rows.map((r) => ({
+		...firstLegOf(r),
 		cup: cupIdOf(r.league_api_id),
 		fixtureId: r.fixture_id,
 		round: r.round,

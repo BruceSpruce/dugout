@@ -2,13 +2,20 @@ import { describe, expect, it } from "vitest";
 
 import {
 	CALENDAR,
+	COPA_DEL_REY_ID,
 	CUP_SLOTS,
 	calendarOf,
 	FA_CUP_ID,
 	LEAGUE_CUP_ID,
 } from "~/engine/world-calendar";
 import type { CupFinal, CupMatchRow } from "./cup";
-import { buildCupScreen, cupTabs, nearestCup } from "./cup-screen";
+import {
+	buildCupScreen,
+	type CupScreenInput,
+	chosenCup,
+	cupTabs,
+	nearestCup,
+} from "./cup-screen";
 
 const row = (
 	fixtureId: number,
@@ -202,28 +209,99 @@ describe("buildCupScreen", () => {
 	});
 });
 
+describe("buildCupScreen: a tie of two legs (copa-del-rey p2)", () => {
+	it("the second leg carries the goals of the first one, a season without the cup is empty", () => {
+		const copa = (over: Partial<CupMatchRow>): CupMatchRow => ({
+			...row(1, 7, 1, 2, played(2, 1)),
+			cup: COPA_DEL_REY_ID,
+			...over,
+		});
+		const input = {
+			cup: COPA_DEL_REY_ID,
+			seasonNo: 1,
+			clubId: 1,
+			revealPosition: CALENDAR.positionOfCupRound(COPA_DEL_REY_ID, 8),
+			goals: [],
+			finals: [],
+		} satisfies Omit<CupScreenInput, "matches">;
+		const s = buildCupScreen({
+			...input,
+			matches: [
+				copa({}),
+				copa({
+					...row(2, 8, 2, 1),
+					cup: COPA_DEL_REY_ID,
+					firstLeg: { home: 1, away: 2 },
+				}),
+			],
+		});
+		expect(s.ownMatches.map((m) => [m.round, m.firstLeg])).toEqual([
+			[7, undefined],
+			[8, { home: 1, away: 2 }],
+		]);
+		expect(buildCupScreen({ ...input, matches: [] })).toMatchObject({
+			rounds: [],
+			ownMatches: [],
+			scorers: [],
+			winners: [],
+		});
+	});
+});
+
+const ENGLAND = "England";
+const SPAIN = "Spain";
+const BOTH = new Set([ENGLAND, SPAIN]);
+
 describe("cupTabs / nearestCup (fa-cup p2)", () => {
-	it("the active calendar has both cups (fa-cup p3)", () => {
-		expect(cupTabs()).toEqual([
+	it("a career of England alone has both English cups (fa-cup p3)", () => {
+		expect(cupTabs(ENGLAND, new Set([ENGLAND]))).toEqual([
 			{ cup: LEAGUE_CUP_ID, available: true },
 			{ cup: FA_CUP_ID, available: true },
 		]);
-		expect(nearestCup(1)).toBe(LEAGUE_CUP_ID);
-		expect(nearestCup(CALENDAR.positionOfCupRound(FA_CUP_ID, 1))).toBe(
+		expect(nearestCup(1, ENGLAND)).toBe(LEAGUE_CUP_ID);
+		expect(nearestCup(CALENDAR.positionOfCupRound(FA_CUP_ID, 1), ENGLAND)).toBe(
 			FA_CUP_ID,
 		);
-		expect(nearestCup(CALENDAR.SEASON_END_POSITION)).toBe(FA_CUP_ID);
+		expect(nearestCup(CALENDAR.SEASON_END_POSITION, ENGLAND)).toBe(FA_CUP_ID);
 	});
 
 	it("with both cups: the cup of the nearest cup position, after the last one the last cup", () => {
 		const full = calendarOf(CUP_SLOTS);
-		expect(cupTabs(full).every((t) => t.available)).toBe(true);
+		expect(cupTabs(ENGLAND, BOTH, full).every((t) => t.available)).toBe(true);
 		const fa1 = full.positionOfCupRound(FA_CUP_ID, 1);
 		const lc4 = full.positionOfCupRound(LEAGUE_CUP_ID, 4);
-		expect(nearestCup(fa1, full)).toBe(FA_CUP_ID);
-		expect(nearestCup(fa1 + 1, full)).toBe(LEAGUE_CUP_ID);
-		expect(nearestCup(lc4, full)).toBe(LEAGUE_CUP_ID);
+		expect(nearestCup(fa1, ENGLAND, full)).toBe(FA_CUP_ID);
+		expect(nearestCup(fa1 + 1, ENGLAND, full)).toBe(LEAGUE_CUP_ID);
+		expect(nearestCup(lc4, ENGLAND, full)).toBe(LEAGUE_CUP_ID);
 		// The FA final is the last cup position of the season.
-		expect(nearestCup(full.SEASON_END_POSITION, full)).toBe(FA_CUP_ID);
+		expect(nearestCup(full.SEASON_END_POSITION, ENGLAND, full)).toBe(FA_CUP_ID);
+	});
+
+	it("a career with Spain: a tab per cup, those of the user's country first (copa-del-rey p2)", () => {
+		expect(cupTabs(ENGLAND, BOTH).map((t) => t.cup)).toEqual([
+			LEAGUE_CUP_ID,
+			FA_CUP_ID,
+			COPA_DEL_REY_ID,
+		]);
+		expect(cupTabs(SPAIN, BOTH).map((t) => t.cup)).toEqual([
+			COPA_DEL_REY_ID,
+			LEAGUE_CUP_ID,
+			FA_CUP_ID,
+		]);
+	});
+
+	it("without a choice a user in Spain gets the Copa at every position, one in England never", () => {
+		for (let p = 1; p <= CALENDAR.SEASON_END_POSITION; p++) {
+			expect(nearestCup(p, SPAIN)).toBe(COPA_DEL_REY_ID);
+			expect(nearestCup(p, ENGLAND)).not.toBe(COPA_DEL_REY_ID);
+		}
+	});
+
+	it("chosenCup: the wanted cup, else the nearest one when the career does not have it", () => {
+		const both = cupTabs(SPAIN, BOTH);
+		expect(chosenCup(FA_CUP_ID, both, 1, SPAIN)).toBe(FA_CUP_ID);
+		expect(chosenCup(undefined, both, 1, SPAIN)).toBe(COPA_DEL_REY_ID);
+		const england = cupTabs(ENGLAND, new Set([ENGLAND]));
+		expect(chosenCup(COPA_DEL_REY_ID, england, 1, ENGLAND)).toBe(LEAGUE_CUP_ID);
 	});
 });

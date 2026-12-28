@@ -5,7 +5,8 @@ import { getTranslations } from "next-intl/server";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { Panel } from "~/components/ui/panel";
 import type { TabItem } from "~/components/ui/tabs";
-import { type CupId, FA_CUP_ID, LEAGUE_CUP_ID } from "~/engine/world-calendar";
+import { isCupId } from "~/engine/cups";
+import type { CupId } from "~/engine/world-calendar";
 import { cupKeyOf, cupRoundKey } from "~/i18n/labels";
 import { api } from "~/trpc/server";
 import { CupMatches } from "../_components/cup-round";
@@ -22,9 +23,8 @@ type CupScreenData = Awaited<ReturnType<typeof api.game.cup>>;
 /** The `?cup=` parameter: a cup id, else undefined (the server picks the cup). */
 function cupParam(raw: string | string[] | undefined): CupId | undefined {
 	const value = Array.isArray(raw) ? raw[0] : raw;
-	if (value === String(LEAGUE_CUP_ID)) return LEAGUE_CUP_ID;
-	if (value === String(FA_CUP_ID)) return FA_CUP_ID;
-	return undefined;
+	const id = Number(value);
+	return isCupId(id) ? id : undefined;
 }
 
 /** One cup's tab: the user's matches, the rounds, the scorers and the winners. */
@@ -161,8 +161,8 @@ export default async function CupPage({
 	const { settled } = await api.match.settle({ gameId });
 	if (settled) redirect(`/game/${gameId}`);
 
-	// The chosen cup (`?cup=`, else the server's: the cup with the nearest round), then the other
-	// cups of the calendar, so switching a tab needs no server round trip.
+	// The chosen cup (`?cup=`, else the server's: the user's country's with the nearest round), then
+	// the other cups of the career, so switching a tab needs no server round trip.
 	let first: CupScreenData;
 	try {
 		first = await api.game.cup({

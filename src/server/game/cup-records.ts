@@ -1,15 +1,16 @@
 // Cup records of a career (#78): the biggest upsets (a club of a lower league knocks out a club of
 // a higher one) and the furthest run per league tier, over every season of the game. One loader
-// reads all played cup ties with the clubs' tiers and coaches; the pure functions compose the
-// records of the world and of one coach from them.
+// reads all played cup matches with the clubs' tiers and coaches; the pure functions compose the
+// records of the world and of one coach from them. Two legs are one tie: decided by the goals of
+// both, one upset and one stage (the round of the second leg).
 
 import { sql } from "drizzle-orm";
 
 import { CUP_RULES } from "~/engine/cups";
 import { cupWinner } from "~/engine/league-cup";
-import { type CupId, FA_CUP_ID, LEAGUE_CUP_ID } from "~/engine/world-calendar";
+import type { CupId } from "~/engine/world-calendar";
 import type { DbOrTx } from "~/server/db/types";
-import { cupIdOf, MAX_CUP_TIER } from "./cup";
+import { cupIdOf, firstLegsOf, MAX_CUP_TIER } from "./cup";
 
 /** Entries shown per list. */
 export const CUP_RECORDS_LIMIT = { upsets: 20, coachUpsets: 5 } as const;
@@ -22,11 +23,11 @@ export type TieSide = {
 	tier: number | null;
 	leagueApiId: number | null;
 	coach: { coachId: number; name: string } | null;
-	/** Expected result of the side's coach, 0..1; null without a ledger row. */
+	/** Expected result of the side's coach in this match, 0..1; null without a ledger row. */
 	expected: number | null;
 };
 
-/** A played cup tie. */
+/** A played cup match: a tie or one leg of it. */
 export type CupTie = {
 	seasonNo: number;
 	cup: CupId;
@@ -39,6 +40,8 @@ export type CupTie = {
 	awayGoals: number;
 	extraTime: boolean;
 	penalties?: { home: number; away: number };
+	/** Second leg: goals of THIS match's home and away club in the first one. */
+	firstLeg?: { home: number; away: number };
 };
 
 /** A tie won by a club of a lower league (higher tier number) than the loser. */
@@ -50,7 +53,9 @@ export type CupUpset = {
 	winner: TieSide;
 	loser: TieSide;
 	tierGap: number;
+	/** Goals of the tie: of both legs when it had two. */
 	score: { winner: number; loser: number };
+	twoLegs: boolean;
 	extraTime: boolean;
 	penalties?: { winner: number; loser: number };
 };
@@ -74,12 +79,26 @@ export type CupRecords = {
 	runs: (CupRun & { mine: boolean })[];
 };
 
-/** Cups in display order: FA Cup first. */
-const CUP_ORDER: readonly CupId[] = [FA_CUP_ID, LEAGUE_CUP_ID];
+/** Cups in display order: FA Cup, League Cup, Copa del Rey (by cup id). */
+const CUP_ORDER: readonly CupId[] = Object.values(CUP_RULES).map((r) => r.id);
 
-/** The winner of a tie by the cup rule; null for a level score without a shootout winner. */
+/** The first leg of a two-legged tie: it decides nothing. */
+const isFirstLeg = (t: CupTie) => CUP_RULES[t.cup].legOf(t.round) === 1;
+
+/** Goals of the tie decided in this match: with those of the first leg, when there was one. */
+const tieGoals = (t: CupTie) => ({
+	home: t.homeGoals + (t.firstLeg?.home ?? 0),
+	away: t.awayGoals + (t.firstLeg?.away ?? 0),
+});
+
+/**
+ * The winner of the tie decided in this match by the cup rule; null for a level score without a
+ * shootout winner and for a first leg.
+ */
 function tieWinnerSide(t: CupTie): "home" | "away" | null {
-	const level = t.homeGoals === t.awayGoals;
+	if (isFirstLeg(t)) return null;
+	const goals = tieGoals(t);
+	const level = goals.home === goals.away;
 	if (level && (!t.penalties || t.penalties.home === t.penalties.away)) {
 		return null;
 	}
@@ -89,6 +108,7 @@ function tieWinnerSide(t: CupTie): "home" | "away" | null {
 		homeGoals: t.homeGoals,
 		awayGoals: t.awayGoals,
 		...(t.penalties ? { penalties: t.penalties } : {}),
+		...(t.firstLeg ? { firstLeg: t.firstLeg } : {}),
 	});
 	return id === t.home.clubId ? "home" : "away";
 }
@@ -103,8 +123,7 @@ export function cupUpsets(ties: readonly CupTie[]): CupUpset[] {
 		const loser = side === "home" ? t.away : t.home;
 		if (winner.tier === null || loser.tier === null) continue;
 		if (winner.tier <= loser.tier) continue;
-		const wg = side === "home" ? t.homeGoals : t.awayGoals;
-		const lg = side === "home" ? t.awayGoals : t.homeGoals;
+		const goals = tieGoals(t);
 		out.push({
 			seasonNo: t.seasonNo,
 			cup: t.cup,
@@ -113,7 +132,11 @@ export function cupUpsets(ties: readonly CupTie[]): CupUpset[] {
 			winner,
 			loser,
 			tierGap: winner.tier - loser.tier,
-			score: { winner: wg, loser: lg },
+			score:
+				side === "home"
+					? { winner: goals.home, loser: goals.away }
+					: { winner: goals.away, loser: goals.home },
+			twoLegs: t.firstLeg !== undefined,
 			extraTime: t.extraTime,
 			...(t.penalties
 				? {
@@ -139,7 +162,10 @@ export function cupUpsets(ties: readonly CupTie[]): CupUpset[] {
 /** A run of a club in a cup season (before the records pick the best ones). */
 type ClubRun = Omit<CupRun, "times">;
 
-/** Every (cup, season, club) run with a known tier. */
+/**
+ * Every (cup, season, club) run with a known tier. Both legs are one stage, that of the second one,
+ * also while only the first is played.
+ */
 function allRuns(ties: readonly CupTie[]): ClubRun[] {
 	type Acc = {
 		cup: CupId;
@@ -169,10 +195,11 @@ function allRuns(ties: readonly CupTie[]): ClubRun[] {
 	const runs: ClubRun[] = [];
 	for (const a of acc.values()) {
 		if (a.side.tier === null) continue;
+		const { legOf, rounds } = CUP_RULES[a.cup];
 		runs.push({
 			cup: a.cup,
 			tier: a.side.tier,
-			stage: a.won ? CUP_RULES[a.cup].rounds + 1 : a.round,
+			stage: a.won ? rounds + 1 : legOf(a.round) === 1 ? a.round + 1 : a.round,
 			club: { clubId: a.side.clubId, name: a.side.name },
 			leagueApiId: a.side.leagueApiId,
 			seasonNo: a.seasonNo,
@@ -198,7 +225,7 @@ function bestRun(runs: readonly ClubRun[]): CupRun | null {
 	return { ...best, times: runs.filter((r) => r.stage === best.stage).length };
 }
 
-/** The furthest run per cup and tier (FA Cup first, tier ascending). */
+/** The furthest run per cup and tier (cups in display order, tier ascending). */
 export function cupRuns(ties: readonly CupTie[]): CupRun[] {
 	const runs = allRuns(ties);
 	const out: CupRun[] = [];
@@ -257,7 +284,8 @@ export function coachCupRecords(
 }
 
 /**
- * Every played cup tie of a game over all its seasons, by season, cup, round and fixture. The
+ * Every played cup match of a game over all its seasons, by season, cup, round and fixture; a second
+ * leg with the goals of the first one. The
  * coach ledger is joined with a left join: a match at a vacancy has no row (coach and expected
  * null).
  */
@@ -337,7 +365,21 @@ export async function loadCupTies(
 			where gc.game_id = ${gameId} and gc.stage = 'cup'
 			order by gc.season_no, cs.league_api_id desc, f.round, f.id`,
 	);
+	const firstLegs = firstLegsOf(rows, (r) => ({
+		seasonNo: r.season_no,
+		cup: cupIdOf(r.league_api_id),
+		round: r.round,
+		home: r.home_club_id,
+		away: r.away_club_id,
+	}));
+	const firstLegOf = (r: (typeof rows)[number]) => {
+		const first = firstLegs.get(r);
+		return first
+			? { firstLeg: { home: first.away_goals, away: first.home_goals } }
+			: {};
+	};
 	return rows.map((r) => ({
+		...firstLegOf(r),
 		seasonNo: r.season_no,
 		cup: cupIdOf(r.league_api_id),
 		round: r.round,

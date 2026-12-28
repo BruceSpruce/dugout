@@ -4,7 +4,12 @@
 
 import { sql } from "drizzle-orm";
 import { ageAt } from "~/engine/player-development";
-import { type CupId, FA_CUP_ID, LEAGUE_CUP_ID } from "~/engine/world-calendar";
+import {
+	COPA_DEL_REY_ID,
+	type CupId,
+	FA_CUP_ID,
+	LEAGUE_CUP_ID,
+} from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { type GoalView, loadPlayerGoal } from "./coach-goals";
 import {
@@ -197,6 +202,7 @@ export type AchievementId =
 	| "playoffPromotion"
 	| "leagueCup"
 	| "faCup"
+	| "copaDelRey"
 	| "survival"
 	| "unbeaten10"
 	| "wins5"
@@ -211,7 +217,7 @@ export type Achievement = {
 	competitionName?: string;
 	/** Length of the series (unbeaten10, wins5) or the rank (top10). */
 	value?: number;
-	/** The club that won the cup (leagueCup, faCup only). */
+	/** The club that won the cup (leagueCup, faCup, copaDelRey only). */
 	club?: { clubId: number; name: string };
 };
 
@@ -223,7 +229,7 @@ export type CupWin = {
 	name: string;
 };
 
-/** The played cup finals won by `clubId`, by season (League Cup before FA Cup within one). */
+/** The played cup finals won by `clubId`, by season, then by cup id, the highest first. */
 export function cupWinsOf(finals: CupFinal[], clubId: number): CupWin[] {
 	return finals
 		.filter((f) => cupFinalWinner(f) === clubId)
@@ -254,10 +260,11 @@ export function coachCupWins(
 		.sort((a, b) => a.seasonNo - b.seasonNo || b.cup - a.cup);
 }
 
-/** The achievement of winning each cup; the Copa del Rey has none yet. */
-const CUP_ACHIEVEMENTS: Partial<Record<CupId, AchievementId>> = {
+/** The achievement of winning each cup. */
+const CUP_ACHIEVEMENTS: Readonly<Record<CupId, AchievementId>> = {
 	[LEAGUE_CUP_ID]: "leagueCup",
 	[FA_CUP_ID]: "faCup",
+	[COPA_DEL_REY_ID]: "copaDelRey",
 };
 
 /** Fixed order of ids within a season. */
@@ -267,6 +274,7 @@ const ACHIEVEMENT_ORDER: AchievementId[] = [
 	"playoffPromotion",
 	"leagueCup",
 	"faCup",
+	"copaDelRey",
 	"survival",
 	"boardGoal",
 	"unbeaten10",
@@ -276,10 +284,10 @@ const ACHIEVEMENT_ORDER: AchievementId[] = [
 
 /**
  * Achievements of a coach, sorted by season, then by the fixed order title, promotion,
- * playoffPromotion, leagueCup, faCup, survival, boardGoal, unbeaten10, wins5, top10.
+ * playoffPromotion, leagueCup, faCup, copaDelRey, survival, boardGoal, unbeaten10, wins5, top10.
  * - title: final place 1 (pool groups too); promotion / playoffPromotion: the season's move;
- * - leagueCup / faCup: every League Cup / FA Cup won by the coach (`cupWins`), with the season and
- *   the club;
+ * - leagueCup / faCup / copaDelRey: every cup won by the coach (`cupWins`), with the season and the
+ *   club;
  * - survival: reported in season N+1 when season N had a promotion (either kind), N+1 is evaluated
  *   (outcome not null) and its move is not relegated;
  * - unbeaten10 / wins5: the longest run, if long enough, in the season of its last match (league,
@@ -322,10 +330,8 @@ export function achievements(input: {
 		}
 	}
 	for (const w of input.cupWins ?? []) {
-		const id = CUP_ACHIEVEMENTS[w.cup];
-		if (id === undefined) continue;
 		out.push({
-			id,
+			id: CUP_ACHIEVEMENTS[w.cup],
 			seasonNo: w.seasonNo,
 			club: { clubId: w.clubId, name: w.name },
 		});

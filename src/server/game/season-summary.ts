@@ -68,7 +68,7 @@ export type SeasonSummary = {
 		drawPct: number;
 		awayWinPct: number;
 	};
-	/** Winner and final of every cup of the season with a played final (League Cup first). */
+	/** Winner and final of every cup of the season with a played final, in the order of `cupFinals`. */
 	cups: SummaryCup[];
 };
 

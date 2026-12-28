@@ -8,6 +8,7 @@ import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import type { CupId } from "~/engine/world-calendar";
 import type { CupMatchView } from "~/server/game/round-screen";
+import { isDrawnRound } from "../../_components/cup-draw";
 import { CupDrawLive } from "../../_components/cup-draw-live";
 
 export function CupDrawButton({
@@ -23,7 +24,7 @@ export function CupDrawButton({
 }) {
 	const t = useTranslations("round.cup.draw");
 	const [open, setOpen] = useState(false);
-	if (matches.length === 0) return null;
+	if (matches.length === 0 || !isDrawnRound(cup, round)) return null;
 	return (
 		<>
 			<Button onClick={() => setOpen(true)} size="sm" variant="secondary">

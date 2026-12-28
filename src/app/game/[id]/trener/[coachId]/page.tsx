@@ -9,7 +9,7 @@ import { CUP_RULES } from "~/engine/cups";
 import type { ClubMove } from "~/engine/season-transition";
 import {
 	cupKeyOf,
-	cupRoundKey,
+	cupStageKey,
 	leagueKeyOf,
 	leagueShortKeyOf,
 } from "~/i18n/labels";
@@ -515,14 +515,14 @@ export default async function CoachDashboardPage({
 									<span>
 										{t.rich("achievements.cupUpsetLine", {
 											cup: tl(cupKeyOf(u.cup)),
-											round: tcup(cupRoundKey(u.cup, u.round)),
+											round: tcup(cupStageKey(u.cup, u.round)),
 											winnerName: u.winner.name,
 											loserName: u.loser.name,
 											winnerLeague: leagueShortName(u.winner.leagueApiId),
 											loserLeague: leagueShortName(u.loser.leagueApiId),
 											score: `${u.score.winner}–${u.score.loser}${
-												u.extraTime ? ` ${trec("aet")}` : ""
-											}${
+												u.twoLegs ? ` ${trec("onAggregate")}` : ""
+											}${u.extraTime ? ` ${trec("aet")}` : ""}${
 												u.penalties
 													? ` (${trec("pens", {
 															winner: u.penalties.winner,
@@ -558,7 +558,7 @@ export default async function CoachDashboardPage({
 											{tl(cupKeyOf(r.cup))}:{" "}
 											{r.stage > CUP_RULES[r.cup].rounds
 												? trec("winner")
-												: tcup(cupRoundKey(r.cup, r.stage))}
+												: tcup(cupStageKey(r.cup, r.stage))}
 										</span>
 										{" — "}
 										{clubLink(r.club.clubId, r.club.name)}

@@ -9,10 +9,10 @@ import { Button } from "~/components/ui/button";
 import { Pagination } from "~/components/ui/pagination";
 import { useFitPageSize } from "~/components/ui/use-fit-page-size";
 import { useTable } from "~/components/ui/use-table";
-import { CALENDAR, playoffStageOf } from "~/engine/world-calendar";
 import { cupKeyOf, cupRoundKey } from "~/i18n/labels";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { useTierName } from "../../_components/tier-name";
+import { messagePlace } from "./message-place";
 
 type Inbox = RouterOutputs["game"]["inbox"];
 type Item = Inbox["messages"][number];
@@ -86,36 +86,22 @@ export function InboxList({
 
 	/** Season and the calendar place the message belongs to. */
 	const placeOf = (m: Item) => {
-		const p = m.params;
-		const cupRound =
-			m.kind === "cupDraw" && "userIn" in p
-				? { cup: p.cup, round: p.round }
-				: (CALENDAR.cupAt(m.position, query.data.country) ??
-					CALENDAR.cupsAt(m.position)[0] ??
-					null);
-		if (cupRound !== null) {
-			return tround("cup.subtitle", {
-				season: m.seasonNo,
-				cup: tleague(cupKeyOf(cupRound.cup)),
-				round: tcup(cupRoundKey(cupRound.cup, cupRound.round)),
-			});
-		}
-		const playoff = CALENDAR.playoffRoundOf(m.position, query.data.country);
-		if (playoff !== null) {
-			const stage = playoffStageOf(playoff, query.data.country);
-			if (stage) {
-				return tround("playoffs.header", {
-					season: m.seasonNo,
-					id: stage,
-					stage: tround(`playoffs.stage.${stage}`),
+		const season = m.seasonNo;
+		const place = messagePlace(m);
+		switch (place.kind) {
+			case "cup":
+				return tround("cup.subtitle", {
+					season,
+					cup: tleague(cupKeyOf(place.cup)),
+					round: tcup(cupRoundKey(place.cup, place.round)),
 				});
-			}
+			case "league":
+				return t("place.league", { season, step: place.step });
+			case "seasonEnd":
+				return tround("seasonEnd", { season });
+			case "season":
+				return t("place.season", { season });
 		}
-		const step = CALENDAR.leagueStepOf(m.position);
-		if (step !== null) {
-			return t("place.league", { season: m.seasonNo, step });
-		}
-		return tround("seasonEnd", { season: m.seasonNo });
 	};
 
 	const content = (m: Item): { title: string; lines: string[] } => {

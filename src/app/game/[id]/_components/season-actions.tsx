@@ -83,7 +83,7 @@ export function PlayStageButton({
 	gameId: number;
 	seasonNo: number;
 	step: number;
-	/** A cup round (League Cup or FA Cup): the button says so. */
+	/** A cup round: the button says so. */
 	cup?: boolean;
 	/** Playing the stage closes an open transfer window, so it asks first. */
 	transferWindow: OpenWindowView | null;

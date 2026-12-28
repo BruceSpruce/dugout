@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import type { CupId } from "~/engine/world-calendar";
 import {
 	BALL_MS,
 	ballInterval,
 	type DrawMatch,
 	drawBalls,
+	isDrawnRound,
 	isSeededRound,
 	potContents,
 	tierOfLeague,
@@ -29,6 +31,17 @@ describe("isSeededRound", () => {
 		expect(isSeededRound(48, 2)).toBe(true);
 		expect(isSeededRound(48, 3)).toBe(false);
 		expect(isSeededRound(45, 1)).toBe(false);
+	});
+});
+
+describe("isDrawnRound", () => {
+	it("every round but the second leg of the Copa semi-final", () => {
+		const notDrawn = [48, 45, 143].flatMap((cup) =>
+			Array.from({ length: 9 }, (_, i) => i + 1)
+				.filter((round) => !isDrawnRound(cup as CupId, round))
+				.map((round) => [cup, round]),
+		);
+		expect(notDrawn).toEqual([[143, 8]]);
 	});
 });
 

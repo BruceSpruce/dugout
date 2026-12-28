@@ -188,7 +188,7 @@ export type RoundScreen = {
 	 * position is a league position: the round drawn one league step before it is played. `matches`
 	 * = its drawn matches in draw order ([] = not drawn yet), `ownFixture` = the user's match in it
 	 * (null = his club does not play in it, or not drawn yet). Null for a cup of another country than
-	 * the user's.
+	 * the user's and for a cup the season does not have (a career from before it, past its round 1).
 	 */
 	upcomingCup: {
 		cup: CupId;
@@ -265,7 +265,7 @@ export type RoundScreen = {
 	} | null;
 };
 
-/** A League Cup match of the round screen. */
+/** A cup match of the round screen. */
 export type CupMatchView = {
 	fixtureId: number;
 	homeClubId: number;
@@ -273,6 +273,8 @@ export type CupMatchView = {
 	home: string;
 	away: string;
 	result: CupMatchRow["result"];
+	/** Second leg: goals of this match's home and away club in the first one; missing = no second leg. */
+	firstLeg?: CupMatchRow["firstLeg"];
 	homeLeagueApiId: number | null;
 	awayLeagueApiId: number | null;
 };
@@ -407,6 +409,7 @@ export const cupViewOf = (m: CupMatchRow): CupMatchView => ({
 	result: m.result,
 	homeLeagueApiId: m.homeLeagueApiId,
 	awayLeagueApiId: m.awayLeagueApiId,
+	...(m.firstLeg ? { firstLeg: m.firstLeg } : {}),
 });
 
 /**
@@ -436,6 +439,8 @@ function upcomingCupOf(input: RoundScreenInput): RoundScreen["upcomingCup"] {
 	const at = CALENDAR.cupAt(roundRevealPosition(input) + 1, countryOf(input));
 	if (at === null) return null;
 	const { clubId } = input;
+	const inSeason = input.cupMatches.some((m) => m.cup === at.cup);
+	if (at.round > 1 && !inSeason) return null;
 	const drawn = input.cupMatches
 		.filter((m) => m.cup === at.cup && m.round === at.round)
 		.sort((a, b) => a.fixtureId - b.fixtureId);

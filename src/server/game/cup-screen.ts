@@ -2,10 +2,10 @@
 // the user's cup matches, the cup's top scorers of the season and the winners of past finals, plus
 // the cups the screen can show. Pure assembly over the loaders' rows (cup.ts), no DB.
 
+import { CUP_RULES } from "~/engine/cups";
 import {
 	CALENDAR,
 	type CupId,
-	FA_CUP_ID,
 	LEAGUE_CUP_ID,
 	type WorldCalendar,
 } from "~/engine/world-calendar";
@@ -69,36 +69,72 @@ export type CupScreen = {
 /** A cup the screen can show: available = it has rounds in the calendar. */
 export type CupTab = { cup: CupId; available: boolean };
 
-/** Every cup of the career in screen order (League Cup, FA Cup) with its availability. */
-export function cupTabs(calendar: WorldCalendar = CALENDAR): CupTab[] {
-	const ids: CupId[] = [LEAGUE_CUP_ID, FA_CUP_ID];
-	return ids.map((cup) => ({
-		cup,
-		available: calendar.cupRounds(cup) > 0,
-	}));
+/**
+ * Every cup in screen order for a user of `country`: the cups of his country first, then those of the
+ * others, each country's by the position of round 1 (League Cup, FA Cup).
+ */
+export function cupsInOrder(
+	country: string,
+	calendar: WorldCalendar = CALENDAR,
+): CupId[] {
+	const foreign = (cup: CupId) => (CUP_RULES[cup].country === country ? 0 : 1);
+	const start = (cup: CupId) =>
+		calendar.cupSlots(cup)[0] ?? Number.MAX_SAFE_INTEGER;
+	return Object.values(CUP_RULES)
+		.map((rules) => rules.id)
+		.sort((a, b) => foreign(a) - foreign(b) || start(a) - start(b));
 }
 
 /**
- * The cup to show without a choice, one of the cups the screen can show (cupTabs): the cup of the
- * nearest cup position at or after `step`; after the last one the cup of the latest cup position; the
- * League Cup in a calendar without cups.
+ * The cups of a career with leagues in `countries` in the order of a user of `country`
+ * (cupsInOrder), with their availability.
+ */
+export function cupTabs(
+	country: string,
+	countries: ReadonlySet<string>,
+	calendar: WorldCalendar = CALENDAR,
+): CupTab[] {
+	return cupsInOrder(country, calendar)
+		.filter((cup) => countries.has(CUP_RULES[cup].country))
+		.map((cup) => ({ cup, available: calendar.cupRounds(cup) > 0 }));
+}
+
+/**
+ * The cup to show a user of `country` without a choice, a cup of his country: the one of the nearest
+ * cup position at or after `step`; after the last one the cup of the latest cup position; the League
+ * Cup when the calendar has none of his country.
  */
 export function nearestCup(
 	step: number,
+	country: string,
 	calendar: WorldCalendar = CALENDAR,
 ): CupId {
-	const positions = cupTabs(calendar).flatMap(({ cup }) =>
-		calendar.cupSlots(cup).map((_, i) => ({
-			cup,
-			position: calendar.positionOfCupRound(cup, i + 1),
-		})),
-	);
+	const positions = cupsInOrder(country, calendar)
+		.filter((cup) => CUP_RULES[cup].country === country)
+		.flatMap((cup) =>
+			calendar.cupSlots(cup).map((_, i) => ({
+				cup,
+				position: calendar.positionOfCupRound(cup, i + 1),
+			})),
+		);
 	positions.sort((a, b) => a.position - b.position);
 	return (
 		positions.find((p) => p.position >= step)?.cup ??
 		positions.at(-1)?.cup ??
 		LEAGUE_CUP_ID
 	);
+}
+
+/** The cup of the screen: the `wanted` one when the career has it (`tabs`), else nearestCup. */
+export function chosenCup(
+	wanted: CupId | undefined,
+	tabs: readonly CupTab[],
+	step: number,
+	country: string,
+): CupId {
+	return wanted !== undefined && tabs.some((t) => t.cup === wanted)
+		? wanted
+		: nearestCup(step, country);
 }
 
 export function buildCupScreen(input: CupScreenInput): CupScreen {

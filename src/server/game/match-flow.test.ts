@@ -3309,6 +3309,40 @@ describe("kraje w tle (background-countries p1)", () => {
 			}
 		});
 
+		it("matchView: the cup, the aggregate of the second leg only, the other semi-final", () => {
+			const clubs = [31, 32, 33, 34].map((clubId) => ({
+				clubId,
+				name: `Club ${clubId}`,
+			}));
+			const leagueOfClub = new Map(clubs.map((c) => [c.clubId, 140]));
+			const viewAt = (step: number, cupResults?: StartInput["cupResults"]) =>
+				matchView(
+					atMinute(started(spainWorld({ step, cupResults })), 60),
+					clubs,
+					[],
+					140,
+					COPA,
+					leagueOfClub,
+				);
+			const first = viewAt(SEMI1);
+			expect(first.cup).toMatchObject({ cup: COPA_DEL_REY_ID, round: 7 });
+			expect(first.aggregate).toBeUndefined();
+			const second = viewAt(SEMI2, results(2, 1));
+			expect(second.cup).toEqual({
+				cup: COPA_DEL_REY_ID,
+				round: 8,
+				homeLeagueApiId: 140,
+				awayLeagueApiId: 140,
+			});
+			expect(second.aggregate).toEqual({
+				home: second.score.home + 1,
+				away: second.score.away + 2,
+			});
+			expect(second.others.map((m) => [m.home.name, m.away.name])).toEqual([
+				["Club 34", "Club 33"],
+			]);
+		});
+
 		it("throws for a second leg without the result of the first one", () => {
 			expect(() => startRound(spainWorld({ step: SEMI2 }))).toThrow(
 				/no first leg result/,

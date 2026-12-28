@@ -15,6 +15,7 @@ import {
 	cupKeyOf,
 	cupKeyOfLeague,
 	cupRoundKey,
+	cupStageKey,
 	LEAGUE_KEYS,
 	leagueKeyOf,
 	leagueShortKeyOf,
@@ -36,6 +37,21 @@ describe("cup keys", () => {
 		expect(leagueKeyOf(FA_CUP_ID)).toBeNull();
 		expect(cupKeyOfLeague(39)).toBeNull();
 		expect(cupKeyOfLeague("45")).toBe("45");
+	});
+});
+
+describe("cupStageKey", () => {
+	it("names either leg of a tie as the tie, every other round as cupRoundKey", () => {
+		for (const cup of [LEAGUE_CUP_ID, FA_CUP_ID, COPA_DEL_REY_ID] as const) {
+			for (let round = 1; round <= CUP_RULES[cup].rounds; round++) {
+				expect(cupStageKey(cup, round)).toBe(
+					CUP_RULES[cup].legOf(round) === null
+						? cupRoundKey(cup, round)
+						: "rounds.143.semi",
+				);
+			}
+		}
+		expect(cupStageKey(COPA_DEL_REY_ID, 7)).toBe("rounds.143.semi");
 	});
 });
 

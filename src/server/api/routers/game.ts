@@ -50,7 +50,12 @@ import {
 	loadRevealPosition,
 } from "~/server/game/cup";
 import { buildCupRecords, loadCupTies } from "~/server/game/cup-records";
-import { buildCupScreen, cupTabs, nearestCup } from "~/server/game/cup-screen";
+import {
+	buildCupScreen,
+	chosenCup,
+	cupsInOrder,
+	cupTabs,
+} from "~/server/game/cup-screen";
 import {
 	loadBirthDates,
 	loadDevelopment,
@@ -425,16 +430,13 @@ export const gameRouter = createTRPCRouter({
 		}),
 
 	/**
-	 * The inbox of the game, newest first, with the user's country (his calendar names the place of a
-	 * message). NOT_FOUND `gameNotFound` for an unknown game.
+	 * The inbox of the game, newest first. NOT_FOUND `gameNotFound` for an unknown game.
 	 */
 	inbox: publicProcedure
 		.input(z.object({ gameId }))
 		.query(async ({ ctx, input }) => {
-			const career = await loadCareer(ctx.db, input.gameId);
-			if (!career) throw gameNotFound();
+			if (!(await loadCareer(ctx.db, input.gameId))) throw gameNotFound();
 			return {
-				country: careerLeagueOf(career.human.leagueApiId).country,
 				messages: await loadInbox(ctx.db, input.gameId),
 			};
 		}),
@@ -568,9 +570,11 @@ export const gameRouter = createTRPCRouter({
 		}),
 
 	/**
-	 * The cup screen of one cup (`cup`, default the cup with the nearest round): revealed rounds
+	 * The cup screen of one cup (`cup`, default the cup of the user's country with the nearest round,
+	 * also for a cup of a country the career does not have): revealed rounds
 	 * with results, the user's cup matches, the season's cup scorers and the winners of past finals,
-	 * plus every cup with its availability (`cups`). NOT_FOUND `gameNotFound` for an unknown game.
+	 * plus the cups of the career's countries with their availability (`cups`), the user's country
+	 * first. NOT_FOUND `gameNotFound` for an unknown game.
 	 */
 	cup: publicProcedure
 		.input(
@@ -587,7 +591,14 @@ export const gameRouter = createTRPCRouter({
 				throw gameNotFound();
 			}
 			const { seasonNo } = career;
-			const cup = input.cup ?? nearestCup(career.step);
+			const { country } = careerLeagueOf(career.human.leagueApiId);
+			const cups = cupTabs(
+				country,
+				new Set(
+					career.competitions.map((c) => careerLeagueOf(c.leagueApiId).country),
+				),
+			);
+			const cup = chosenCup(input.cup, cups, career.step, country);
 			const [matches, goals, finals, reveal] = await Promise.all([
 				loadCupMatches(ctx.db, input.gameId, seasonNo, cup),
 				loadCupGoals(ctx.db, input.gameId, seasonNo, cup),
@@ -604,7 +615,7 @@ export const gameRouter = createTRPCRouter({
 					goals,
 					finals,
 				}),
-				cups: cupTabs(),
+				cups,
 			};
 		}),
 
@@ -747,6 +758,10 @@ export const gameRouter = createTRPCRouter({
 				ctx.db,
 				input.gameId,
 				input.seasonNo,
+			);
+			const cupOrder = cupsInOrder(careerLeagueOf(g.leagueApiId).country);
+			cupFinals.sort(
+				(a, b) => cupOrder.indexOf(a.cup) - cupOrder.indexOf(b.cup),
 			);
 			const summary = seasonSummary({
 				seasonNo: input.seasonNo,

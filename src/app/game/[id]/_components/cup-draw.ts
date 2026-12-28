@@ -47,6 +47,10 @@ export type DrawBall = {
 export const isSeededRound = (cup: CupId, round: number): boolean =>
 	CUP_RULES[cup].isSeeded(round);
 
+/** Whether round `round` of `cup` has a draw: a second leg repeats the pairs of the first one. */
+export const isDrawnRound = (cup: CupId, round: number): boolean =>
+	CUP_RULES[cup].legOf(round) !== 2;
+
 /**
  * The balls of a drawn round in draw order: per pair the home club, then the away club (the first
  * club drawn plays at home). In a seeded round the club of the higher league of a pair is in the

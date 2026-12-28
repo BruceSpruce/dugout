@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { SortHeader } from "~/components/ui/sort-header";
 import { useTable } from "~/components/ui/use-table";
 import { CUP_RULES } from "~/engine/cups";
-import { cupKeyOf, cupRoundKey, leagueShortKeyOf } from "~/i18n/labels";
+import { cupKeyOf, cupStageKey, leagueShortKeyOf } from "~/i18n/labels";
 import type { RouterOutputs } from "~/trpc/react";
 
 type Run = RouterOutputs["game"]["records"]["runs"][number];
@@ -79,7 +79,7 @@ function CupRunsTable({
 								<td className={cell}>
 									{r.stage > CUP_RULES[r.cup].rounds
 										? t("winner")
-										: tcup(cupRoundKey(r.cup, r.stage))}
+										: tcup(cupStageKey(r.cup, r.stage))}
 								</td>
 								<td className={cell}>
 									<Link

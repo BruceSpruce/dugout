@@ -13,6 +13,7 @@ import {
 	CALENDAR,
 	COPA_DEL_REY_ID,
 	CUP_SLOTS,
+	type CupId,
 	calendarOf,
 	FA_CUP_ID,
 	LEAGUE_CUP_ID,
@@ -33,6 +34,7 @@ import {
 	cupRoundMatches,
 	cupSourceKey,
 	cupTrophyBonus,
+	firstLegsOf,
 	loadCupsPlayedAt,
 	seasonCupDelta,
 } from "./cup";
@@ -607,5 +609,47 @@ describe("Copa del Rey (copa-del-rey p1)", () => {
 			cupDelta: cupBonus(2, FA_CUP_ID),
 		});
 		expect(delta(copa)).toMatchObject({ coachId: 2, cupDelta: 1400 });
+	});
+});
+
+describe("firstLegsOf (copa-del-rey p2)", () => {
+	const legs = (
+		rows: [
+			cup: CupId,
+			seasonNo: number,
+			round: number,
+			home: number,
+			away: number,
+		][],
+	) =>
+		firstLegsOf(rows, ([cup, seasonNo, round, home, away]) => ({
+			cup,
+			seasonNo,
+			round,
+			home,
+			away,
+		}));
+
+	it("pairs every second leg with the swapped match of the round before in its season", () => {
+		const rows: Parameters<typeof legs>[0] = [
+			[COPA_DEL_REY_ID, 1, 7, 1, 2],
+			[COPA_DEL_REY_ID, 1, 7, 3, 4],
+			[COPA_DEL_REY_ID, 1, 8, 4, 3],
+			[COPA_DEL_REY_ID, 1, 8, 2, 1],
+			[COPA_DEL_REY_ID, 2, 7, 1, 2],
+			[COPA_DEL_REY_ID, 2, 8, 2, 1],
+			// Rounds 7 and 8 of the FA Cup are single matches.
+			[FA_CUP_ID, 1, 7, 2, 1],
+			[FA_CUP_ID, 1, 8, 1, 2],
+		];
+		expect([...legs(rows)]).toEqual([
+			[rows[2], rows[1]],
+			[rows[3], rows[0]],
+			[rows[5], rows[4]],
+		]);
+	});
+
+	it("throws for a second leg without its first one", () => {
+		expect(() => legs([[COPA_DEL_REY_ID, 1, 8, 2, 1]])).toThrow(/no first leg/);
 	});
 });

@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { CUP_RULES } from "~/engine/cups";
-import { FA_CUP_ID, LEAGUE_CUP_ID } from "~/engine/world-calendar";
+import {
+	COPA_DEL_REY_ID,
+	FA_CUP_ID,
+	LEAGUE_CUP_ID,
+} from "~/engine/world-calendar";
 import {
 	buildCupRecords,
 	CUP_RECORDS_LIMIT,
@@ -194,5 +198,90 @@ describe("coachCupRecords", () => {
 		expect(r.runs).toHaveLength(1);
 		expect(r.runs[0]?.tier).toBe(3);
 		expect(r.runs[0]?.times).toBe(2);
+	});
+});
+
+describe("a tie of two legs (copa-del-rey p2)", () => {
+	const copa = { cup: COPA_DEL_REY_ID } as const;
+	/** Low (tier 3) at home first; the score of each leg is home : away of that leg. */
+	const semi = (
+		leg1: [number, number],
+		leg2: [number, number],
+		o: Partial<CupTie> = {},
+	) => {
+		const low = side(1, 3, 10);
+		const high = side(2, 1, 20);
+		return [
+			tie(low, high, leg1, { ...copa, round: 7 }),
+			tie(high, low, leg2, {
+				...copa,
+				round: 8,
+				firstLeg: { home: leg1[1], away: leg1[0] },
+				...o,
+			}),
+		];
+	};
+
+	it("the lower club wins one leg but not the tie: no upset", () => {
+		expect(cupUpsets(semi([2, 1], [3, 0]))).toEqual([]);
+		expect(cupUpsets(semi([0, 3], [0, 1]))).toEqual([]);
+	});
+
+	it("the lower club goes through: one upset with the goals of both legs", () => {
+		// 3:1 at home, 0:1 away.
+		const upsets = cupUpsets(semi([3, 1], [1, 0]));
+		expect(upsets).toHaveLength(1);
+		expect(upsets[0]).toMatchObject({
+			round: 8,
+			score: { winner: 3, loser: 2 },
+			twoLegs: true,
+			winner: { clubId: 1 },
+			loser: { clubId: 2 },
+		});
+	});
+
+	it("level on aggregate: the shootout decides, whatever the score of the second leg", () => {
+		const o = { extraTime: true, penalties: { home: 2, away: 4 } };
+		const [u] = cupUpsets(semi([1, 0], [1, 0], o));
+		expect(u).toMatchObject({
+			winner: { clubId: 1 },
+			score: { winner: 1, loser: 1 },
+			penalties: { winner: 4, loser: 2 },
+		});
+		expect(
+			cupUpsets(
+				semi([1, 0], [1, 0], { ...o, penalties: { home: 4, away: 2 } }),
+			),
+		).toEqual([]);
+	});
+
+	it("a first leg alone decides nothing", () => {
+		expect(cupUpsets(semi([3, 0], [0, 0]).slice(0, 1))).toEqual([]);
+	});
+
+	it("both legs are one stage, after the first one too", () => {
+		const [leg1, leg2] = semi([2, 1], [3, 0]) as [CupTie, CupTie];
+		for (const ties of [[leg1], [leg1, leg2]]) {
+			expect(cupRuns(ties).map((r) => [r.tier, r.stage, r.times])).toEqual([
+				[1, 8, 1],
+				[3, 8, 1],
+			]);
+		}
+		// A season stopped between the legs counts beside a whole one.
+		expect(
+			cupRuns([leg1, leg2, { ...leg1, seasonNo: 2, fixtureId: 999 }]).map(
+				(r) => r.times,
+			),
+		).toEqual([2, 2]);
+	});
+
+	it("runs of every cup, the Copa del Rey after the English ones", () => {
+		const cups = [COPA_DEL_REY_ID, LEAGUE_CUP_ID, FA_CUP_ID] as const;
+		const ties = cups.map((cup) =>
+			tie(side(1, 1, 10), side(2, 1), [1, 0], { cup, round: 1 }),
+		);
+		const order = [FA_CUP_ID, LEAGUE_CUP_ID, COPA_DEL_REY_ID];
+		expect(cupRuns(ties).map((r) => r.cup)).toEqual(order);
+		expect(coachCupRecords(ties, 10).runs.map((r) => r.cup)).toEqual(order);
 	});
 });

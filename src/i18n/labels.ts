@@ -2,6 +2,7 @@
 // only the ids and their order live here. Pure module, no Next.js imports.
 
 import type { Position } from "~/engine/attributes";
+import { CUP_RULES } from "~/engine/cups";
 import type { Style } from "~/engine/tactics";
 import {
 	COPA_DEL_REY_ID,
@@ -130,7 +131,9 @@ const CUP_ROUND_KEYS = {
 		"rounds.143.9",
 	],
 } as const;
-export type CupRoundKey = (typeof CUP_ROUND_KEYS)[CupId][number];
+export type CupRoundKey =
+	| (typeof CUP_ROUND_KEYS)[CupId][number]
+	| "rounds.143.semi";
 
 /**
  * The `round.cup` message key of a cup round's name: League Cup 1st round ... final (1–7), FA Cup
@@ -140,6 +143,16 @@ export type CupRoundKey = (typeof CUP_ROUND_KEYS)[CupId][number];
 export function cupRoundKey(cup: CupId, round: number): CupRoundKey {
 	const keys: readonly CupRoundKey[] = CUP_ROUND_KEYS[cup];
 	return keys[Math.min(Math.max(round, 1), keys.length) - 1] ?? "rounds.48.1";
+}
+
+/**
+ * The `round.cup` key of the stage of a tie: the round's name, for either leg of the Copa del Rey
+ * semi-final the semi-final without the leg.
+ */
+export function cupStageKey(cup: CupId, round: number): CupRoundKey {
+	return cup === COPA_DEL_REY_ID && CUP_RULES[cup].legOf(round) !== null
+		? "rounds.143.semi"
+		: cupRoundKey(cup, round);
 }
 
 /** The `round.cup` key of a cup's final (the last round). */

@@ -498,7 +498,8 @@
 					"6": "ćwierćfinał",
 					"7": "półfinał, 1. mecz",
 					"8": "półfinał, rewanż",
-					"9": "finał"
+					"9": "finał",
+					"semi": "półfinał"
 				}
 			},
 			"fixture": "{opponent}{league, select, none {} other { ({league})}} ({venue, select, home {u siebie} away {na wyjeździe} other {boisko neutralne}}) — {date}",
@@ -511,6 +512,7 @@
 			"upcoming": "Po tej kolejce: {cup} — {round}.",
 			"upcomingDrawPending": "Losowanie po kolejce.",
 			"upcomingNoOwnMatch": "Twój klub nie gra w tej rundzie pucharu.",
+			"firstLeg": "Pierwszy mecz: {home} {homeGoals}:{awayGoals} {away}",
 			"draw": {
 				"title": "Losowanie: {cup} — {round}",
 				"skip": "Pomiń",
@@ -633,6 +635,7 @@
 				"playoffPromotion": "Awans z baraży",
 				"leagueCup": "Zdobycie Pucharu Ligi",
 				"faCup": "Zdobycie Pucharu Anglii",
+				"copaDelRey": "Zdobycie Copa del Rey",
 				"survival": "Utrzymanie po awansie",
 				"unbeaten10": "Seria meczów bez porażki: {value}",
 				"wins5": "Seria zwycięstw: {value}",
@@ -930,6 +933,7 @@
 		"timesHeader": "Ile razy",
 		"times": "×{count}",
 		"aet": "po dogr.",
+		"onAggregate": "w dwumeczu",
 		"pens": "karne {winner}:{loser}"
 	},
 	"history": {
@@ -1404,7 +1408,8 @@
 		"openUnread": "Poczta, nieprzeczytane: {count}",
 		"unread": "Nowa",
 		"place": {
-			"league": "Sezon {season} · etap {step}"
+			"league": "Sezon {season} · etap {step}",
+			"season": "Sezon {season}"
 		},
 		"window": {
 			"summer": "letnie",

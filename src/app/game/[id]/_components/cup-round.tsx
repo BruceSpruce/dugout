@@ -1,6 +1,6 @@
-// A cup (League Cup or FA Cup) on the round screen and in the season summary: the matches of a round, the results
-// of the last played round (aet and penalties, also a 90' + penalties result) and the final with its
-// winner. No state: renders on the server.
+// A cup on the round screen and in the season summary: the matches of a round, the results
+// of the last played round (aet and penalties, also a 90' + penalties result; under a second leg the
+// first one, once it is played the aggregate) and the final with its winner. No state: renders on the server.
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -29,6 +29,22 @@ function ClubName({
 	);
 }
 
+/** The first leg before a second leg `match`, with the sides as it was played; nothing without one. */
+export function FirstLeg({ match }: { match: CupMatchView }) {
+	const t = useTranslations("round.cup");
+	if (!match.firstLeg) return null;
+	return (
+		<>
+			{t("firstLeg", {
+				home: match.away,
+				homeGoals: match.firstLeg.away,
+				awayGoals: match.firstLeg.home,
+				away: match.home,
+			})}
+		</>
+	);
+}
+
 function MatchLine({
 	match,
 	userClubId,
@@ -39,7 +55,8 @@ function MatchLine({
 	gameId?: number;
 }) {
 	const t = useTranslations("round.playoffs");
-	const { result } = match;
+	const tm = useTranslations("match");
+	const { result, firstLeg } = match;
 	const own =
 		match.homeClubId === userClubId || match.awayClubId === userClubId;
 	// Penalties without extra time (a cup match ends at 90') are shown as well.
@@ -75,6 +92,18 @@ function MatchLine({
 			{status ? (
 				<span className="text-warning col-span-3 text-center text-xs">
 					{status}
+				</span>
+			) : null}
+			{firstLeg ? (
+				<span className="text-muted-foreground col-span-3 text-center text-xs tabular-nums">
+					{result ? (
+						tm("aggregate", {
+							home: result.homeGoals + firstLeg.home,
+							away: result.awayGoals + firstLeg.away,
+						})
+					) : (
+						<FirstLeg match={match} />
+					)}
 				</span>
 			) : null}
 		</li>

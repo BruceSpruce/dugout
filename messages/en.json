@@ -498,7 +498,8 @@
 					"6": "quarter-final",
 					"7": "semi-final, 1st leg",
 					"8": "semi-final, 2nd leg",
-					"9": "final"
+					"9": "final",
+					"semi": "semi-final"
 				}
 			},
 			"fixture": "{opponent}{league, select, none {} other { ({league})}} ({venue, select, home {home} away {away} other {neutral venue}}) — {date}",
@@ -511,6 +512,7 @@
 			"upcoming": "After this round: {cup} — {round}.",
 			"upcomingDrawPending": "Draw after the round.",
 			"upcomingNoOwnMatch": "Your club does not play in this cup round.",
+			"firstLeg": "First leg: {home} {homeGoals}:{awayGoals} {away}",
 			"draw": {
 				"title": "{cup} draw: {round}",
 				"skip": "Skip",
@@ -633,6 +635,7 @@
 				"playoffPromotion": "Play-off promotion",
 				"leagueCup": "League Cup winner",
 				"faCup": "FA Cup winner",
+				"copaDelRey": "Copa del Rey winner",
 				"survival": "Survived after promotion",
 				"unbeaten10": "Unbeaten run: {value} matches",
 				"wins5": "Winning run: {value} matches",
@@ -930,6 +933,7 @@
 		"timesHeader": "Times",
 		"times": "×{count}",
 		"aet": "a.e.t.",
+		"onAggregate": "on aggregate",
 		"pens": "pens {winner}:{loser}"
 	},
 	"history": {
@@ -1404,7 +1408,8 @@
 		"openUnread": "Inbox, {count} unread",
 		"unread": "New",
 		"place": {
-			"league": "Season {season} · stage {step}"
+			"league": "Season {season} · stage {step}",
+			"season": "Season {season}"
 		},
 		"window": {
 			"summer": "summer",

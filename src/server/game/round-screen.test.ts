@@ -919,9 +919,15 @@ describe("buildRoundScreen: League Cup", () => {
 			matches: [],
 			ownFixture: null,
 		});
-		expect(
-			league(CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 2) - 1).upcomingCup,
-		).toEqual({
+		const later = CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 2) - 1;
+		const first = row(1, 1, 1, 2, {
+			homeGoals: 1,
+			awayGoals: 0,
+			extraTime: false,
+		});
+		// A later round of a cup the season does not have is not announced.
+		expect(league(later).upcomingCup).toBeNull();
+		expect(at(later, [first]).upcomingCup).toEqual({
 			cup: LEAGUE_CUP_ID,
 			round: 2,
 			matches: [],
@@ -1101,6 +1107,51 @@ describe("buildRoundScreen: League Cup", () => {
 				round: 1,
 				ownFixture: null,
 			});
+		});
+
+		it("a career from before the Copa: no round of it is announced past round 1", () => {
+			const long = (step: number, cupMatches: RoundScreenInput["cupMatches"]) =>
+				buildRoundScreen({
+					...base,
+					leagueApiId: 140,
+					currentStep: step,
+					totalRounds: 42,
+					cupMatches,
+				}).upcomingCup;
+			expect(long(shared - 1, [fa(2, 1)])).toBeNull();
+			expect(long(shared - 1, [fa(2, 1), copa(1, 2)])).toMatchObject({
+				cup: COPA_DEL_REY_ID,
+				round: 2,
+			});
+		});
+
+		it("the second leg carries the first one, at its position and announced before it", () => {
+			const semi2 = CALENDAR.positionOfCupRound(COPA_DEL_REY_ID, 8);
+			const matches = [
+				copa(1, 7, won),
+				{
+					...copa(2, 8),
+					homeClubId: 2,
+					awayClubId: 1,
+					firstLeg: { home: 0, away: 1 },
+				},
+			];
+			const at2 = screen(semi2, matches).cup;
+			expect(at2).toMatchObject({ round: 8, out: false });
+			expect(at2?.ownFixture?.home).toBe(false);
+			expect(at2?.fixtures.map((m) => m.firstLeg)).toEqual([
+				{ home: 0, away: 1 },
+			]);
+			expect(at2?.previous?.matches[0]?.firstLeg).toBeUndefined();
+			const before = buildRoundScreen({
+				...base,
+				leagueApiId: 140,
+				currentStep: semi2 - 1,
+				totalRounds: 42,
+				cupMatches: matches,
+			}).upcomingCup;
+			expect(before).toMatchObject({ cup: COPA_DEL_REY_ID, round: 8 });
+			expect(before?.matches[0]?.firstLeg).toEqual({ home: 0, away: 1 });
 		});
 
 		it("a position with an English cup only: that round; between the cups his country's", () => {
