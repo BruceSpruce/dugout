@@ -1,6 +1,7 @@
 {
 	"meta": {
-		"description": "Menedżer piłkarski Premier League"
+		"description": "Menedżer piłkarski Premier League",
+		"version": "Wersja gry {version}"
 	},
 	"common": {
 		"language": "Język",
@@ -266,7 +267,7 @@
 		"tackling": "Odbiór",
 		"interceptions": "Przechwyt",
 		"duels": "Pojedynki",
-		"marking": "Kry",
+		"marking": "Krycie",
 		"shotStopping": "Obrona strzałów",
 		"penaltySaving": "Obrona karnych",
 		"sweeping": "Wyjścia",

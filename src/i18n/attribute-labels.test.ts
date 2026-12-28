@@ -24,6 +24,15 @@ describe.each([
 		expect(attributes[id]).not.toBe("");
 	});
 
+	it.each(ATTRIBUTE_IDS)(
+		"has a full label for %s, not its column one",
+		(id) => {
+			const short: Record<string, unknown> = messages.club.squad.short;
+			expect(typeof short[id]).toBe("string");
+			expect(attributes[id]).not.toBe(short[id]);
+		},
+	);
+
 	it.each(GROUP_IDS)("has a label for group %s", (id) => {
 		expect(typeof groups[id]).toBe("string");
 		expect(groups[id]).not.toBe("");

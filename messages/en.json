@@ -1,6 +1,7 @@
 {
 	"meta": {
-		"description": "Premier League football manager"
+		"description": "Premier League football manager",
+		"version": "Game version {version}"
 	},
 	"common": {
 		"language": "Language",

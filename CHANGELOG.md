@@ -14,11 +14,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Community Shield: a season now starts with one match before the first matchday, the champion of England against the FA Cup winner (against the runner-up after a double). A level match goes straight to penalties (#64).
 - Supercopa de España: the champion and the runner-up of La Liga and both finalists of the Copa del Rey, two semi-finals and a final on neutral ground in the middle of the season.
 - In the first season of a career both have the real pairs of 2024/25: Manchester City - Manchester United, Real Madrid - Mallorca and Athletic - Barcelona. Winning the Shield brings the coach 1 match stake of his league, the Supercopa 2. Both have a tab on the cup screen and a coach achievement; nothing is drawn, so they send no draw messages.
+- Every screen shows the game version in the bottom left corner (#103).
 
 ### Changed
 
 - The summer transfer window closes when you play the Community Shield stage, also when your club is not in it; it used to stay open until the first matchday.
 - `npm run market:report` plays the Copa del Rey too, so a defeat there can cost a coach his job in the report as in the game.
+
+### Fixed
+
+- The Polish name of the marking attribute is written in full, not as its column abbreviation (#104).
 
 ### Upgrading
 
