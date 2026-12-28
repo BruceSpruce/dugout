@@ -2,6 +2,7 @@
 
 import type { Side } from "~/engine/live-match";
 import type { MatchViewEvent, MatchViewKick } from "~/server/game/match-flow";
+import { shootoutReveal } from "./shootout";
 
 export type SoundCue = {
 	sound: "whistle" | "goal" | "oh";
@@ -16,17 +17,32 @@ export type SoundState = {
 	/** Newest first, as in the match view. */
 	events: MatchViewEvent[];
 	revealedKicks: MatchViewKick[];
+	/** Neutral pitch: nobody is the home crowd. */
+	neutral: boolean;
+	userSide: Side | null;
 };
 
-const GOAL_HOME = 1;
-const GOAL_AWAY = 0.35;
+const GOAL_LOUD = 1;
+const GOAL_QUIET = 0.35;
 const GOAL_NEUTRAL = 0.7;
 const OH_VOLUME = 0.8;
 
-/** Home crowd roars, away fans are quieter; neutral when the side is unknown. */
-export function goalVolume(side: Side | null): number {
+/**
+ * The crowd roars for the side that leads after the goal and for the home side; on a neutral pitch
+ * a goal that gives no lead is medium, as is one of an unknown side. `score` includes the goal.
+ */
+export function goalVolume(
+	side: Side | null,
+	{
+		score,
+		neutral,
+	}: { score: { home: number; away: number }; neutral: boolean },
+): number {
 	if (side === null) return GOAL_NEUTRAL;
-	return side === "home" ? GOAL_HOME : GOAL_AWAY;
+	const other = side === "home" ? "away" : "home";
+	if (score[side] > score[other]) return GOAL_LOUD;
+	if (neutral) return GOAL_NEUTRAL;
+	return side === "home" ? GOAL_LOUD : GOAL_QUIET;
 }
 
 /** Gap between blasts of one whistle series. */
@@ -74,8 +90,11 @@ export function matchSoundCues(
 	const goalCue = (volume: number) => {
 		goal = Math.max(goal ?? 0, volume);
 	};
-	const ohCue = () => {
-		oh = OH_VOLUME;
+	// The crowd cheers a penalty the user's opponent wastes and groans at any other.
+	const missedPenaltyCue = (side: Side | null) => {
+		if (side !== null && next.userSide !== null && side !== next.userSide) {
+			goalCue(GOAL_QUIET);
+		} else oh = OH_VOLUME;
 	};
 
 	for (const p of THRESHOLDS) {
@@ -83,16 +102,20 @@ export function matchSoundCues(
 	}
 
 	// Inserts at a minute <= prev.minute (silent subs/tactics) are not new.
-	for (const e of next.events.filter((e) => e.minute > prev.minute)) {
+	// Oldest first and from the start: the score after a goal decides its volume.
+	const score = { home: 0, away: 0 };
+	for (const e of [...next.events].reverse()) {
+		if (e.kind === "goal" && e.side !== null) score[e.side]++;
+		if (e.minute <= prev.minute) continue;
 		switch (e.kind) {
 			case "goal":
-				goalCue(goalVolume(e.side));
+				goalCue(goalVolume(e.side, { score, neutral: next.neutral }));
 				if (e.penalty) whistleSeries(1);
 				break;
 			case "shot":
 				if (e.penalty) {
 					whistleSeries(1);
-					ohCue();
+					missedPenaltyCue(e.side);
 				}
 				break;
 			case "yellow":
@@ -116,10 +139,16 @@ export function matchSoundCues(
 		}
 	}
 
-	for (const kick of next.revealedKicks.slice(prev.revealedKicks.length)) {
+	for (let i = prev.revealedKicks.length; i < next.revealedKicks.length; i++) {
+		const kick = next.revealedKicks[i];
+		if (!kick) continue;
 		whistleSeries(1);
-		if (kick.scored) goalCue(goalVolume(kick.side));
-		else ohCue();
+		if (!kick.scored) {
+			missedPenaltyCue(kick.side);
+			continue;
+		}
+		const { score } = shootoutReveal(next.revealedKicks, i + 1);
+		goalCue(goalVolume(kick.side, { score, neutral: next.neutral }));
 	}
 
 	const cues: SoundCue[] = [];

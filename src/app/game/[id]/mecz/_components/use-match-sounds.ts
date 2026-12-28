@@ -105,6 +105,8 @@ export function useMatchSounds(
 			minute: view.minute,
 			events: view.events,
 			revealedKicks,
+			neutral: view.neutral,
+			userSide: view.userSide,
 		};
 		// Updated even when muted, so unmuting does not replay what was missed.
 		const cues = matchSoundCues(prevRef.current, next);

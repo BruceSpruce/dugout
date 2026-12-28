@@ -25,6 +25,8 @@ const state = (p: Partial<SoundState> = {}): SoundState => ({
 	minute: 10,
 	events: [],
 	revealedKicks: [],
+	neutral: false,
+	userSide: "home",
 	...p,
 });
 
@@ -52,9 +54,14 @@ describe("matchSoundCues", () => {
 			minute: 11,
 			events: [ev(11, "goal", { side: "home" })],
 		});
+		// The away side stays behind.
 		const rival = state({
 			minute: 11,
-			events: [ev(11, "goal", { side: "away" })],
+			events: [
+				ev(11, "goal", { side: "away" }),
+				ev(5, "goal", { side: "home" }),
+				ev(3, "goal", { side: "home" }),
+			],
 		});
 		const neutral = state({
 			minute: 11,
@@ -191,9 +198,10 @@ describe("matchSoundCues", () => {
 			whistle(1),
 			{ sound: "goal", volume: 0.35 },
 		]);
+		// The user is the home side: the opponent's miss is cheered.
 		expect(matchSoundCues(prev, miss)).toEqual([
 			whistle(1),
-			{ sound: "oh", volume: 0.8 },
+			{ sound: "goal", volume: 0.35 },
 		]);
 		expect(matchSoundCues(prev, prev)).toEqual([]);
 	});
@@ -227,22 +235,127 @@ describe("matchSoundCues", () => {
 	});
 });
 
+describe("the leading side and missed penalties", () => {
+	const goals = (...sides: ("home" | "away")[]) =>
+		sides.map((side, i) => ev(i + 1, "goal", { side })).reverse();
+	/** The goal cue of the last of `sides`, scored in minute `sides.length`. */
+	const lastGoal = (
+		sides: ("home" | "away")[],
+		extra: Partial<SoundState> = {},
+	) =>
+		matchSoundCues(
+			state({ minute: sides.length - 1 }),
+			state({ minute: sides.length, events: goals(...sides), ...extra }),
+		).find((c) => c.sound === "goal")?.volume;
+
+	it("an away goal that takes the lead is loud, an equaliser is not", () => {
+		expect(lastGoal(["away"])).toBe(1);
+		expect(lastGoal(["home", "away", "away"])).toBe(1);
+		expect(lastGoal(["home", "away"])).toBe(0.35);
+	});
+
+	it("a home goal is loud also while still behind", () => {
+		expect(lastGoal(["away", "away", "home"])).toBe(1);
+	});
+
+	it("on a neutral pitch only the lead is loud", () => {
+		const neutral = { neutral: true };
+		expect(lastGoal(["home"], neutral)).toBe(1);
+		expect(lastGoal(["away"], neutral)).toBe(1);
+		expect(lastGoal(["away", "home"], neutral)).toBe(0.7);
+		expect(lastGoal(["away", "away", "home"], neutral)).toBe(0.7);
+	});
+
+	it("a jump over several goals gives one cue, the loudest", () => {
+		const jump = (...sides: ("home" | "away")[]) =>
+			matchSoundCues(
+				state({ minute: 0 }),
+				state({ minute: 20, events: goals(...sides) }),
+			).filter((c) => c.sound === "goal");
+		// The away side leads after its first goal only.
+		expect(jump("away", "home", "home")).toEqual([
+			{ sound: "goal", volume: 1 },
+		]);
+		const behind = matchSoundCues(
+			state({ minute: 2, events: goals("home", "home") }),
+			state({ minute: 20, events: goals("home", "home", "away", "away") }),
+		).filter((c) => c.sound === "goal");
+		expect(behind).toEqual([{ sound: "goal", volume: 0.35 }]);
+	});
+
+	it("shootout kicks are judged by the shootout score", () => {
+		const events = goals("home", "home");
+		const cue = (kicks: MatchViewKick[], extra: Partial<SoundState> = {}) =>
+			matchSoundCues(
+				state({ minute: 120, events, revealedKicks: kicks.slice(0, -1) }),
+				state({ minute: 120, events, revealedKicks: kicks, ...extra }),
+			).find((c) => c.sound === "goal")?.volume;
+		const lead = [kick("home", false), kick("away", true)];
+		const level = [kick("home", true), kick("away", true)];
+		expect(cue(lead)).toBe(1);
+		expect(cue(level)).toBe(0.35);
+		expect(cue(level, { neutral: true })).toBe(0.7);
+		expect(cue([...level, kick("home", true)], { neutral: true })).toBe(1);
+	});
+
+	it("a penalty wasted by the user's opponent is cheered", () => {
+		const inPlay = (side: "home" | "away", userSide: SoundState["userSide"]) =>
+			matchSoundCues(
+				state({ userSide }),
+				state({
+					minute: 11,
+					userSide,
+					events: [ev(11, "shot", { side, penalty: true, outcome: "saved" })],
+				}),
+			);
+		const shootout = (
+			side: "home" | "away",
+			userSide: SoundState["userSide"],
+		) =>
+			matchSoundCues(
+				state({ minute: 120, userSide }),
+				state({ minute: 120, userSide, revealedKicks: [kick(side, false)] }),
+			);
+		const cheer = [whistle(1), { sound: "goal", volume: 0.35 }];
+		const groan = [whistle(1), { sound: "oh", volume: 0.8 }];
+		for (const cues of [inPlay, shootout]) {
+			expect(cues("away", "home")).toEqual(cheer);
+			expect(cues("home", "away")).toEqual(cheer);
+			expect(cues("home", "home")).toEqual(groan);
+			expect(cues("away", "away")).toEqual(groan);
+			expect(cues("home", null)).toEqual(groan);
+			expect(cues("away", null)).toEqual(groan);
+		}
+	});
+});
+
 describe("goalVolume", () => {
-	it("home loud, away quiet, neutral without a side", () => {
-		expect(goalVolume("home")).toBe(1);
-		expect(goalVolume("away")).toBe(0.35);
-		expect(goalVolume(null)).toBe(0.7);
+	const at = (home: number, away: number, neutral = false) => ({
+		score: { home, away },
+		neutral,
+	});
+
+	it("the leader and the home side are loud, neutral without a side", () => {
+		expect(goalVolume("home", at(1, 0))).toBe(1);
+		expect(goalVolume("home", at(1, 2))).toBe(1);
+		expect(goalVolume("away", at(0, 1))).toBe(1);
+		expect(goalVolume("away", at(1, 1))).toBe(0.35);
+		expect(goalVolume("home", at(1, 1, true))).toBe(0.7);
+		expect(goalVolume(null, at(1, 0))).toBe(0.7);
 	});
 
 	it("a scored home shootout kick is loud, an away one quiet", () => {
 		const prev = state({ minute: 120 });
 		const home = state({ minute: 120, revealedKicks: [kick("home", true)] });
-		const away = state({ minute: 120, revealedKicks: [kick("away", true)] });
+		const level = state({
+			minute: 120,
+			revealedKicks: [kick("home", true), kick("away", true)],
+		});
 		expect(matchSoundCues(prev, home)).toContainEqual({
 			sound: "goal",
 			volume: 1,
 		});
-		expect(matchSoundCues(prev, away)).toContainEqual({
+		expect(matchSoundCues(home, level)).toContainEqual({
 			sound: "goal",
 			volume: 0.35,
 		});

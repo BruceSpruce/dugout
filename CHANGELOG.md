@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The summer transfer window closes when you play the Community Shield stage, also when your club is not in it; it used to stay open until the first matchday.
 - `npm run market:report` plays the Copa del Rey too, so a defeat there can cost a coach his job in the report as in the game.
 - The cup screen shows the cups of your country as tabs; those of the other countries are under "Other", by country (#106).
+- The crowd now roars for a goal that puts the away side ahead, as loud as for the home side; on neutral ground for a goal that takes the lead. A penalty your opponent misses is cheered, in the match and in a shootout (#108).
 
 ### Fixed
 
