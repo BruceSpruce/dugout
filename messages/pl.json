@@ -529,6 +529,8 @@
 				"skip": "Pomiń",
 				"close": "Zamknij",
 				"watch": "Zobacz losowanie",
+				"pending": "Losowanie czeka. Obejrzyj je albo pomiń, żeby poznać pary.",
+				"skipDraw": "Pomiń losowanie",
 				"yourPair": "Twoja para",
 				"yourPairIs": "Twoja para: {home} – {away}",
 				"drawOne": "Losuj",
@@ -1432,6 +1434,7 @@
 			"winter": "zimowe"
 		},
 		"cupDraw": {
+			"pending": "Losowanie czeka na ekranie pucharów.",
 			"title": "Losowanie: {cup} — {round}",
 			"opponent": "Twój rywal: {club}",
 			"noOpponent": "Twój klub gra w tej rundzie.",

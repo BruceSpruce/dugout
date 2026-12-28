@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+	drawKey,
 	type InboxMessage,
 	isDelivered,
+	maskPendingDraw,
 	messageHref,
 	messageKey,
 	parseParams,
@@ -118,6 +120,17 @@ describe("parseParams", () => {
 		expect(parseParams("cupDraw", fa)).toEqual(fa);
 	});
 
+	it("accepts cupDraw with and without `seen` (screen-pack-3 p3)", () => {
+		// Written before the draws were remembered: no key, and none is added.
+		expect(parseParams("cupDraw", cup.params)).not.toHaveProperty("seen");
+		const seen = { ...cup.params, seen: true };
+		expect(parseParams("cupDraw", seen)).toEqual(seen);
+		expect(parseParams("cupDraw", { ...cup.params, seen: 1 })).toBeNull();
+		expect(messageKey({ ...cup, params: seen } as InboxMessage)).toBe(
+			messageKey(cup),
+		);
+	});
+
 	it("accepts seasonEnd with nulls", () => {
 		const p = {
 			clubId: 1,
@@ -183,6 +196,37 @@ describe("parseParams", () => {
 			expect(parseParams("generations", bad)).toBeNull();
 		}
 		expect(parseParams("toString", {})).toBeNull();
+	});
+});
+
+describe("maskPendingDraw (screen-pack-3 p3)", () => {
+	const current = { seasonNo: 2, pendingDraws: new Set([drawKey(48, 3)]) };
+
+	it("takes the opponent out of a copy of the params of a pending draw", () => {
+		const stored = { ...cup, seasonNo: 2 };
+		const masked = maskPendingDraw(stored, current);
+		expect(masked).toEqual({
+			drawPending: true,
+			params: { ...cup.params, opponentClubId: null },
+		});
+		expect(cup.params).toMatchObject({ opponentClubId: 12 });
+	});
+
+	it("leaves the same round of the season before, another round and another kind alone", () => {
+		for (const m of [
+			{ ...cup, seasonNo: 1 },
+			{
+				kind: cup.kind,
+				seasonNo: 2,
+				params: { ...cup.params, round: 4 } as InboxMessage["params"],
+			},
+			{ ...transfers, seasonNo: 2 },
+		]) {
+			expect(maskPendingDraw(m, current)).toEqual({
+				drawPending: false,
+				params: m.params,
+			});
+		}
 	});
 });
 

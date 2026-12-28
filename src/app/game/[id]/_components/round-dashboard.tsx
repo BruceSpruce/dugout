@@ -8,7 +8,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { useEffect, useOptimistic, useState, useTransition } from "react";
+import { useEffect, useOptimistic, useTransition } from "react";
 
 import { Button, buttonClass } from "~/components/ui/button";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
@@ -16,7 +16,7 @@ import { Panel } from "~/components/ui/panel";
 import { type TabItem, Tabs } from "~/components/ui/tabs";
 import { type CareerCountry, careerLeagueOf } from "~/engine/career-leagues";
 import { START_SWAPS } from "~/engine/start-swap";
-import { CALENDAR, type CupId } from "~/engine/world-calendar";
+import { CALENDAR } from "~/engine/world-calendar";
 import { errorText } from "~/i18n/error-text";
 import {
 	cupKeyOf,
@@ -32,9 +32,9 @@ import { CoachOffers } from "./coach-offers";
 import { CoachRankingTable } from "./coach-ranking-table";
 import { CountryTabs } from "./country-tabs";
 import { isDrawnRound, pendingPairsKey } from "./cup-draw";
-import { CupDrawLive } from "./cup-draw-live";
 import { CupFinalSummary, CupMatches, FirstLeg } from "./cup-round";
 import { DevelopmentPanel } from "./development-panel";
+import { DrawPrompt, useDrawWindow } from "./draw-choice";
 import { groupByCountry, openingLeague } from "./league-countries";
 import { LeagueTable } from "./league-table";
 import { LeagueTabs } from "./league-tabs";
@@ -158,18 +158,23 @@ export function RoundDashboard({
 		cup ? tcup(cupRoundKey(cup.cup, round)) : "";
 	const cupName = cup ? tl(cupKeyOf(cup.cup)) : "";
 	// The draw window of a round, opened on demand ("See the draw" next to the match button): the
-	// round of this cup position, or the upcoming round drawn one league step before it.
-	const [draw, setDraw] = useState<{
-		cup: CupId;
-		round: number;
-		matches: CupMatchView[];
-	} | null>(null);
+	// round of this cup position, or the upcoming round drawn one league step before it. While the user
+	// has not seen the draw, DrawPrompt stands in for the opponent and the pairs.
+	const drawWindow = useDrawWindow(gameId, userClubId);
 	const cupRoundMatches =
 		cupRound === null
 			? undefined
 			: cup?.rounds.find((r) => r.round === cupRound)?.matches;
+	const drawPrompt =
+		cup?.drawPending && cupRound !== null ? (
+			<DrawPrompt
+				draw={{ cup: cup.cup, round: cupRound, matches: cupRoundMatches ?? [] }}
+				drawWindow={drawWindow}
+			/>
+		) : null;
 	const watchDraw =
 		cup &&
+		!cup.drawPending &&
 		cupRound !== null &&
 		isDrawnRound(cup.cup, cupRound) &&
 		cup.fixtures.length > 0 &&
@@ -177,7 +182,10 @@ export function RoundDashboard({
 		cupRoundMatches.length > 0 ? (
 			<Button
 				onClick={() =>
-					setDraw({ cup: cup.cup, round: cupRound, matches: cupRoundMatches })
+					drawWindow.watch(
+						{ cup: cup.cup, round: cupRound, matches: cupRoundMatches },
+						false,
+					)
 				}
 				type="button"
 				variant="secondary"
@@ -192,16 +200,11 @@ export function RoundDashboard({
 			: null;
 	const watchUpcomingDraw =
 		upcoming &&
+		!upcoming.drawPending &&
 		isDrawnRound(upcoming.cup, upcoming.round) &&
 		upcoming.matches.length > 0 ? (
 			<Button
-				onClick={() =>
-					setDraw({
-						cup: upcoming.cup,
-						round: upcoming.round,
-						matches: upcoming.matches,
-					})
-				}
+				onClick={() => drawWindow.watch(upcoming, false)}
 				type="button"
 				variant="secondary"
 			>
@@ -317,6 +320,12 @@ export function RoundDashboard({
 			round: m.round,
 		});
 	};
+
+	/** The panel of the user's next match is on screen: he has a club and no offers to decide. */
+	const nextMatchPanel =
+		screen.employment.employed &&
+		screen.employment.pendingOffers === 0 &&
+		!atSeasonEnd;
 
 	/** The notice that the AI played out the user's last match. */
 	const aiNotice = screen.aiFinished ? (
@@ -657,6 +666,8 @@ export function RoundDashboard({
 									{watchUpcomingDraw}
 								</div>
 							</>
+						) : drawPrompt && !cup?.out ? (
+							drawPrompt
 						) : cupRound !== null ? (
 							<>
 								<p className="mb-2">
@@ -672,6 +683,7 @@ export function RoundDashboard({
 									/>
 									{watchDraw}
 								</div>
+								{drawPrompt ? <div className="mt-3">{drawPrompt}</div> : null}
 							</>
 						) : stage !== null ? (
 							<>
@@ -694,7 +706,13 @@ export function RoundDashboard({
 										round: tcup(cupRoundKey(upcoming.cup, upcoming.round)),
 									})}
 								</p>
-								<p>{upcomingText(upcoming)}</p>
+								{upcoming.drawPending ? (
+									<div className="mt-1">
+										<DrawPrompt draw={upcoming} drawWindow={drawWindow} />
+									</div>
+								) : (
+									<p>{upcomingText(upcoming)}</p>
+								)}
 								{ownSecondLeg ? (
 									<p>
 										<FirstLeg match={ownSecondLeg} />
@@ -708,7 +726,17 @@ export function RoundDashboard({
 					</Panel>
 				)}
 
-				{cup && cupRound !== null ? (
+				{cup?.drawPending && cupRound !== null ? (
+					// With a club and no offers the prompt is in the panel of the next match.
+					nextMatchPanel ? null : (
+						<Panel className="w-full max-w-3xl">
+							<h3 className="text-muted-foreground mb-1 text-sm">
+								{t("cup.fixtures", { round: cupRoundName(cupRound) })}
+							</h3>
+							{drawPrompt}
+						</Panel>
+					)
+				) : cup && cupRound !== null ? (
 					<CupMatches
 						cup={cup.cup}
 						gameId={gameId}
@@ -748,15 +776,7 @@ export function RoundDashboard({
 					tabs={rightTabs}
 				/>
 			</div>
-			{draw && draw.matches.length > 0 ? (
-				<CupDrawLive
-					cup={draw.cup}
-					matches={draw.matches}
-					onClose={() => setDraw(null)}
-					round={draw.round}
-					userClubId={userClubId}
-				/>
-			) : null}
+			{drawWindow.element}
 		</PageShell>
 	);
 }

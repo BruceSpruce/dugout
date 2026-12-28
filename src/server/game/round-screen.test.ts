@@ -10,6 +10,7 @@ import {
 	SUPERCOPA_ID,
 	WORLD_STEPS,
 } from "~/engine/world-calendar";
+import { drawKey } from "./inbox-model";
 import { zonesFor } from "./league-zones";
 import {
 	buildRoundScreen,
@@ -946,6 +947,7 @@ describe("buildRoundScreen: League Cup", () => {
 		).toEqual({
 			cup: LEAGUE_CUP_ID,
 			round: 1,
+			drawPending: false,
 			matches: [],
 			ownFixture: null,
 		});
@@ -960,6 +962,7 @@ describe("buildRoundScreen: League Cup", () => {
 		expect(at(later, [first]).upcomingCup).toEqual({
 			cup: LEAGUE_CUP_ID,
 			round: 2,
+			drawPending: false,
 			matches: [],
 			ownFixture: null,
 		});
@@ -1087,6 +1090,119 @@ describe("buildRoundScreen: League Cup", () => {
 
 		it("null after the cup position", () => {
 			expect(screen(cup1 + 1, [row(4, 1, 5, 6)]).upcomingCup).toBeNull();
+		});
+	});
+
+	describe("a draw not seen yet (screen-pack-3 p3)", () => {
+		const pendingDraws = new Set([drawKey(LEAGUE_CUP_ID, 2)]);
+		const lost = { homeGoals: 0, awayGoals: 1, extraTime: false };
+		const matches = [
+			row(1, 1, 1, 2, lost),
+			row(2, 1, 3, 4, lost),
+			row(3, 2, 2, 4),
+		];
+		const screen = (
+			currentStep: number,
+			clubId: number | null,
+			pending: ReadonlySet<string> | undefined,
+			cupMatches = matches,
+		) =>
+			buildRoundScreen({
+				...base,
+				clubId,
+				currentStep,
+				currentRound: 3,
+				totalRounds: 46,
+				cupMatches,
+				pendingDraws: pending,
+			});
+
+		it("before the cup position: no opponent, the pairs only for the draw window", () => {
+			const hidden = screen(cup2 - 1, 2, pendingDraws).upcomingCup;
+			expect(hidden).toMatchObject({
+				round: 2,
+				drawPending: true,
+				ownFixture: null,
+			});
+			expect(hidden?.matches.map((m) => m.fixtureId)).toEqual([3]);
+			const seen = screen(cup2 - 1, 2, new Set()).upcomingCup;
+			expect(seen?.drawPending).toBe(false);
+			expect(seen?.ownFixture?.opponent).toBe("Club 4");
+		});
+
+		it("the reveal position comes first: a pending round is not announced before it", () => {
+			const s = screen(cup2 - 2, 2, pendingDraws);
+			expect(s.upcomingCup).toBeNull();
+			expect(s.cup?.rounds.map((r) => r.round)).toEqual([1]);
+		});
+
+		it("a round not drawn yet has no draw to see", () => {
+			const s = screen(cup2 - 1, 2, pendingDraws, matches.slice(0, 2));
+			expect(s.upcomingCup).toMatchObject({ drawPending: false, matches: [] });
+		});
+
+		it("at the cup position: no own match and no pairs outside `rounds`", () => {
+			const hidden = screen(cup2, 2, pendingDraws);
+			expect(hidden.cup).toMatchObject({
+				round: 2,
+				drawPending: true,
+				ownFixture: null,
+				fixtures: [],
+				out: false,
+			});
+			expect(hidden.nextMatch).toBeNull();
+			expect(
+				hidden.cup?.rounds.find((r) => r.round === 2)?.matches,
+			).toHaveLength(1);
+			// The round before stays on the screen.
+			expect(hidden.cup?.previous?.round).toBe(1);
+			const seen = screen(cup2, 2, undefined);
+			expect(seen.cup).toMatchObject({
+				drawPending: false,
+				ownFixture: { opponent: "Club 4" },
+			});
+			expect(seen.nextMatch?.fixtureId).toBe(3);
+		});
+
+		it("a user knocked out before is out also while the draw waits; an unemployed one has it too", () => {
+			expect(screen(cup2, 1, pendingDraws).cup).toMatchObject({
+				out: true,
+				drawPending: true,
+				fixtures: [],
+			});
+			expect(screen(cup2, null, pendingDraws).cup).toMatchObject({
+				out: false,
+				drawPending: true,
+				fixtures: [],
+			});
+		});
+
+		it("the draw of another round or cup hides nothing", () => {
+			const other = new Set([drawKey(LEAGUE_CUP_ID, 3), drawKey(FA_CUP_ID, 2)]);
+			expect(screen(cup2, 2, other).cup?.drawPending).toBe(false);
+			expect(screen(cup2 - 1, 2, other).upcomingCup?.drawPending).toBe(false);
+		});
+
+		it("a super cup and a second leg have no draw to wait for", () => {
+			const spain = (cup: CupId, round: number) => {
+				const step = CALENDAR.positionOfCupRound(cup, round);
+				return buildRoundScreen({
+					...base,
+					leagueApiId: 140,
+					clubId: 1,
+					currentStep: step,
+					totalRounds: 42,
+					cupMatches: [{ ...row(9, round, 1, 2), cup }],
+					// What loadPendingDraws gives there: other rounds only, these have no message.
+					pendingDraws: new Set([drawKey(COPA_DEL_REY_ID, 7)]),
+				}).cup;
+			};
+			for (const s of [spain(SUPERCOPA_ID, 1), spain(COPA_DEL_REY_ID, 8)]) {
+				expect(s).toMatchObject({
+					drawPending: false,
+					ownFixture: { opponent: "Club 2" },
+				});
+			}
 		});
 	});
 

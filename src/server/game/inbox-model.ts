@@ -26,6 +26,8 @@ export type InboxMessage =
 				round: number;
 				userIn: boolean;
 				opponentClubId: number | null;
+				/** The user watched the draw to its end or skipped it (cup-draw-seen.ts); missing = not yet. */
+				seen?: boolean;
 			};
 	  }
 	| {
@@ -70,6 +72,7 @@ const PARAMS_SCHEMAS = {
 			round: int.min(1),
 			userIn: z.boolean(),
 			opponentClubId: int.nullable(),
+			seen: z.boolean().optional(),
 		})
 		.strict()
 		.refine((p) => p.round <= CUP_RULES[p.cup].rounds),
@@ -110,11 +113,19 @@ const PARAMS_SCHEMAS = {
 		),
 } as const;
 
+/** The key of a cup round's draw within a season. */
+export const drawKey = (cup: number, round: number): string =>
+	`${cup}:${round}`;
+
+/** The key of the message of that draw (messageKey). */
+export const cupDrawMessageKey = (cup: CupId, round: number): string =>
+	`cupDraw:${drawKey(cup, round)}`;
+
 /** Unique per game and season in the database. */
 export function messageKey(message: InboxMessage): string {
 	switch (message.kind) {
 		case "cupDraw":
-			return `cupDraw:${message.params.cup}:${message.params.round}`;
+			return cupDrawMessageKey(message.params.cup, message.params.round);
 		case "coachWindow":
 			return `coachWindow:${message.params.window}`;
 		case "seasonEnd":
@@ -162,6 +173,26 @@ export function parseParams(
 	const schema = PARAMS_SCHEMAS[kind as InboxKind];
 	const parsed = schema.safeParse(json);
 	return parsed.success ? (parsed.data as InboxMessageParams) : null;
+}
+
+/**
+ * What a message may tell before its draw is seen: of a pending draw (`pendingDraws`, drawKey) of the
+ * current season a copy of the params without the opponent. The keys have no season, so a message of
+ * another season is never pending.
+ */
+export function maskPendingDraw(
+	message: { kind: InboxKind; seasonNo: number; params: InboxMessageParams },
+	current: { seasonNo: number; pendingDraws: ReadonlySet<string> },
+): { params: InboxMessageParams; drawPending: boolean } {
+	const { kind, seasonNo, params } = message;
+	const drawPending =
+		kind === "cupDraw" &&
+		"cup" in params &&
+		seasonNo === current.seasonNo &&
+		current.pendingDraws.has(drawKey(params.cup, params.round));
+	return drawPending
+		? { params: { ...params, opponentClubId: null }, drawPending }
+		: { params, drawPending };
 }
 
 /** Where the game stands for the inbox: its season, position and reveal position (revealPosition). */

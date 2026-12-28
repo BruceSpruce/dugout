@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `npm run market:report` plays the Copa del Rey too, so a defeat there can cost a coach his job in the report as in the game.
 - The cup screen shows the cups of your country as tabs; those of the other countries are under "Other", by country (#106).
 - The crowd now roars for a goal that puts the away side ahead, as loud as for the home side; on neutral ground for a goal that takes the lead. A penalty your opponent misses is cheered, in the match and in a shootout (#108).
+- A cup draw no longer gives away your opponent: watch the draw to the end or skip it first, and only then do the round screen, the cup screen, the club pages and the inbox show the pairs. It is remembered in the career; rounds already played are always shown (#107).
 
 ### Fixed
 

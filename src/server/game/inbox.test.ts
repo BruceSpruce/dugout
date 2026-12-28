@@ -10,7 +10,12 @@ import {
 	SUPERCOPA_ID,
 } from "~/engine/world-calendar";
 import type { DbOrTx } from "~/server/db/types";
-import { type NewMessage, rewriteCupDraws, writeCupDrawMessage } from "./inbox";
+import {
+	loadInbox,
+	type NewMessage,
+	rewriteCupDraws,
+	writeCupDrawMessage,
+} from "./inbox";
 
 type CupRow = {
 	league_api_id: number;
@@ -159,5 +164,68 @@ describe("rewriteCupDraws with a super cup (super-cups p1)", () => {
 		]);
 		await rewriteCupDraws(spain.tx, 7, 1, 1);
 		expect(spain.messages).toEqual([]);
+	});
+});
+
+describe("loadInbox with a draw not seen yet (screen-pack-3 p3)", () => {
+	/** Two seasons with the same round drawn; `pending` = what loadPendingDraws reads. */
+	const inbox = (pending: { cup: number; round: number }[]) => {
+		const row = (id: number, seasonNo: number, opponentClubId: number) => ({
+			id,
+			gameId: 7,
+			seasonNo,
+			position: CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 2),
+			kind: "cupDraw",
+			key: "cupDraw:48:2",
+			params: { cup: LEAGUE_CUP_ID, round: 2, userIn: true, opponentClubId },
+			readAt: null,
+		});
+		const messages = [row(2, 2, 6), row(1, 1, 9)];
+		const names = [
+			{ id: 6, name: "Six" },
+			{ id: 9, name: "Nine" },
+		];
+		const db = {
+			execute: async (q: SQL) => {
+				const { sql: text } = new PgDialect().sqlToQuery(q);
+				return text.includes("'cupDraw'")
+					? pending
+					: [{ season_no: 2, current_round: 6, club_id: null }];
+			},
+			select: (fields?: unknown) => ({
+				from: () => ({
+					where: () =>
+						fields === undefined ? { orderBy: async () => messages } : names,
+				}),
+			}),
+		} as unknown as DbOrTx;
+		return { messages, items: loadInbox(db, 7) };
+	};
+
+	it("hides the opponent of the current season's round only, in a copy", async () => {
+		const { messages, items } = inbox([{ cup: LEAGUE_CUP_ID, round: 2 }]);
+		const [now, before] = await items;
+		expect(now).toMatchObject({
+			seasonNo: 2,
+			drawPending: true,
+			params: { userIn: true, opponentClubId: null },
+			clubNames: {},
+		});
+		expect(before).toMatchObject({
+			seasonNo: 1,
+			drawPending: false,
+			params: { opponentClubId: 9 },
+			clubNames: { 9: "Nine" },
+		});
+		expect(messages[0]?.params.opponentClubId).toBe(6);
+	});
+
+	it("tells the opponent once the draw is seen", async () => {
+		const [now] = await inbox([]).items;
+		expect(now).toMatchObject({
+			drawPending: false,
+			params: { opponentClubId: 6 },
+			clubNames: { 6: "Six" },
+		});
 	});
 });

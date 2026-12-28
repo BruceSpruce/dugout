@@ -11,6 +11,7 @@ import {
 	type WorldCalendar,
 } from "~/engine/world-calendar";
 import { type CupFinal, type CupMatchRow, cupFinalWinner } from "./cup";
+import { drawKey } from "./inbox-model";
 import { type CupMatchView, cupViewOf } from "./round-screen";
 import {
 	type ScorerRow,
@@ -30,6 +31,8 @@ export type CupScreenInput = {
 	 * draw position (CALENDAR.cupDrawPosition) is at most this; later rounds stay hidden.
 	 */
 	revealPosition: number;
+	/** Draws the user has not seen yet (loadPendingDraws, drawKey); missing = none. */
+	pendingDraws?: ReadonlySet<string>;
 	matches: CupMatchRow[];
 	goals: StandingsGoal[];
 	/** Finals of every season of the game, by season. */
@@ -58,9 +61,12 @@ export type CupScreen = {
 	seasonNo: number;
 	/** The user's club (null while he is unemployed). */
 	userClubId: number | null;
-	/** Revealed rounds of the season, ascending, matches in draw order. */
-	rounds: { round: number; matches: CupMatchView[] }[];
-	/** The user's matches in the revealed rounds, by round. */
+	/**
+	 * Revealed rounds of the season, ascending, matches in draw order. `drawPending` = the user has not
+	 * seen the draw yet: the matches are only for the draw window.
+	 */
+	rounds: { round: number; drawPending: boolean; matches: CupMatchView[] }[];
+	/** The user's matches in the revealed rounds without those of a pending draw, by round. */
 	ownMatches: (CupMatchView & { round: number })[];
 	scorers: CupScreenScorer[];
 	/** Winners of the played finals, newest season first. */
@@ -197,6 +203,8 @@ export function cupCountries(
 
 export function buildCupScreen(input: CupScreenInput): CupScreen {
 	const { clubId, cup } = input;
+	const isPending = (round: number) =>
+		input.pendingDraws?.has(drawKey(cup, round)) ?? false;
 	const ownCup = input.matches.filter((m) => m.cup === cup);
 	const sorted = ownCup
 		.filter(
@@ -212,7 +220,9 @@ export function buildCupScreen(input: CupScreenInput): CupScreen {
 	const ownMatches = sorted
 		.filter(
 			(m) =>
-				clubId !== null && (m.homeClubId === clubId || m.awayClubId === clubId),
+				clubId !== null &&
+				(m.homeClubId === clubId || m.awayClubId === clubId) &&
+				!isPending(m.round),
 		)
 		.map((m) => ({ ...cupViewOf(m), round: m.round }));
 
@@ -268,7 +278,11 @@ export function buildCupScreen(input: CupScreenInput): CupScreen {
 		cup,
 		seasonNo: input.seasonNo,
 		userClubId: clubId,
-		rounds: [...byRound].map(([round, matches]) => ({ round, matches })),
+		rounds: [...byRound].map(([round, matches]) => ({
+			round,
+			drawPending: isPending(round),
+			matches,
+		})),
 		ownMatches,
 		scorers,
 		winners,

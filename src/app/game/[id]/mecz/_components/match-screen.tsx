@@ -26,6 +26,7 @@ import { cupKeyOf, cupRoundKey, isStyle, STYLE_IDS } from "~/i18n/labels";
 import type { MatchViewPlayerStats } from "~/server/game/match-flow";
 import { offList, onOptions } from "~/server/game/sub-hints";
 import { api, type RouterOutputs } from "~/trpc/react";
+import { DrawPrompt, useDrawWindow } from "../../_components/draw-choice";
 import { LeagueBadge } from "../../_components/league-badge";
 import { LeagueTable } from "../../_components/league-table";
 import { useNameWithFlag } from "../../_components/player-flag";
@@ -686,6 +687,8 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 		{ gameId },
 		{ enabled: query.isSuccess && !view },
 	);
+	// Start screen only: the draw of the cup round, while the user has not seen it.
+	const drawWindow = useDrawWindow(gameId, day.data?.clubId ?? -1);
 	const [playing, setPlaying] = useState(false);
 	const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
 	/** Injury that stopped the clock (translated at render, so it follows the language). */
@@ -949,6 +952,16 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 						homeLeagueApiId: f.homeLeagueApiId,
 						awayLeagueApiId: f.awayLeagueApiId,
 					}));
+		const cup = screen?.cup;
+		const pendingDraw =
+			cup?.drawPending && cup.round !== null
+				? {
+						cup: cup.cup,
+						round: cup.round,
+						matches:
+							cup.rounds.find((r) => r.round === cup.round)?.matches ?? [],
+					}
+				: null;
 		return (
 			<Panel
 				bodyClassName="flex flex-col items-start gap-3"
@@ -962,26 +975,33 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 							? playoffHeader(screen.playoffs.stage)
 							: tm("title")}
 				</h1>
-				<p>{tm("noMatch")}</p>
-				{/* Disabled until the transfer window is known: starting would close it. */}
-				<TransferStartGate
-					disabled={start.isPending || day.isFetching || !screen}
-					gameId={gameId}
-					label={tm("startMatch")}
-					open={screen?.transferWindow ?? null}
-					size="sm"
-				>
-					{(label) => (
-						<Button
+				{drawWindow.element}
+				{pendingDraw ? (
+					<DrawPrompt draw={pendingDraw} drawWindow={drawWindow} />
+				) : (
+					<>
+						<p>{tm("noMatch")}</p>
+						{/* Disabled until the transfer window is known: starting would close it. */}
+						<TransferStartGate
 							disabled={start.isPending || day.isFetching || !screen}
-							onClick={() => void onStart()}
+							gameId={gameId}
+							label={tm("startMatch")}
+							open={screen?.transferWindow ?? null}
 							size="sm"
-							type="button"
 						>
-							{label}
-						</Button>
-					)}
-				</TransferStartGate>
+							{(label) => (
+								<Button
+									disabled={start.isPending || day.isFetching || !screen}
+									onClick={() => void onStart()}
+									size="sm"
+									type="button"
+								>
+									{label}
+								</Button>
+							)}
+						</TransferStartGate>
+					</>
+				)}
 				{day.error ? (
 					<div className="flex flex-col items-start gap-2">
 						<p className="text-danger">{errorText(t, day.error)}</p>

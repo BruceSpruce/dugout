@@ -110,11 +110,14 @@ export function InboxList({
 			const round = tcup(cupRoundKey(p.cup, p.round));
 			const opponent =
 				p.opponentClubId === null ? undefined : m.clubNames[p.opponentClubId];
-			const line = !p.userIn
-				? t("cupDraw.out")
-				: opponent
-					? t("cupDraw.opponent", { club: opponent })
-					: t("cupDraw.noOpponent");
+			// Before the draw is seen not even whether his club is in the round.
+			const line = m.drawPending
+				? t("cupDraw.pending")
+				: !p.userIn
+					? t("cupDraw.out")
+					: opponent
+						? t("cupDraw.opponent", { club: opponent })
+						: t("cupDraw.noOpponent");
 			return {
 				title: t("cupDraw.title", { cup: tleague(cupKeyOf(p.cup)), round }),
 				lines: [line],

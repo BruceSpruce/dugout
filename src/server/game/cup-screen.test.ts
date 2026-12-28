@@ -20,6 +20,7 @@ import {
 	cupTabs,
 	nearestCup,
 } from "./cup-screen";
+import { drawKey } from "./inbox-model";
 
 const row = (
 	fixtureId: number,
@@ -85,6 +86,36 @@ describe("buildCupScreen", () => {
 			}).rounds.map((r) => r.round);
 		expect(at(d2 - 1)).toEqual([1]);
 		expect(at(d2)).toEqual([1, 2]);
+	});
+
+	it("a draw not seen yet: the round is marked and is not among the user's matches (screen-pack-3 p3)", () => {
+		const at = (revealPosition: number, pendingDraws?: ReadonlySet<string>) =>
+			buildCupScreen({
+				cup: LEAGUE_CUP_ID,
+				seasonNo: 1,
+				clubId: 1,
+				revealPosition,
+				pendingDraws,
+				matches,
+				goals: [],
+				finals: [],
+			});
+		const d2 = CALENDAR.cupDrawPosition(LEAGUE_CUP_ID, 2);
+		const pending = new Set([drawKey(LEAGUE_CUP_ID, 2)]);
+		const hidden = at(d2, pending);
+		expect(hidden.rounds.map((r) => [r.round, r.drawPending])).toEqual([
+			[1, false],
+			[2, true],
+		]);
+		// The draw window needs the pairs.
+		expect(hidden.rounds[1]?.matches).toHaveLength(1);
+		expect(hidden.ownMatches.map((m) => m.round)).toEqual([1]);
+		// The reveal position comes first.
+		expect(at(d2 - 1, pending).rounds.map((r) => r.round)).toEqual([1]);
+		for (const seen of [at(d2), at(d2, new Set([drawKey(FA_CUP_ID, 2)]))]) {
+			expect(seen.rounds.every((r) => !r.drawPending)).toBe(true);
+			expect(seen.ownMatches.map((m) => m.round)).toEqual([1, 2]);
+		}
 	});
 
 	it("counts scorers of revealed fixtures with the scorer's club and shared ranks", () => {

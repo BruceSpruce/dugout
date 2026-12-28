@@ -21,6 +21,7 @@ import {
 	tableStandingOf,
 } from "./dashboard-data";
 import type { GenerationRow } from "./generation-history";
+import { drawKey } from "./inbox-model";
 import { buildStandings } from "./standings";
 
 let id = 0;
@@ -401,6 +402,34 @@ describe("clubFixtures", () => {
 		expect(at(CALENDAR.cupDrawPosition(LEAGUE_CUP_ID, 2))).toEqual([1, 2]);
 		expect(at(CALENDAR.positionOfCupRound(LEAGUE_CUP_ID, 2))).toEqual([1, 2]);
 		expect(clubFixtures(rows)).toHaveLength(2);
+	});
+
+	it("leaves out a round whose draw is not seen yet, never a league match (screen-pack-3 p3)", () => {
+		const rows = [
+			fixture({ fixtureId: 1, stage: "cup", round: 1, totalRounds: 0 }),
+			fixture({ fixtureId: 2, stage: "cup", round: 2, totalRounds: 0 }),
+			fixture({ fixtureId: 3, round: 2 }),
+		];
+		const ids = (step: number, pending: ReadonlySet<string>) =>
+			clubFixtures(rows, step, pending)
+				.map((f) => f.fixtureId)
+				.sort();
+		const pending = new Set([drawKey(LEAGUE_CUP_ID, 2)]);
+		const d2 = CALENDAR.cupDrawPosition(LEAGUE_CUP_ID, 2);
+		expect(ids(d2, pending)).toEqual([1, 3]);
+		expect(ids(d2, new Set())).toEqual([1, 2, 3]);
+		// The reveal position still counts.
+		expect(ids(d2 - 1, new Set())).toEqual([1, 3]);
+		const d = assembleClubDashboard({
+			club: { ...clubRow, revealPosition: d2, pendingDraws: pending },
+			table: null,
+			fixtures: rows,
+			squad: [],
+			strengths: [],
+			matches: [],
+			seasons: [],
+		});
+		expect(d.fixtures.map((f) => f.fixtureId).sort()).toEqual([1, 3]);
 	});
 
 	it("is empty without fixtures", () => {

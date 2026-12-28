@@ -49,6 +49,7 @@ import {
 	loadCupMatches,
 	loadRevealPosition,
 } from "~/server/game/cup";
+import { loadPendingDraws, markDrawSeen } from "~/server/game/cup-draw-seen";
 import { buildCupRecords, loadCupTies } from "~/server/game/cup-records";
 import {
 	buildCupScreen,
@@ -162,6 +163,7 @@ const position = z.number().int().min(SEASON_START_POSITION).max(MAX_INT);
 const formationInput = z.enum(FORMATION_IDS);
 const styleInput = z.enum(STYLE_IDS);
 const bench = z.array(id).max(9);
+const cupId = z.custom<CupId>((v) => typeof v === "number" && isCupId(v));
 const trainingArea = z.enum(
 	TRAINING_AREAS as [TrainingArea, ...TrainingArea[]],
 );
@@ -574,6 +576,19 @@ export const gameRouter = createTRPCRouter({
 		}),
 
 	/**
+	 * The user saw the draw of a cup round of the current season to its end, or skipped it: from now on
+	 * the screens show its pairs. A repeat and a round without a delivered draw message change nothing;
+	 * the message stays unread. NOT_FOUND `gameNotFound` for an unknown game.
+	 */
+	markDrawSeen: publicProcedure
+		.input(z.object({ gameId, cup: cupId, round: id }))
+		.mutation(async ({ ctx, input }) => {
+			await requireGame(ctx.db, input.gameId);
+			await markDrawSeen(ctx.db, input.gameId, input.cup, input.round);
+			return { ok: true as const };
+		}),
+
+	/**
 	 * The cup screen of one cup (`cup`, default the cup of the user's country with the nearest round,
 	 * also for a cup of a country the career does not have): revealed rounds
 	 * with results, the user's cup matches, the season's cup scorers and the winners of past finals,
@@ -584,9 +599,7 @@ export const gameRouter = createTRPCRouter({
 		.input(
 			z.object({
 				gameId,
-				cup: z
-					.custom<CupId>((v) => typeof v === "number" && isCupId(v))
-					.optional(),
+				cup: cupId.optional(),
 			}),
 		)
 		.query(async ({ ctx, input }) => {
@@ -606,11 +619,12 @@ export const gameRouter = createTRPCRouter({
 				career.cup.map((c) => c.leagueApiId).filter(isCupId),
 			);
 			const cup = chosenCup(input.cup, tabs, career.step, country, inSeason);
-			const [matches, goals, finals, reveal] = await Promise.all([
+			const [matches, goals, finals, reveal, pendingDraws] = await Promise.all([
 				loadCupMatches(ctx.db, input.gameId, seasonNo, cup),
 				loadCupGoals(ctx.db, input.gameId, seasonNo, cup),
 				loadCupFinals(ctx.db, input.gameId, undefined, cup),
 				loadRevealPosition(ctx.db, input.gameId),
+				loadPendingDraws(ctx.db, input.gameId),
 			]);
 			return {
 				...buildCupScreen({
@@ -618,6 +632,7 @@ export const gameRouter = createTRPCRouter({
 					seasonNo,
 					clubId: career.human.clubId,
 					revealPosition: reveal?.position ?? career.step,
+					pendingDraws,
 					matches,
 					goals,
 					finals,

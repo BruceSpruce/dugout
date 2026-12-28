@@ -529,6 +529,8 @@
 				"skip": "Skip",
 				"close": "Close",
 				"watch": "See the draw",
+				"pending": "The draw is waiting. Watch it or skip it to see the pairs.",
+				"skipDraw": "Skip the draw",
 				"yourPair": "Your pair",
 				"yourPairIs": "Your pair: {home} – {away}",
 				"drawOne": "Draw",
@@ -1432,6 +1434,7 @@
 			"winter": "winter"
 		},
 		"cupDraw": {
+			"pending": "The draw is waiting on the cup screen.",
 			"title": "{cup} draw: {round}",
 			"opponent": "Your opponent: {club}",
 			"noOpponent": "Your club plays in this round.",

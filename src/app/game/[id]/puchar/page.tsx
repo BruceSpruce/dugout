@@ -9,6 +9,7 @@ import type { CupId } from "~/engine/world-calendar";
 import { cupKeyOf, cupRoundKey } from "~/i18n/labels";
 import { api } from "~/trpc/server";
 import { CupMatches } from "../_components/cup-round";
+import { DrawChoice } from "../_components/draw-choice";
 import { CupDrawButton } from "./_components/cup-draw-button";
 import { CupScorers } from "./_components/cup-scorers";
 import { CupTabs } from "./_components/cup-tabs";
@@ -68,22 +69,37 @@ async function CupSections({
 					<p className="text-muted-foreground">{t("noRounds")}</p>
 				) : (
 					<div className="flex flex-col gap-3">
-						{rounds.map((r) => (
-							<div className="flex flex-col items-start gap-1" key={r.round}>
-								<CupMatches
-									gameId={gameId}
-									matches={r.matches}
-									title={tr(cupRoundKey(cup, r.round))}
-									userClubId={userClubId}
-								/>
-								<CupDrawButton
-									cup={cup}
-									matches={r.matches}
-									round={r.round}
-									userClubId={userClubId}
-								/>
-							</div>
-						))}
+						{rounds.map((r) =>
+							r.drawPending ? (
+								<Panel className="w-full max-w-3xl text-sm" key={r.round}>
+									<h3 className="text-muted-foreground mb-1">
+										{tr(cupRoundKey(cup, r.round))}
+									</h3>
+									<DrawChoice
+										cup={cup}
+										gameId={gameId}
+										matches={r.matches}
+										round={r.round}
+										userClubId={userClubId}
+									/>
+								</Panel>
+							) : (
+								<div className="flex flex-col items-start gap-1" key={r.round}>
+									<CupMatches
+										gameId={gameId}
+										matches={r.matches}
+										title={tr(cupRoundKey(cup, r.round))}
+										userClubId={userClubId}
+									/>
+									<CupDrawButton
+										cup={cup}
+										matches={r.matches}
+										round={r.round}
+										userClubId={userClubId}
+									/>
+								</div>
+							),
+						)}
 					</div>
 				)}
 			</section>

@@ -26,12 +26,15 @@ export function CupDrawLive({
 	matches,
 	userClubId,
 	onClose,
+	onDone,
 }: {
 	cup: CupId;
 	round: number;
 	matches: CupMatchView[];
 	userClubId: number;
 	onClose: () => void;
+	/** Called once, when the last ball is drawn. */
+	onDone?: () => void;
 }) {
 	const t = useTranslations("round.cup");
 	const tl = useTranslations("career.league");
@@ -52,6 +55,15 @@ export function CupDrawLive({
 		const id = setInterval(() => setDrawn((x) => Math.min(total, x + 1)), auto);
 		return () => clearInterval(id);
 	}, [auto, done, total]);
+
+	const onDoneRef = useRef(onDone);
+	onDoneRef.current = onDone;
+	const reported = useRef(false);
+	useEffect(() => {
+		if (!done || reported.current) return;
+		reported.current = true;
+		onDoneRef.current?.();
+	}, [done]);
 
 	const drawOne = () => setDrawn((x) => Math.min(total, x + 1));
 	const drawAll = () => {

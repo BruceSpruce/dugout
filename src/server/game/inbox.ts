@@ -8,10 +8,12 @@ import { CALENDAR, CUP_DRAW_LEAD, type CupId } from "~/engine/world-calendar";
 import { club, gameMessage, player } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
 import { cupIdOf, loadRevealPosition } from "./cup";
+import { loadPendingDraws } from "./cup-draw-seen";
 import {
 	type InboxKind,
 	type InboxMessage,
 	type InboxMessageParams,
+	maskPendingDraw,
 	messageHref,
 	messageKey,
 	parseParams,
@@ -154,7 +156,10 @@ export async function rewriteCupDraws(
  * often several league steps ahead, and stays hidden until one league step before it is played.
  */
 async function deliveredOf(db: DbOrTx, gameId: number) {
-	const reveal = await loadRevealPosition(db, gameId);
+	return deliveredBy(await loadRevealPosition(db, gameId));
+}
+
+function deliveredBy(reveal: Awaited<ReturnType<typeof loadRevealPosition>>) {
 	const current = sql`(select g.season_no, g.current_round from dugout_game g where g.id = ${gameMessage.gameId})`;
 	if (reveal === null) {
 		return sql`(${gameMessage.seasonNo}, ${gameMessage.position}) <= ${current}`;
@@ -170,7 +175,10 @@ export type InboxItem = {
 	seasonNo: number;
 	position: number;
 	kind: InboxKind;
+	/** As stored, but without the opponent while `drawPending`. */
 	params: InboxMessageParams;
+	/** A cup draw of the current season the user has not seen yet (loadPendingDraws). */
+	drawPending: boolean;
 	readAt: Date | null;
 	href: string;
 	/** Names of the clubs in `params` by id (cup opponent, the club of the season end or the generations). */
@@ -213,14 +221,23 @@ export async function loadInbox(
 	db: DbOrTx,
 	gameId: number,
 ): Promise<InboxItem[]> {
+	const reveal = await loadRevealPosition(db, gameId);
+	const current = {
+		seasonNo: reveal?.seasonNo ?? 0,
+		pendingDraws: await loadPendingDraws(db, gameId),
+	};
 	const rows = await db
 		.select()
 		.from(gameMessage)
-		.where(and(eq(gameMessage.gameId, gameId), await deliveredOf(db, gameId)))
+		.where(and(eq(gameMessage.gameId, gameId), deliveredBy(reveal)))
 		.orderBy(desc(gameMessage.id));
 	const parsed = rows.flatMap((r) => {
 		const params = parseParams(r.kind, r.params);
-		return params ? [{ row: r, params }] : [];
+		if (!params) return [];
+		const { kind, seasonNo } = r;
+		return [
+			{ row: r, ...maskPendingDraw({ kind, seasonNo, params }, current) },
+		];
 	});
 	const ids = [
 		...new Set(parsed.flatMap((x) => clubIdsOf(x.row.kind, x.params))),
@@ -244,7 +261,7 @@ export async function loadInbox(
 					.from(player)
 					.where(inArray(player.id, playerIds));
 	const playerNames = new Map(players.map((p) => [p.id, p.name]));
-	return parsed.map(({ row, params }) => {
+	return parsed.map(({ row, params, drawPending }) => {
 		const message = {
 			kind: row.kind,
 			params,
@@ -256,6 +273,7 @@ export async function loadInbox(
 			position: row.position,
 			kind: row.kind,
 			params,
+			drawPending,
 			readAt: row.readAt,
 			href: messageHref(gameId, message),
 			clubNames: namesOf(clubNames, clubIdsOf(row.kind, params)),

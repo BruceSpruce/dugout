@@ -12,6 +12,7 @@ import type { Db } from "~/import/api-football/load";
 import { type AppErrorData, appError } from "~/server/app-error";
 import { gameLiveMatch } from "~/server/db/schema";
 import { loadCupMatches } from "./cup";
+import { loadPendingDraws } from "./cup-draw-seen";
 import { loadCareer } from "./load-career";
 import { loadSeasonGoals, loadSeasonRatings } from "./load-season";
 import { loadLastPlayoffRound, loadPlayoffMatches } from "./load-transition";
@@ -194,6 +195,10 @@ export async function loadRoundScreenInput(
 			: 0;
 	const cupMatches =
 		career.cup.length > 0 ? await loadCupMatches(db, gameId, seasonNo) : [];
+	const pendingDraws =
+		cupMatches.length > 0
+			? await loadPendingDraws(db, gameId)
+			: new Set<string>();
 	const view = viewed
 		? {
 				competitionSeasonId: viewed.competitionSeasonId,
@@ -268,6 +273,7 @@ export async function loadRoundScreenInput(
 			playoffClubs: playoffs.clubs,
 			previousPlayoffRound,
 			cupMatches,
+			pendingDraws,
 			liveMatch: live
 				? {
 						status: live.status as LiveStatus,

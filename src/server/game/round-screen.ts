@@ -16,6 +16,7 @@ import {
 	SEASON_START_POSITION,
 } from "~/engine/world-calendar";
 import type { CupMatchRow } from "./cup";
+import { drawKey } from "./inbox-model";
 import type { RatingInput } from "./league-ratings";
 import { type ZoneKind, zonesFor } from "./league-zones";
 import { aiTakeover, type LiveStatus } from "./match-flow";
@@ -93,6 +94,8 @@ export type RoundScreenInput = {
 	playoffClubs: { clubId: number; name: string }[];
 	/** Drawn cup matches of the current season (every cup) with their results (none before a round 1). */
 	cupMatches: CupMatchRow[];
+	/** Draws the user has not seen yet (loadPendingDraws, drawKey); missing = none. */
+	pendingDraws?: ReadonlySet<string>;
 	/**
 	 * Last play-off round with matches in season seasonNo - 1; 0 = it ended with the league.
 	 * Loaded only for the first positions (isSummerPosition) of a season > 1.
@@ -161,11 +164,14 @@ export type RoundScreen = {
 	 * position before it, else the next one): `round` = its round played at this position (null at
 	 * other positions), `ownFixture` = the user's unplayed match of it (null = he is out or has no
 	 * match there), `fixtures` = the matches of that round, `previous` = its last round with results
-	 * (aet and penalties). Null before that cup's first round is drawn.
+	 * (aet and penalties). Null before that cup's first round is drawn. `drawPending` = the user has not
+	 * seen the draw of that round yet: `ownFixture` is null and `fixtures` empty, its pairs are only in
+	 * `rounds`, for the draw window; `out` stays true to the facts.
 	 */
 	cup: {
 		cup: CupId;
 		round: number | null;
+		drawPending: boolean;
 		ownFixture: {
 			fixtureId: number;
 			opponent: string;
@@ -191,10 +197,13 @@ export type RoundScreen = {
 	 * = its drawn matches in draw order ([] = not drawn yet), `ownFixture` = the user's match in it
 	 * (null = his club does not play in it, or not drawn yet). Null for a cup of another country than
 	 * the user's and for a cup the season does not have (a career from before it, past its round 1).
+	 * `drawPending` = the user has not seen the draw yet: `ownFixture` is null and `matches` are only for
+	 * the draw window.
 	 */
 	upcomingCup: {
 		cup: CupId;
 		round: number;
+		drawPending: boolean;
 		matches: CupMatchView[];
 		ownFixture: {
 			opponent: string;
@@ -433,6 +442,10 @@ export function roundRevealPosition(input: RoundScreenInput): number {
 	}
 }
 
+/** Whether the user still has to see the draw of a round. */
+const isPending = (input: RoundScreenInput, cup: CupId, round: number) =>
+	input.pendingDraws?.has(drawKey(cup, round)) ?? false;
+
 /** The cup round right after the reveal position of a league position (RoundScreen.upcomingCup). */
 function upcomingCupOf(input: RoundScreenInput): RoundScreen["upcomingCup"] {
 	if (!CALENDAR.isLeaguePosition(input.currentStep, countryOf(input))) {
@@ -446,14 +459,19 @@ function upcomingCupOf(input: RoundScreenInput): RoundScreen["upcomingCup"] {
 	const drawn = input.cupMatches
 		.filter((m) => m.cup === at.cup && m.round === at.round)
 		.sort((a, b) => a.fixtureId - b.fixtureId);
-	const own = drawn.find(
-		(m) =>
-			clubId !== null && (m.homeClubId === clubId || m.awayClubId === clubId),
-	);
+	const drawPending = drawn.length > 0 && isPending(input, at.cup, at.round);
+	const own = drawPending
+		? undefined
+		: drawn.find(
+				(m) =>
+					clubId !== null &&
+					(m.homeClubId === clubId || m.awayClubId === clubId),
+			);
 	const home = own?.homeClubId === clubId;
 	return {
 		cup: at.cup,
 		round: at.round,
+		drawPending,
 		matches: drawn.map(cupViewOf),
 		ownFixture: own
 			? {
@@ -512,12 +530,16 @@ function cupOf(input: RoundScreenInput): RoundScreen["cup"] {
 	);
 	const fixtures =
 		round === null ? [] : sorted.filter((m) => m.round === round);
-	const own = fixtures.find(
-		(m) =>
-			!m.result &&
-			clubId !== null &&
-			(m.homeClubId === clubId || m.awayClubId === clubId),
-	);
+	const drawPending =
+		round !== null && fixtures.length > 0 && isPending(input, cup, round);
+	const own = drawPending
+		? undefined
+		: fixtures.find(
+				(m) =>
+					!m.result &&
+					clubId !== null &&
+					(m.homeClubId === clubId || m.awayClubId === clubId),
+			);
 	const played = sorted.filter((m) => m.result);
 	const lastRound = played.reduce((r, m) => Math.max(r, m.round), 0);
 	const home = own?.homeClubId === clubId;
@@ -534,6 +556,7 @@ function cupOf(input: RoundScreenInput): RoundScreen["cup"] {
 	return {
 		cup,
 		round,
+		drawPending,
 		rounds: [...rounds].map(([r, matches]) => ({ round: r, matches })),
 		out:
 			round !== null &&
@@ -548,7 +571,7 @@ function cupOf(input: RoundScreenInput): RoundScreen["cup"] {
 					kickoffAt: own.kickoffAt,
 				}
 			: null,
-		fixtures: fixtures.map(cupViewOf),
+		fixtures: drawPending ? [] : fixtures.map(cupViewOf),
 		previous:
 			lastRound > 0
 				? {
@@ -559,7 +582,7 @@ function cupOf(input: RoundScreenInput): RoundScreen["cup"] {
 	};
 }
 
-/** The user's next match at a cup position: his cup fixture; null when he has none there. */
+/** The user's next match at a cup position: his cup fixture; null when he has none there or its draw is pending. */
 function cupNextMatch(
 	cup: NonNullable<RoundScreen["cup"]>,
 ): RoundScreen["nextMatch"] {

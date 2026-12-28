@@ -29,8 +29,10 @@
 // hook forceLeaveRequests, never passed by the routers): the start is refused, one player is kept,
 // one sold, all are settled (checkLeaveRequests, checkArrivals). Generations: the summer's retirements and academy players
 // against GENERATION_RULES (checkGenerations), nobody retired in a later squad, lineup or match
-// (checkRetired), no raw potential in any answer of the career API (checkPayloads). Deletes the
-// career at the end unless --keep.
+// (checkRetired), no raw potential in any answer of the career API (checkPayloads). Cup draws not
+// seen yet (drawWatch): the first round with a match of the user is marked as seen at the league
+// position that announces it, every other one is left unseen up to its cup position; both through the
+// API on the round, cup, club and inbox screens. Deletes the career at the end unless --keep.
 //
 // Run:   npm run career:smoke -- [--steps 65] [--season2-steps 3] [--club <club id>] [--seed 1] [--sack-human] [--abroad] [--split-country background|interrupted|mixed] [--countries England] [--no-super-cups] [--keep]
 // Needs: DATABASE_URL in .env and a loaded career world (every league of CAREER_LEAGUES, or of
@@ -187,6 +189,7 @@ import {
 	loadRevealPosition,
 	type SuperCupHook,
 } from "../src/server/game/cup";
+import { loadPendingDraws } from "../src/server/game/cup-draw-seen";
 import {
 	loadSeasonStartPoints,
 	seasonYearOf,
@@ -6806,6 +6809,210 @@ async function checkPayloads(
 	);
 }
 
+/** A cup round of a season with the message of its draw. */
+type DrawnRound = {
+	seasonNo: number;
+	cup: CupId;
+	round: number;
+	position: number;
+	/** The user's club when the round was looked at, and its opponent in it (null = not in it). */
+	clubId: number;
+	opponentClubId: number | null;
+};
+
+/** What the four screens of the API tell of a cup round. */
+async function drawOnScreens(
+	api: ReturnType<typeof createCaller>,
+	gameId: number,
+	r: DrawnRound,
+) {
+	const [screen, cup, club, inbox] = await Promise.all([
+		api.game.roundScreen({ gameId }),
+		api.game.cup({ gameId, cup: r.cup }),
+		api.game.club({ gameId, clubId: r.clubId }),
+		api.game.inbox({ gameId }),
+	]);
+	const message = inbox.messages.find(
+		(m) =>
+			m.kind === "cupDraw" &&
+			m.seasonNo === r.seasonNo &&
+			"cup" in m.params &&
+			m.params.cup === r.cup &&
+			m.params.round === r.round,
+	);
+	const params =
+		message && "opponentClubId" in message.params ? message.params : null;
+	const own = r.opponentClubId !== null;
+	const onCup = cup.rounds.find((x) => x.round === r.round);
+	const ownOnCup = cup.ownMatches.some((m) => m.round === r.round);
+	const onClub = club.fixtures.find(
+		(f) => f.cup === r.cup && f.round === r.round,
+	);
+	return {
+		screen,
+		/** The cup screen, the club page and the inbox keep the pairs back. */
+		hidden:
+			onCup?.drawPending === true &&
+			!ownOnCup &&
+			onClub === undefined &&
+			message?.drawPending === true &&
+			params?.opponentClubId === null &&
+			Object.keys(message.clubNames).length === 0,
+		/** They tell them, with the user's opponent when he is in the round. */
+		shown:
+			onCup?.drawPending === false &&
+			onCup.matches.length > 0 &&
+			ownOnCup === own &&
+			(onClub?.opponentClubId ?? null) === r.opponentClubId &&
+			message?.drawPending === false &&
+			params?.opponentClubId === r.opponentClubId &&
+			Object.keys(message.clubNames).length === (own ? 1 : 0),
+		played: onCup?.matches.every((m) => m.result !== null) === true,
+		unread: message?.readAt === null,
+	};
+}
+
+/**
+ * The cup draws the user has not seen (drawPending), over the positions of a run: `at` before a
+ * position is played, `live` during his match there, `report` at the end of season 1.
+ */
+function drawWatch(
+	db: DbOrTx,
+	api: ReturnType<typeof createCaller>,
+	check: Check,
+	gameId: number,
+) {
+	/** Announced rounds marked as seen; unseen rounds at their cup position, with his match, live and played. */
+	const seen = { marked: 0, atCup: 0, withMatch: 0, live: 0, played: 0 };
+	let left: DrawnRound | null = null;
+
+	/** The unseen draws of the season whose round is at `position`, from the stored messages. */
+	const unseenAt = async (
+		seasonNo: number,
+		position: number,
+		clubId: number,
+	): Promise<DrawnRound[]> => {
+		const rows = await db.execute<{
+			cup: number;
+			round: number;
+			opponent: number | null;
+		}>(
+			sql`select (m.params->>'cup')::int as cup, (m.params->>'round')::int as round,
+					(select case when f.home_club_id = ${clubId} then f.away_club_id else f.home_club_id end
+						from dugout_game_competition gc
+						join dugout_competition_season cs on cs.id = gc.competition_season_id
+						join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+						where gc.game_id = m.game_id and gc.season_no = m.season_no and gc.stage = 'cup'
+							and cs.league_api_id = (m.params->>'cup')::int
+							and f.round = (m.params->>'round')::int
+							and (f.home_club_id = ${clubId} or f.away_club_id = ${clubId})) as opponent
+				from dugout_game_message m
+				where m.game_id = ${gameId} and m.season_no = ${seasonNo} and m.kind = 'cupDraw'
+					and m.position = ${position} and m.params->>'seen' is null`,
+		);
+		return rows.map((r) => ({
+			seasonNo,
+			position,
+			clubId,
+			cup: r.cup as CupId,
+			round: r.round,
+			opponentClubId: r.opponent,
+		}));
+	};
+
+	const at = async (seasonNo: number, step: number, clubId: number) => {
+		// The round left unseen at its cup position has been played since: nothing hides it now.
+		if (left !== null && left.seasonNo === seasonNo && left.position < step) {
+			const r: DrawnRound = left;
+			left = null;
+			if (r.clubId === clubId) {
+				const now = await drawOnScreens(api, gameId, r);
+				const pending = await loadPendingDraws(db, gameId);
+				seen.played++;
+				check(
+					now.shown && now.played && !pending.has(`${r.cup}:${r.round}`),
+					`cup draw never seen, ${CUP_DEFS[r.cup].name} round ${r.round} played at ${r.position}: shown at position ${step} ${now.shown}, with results ${now.played}`,
+				);
+			}
+		}
+		const screen = await api.game.roundScreen({ gameId });
+		const { cup, upcomingCup: next } = screen;
+		if (CALENDAR.isCupPosition(step)) {
+			const waiting = (await unseenAt(seasonNo, step, clubId)).find(
+				(r) => r.cup === cup?.cup,
+			);
+			if (!waiting) {
+				if (cup?.drawPending) {
+					check(
+						false,
+						`cup draw: pending at position ${step} without an unseen message`,
+					);
+				}
+				return;
+			}
+			const now = await drawOnScreens(api, gameId, waiting);
+			seen.atCup++;
+			if (waiting.opponentClubId !== null) seen.withMatch++;
+			left = waiting;
+			check(
+				cup?.drawPending === true &&
+					cup.ownFixture === null &&
+					cup.fixtures.length === 0 &&
+					screen.nextMatch === null &&
+					now.hidden,
+				`cup draw not seen, ${CUP_DEFS[waiting.cup].name} round ${waiting.round} at its position ${step} (opponent ${waiting.opponentClubId ?? "none"}): round screen pending ${cup?.drawPending}, own match ${cup?.ownFixture === null ? "hidden" : "shown"}, ${cup?.fixtures.length ?? "?"} pairs listed; cup, club and inbox hidden ${now.hidden}`,
+			);
+			return;
+		}
+		if (seen.marked > 0 || !next || next.matches.length === 0) return;
+		const announced = (
+			await unseenAt(
+				seasonNo,
+				CALENDAR.positionOfCupRound(next.cup, next.round),
+				clubId,
+			)
+		).find((r) => r.cup === next.cup);
+		if (!announced || announced.opponentClubId === null) return;
+		const before = await drawOnScreens(api, gameId, announced);
+		const input = { gameId, cup: next.cup, round: next.round };
+		await api.game.markDrawSeen(input);
+		await api.game.markDrawSeen(input);
+		const after = await drawOnScreens(api, gameId, announced);
+		const upcoming = after.screen.upcomingCup;
+		seen.marked++;
+		check(
+			next.drawPending &&
+				next.ownFixture === null &&
+				before.hidden &&
+				before.unread &&
+				upcoming?.drawPending === false &&
+				upcoming.ownFixture !== null &&
+				after.shown &&
+				after.unread,
+			`cup draw of ${CUP_DEFS[next.cup].name} round ${next.round} announced at position ${step}: pending ${next.drawPending}, own match ${next.ownFixture === null ? "hidden" : "shown"}, cup, club and inbox hidden ${before.hidden}; after markDrawSeen (twice) opponent ${upcoming?.ownFixture?.opponent ?? "none"}, all shown ${after.shown}, message unread ${after.unread}`,
+		);
+	};
+
+	/** During the user's match of a round left unseen its pairs are known. */
+	const live = async (seasonNo: number, step: number) => {
+		if (left?.seasonNo !== seasonNo || left.position !== step) return;
+		const now = await drawOnScreens(api, gameId, left);
+		const { cup } = now.screen;
+		seen.live++;
+		check(
+			now.shown && cup?.drawPending === false && cup.fixtures.length > 0,
+			`cup draw not seen, ${CUP_DEFS[left.cup].name} round ${left.round}: shown during the user's match ${now.shown}`,
+		);
+	};
+
+	const report = () =>
+		check(
+			seen.marked > 0 && seen.withMatch > 0 && seen.live > 0 && seen.played > 0,
+			`cup draws in season 1: ${seen.marked} marked as seen when announced; ${seen.atCup} unseen at the cup position (${seen.withMatch} with the user's match, ${seen.live} looked at during it), ${seen.played} shown once played (each at least 1)`,
+		);
+	return { at, live, report };
+}
+
 /**
  * What the round screen sends of Spain's play-offs at position `step`: every match of the positions
  * already played with its result, and no result, winner or pair of this position and the later ones.
@@ -7950,6 +8157,8 @@ async function checkClubDashboards(
 		),
 		sql`, `,
 	);
+	// Of those the rounds whose draw the user has not seen yet are left out ("cup:round").
+	const pendingDraws = [...(await loadPendingDraws(db, gameId))].join(",");
 	const outcomes = new Map<
 		number,
 		Awaited<ReturnType<typeof loadSeasonOutcome>>
@@ -7977,7 +8186,9 @@ async function checkClubDashboards(
 				where gc.game_id = ${gameId} and gc.season_no = ${seasonNo}
 					and (gc.stage <> 'cup' or f.round <= (
 						select v.n from (values ${revealedCupRounds}) v(cup, n)
-						where v.cup = cs.league_api_id))`,
+						where v.cup = cs.league_api_id))
+					and not (gc.stage = 'cup' and concat(cs.league_api_id, ':', f.round)
+						= any(string_to_array(${pendingDraws}::text, ',')))`,
 		);
 		const playedHere = d.fixtures.filter((f) => f.result !== null).length;
 		check(
@@ -9103,6 +9314,7 @@ async function main(): Promise<number> {
 		};
 
 		const split = splitMode ? splitRun(db, id, splitMode) : null;
+		const draws = drawWatch(db, api, check, id);
 		const dashboardMs: number[] = [];
 		const clubDashboardMs: number[] = [];
 		const playerDashboardMs: number[] = [];
@@ -9188,6 +9400,7 @@ async function main(): Promise<number> {
 						);
 					}
 				}
+				if (!idle) await draws.at(seasonNo, step, userClub);
 				if (idle && market.idleSteps === 0) {
 					// The saved careers: no club or league, the stage of the league of his last club.
 					const item = (await api.game.list()).find((c) => c.gameId === id);
@@ -9346,6 +9559,7 @@ async function main(): Promise<number> {
 					start = started;
 					const row = started.value;
 					const others = split ? await split.started(row) : null;
+					if (cupRound !== null) await draws.live(seasonNo, step);
 					if (spanishPlayoffs) {
 						await checkPlayoffReveal(
 							api,
@@ -9669,6 +9883,7 @@ async function main(): Promise<number> {
 			await checkScorerBonus(db, check, id, 1);
 			await checkBonusView(db, check, id, 1);
 			await checkInbox(db, check, id, "season 1 end", 1, false);
+			draws.report();
 			if (abroad) await checkAbroad(db, check, id, training);
 			// Before startSeason: the points and ranks as the last step of the season left them.
 			await checkEvaluation(db, check, id, 1, tables, winners, spain);

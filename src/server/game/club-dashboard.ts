@@ -34,6 +34,7 @@ import {
 	type SpellRow,
 } from "./coach-history";
 import { cupIdOf, loadRevealPosition } from "./cup";
+import { loadPendingDraws } from "./cup-draw-seen";
 import {
 	type ClubLeague,
 	type ClubMatchRow,
@@ -52,6 +53,7 @@ import {
 	loadGenerations,
 } from "./generation-history";
 import { prospectStars } from "./generations";
+import { drawKey } from "./inbox-model";
 import { type ZoneKind, zonesFor } from "./league-zones";
 import {
 	loadPlayerStates,
@@ -342,11 +344,13 @@ export type ClubFixture = {
  * All matches of the season in step order (then round, kickoff, fixture id). A cup match whose
  * draw position (CALENDAR.cupDrawPosition) is after `revealPosition` is left out: the next round
  * is stored by the step write after the round before, but is revealed only one league step before
- * it is played (same rule as RoundScreen.cup.rounds).
+ * it is played (same rule as RoundScreen.cup.rounds). A round whose draw the user has not seen yet
+ * (`pendingDraws`, drawKey) is left out for every club.
  */
 export function clubFixtures(
 	rows: FixtureRow[],
 	revealPosition: number = Number.POSITIVE_INFINITY,
+	pendingDraws: ReadonlySet<string> = new Set(),
 ): ClubFixture[] {
 	const cupOf = (r: FixtureRow): CupId => {
 		if (r.cup === null) {
@@ -361,7 +365,12 @@ export function clubFixtures(
 	const drawPosition = (r: FixtureRow): number =>
 		CALENDAR.cupDrawPosition(cupOf(r), r.round);
 	return rows
-		.filter((r) => r.stage !== "cup" || drawPosition(r) <= revealPosition)
+		.filter(
+			(r) =>
+				r.stage !== "cup" ||
+				(drawPosition(r) <= revealPosition &&
+					!pendingDraws.has(drawKey(cupOf(r), r.round))),
+		)
 		.map((r): ClubFixture => {
 			const r0 = r.result;
 			return {
@@ -429,6 +438,8 @@ export type ClubRow = {
 	 * dugout_game.current_round); cup rounds drawn after it stay hidden.
 	 */
 	revealPosition: number;
+	/** Draws the user has not seen yet (loadPendingDraws); missing = none. */
+	pendingDraws?: ReadonlySet<string>;
 	league: ClubLeague | null;
 	/** The club's current coach; null while the club has none (a vacancy held by an offer). */
 	coach: {
@@ -522,7 +533,11 @@ export function assembleClubDashboard(rows: ClubDashboardRows): ClubDashboard {
 						),
 					}
 				: null,
-		fixtures: clubFixtures(rows.fixtures, club.revealPosition),
+		fixtures: clubFixtures(
+			rows.fixtures,
+			club.revealPosition,
+			club.pendingDraws,
+		),
 		squad: squadRows(rows.squad),
 		leaders: clubLeaders(rows.appearances ?? rows.squad),
 		transfers: clubTransfers(rows.transfers ?? [], club.clubId),
@@ -574,6 +589,7 @@ async function loadClubRow(
 		seasonNo: r.season_no,
 		revealPosition:
 			(await loadRevealPosition(db, gameId))?.position ?? r.current_round,
+		pendingDraws: await loadPendingDraws(db, gameId),
 		league: await loadClubLeague(db, gameId, r.club_id, r.season_no),
 		coach:
 			r.coach_id === null
