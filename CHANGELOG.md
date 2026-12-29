@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The Polish name of the marking attribute is written in full, not as its column abbreviation (#104).
 - On a phone the Buy and Sell tabs of the transfer screen no longer scroll the whole page sideways, only their tables (#110).
 - In development, a refusal the screen already explains no longer opens the Next.js error overlay (#111).
+- `npm run dev` no longer delays every request by a random 100-500 ms, which made the match and the screens stutter (#113).
 
 ### Upgrading
 
