@@ -534,8 +534,15 @@ describe("a world of two countries", () => {
 	it("adds the informational lines only for several countries", () => {
 		expect(countriesOf([plain])).toEqual(["England", "Spain"]);
 		const line = borderLine([plain]);
-		expect(line).toContain("England ");
-		expect(line).toContain("Spain ");
+		// Purchases a season into each country, and their share of all transfers.
+		const bought = (country?: string) =>
+			plain.countries
+				.filter((c) => country === undefined || c.country === country)
+				.reduce((n, c) => n + c.boughtAbroad, 0);
+		const share = (bought() / count(plain)) * 100;
+		expect(line).toContain(
+			`England ${(bought("England") / 2).toFixed(1)}, Spain ${(bought("Spain") / 2).toFixed(1)}; udział we wszystkich transferach ${share.toFixed(1)}%`,
+		);
 		const lines = (r: TrainingRun) => [
 			summarizeTransfersReport([r], [r], meta).lines,
 			summarizeGenerationsReport([r], [r], meta).lines,

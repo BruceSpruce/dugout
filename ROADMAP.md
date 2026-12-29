@@ -4,7 +4,7 @@ What Dugout is working towards. Plans change; the [issues](https://github.com/Br
 
 ## Now: M-4 Spain in the career world
 
-The world grows beyond one country: Spanish leagues next to the English ones, one manager ranking and one coach market for both ([#87](https://github.com/BruceSpruce/dugout/issues/87)). It is also the ground for European cups.
+The world grows beyond one country: Spanish leagues next to the English ones, one manager ranking, one coach market and one transfer market for both ([#87](https://github.com/BruceSpruce/dugout/issues/87)). It is also the ground for European cups.
 
 ### Done (v0.6.0)
 

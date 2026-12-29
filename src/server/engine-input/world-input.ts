@@ -1,7 +1,7 @@
 // Engine input of the world reports: the leagues of the career world at season POOL_SEASON, those of
-// England (REPORT_LEAGUES) or of the countries asked for (market:report: both), one club per player as
-// in the game, attributes from the source league's tier, the coaches' tactics and birth dates.
-// Read-only.
+// England (REPORT_LEAGUES) or of the countries asked for (market, transfers and generations: both),
+// one club per player as in the game, attributes from the source league's tier, the coaches' tactics
+// and birth dates. Read-only.
 
 import { sql } from "drizzle-orm";
 

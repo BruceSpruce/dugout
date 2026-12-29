@@ -207,7 +207,8 @@ export function marketOverall(player: {
 
 /**
  * Floor of every tier: the floorPercentile of the overall of all players in the best elevens of the
- * tier's clubs (ascending, index floor(share x n)). The two pool groups are one tier. A club
+ * tier's clubs (ascending, index floor(share x n)). All leagues of a tier, of every
+ * country, are one tier. A club
  * without a formation plays the default one; a tier without players gets no floor.
  */
 export function leagueFloors(

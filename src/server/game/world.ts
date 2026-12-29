@@ -57,8 +57,8 @@ export function pickWorldVersion(
 }
 
 /**
- * The leagues of START_COUNTRY: the world of the balance reports (world-input.ts,
- * calibration:report --promotion), which measure England only.
+ * The leagues of START_COUNTRY: the world of the balance reports that measure England only
+ * (world-input.ts without countries, calibration:report --promotion).
  */
 export const REPORT_LEAGUES = WORLD_LEAGUES.filter(
 	(l) => l.country === START_COUNTRY,
