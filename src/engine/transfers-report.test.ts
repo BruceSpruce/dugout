@@ -1,15 +1,18 @@
 import { describe, expect, it } from "vitest";
 
+import { reportWorld } from "../test-kit/report-world";
 import { flatValues } from "./__fixtures__/attribute-values";
 import {
 	aggregateAttributes,
 	type PlayerAttributes,
 	type Position,
 } from "./attributes";
+import { careerLeagueOf } from "./career-leagues";
 import type {
 	DevelopmentLeague,
 	DevelopmentReportInput,
 } from "./development-report";
+import { summarizeGenerationsReport } from "./generations-report";
 import { CAREER_LEAGUE_SIZES, type CareerLeagueId } from "./season-transition";
 import {
 	applyGains,
@@ -23,7 +26,9 @@ import {
 } from "./training-report";
 import { TRANSFERS } from "./transfers";
 import {
+	borderLine,
 	buildTransfersReport,
+	countriesOf,
 	requestsLine,
 	summarizeTraderReport,
 	summarizeTransfersReport,
@@ -47,6 +52,33 @@ const SPEC: [Position, number][] = [
 	["Attacker", 6],
 ];
 
+/** The 25 players of a club; their birth dates go to `birthDates`. */
+function squadOf(
+	clubId: number,
+	level: number,
+	nextId: () => number,
+	birthDates: Map<number, string | null>,
+): PlayerAttributes[] {
+	return SPEC.flatMap(([position, n]) =>
+		Array.from({ length: n }, (_, i) => {
+			const playerId = nextId();
+			const values = flatValues(level - i);
+			const born = [2003, 1998, 1995, null][playerId % 4] ?? null;
+			birthDates.set(playerId, born === null ? null : `${born}-03-15`);
+			return {
+				playerId,
+				name: `P${playerId}`,
+				clubId,
+				position,
+				minutes: 2000,
+				...aggregateAttributes(values, position),
+				values,
+				heightCm: null,
+			};
+		}),
+	);
+}
+
 /** The six career leagues at their real sizes, strength falling with the tier and the place. */
 function world(): DevelopmentReportInput {
 	let clubId = 0;
@@ -60,25 +92,7 @@ function world(): DevelopmentReportInput {
 			clubId++;
 			clubs.push({ clubId, name: `C${clubId}` });
 			const level = 80 - tier * 8 - k * 0.5;
-			const squad: PlayerAttributes[] = [];
-			for (const [position, n] of SPEC) {
-				for (let i = 0; i < n; i++) {
-					playerId++;
-					const values = flatValues(level - i);
-					squad.push({
-						playerId,
-						name: `P${playerId}`,
-						clubId,
-						position,
-						minutes: 2000,
-						...aggregateAttributes(values, position),
-						values,
-						heightCm: null,
-					});
-					const born = [2003, 1998, 1995, null][playerId % 4] ?? null;
-					birthDates.set(playerId, born === null ? null : `${born}-03-15`);
-				}
-			}
+			const squad = squadOf(clubId, level, () => ++playerId, birthDates);
 			squads.set(clubId, squad);
 		}
 		leagues.push({ leagueApiId, tier, clubs });
@@ -432,6 +446,112 @@ describe("requests to leave in the runs", () => {
 		const none = structuredClone(traded);
 		none.traders = [];
 		expect(summarizeTraderReport([plain], [none], meta).exitCode).toBe(1);
+	});
+});
+
+describe("a world of two countries", () => {
+	/** reportWorld with the squads of this file, so that clubs have players to sell. */
+	const both = () => {
+		const base = reportWorld(["England", "Spain"]);
+		const squads = new Map<number, PlayerAttributes[]>();
+		const birthDates = new Map<number, string | null>();
+		let playerId = 0;
+		for (const l of base.leagues) {
+			for (const [k, { clubId }] of l.clubs.entries()) {
+				const level = 80 - l.tier * 8 - k * 0.5;
+				squads.set(
+					clubId,
+					squadOf(clubId, level, () => ++playerId, birthDates),
+				);
+			}
+		}
+		return { ...base, squads, birthDates };
+	};
+	const world2 = both();
+	const spanish = new Set(
+		world2.leagues
+			.filter((l) => careerLeagueOf(l.leagueApiId).country === "Spain")
+			.flatMap((l) => l.clubs.map((c) => c.clubId)),
+	);
+	const play = (trader: boolean) =>
+		simulateTrainingRun(world2, {
+			seasons: 2,
+			engine: "analytic",
+			firstYear: 2024,
+			runSeed: 3,
+			variant: "B",
+			transfers: true,
+			generations: true,
+			trader,
+		});
+	const plain = play(false);
+	const traded = play(true);
+	const meta = { seasons: 2, runs: 1, seed: 3, ms: 0 };
+
+	it("follows a club per country and tier, those of England as alone", () => {
+		const tracked = [...trackedClubs(world2)];
+		expect(tracked.map(([, tier]) => tier)).toEqual([1, 2, 3, 4, 1, 2, 3, 4]);
+		expect(tracked.map(([clubId]) => spanish.has(clubId))).toEqual(
+			[0, 0, 0, 0, 1, 1, 1, 1].map(Boolean),
+		);
+		const england = new Map(
+			[...world2.squads].filter(([clubId]) => !spanish.has(clubId)),
+		);
+		const alone = {
+			...world2,
+			squads: england,
+			leagues: world2.leagues.filter(
+				(l) => careerLeagueOf(l.leagueApiId).country === "England",
+			),
+		};
+		expect([...trackedClubs(alone)]).toEqual(tracked.slice(0, 4));
+		expect(traded.traders.map((t) => t.country)).toEqual([
+			...Array(4).fill("England"),
+			...Array(4).fill("Spain"),
+		]);
+	});
+
+	it("counts the transfers across the border and the elevens per country", () => {
+		const sum = (pick: (c: (typeof plain.countries)[number]) => number) =>
+			plain.countries.reduce((n, c) => n + pick(c), 0);
+		expect(sum((c) => c.boughtAbroad)).toBeGreaterThan(0);
+		expect(sum((c) => c.boughtAbroad)).toBe(sum((c) => c.soldAbroad));
+		expect(sum((c) => c.boughtAbroad)).toBeLessThan(count(plain));
+		for (const country of ["England", "Spain"]) {
+			expect(
+				plain.countries.some(
+					(c) => c.country === country && c.boughtAbroad > 0,
+				),
+			).toBe(true);
+		}
+		// Two seasons of two countries with five tiers each.
+		expect(plain.countries).toHaveLength(20);
+		expect(plain.finalElevens).toHaveLength(10);
+		expect(plain.countries.every((c) => c.elevenOverall > 0)).toBe(true);
+		expect(plain.finalElevens.every((c) => c.elevenOverall > 0)).toBe(true);
+	});
+
+	it("adds the informational lines only for several countries", () => {
+		expect(countriesOf([plain])).toEqual(["England", "Spain"]);
+		const line = borderLine([plain]);
+		expect(line).toContain("England ");
+		expect(line).toContain("Spain ");
+		const lines = (r: TrainingRun) => [
+			summarizeTransfersReport([r], [r], meta).lines,
+			summarizeGenerationsReport([r], [r], meta).lines,
+			summarizeTraderReport([r], [r], meta).lines,
+		];
+		for (const report of lines(plain)) expect(report).toContain(line);
+		for (const report of lines(b)) {
+			expect(report.join("\n")).not.toContain("przez granicę");
+		}
+		const trader = summarizeTraderReport([plain], [traded], meta);
+		expect(trader.tiers.map((t) => t.startTier)).toEqual([1, 2, 3, 4]);
+		for (const country of ["England", "Spain"]) {
+			expect(trader.lines.some((l) => l.startsWith(`${country}: kupna `))).toBe(
+				true,
+			);
+		}
 	});
 });
 

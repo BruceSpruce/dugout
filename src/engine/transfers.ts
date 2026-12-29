@@ -36,6 +36,12 @@ export const STREAM_TRANSFER_REQUEST = 26;
  * immediate relegations +3.4 to +4.6 pp. The club that trades actively (--trader) and keeps the
  * reserve gains 0.6-1.0 overall over its squad (gate <= +5) and 4.7-5.5 in its best eleven, which no
  * gate limits; spending down to zero it gained 3.3-3.6 and 11.0-11.1.
+ * Measured 2026-12-29 with one market for England and Spain (seeds 1-3, none used for tuning), all
+ * PASS: 0.39 transfers per AI coach and season; median coach points of tier 1 45.9-48.9% of A (gate
+ * >= 45%); immediate relegations +2.6 to +3.2 pp. 45-46% of the transfers cross the border: a season
+ * England buys 34 players from Spain and Spain 40 from England. The active traders (--trader, one
+ * per country and tier) gain 1.1-1.5 overall over the squad and 5.2-5.9 in the best eleven. The
+ * measurements above and below are of England alone (--countries England).
  * Measured before the generations (then 54-65% of A in tier 1): with pricePerPoint 0.5 the median of
  * tier 1 was 42-45% of A (seed 1, 5 runs); with sellerValuePerPoint 0.9 (= the buyer's) there were
  * only 0.23 transfers, whatever aiChance was.

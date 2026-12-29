@@ -13,8 +13,9 @@
 // The transfers report (transfers-report.ts) reuses the replay with `transfers`: the AI coaches also
 // trade in both windows on the same balances (simulateTrainingRun). With `generations` (both the
 // transfers and the generations report) old players retire and academy players join every summer. With
-// `trader` one club per tier 1-4 leaves the AI market and trades as an active user would after every
-// AI window (tradeActively); it still trains as an AI coach.
+// `trader` one club per country and tier 1-4 leaves the AI market and trades as an active user would
+// after every AI window (tradeActively); it still trains as an AI coach.
+// The world is that of the input's countries, England alone or with Spain: one market for all of them.
 // The pure engine part is one function per run and variant (a plain, serialisable result) and one
 // that summarises and gates; running the independent runs in parallel is the caller's business.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
@@ -24,7 +25,7 @@ import {
 	aggregateAttributes,
 	type PlayerAttributes,
 } from "./attributes";
-import { careerLeagueOf } from "./career-leagues";
+import { type CareerCountry, careerLeagueOf } from "./career-leagues";
 import { coachRatingOffset } from "./coach-effect";
 import { type CoachWindow, median } from "./coach-market";
 import { type PointsMatch, pointsOfWrite, seedPoints } from "./coach-points";
@@ -203,6 +204,7 @@ export type TraderSeason = {
 
 export type TraderClub = {
 	clubId: number;
+	country: CareerCountry;
 	/** Tier of the club in season 1 (1-4). */
 	startTier: number;
 	seasons: TraderSeason[];
@@ -238,6 +240,25 @@ export type SquadSizes = {
 	outOfBounds: number;
 };
 
+/** The clubs of one country and tier in one season. */
+export type CountrySeason = {
+	season: number;
+	country: CareerCountry;
+	tier: number;
+	/** Mean overall of their best elevens at the start of the season (as TierSquads). */
+	elevenOverall: number;
+	/** The AI clubs' purchases from another country and sales to one, both windows. */
+	boughtAbroad: number;
+	soldAbroad: number;
+};
+
+/** Mean overall of the best elevens of one country and tier. */
+export type CountryElevens = {
+	country: CareerCountry;
+	tier: number;
+	elevenOverall: number;
+};
+
 /** One run of one variant: plain data only. */
 export type TrainingRun = {
 	variant: TrainingVariant;
@@ -260,6 +281,10 @@ export type TrainingRun = {
 	traders: TraderClub[];
 	/** Purchases and sales above the limits of a club and window (0 unless the rules are broken). */
 	limitBreaches: number;
+	/** A row per season, country and tier: seasons first, then the countries in the input's order. */
+	countries: CountrySeason[];
+	/** The best elevens after the last season and its development, by the tiers of that season. */
+	finalElevens: CountryElevens[];
 };
 
 const mean = (xs: number[]) =>
@@ -274,26 +299,41 @@ const strengthOf = (squad: readonly PlayerAttributes[]) =>
 			.map((p) => p.overall),
 	);
 
+/** The country of every club of the input, by its league at the start. */
+const clubCountries = (input: DevelopmentReportInput) =>
+	new Map(
+		input.leagues.flatMap((l) => {
+			const { country } = careerLeagueOf(l.leagueApiId);
+			return l.clubs.map((c) => [c.clubId, country] as const);
+		}),
+	);
+
 /**
- * The clubs that train at every step they can afford until the season limit: per tier 1-4 the club
- * in the middle of its league by strength at the start (first league of the tier). Same in both
- * variants.
+ * The clubs that train at every step they can afford until the season limit: per country and tier
+ * 1-4 the club in the middle of its league by strength at the start (first league of the tier). Same
+ * in both variants.
  */
 export function trackedClubs(
 	input: DevelopmentReportInput,
 ): Map<number, number> {
 	const out = new Map<number, number>();
-	for (const tier of [1, 2, 3, 4]) {
-		const league = input.leagues.find((l) => l.tier === tier);
-		if (!league) continue;
-		const ranked = league.clubs
-			.map((c) => ({
-				clubId: c.clubId,
-				strength: strengthOf(input.squads.get(c.clubId) ?? []),
-			}))
-			.sort((a, b) => b.strength - a.strength || a.clubId - b.clubId);
-		const mid = ranked[Math.floor(ranked.length / 2)];
-		if (mid) out.set(mid.clubId, tier);
+	const countries = new Set(clubCountries(input).values());
+	for (const country of countries) {
+		for (const tier of [1, 2, 3, 4]) {
+			const league = input.leagues.find(
+				(l) =>
+					l.tier === tier && careerLeagueOf(l.leagueApiId).country === country,
+			);
+			if (!league) continue;
+			const ranked = league.clubs
+				.map((c) => ({
+					clubId: c.clubId,
+					strength: strengthOf(input.squads.get(c.clubId) ?? []),
+				}))
+				.sort((a, b) => b.strength - a.strength || a.clubId - b.clubId);
+			const mid = ranked[Math.floor(ranked.length / 2)];
+			if (mid) out.set(mid.clubId, tier);
+		}
 	}
 	return out;
 }
@@ -568,6 +608,7 @@ type SquadMetrics = { attack: number; defense: number; overall: number };
  * more than TRANSFERS.requests.minSeasons at their club may ask to leave: the run starts in the
  * summer of season 1, academy players come in their summer, the others with their last transfer.
  * With `trader` as well (B only) the trackedClubs trade by tradeActively after the AI clubs.
+ * With several countries in the input the AI clubs and the traders share one market.
  * With `generations` (either variant) the players of the start get a potential, and every summer from
  * the second season on planGenerations retires players and adds the academy ones before the transfer
  * window; the matches of the last season still to miss are not simulated (nobody is injured).
@@ -643,6 +684,48 @@ export function simulateTrainingRun(
 	const tiers = [...new Set(input.leagues.map((l) => l.tier))].sort(
 		(a, b) => a - b,
 	);
+	const clubCountry = clubCountries(input);
+	const countryTiers = [...new Set(clubCountry.values())].flatMap((country) =>
+		tiers
+			.filter((tier) =>
+				input.leagues.some(
+					(l) =>
+						l.tier === tier &&
+						careerLeagueOf(l.leagueApiId).country === country,
+				),
+			)
+			.map((tier) => ({ country, tier })),
+	);
+	const countryRows: CountrySeason[][] = Array.from(
+		{ length: opts.seasons },
+		(_, i) =>
+			countryTiers.map((c) => ({
+				season: i + 1,
+				...c,
+				elevenOverall: 0,
+				boughtAbroad: 0,
+				soldAbroad: 0,
+			})),
+	);
+	const countryRow = (season: number, clubId: number, tier: number) =>
+		countryRows[season - 1]?.find(
+			(r) => r.country === clubCountry.get(clubId) && r.tier === tier,
+		);
+	/** The tier of every club in the season being played. */
+	let lastTierOf: ReadonlyMap<number, number> = new Map();
+	/** Overalls of the best elevens of the clubs of a country and tier. */
+	const countryElevens = (
+		{ country, tier }: { country: CareerCountry; tier: number },
+		tierOf: ReadonlyMap<number, number>,
+		squads: Squads,
+	) =>
+		[...tierOf].flatMap(([clubId, t]) => {
+			if (t !== tier || clubCountry.get(clubId) !== country) return [];
+			const formation = formations.get(clubId) ?? DEFAULT_TACTIC.formation;
+			return bestElevenFor([...(squads.get(clubId) ?? [])], formation).flatMap(
+				({ player }) => (player ? [player.overall] : []),
+			);
+		});
 	const points = new Map<number, number>();
 	const training: TierTraining[][] = [];
 	const trackedSeasons = new Map<
@@ -757,6 +840,9 @@ export function simulateTrainingRun(
 		squads: Squads,
 	) => {
 		const ages = agesOf(squads, season);
+		for (const row of countryRows[season - 1] ?? []) {
+			row.elevenOverall = mean(countryElevens(row, tierOf, squads));
+		}
 		squadRows.push(
 			tiers.map((tier) => {
 				const overalls: number[] = [];
@@ -894,6 +980,12 @@ export function simulateTrainingRun(
 			}
 			const sold = rows.get(m.sellerTier);
 			if (sold) sold.earned += m.income;
+			if (clubCountry.get(m.toClubId) !== clubCountry.get(m.fromClubId)) {
+				const to = countryRow(season, m.toClubId, m.buyerTier);
+				if (to) to.boughtAbroad++;
+				const from = countryRow(season, m.fromClubId, m.sellerTier);
+				if (from) from.soldAbroad++;
+			}
 		}
 		transfers.push(...rows.values());
 		const after = applyTransfers(squads, moves);
@@ -991,6 +1083,7 @@ export function simulateTrainingRun(
 		if (season > 1) recordSquads(season - 1, squads);
 		const tierOf = new Map<number, number>();
 		for (const l of leagues) for (const c of l.clubIds) tierOf.set(c, l.tier);
+		lastTierOf = tierOf;
 		recordTiers(season, tierOf, squads);
 		if (season === 1) {
 			for (const l of leagues) {
@@ -1207,10 +1300,16 @@ export function simulateTrainingRun(
 		generations,
 		traders: [...followed].map(([clubId, startTier]) => ({
 			clubId,
+			country: clubCountry.get(clubId) as CareerCountry,
 			startTier,
 			seasons: followedSeasons.get(clubId) ?? [],
 		})),
 		limitBreaches,
+		countries: countryRows.flat(),
+		finalElevens: countryTiers.map((c) => ({
+			...c,
+			elevenOverall: mean(countryElevens(c, lastTierOf, run.squads)),
+		})),
 	};
 }
 

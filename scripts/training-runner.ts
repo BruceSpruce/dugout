@@ -8,7 +8,10 @@ import { availableParallelism } from "node:os";
 
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-
+import {
+	CAREER_COUNTRIES,
+	type CareerCountry,
+} from "../src/engine/career-leagues";
 import type { DevelopmentReportInput } from "../src/engine/development-report";
 import {
 	runSeedOf,
@@ -55,6 +58,8 @@ export type ReportCli = {
 	defaultRuns: number;
 	/** The two sides, A and B of the report. */
 	sides: readonly [ReportSide, ReportSide];
+	/** The countries of a run without --countries; missing = England alone, without the option. */
+	countries?: readonly CareerCountry[];
 	summarize: (
 		runsA: TrainingRun[],
 		runsB: TrainingRun[],
@@ -165,6 +170,21 @@ async function main(cli: ReportCli): Promise<number> {
 	const runs = Number(arg("runs", String(cli.defaultRuns)));
 	const seed = Number(arg("seed", "1"));
 	const source = arg("source");
+	const wanted = cli.countries
+		? arg("countries", cli.countries.join(","))?.split(",")
+		: undefined;
+	const countries = CAREER_COUNTRIES.filter((c) => wanted?.includes(c));
+	// England is in every world (the default path of loadWorldInput is England alone).
+	if (
+		wanted &&
+		(wanted.some((c) => !countries.includes(c as CareerCountry)) ||
+			!countries.includes("England"))
+	) {
+		console.error(
+			`--countries must be a list of ${CAREER_COUNTRIES.join(", ")} with England`,
+		);
+		return 1;
+	}
 	const workers = Number(
 		arg(
 			"workers",
@@ -185,7 +205,7 @@ async function main(cli: ReportCli): Promise<number> {
 		workers < 1
 	) {
 		console.error(
-			`Usage: npm run ${cli.name} -- [--seasons ${cli.defaultSeasons}] [--runs ${cli.defaultRuns}] [--seed 1] [--source generated|api] [--workers N]`,
+			`Usage: npm run ${cli.name} -- [--seasons ${cli.defaultSeasons}] [--runs ${cli.defaultRuns}] [--seed 1] [--source generated|api] [--workers N]${cli.countries ? ` [--countries ${CAREER_COUNTRIES.join(",")}]` : ""}`,
 		);
 		return 1;
 	}
@@ -195,7 +215,11 @@ async function main(cli: ReportCli): Promise<number> {
 	try {
 		const db = drizzle(conn, { schema });
 		try {
-			world = await loadWorldInput(db, source);
+			world = await loadWorldInput(
+				db,
+				source,
+				countries.length > 1 ? { countries } : {},
+			);
 		} catch (e) {
 			console.error(e instanceof Error ? e.message : String(e));
 			return 1;
@@ -223,7 +247,7 @@ async function main(cli: ReportCli): Promise<number> {
 		{ seasons, runs, seed, ms: performance.now() - t0 },
 	);
 	console.log(
-		`piłkarzy ${world.players}, z datą urodzenia ${world.knownBirths}, źródło lig 39–42: ${source ?? "domyślne"}, procesów ${Math.min(workers, tasks.length)}`,
+		`piłkarzy ${world.players}, z datą urodzenia ${world.knownBirths}, źródło lig 39–42: ${source ?? "domyślne"}, procesów ${Math.min(workers, tasks.length)}${countries.length > 1 ? `, kraje ${countries.join(" i ")} (jeden rynek)` : ""}`,
 	);
 	for (const line of report.lines) console.log(line);
 	return report.exitCode;

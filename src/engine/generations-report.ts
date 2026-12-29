@@ -2,7 +2,8 @@
 // variant A as the game was without generations (AI coaches' paid training and transfers, fixed set
 // of players) and B with them (generations.ts: retirements, academy players and potentials). Prints
 // per season the level and age of the best elevens and the transfers, and gates that a long career
-// keeps its level, age, market and balance.
+// keeps its level, age, market and balance. A world of several countries also gets informational lines
+// (no gate): the best elevens per country and tier and the transfers across the border.
 // The runs are simulateTrainingRun with `transfers`, so its proxies hold (see transfers-report.ts);
 // nobody is injured in the summer, and rated appearances are those of the league matches.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
@@ -25,6 +26,8 @@ import {
 } from "./training-report";
 import { TRANSFERS } from "./transfers";
 import {
+	borderLine,
+	countriesOf,
 	requestsLine,
 	TRANSFERS_PER_COACH_RANGE,
 	transfersPerCoachOf,
@@ -224,6 +227,40 @@ export function summarizeGenerationsReport(
 			f(transfersPerCoachOf(runs, top, s, s), 2).padStart(5);
 		return `${String(s).padStart(4)} | ${cells(runsA, level)} | ${cells(runsB, level)} | ${cells(runsA, age)} | ${cells(runsB, age)} | ${count(runsA)} ${count(runsB)}`;
 	});
+	/** Best elevens of a country and tier over the seasons from-to. */
+	const countryLevel = (
+		runs: readonly TrainingRun[],
+		country: string,
+		tier: number,
+		from: number,
+		to = from,
+	) =>
+		mean(
+			runs.flatMap((r) =>
+				r.countries
+					.filter(
+						(c) =>
+							c.country === country &&
+							c.tier === tier &&
+							c.season >= from &&
+							c.season <= to,
+					)
+					.map((c) => c.elevenOverall),
+			),
+		);
+	const countryRows =
+		countriesOf(runsB).length > 1
+			? [
+					`${"kraj".padEnd(8)} poz. ${"ost. A".padStart(6)} ${"B: 1".padStart(6)} ${"ost.".padStart(6)} ${"zmiana".padStart(6)}`,
+					...(runsB[0]?.finalElevens ?? []).map(({ country, tier }) => {
+						const first = countryLevel(runsB, country, tier, 1);
+						const last = countryLevel(runsB, country, tier, lastFrom, seasons);
+						return `${country.padEnd(8)} ${String(tier).padStart(4)} ${f(countryLevel(runsA, country, tier, lastFrom, seasons)).padStart(6)} ${f(first).padStart(6)} ${f(last).padStart(6)} ${signed(last - first).padStart(6)}`;
+					}),
+					`(informacyjnie: najlepsze jedenastki na starcie sezonu; ost. = średnia sezonów ${lastFrom}–${seasons})`,
+					borderLine(runsB),
+				]
+			: [];
 	const tierCells = tiers.map((t) => String(t.tier).padStart(5)).join(" ");
 	const tierRows = tiers.map(
 		(t) =>
@@ -250,6 +287,7 @@ export function summarizeGenerationsReport(
 		`transfery na trenera AI i sezon (poziomy 1–4, od sezonu 2): ${f(transfersPerCoach, 3)}, dopuszczalne ${min}–${max} → ${verdict(countOk)}`,
 		`transfery w sezonach ${lastFrom}–${seasons}: ${f(transfersPerCoachLast, 3)}, co najmniej ${min} → ${verdict(aliveOk)}`,
 		requestsLine(runsB),
+		...countryRows,
 		`natychmiastowe spadki beniaminków (poziomy razem): A ${f(a)}%, B ${f(b)}%, najwyżej A + ${GENERATIONS_RELEGATION_MARGIN_PP} pp → ${verdict(immOk)}`,
 		`najniższe saldo po opłaceniu sesji lub transferu: ${f(Number.isFinite(minBalance) ? minBalance : null, 2)} → ${verdict(balanceOk)}`,
 		`kadry: ${squadSizes.min}–${squadSizes.max} zawodników, granice ${TRANSFERS.squad.min}–${TRANSFERS.squad.max} i minimum na pozycję, wyjścia poza granice ${squadSizes.outOfBounds} → ${verdict(squadsOk)}`,

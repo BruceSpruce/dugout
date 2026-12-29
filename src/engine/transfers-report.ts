@@ -7,10 +7,13 @@
 // The runs are simulateTrainingRun with `transfers`, so its proxies hold: points without cups,
 // play-offs and season bonuses, a coach stays with his club, nobody is injured in a window, and a
 // player bought in the winter plays for his new club only from the next season.
-// summarizeTraderReport compares B with B plus the active traders (`trader`): one club per tier 1-4
-// that trades as a user who uses every window would.
+// summarizeTraderReport compares B with B plus the active traders (`trader`): one club per country and
+// tier 1-4 that trades as a user who uses every window would.
+// A world of several countries also gets informational lines (no gate): the transfers across the
+// border and the best elevens per country and tier.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
+import type { CareerCountry } from "./career-leagues";
 import { median } from "./coach-market";
 import {
 	type DevelopmentReportInput,
@@ -79,6 +82,59 @@ export function requestsLine(runs: readonly TrainingRun[]): string {
 	const count = total((t) => t.count);
 	const forced = total((t) => t.onRequest);
 	return `prośby o odejście (wszystkie poziomy, suma przebiegów): ${total((t) => t.asked)}; transfery na prośbę piłkarza, bez zgody klubu: ${forced} z ${count}${count > 0 ? ` (${f((forced / count) * 100)}%)` : ""}`;
+}
+
+/** The countries of the runs' worlds, in the order of the input. */
+export const countriesOf = (runs: readonly TrainingRun[]): CareerCountry[] => [
+	...new Set(runs.flatMap((r) => r.countries.map((c) => c.country))),
+];
+
+/** The AI clubs' transfers across the border into each country, and their share of all purchases. */
+export function borderLine(runs: readonly TrainingRun[]): string {
+	const rows = runs.flatMap((r) => r.countries);
+	const seasons = sum(runs.map((r) => r.seasons.length));
+	const into = countriesOf(runs).map((country) => {
+		const abroad = rows.filter((c) => c.country === country);
+		return `${country} ${f(sum(abroad.map((c) => c.boughtAbroad)) / seasons)}`;
+	});
+	const count = sum(runs.flatMap((r) => r.transfers.map((t) => t.count)));
+	const share =
+		count > 0 ? (sum(rows.map((c) => c.boughtAbroad)) / count) * 100 : null;
+	return `informacyjnie: transfery przez granicę, kupna z zagranicy na sezon (średnia przebiegów): ${into.join(", ")}; udział we wszystkich transferach ${f(share)}%`;
+}
+
+/** The best elevens per country and tier after the last season, and the B traffic across the border. */
+function countryLines(
+	runsA: readonly TrainingRun[],
+	runsB: readonly TrainingRun[],
+): string[] {
+	const seasons = sum(runsB.map((r) => r.seasons.length));
+	const elevens = (
+		runs: readonly TrainingRun[],
+		country: CareerCountry,
+		tier: number,
+	) =>
+		mean(
+			runs.flatMap((r) =>
+				r.finalElevens
+					.filter((c) => c.country === country && c.tier === tier)
+					.map((c) => c.elevenOverall),
+			),
+		);
+	const rows = (runsB[0]?.finalElevens ?? []).map(({ country, tier }) => {
+		const own = runsB.flatMap((r) =>
+			r.countries.filter((c) => c.country === country && c.tier === tier),
+		);
+		const a = elevens(runsA, country, tier);
+		const b = elevens(runsB, country, tier);
+		return `${country.padEnd(8)} ${String(tier).padStart(4)} ${f(a).padStart(7)} ${f(b).padStart(7)} ${signed(b - a, 1).padStart(6)} ${f(sum(own.map((c) => c.boughtAbroad)) / seasons).padStart(8)} ${f(sum(own.map((c) => c.soldAbroad)) / seasons).padStart(9)}`;
+	});
+	return [
+		`${"kraj".padEnd(8)} poz. ${"jeden.A".padStart(7)} ${"jeden.B".padStart(7)} ${"Δ".padStart(6)} ${"z zagr.".padStart(8)} ${"za gran.".padStart(9)}`,
+		...rows,
+		"(najlepsze jedenastki po ostatnim sezonie; z zagr. i za gran. = kupieni z zagranicy i sprzedani za granicę w B, na sezon)",
+		borderLine(runsB),
+	];
 }
 
 /**
@@ -229,6 +285,7 @@ export function summarizeTransfersReport(
 		`transfery na trenera AI i sezon (poziomy 1–4, od sezonu 2): ${f(transfersPerCoach, 2)}, dopuszczalne ${min}–${max} → ${verdict(countOk)}`,
 		`kierunek zawodników (wszystkie poziomy): w górę ${total((t) => t.upTier)}, ten sam poziom ${total((t) => t.sameTier)}, w dół ${total((t) => t.downTier)}`,
 		requestsLine(runsB),
+		...(countriesOf(runsB).length > 1 ? countryLines(runsA, runsB) : []),
 		`natychmiastowe spadki beniaminków (poziomy razem): A ${f(immediate.a)}%, B ${f(immediate.b)}%, dopuszczalne ±${IMMEDIATE_RELEGATION_MARGIN_PP} pp → ${verdict(immediate.ok)}`,
 		`najniższe saldo po opłaceniu sesji lub transferu: ${f(Number.isFinite(minBalance) ? minBalance : null, 2)} → ${verdict(balanceOk)}`,
 		`kadry: ${squadSizes.min}–${squadSizes.max} zawodników, granice ${p.squad.min}–${p.squad.max} i minimum na pozycję, wyjścia poza granice ${squadSizes.outOfBounds} → ${verdict(squadsOk)}`,
@@ -340,6 +397,23 @@ export function summarizeTraderReport(
 		(t) =>
 			`${String(t.startTier).padStart(4)} ${f(t.bought, 2).padStart(6)} ${f(t.sold, 2).padStart(6)} ${`${f(t.soldOnRequest, 2)}/${f(t.kept, 2)}/${f(t.lapsed, 2)}`.padStart(15)} ${f(t.spent).padStart(8)} ${f(t.keepCost).padStart(8)} ${f(t.earned).padStart(8)} ${`${f(t.tierA)}/${f(t.tierB)}`.padStart(8)} ${f(t.pointsA, 0).padStart(7)} ${f(t.pointsB, 0).padStart(7)} ${f(t.elevenA).padStart(7)} ${f(t.elevenB).padStart(7)} ${signed(t.elevenB - t.elevenA).padStart(7)} ${f(t.overallA).padStart(6)} ${f(t.overallB).padStart(6)} ${signed(t.overallB - t.overallA).padStart(7)}`,
 	);
+	const countries = countriesOf(runsB);
+	/** The traders of one country, over its tiers and the runs. */
+	const countryRows = (countries.length > 1 ? countries : []).map((country) => {
+		const of = (runs: TrainingRun[]) =>
+			runs.flatMap((r) => r.traders.filter((t) => t.country === country));
+		const all = of(runsB).flatMap((t) => t.seasons);
+		const last = (runs: TrainingRun[], pick: (s: TraderSeason) => number) =>
+			mean(
+				of(runs).flatMap((t) => {
+					const row = t.seasons[seasons - 1];
+					return row ? [pick(row)] : [];
+				}),
+			);
+		const delta = (pick: (s: TraderSeason) => number) =>
+			signed(last(runsB, pick) - last(runsA, pick));
+		return `${country}: kupna ${f(mean(all.map((s) => s.bought)), 2)}, sprzedaże ${f(mean(all.map((s) => s.sold)), 2)} na sezon; po sezonie ${seasons} Δ jedenastki ${delta((s) => s.eleven)}, Δ overall ${delta((s) => s.overall)}`;
+	});
 	const change = (pick: (s: TraderSeason) => number, season: number) =>
 		mean(
 			startTiers.map(
@@ -373,7 +447,7 @@ export function summarizeTraderReport(
 
 	const { limits, squad, requests } = TRANSFERS;
 	const lines = [
-		`aktywny gracz na rynku: sezonów ${seasons}, przebiegów ${opts.runs}, seed ${opts.seed}, ${Math.round(opts.ms)} ms; A = świat z transferami AI, B = ten sam świat, w którym jeden klub na poziom 1–4 (środek ligi wg siły) handluje jak gracz w każdym oknie`,
+		`aktywny gracz na rynku: sezonów ${seasons}, przebiegów ${opts.runs}, seed ${opts.seed}, ${Math.round(opts.ms)} ms; A = świat z transferami AI, B = ten sam świat, w którym jeden klub na ${countries.length > 1 ? "kraj i " : ""}poziom 1–4 (środek ligi wg siły) handluje jak gracz w każdym oknie`,
 		`parametry: limit lato ${limits.summer} / zima ${limits.winter}, prośby o odejście po ponad ${requests.minSeasons} sezonach z szansą ${requests.chance}, zatrzymanie za ${requests.keepShare.min}–${requests.keepShare.max} wartości rynkowej`,
 		"zasady gracza: zatrzymuje proszącego, gdy go stać, inaczej sprzedaje; kupuje największy zysk (punkty minus cena) do zera na koncie; sprzedaje rezerwowych za najlepszy wpływ; trenuje jak trener AI; pozostałe proxy jak transfers:report",
 		`poz. ${"kupna".padStart(6)} ${"sprz.".padStart(6)} ${"prośby s/z/w".padStart(15)} ${"wydano".padStart(8)} ${"zatrzym.".padStart(8)} ${"zarob.".padStart(8)} ${"liga A/B".padStart(8)} ${"pkt A".padStart(7)} ${"pkt B".padStart(7)} ${"jeden.A".padStart(7)} ${"jeden.B".padStart(7)} ${"Δ".padStart(7)} ${"ovr A".padStart(6)} ${"ovr B".padStart(6)} ${"Δ".padStart(7)}`,
@@ -382,6 +456,8 @@ export function summarizeTraderReport(
 		`sez. ${"Δ jed.".padStart(7)} ${"Δ ovr".padStart(7)}  (średnia poziomów, B − A)`,
 		...seasonRows,
 		requestsLine(runsB),
+		...countryRows,
+		...(countries.length > 1 ? [borderLine(runsB)] : []),
 		`overall kadry graczy po sezonie ${seasons} (średnia poziomów): ${overallChange === null ? "—" : signed(overallChange)}, najwyżej +${TRACKED_OVERALL_MARGIN} → ${verdict(overallOk)}`,
 		`najniższe saldo po zapłacie: ${f(Number.isFinite(minBalance) ? minBalance : null, 2)} → ${verdict(balanceOk)}`,
 		`transfery ponad limit okna: ${limitBreaches} → ${verdict(limitsOk)}`,

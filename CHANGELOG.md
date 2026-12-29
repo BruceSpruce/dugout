@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- One transfer market for England and Spain: AI clubs buy and sell across the border, you can buy from and sell to the clubs of both countries, and a player who asks to leave may go abroad. The transfers screen names the country of a club and its Buy tab filters by country (#87).
 - A career can start in Spain: draw a random club of a random country or of a chosen one, or pick any club of tiers 1-4 of England or Spain. The random draw takes a club of the fourth tier and never a reserve team. The pre-season swap offers 5 candidates after a random country and 4 after a chosen one; `db:migrate` adds one column (#87).
 - Copa del Rey: 126 Spanish clubs, all first teams of La Liga and Segunda División and the best of the third and fourth tier; reserve teams and the non-league pool do not play. Last season's top four of La Liga enter in the round of 32. The club from the lower league is at home up to the quarter-final, the semi-final has two legs decided on aggregate, and the final is on neutral ground. Level ties go to extra time and penalties.
 - At a Spanish club you play the Copa and get messages about its draws. Winning it brings the coach the biggest cup bonus: 7 match stakes of his league (FA Cup 4, League Cup 3). Its top five scorers count for the season-end bonus too.
@@ -26,6 +27,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The price floor of a league level is now the same in both countries. Careers with Spain follow the new market from their next move, also in an open window; a career of England alone plays as before.
+- `npm run transfers:report` and `npm run generations:report` play England and Spain (`--countries England` for England alone).
 - The summer transfer window closes when you play the Community Shield stage, also when your club is not in it; it used to stay open until the first matchday.
 - `npm run market:report` plays the Copa del Rey too, so a defeat there can cost a coach his job in the report as in the game.
 - The cup screen shows the cups of your country as tabs; those of the other countries are under "Other", by country (#106).

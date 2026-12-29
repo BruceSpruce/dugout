@@ -44,6 +44,10 @@ const MATURE_AGE = DEVELOPMENT_MODEL.youngMaxAge + 1;
  * - Transfers per AI coach and season 0.40 (0.394 to 0.401), in seasons 16-20 0.40 (0.392 to 0.409;
  *   gate >= 0.35 for both).
  * - Immediate relegations of promoted clubs +0.5 pp against no generations (-1.4 to +1.5, gate +3).
+ * Measured 2026-12-29 with one market for England and Spain (seeds 1-3), all PASS: best elevens of
+ * tiers 1-5 +3.3 to +3.5, -2.4 to -2.3, +1.6 to +1.7, -0.7 to -0.6, +2.0 to +2.1; age 27.9-28.6;
+ * 0.40 transfers per AI coach and season, 0.41-0.42 in seasons 16-20; immediate relegations -1.4 to
+ * -0.4 pp. By country (no gate) the Spanish tier 2 falls the most, -4.4 to -4.2.
  *
  * Meaning of the fields:
  * - prospectMaxAge: last age with stars and growth towards the potential.

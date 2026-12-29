@@ -8,7 +8,7 @@ The world grows beyond one country: Spanish leagues next to the English ones, on
 
 ### Done (v0.6.0)
 
-- **Spanish leagues**: four tiers and a non-league pool, 262 clubs, played in the background with their own transfer market.
+- **Spanish leagues**: four tiers and a non-league pool, 262 clubs, played in the background.
 - **Season end in Spain**: two-legged play-offs, promotion and relegation, reserve teams and regional groups.
 - **Jobs in Spain**: one coach market for both countries, with job offers from English and Spanish clubs.
 - Play with only Docker installed ([#93](https://github.com/BruceSpruce/dugout/issues/93)).
@@ -18,10 +18,10 @@ The world grows beyond one country: Spanish leagues next to the English ones, on
 
 - **Copa del Rey**: 126 Spanish clubs, a two-legged semi-final, played by you at a Spanish club and in the background otherwise.
 - **Super cups**: the Community Shield before the season and the Supercopa de España in the middle of it ([#64](https://github.com/BruceSpruce/dugout/issues/64)).
+- **One transfer market**: AI clubs and your own club buy and sell across England and Spain.
 
 ### Next
 
-- Transfers between England and Spain.
 - A career start in Spain.
 
 ## Earlier milestones
