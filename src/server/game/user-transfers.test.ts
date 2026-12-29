@@ -380,6 +380,32 @@ describe("marketLists", () => {
 		expect(lists.squad.every((p) => p.nationality === null)).toBe(true);
 	});
 
+	it("carries the country of every listed club, null without one", () => {
+		const withCountries = marketLists(
+			state({ waiting }),
+			new Map(),
+			new Map(),
+			new Map([
+				[2, { country: "England" as const }],
+				[4, { country: "Spain" as const }],
+			]),
+		);
+		const clubs = [
+			...withCountries.market,
+			...withCountries.requests.flatMap((r) => r.clubs),
+			...withCountries.squad.flatMap((p) => p.clubs),
+		];
+		const expected: Record<number, string | null> = {
+			2: "England",
+			4: "Spain",
+		};
+		expect(clubs.some((c) => c.clubId === 4)).toBe(true);
+		for (const c of clubs) {
+			expect(c.country).toBe(expected[c.clubId] ?? null);
+		}
+		expect(lists.market.every((p) => p.country === null)).toBe(true);
+	});
+
 	it("lists nobody listedPlayerIds leaves out", () => {
 		const shown = [
 			...lists.requests.map((r) => r.player),

@@ -2,6 +2,7 @@
 // balance after a trade and the sort keys. Plain module (no "use client").
 
 import type { Position } from "~/engine/attributes";
+import type { CareerCountry } from "~/engine/career-leagues";
 import type { TransferMarketView } from "~/server/game/user-transfers";
 import { POSITION_RANK } from "../../_components/position-rank";
 
@@ -11,24 +12,28 @@ export type SquadRow = TransferMarketView["squad"][number];
 export type MarketFilter = {
 	position: Position | null;
 	tier: number | null;
+	/** Set only in a career of several countries. */
+	country: CareerCountry | null;
 	affordable: boolean;
 };
 
 export const NO_FILTER: MarketFilter = {
 	position: null,
 	tier: null,
+	country: null,
 	affordable: false,
 };
 
 export function filterMarket(
 	rows: readonly MarketRow[],
-	{ position, tier, affordable }: MarketFilter,
+	{ position, tier, country, affordable }: MarketFilter,
 	balance: number,
 ): MarketRow[] {
 	return rows.filter(
 		(r) =>
 			(position === null || r.position === position) &&
 			(tier === null || r.tier === tier) &&
+			(country === null || r.country === country) &&
 			(!affordable || r.price <= balance),
 	);
 }

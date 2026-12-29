@@ -277,13 +277,16 @@ export async function loadUserTransferWorld(
 	gameId: number,
 	now: WindowTime,
 	hooks: TransferHooks = {},
-): Promise<(TransferWorld & { user: TransferClub }) | null> {
+): Promise<
+	(TransferWorld & { user: TransferClub; clubs: LeagueClubs }) | null
+> {
 	const world = await loadSeats(db, gameId, now.seasonNo);
 	const user = userClubOf(world.seats, world.clubs);
 	if (user === null) return null;
 	return {
 		...(await loadTransferWorld(db, gameId, now, world, hooks)),
 		user,
+		clubs: world.clubs,
 	};
 }
 

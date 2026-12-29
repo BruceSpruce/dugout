@@ -9,8 +9,10 @@ import { PotentialStars } from "~/components/ui/potential-stars";
 import { SortHeader } from "~/components/ui/sort-header";
 import { useTable } from "~/components/ui/use-table";
 import type { Position } from "~/engine/attributes";
-import { TRANSFER_TIERS } from "~/server/game/transfer-history";
+import { CAREER_COUNTRIES, type CareerCountry } from "~/engine/career-leagues";
+import { TRANSFER_TIERS } from "~/server/game/transfer-tiers";
 import type { TransferMarketView } from "~/server/game/user-transfers";
+import { useCountryName } from "../../_components/country-name";
 import { PlayerFlag } from "../../_components/player-flag";
 import { deltaClass, deltaFormat } from "../../_components/points-format";
 import { POSITION_RANK } from "../../_components/position-rank";
@@ -73,6 +75,7 @@ export function BuyTab({
 	const tr = useTranslations("ranking");
 	const tierName = useTierName();
 	const several = useSeveralCountries();
+	const countryName = useCountryName();
 	const tc = useTranslations("common.potential");
 	const hint = useTranslations("columnHint");
 	const format = useFormatter();
@@ -127,6 +130,27 @@ export function BuyTab({
 						))}
 					</select>
 				</label>
+				{several ? (
+					<label className="text-muted-foreground flex flex-col gap-1">
+						{t("market.country")}
+						<select
+							className={selectClass}
+							onChange={(e) =>
+								change({
+									country: (e.target.value || null) as CareerCountry | null,
+								})
+							}
+							value={filter.country ?? ""}
+						>
+							<option value="">{t("market.allCountries")}</option>
+							{CAREER_COUNTRIES.map((c) => (
+								<option key={c} value={c}>
+									{countryName(c)}
+								</option>
+							))}
+						</select>
+					</label>
+				) : null}
 				<label className="text-muted-foreground flex flex-col gap-1">
 					{several ? tr("col.tier") : t("market.league")}
 					<select
@@ -248,6 +272,7 @@ export function BuyTab({
 												<td className="px-1.5 py-1">
 													<ClubCell
 														clubId={r.clubId}
+														country={r.country}
 														gameId={gameId}
 														name={r.clubName}
 														tier={r.tier}

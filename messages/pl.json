@@ -1385,6 +1385,8 @@
 		"market": {
 			"allPositions": "Wszystkie pozycje",
 			"league": "Liga",
+			"country": "Kraj",
+			"allCountries": "Wszystkie kraje",
 			"affordable": "Stać mnie",
 			"weakest": "Twój najsłabszy podstawowy na tej pozycji: {overall}.",
 			"gain": "Różnica",

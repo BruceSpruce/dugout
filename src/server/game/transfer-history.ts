@@ -5,8 +5,13 @@
 import { sql } from "drizzle-orm";
 
 import type { Position } from "~/engine/attributes";
+import type { CareerCountry } from "~/engine/career-leagues";
 import type { CoachWindow } from "~/engine/coach-market";
 import type { Db } from "~/import/api-football/load";
+import { loadLeagueClubs } from "./coach-market";
+import { TRANSFER_TIERS } from "./transfer-tiers";
+
+export { TRANSFER_TIERS };
 
 export type TransferRow = {
 	seasonNo: number;
@@ -22,9 +27,12 @@ export type TransferRow = {
 	fromClubId: number;
 	fromClubName: string;
 	fromTier: number;
+	/** The country of the club's league; null = unknown. */
+	fromCountry: CareerCountry | null;
 	toClubId: number;
 	toClubName: string;
 	toTier: number;
+	toCountry: CareerCountry | null;
 	/** Coach points the buyer paid and the seller got. */
 	price: number;
 	income: number;
@@ -36,9 +44,6 @@ export type TransferWindowView = {
 	/** Highest price first. */
 	rows: TransferRow[];
 };
-
-/** League filter values: tiers 1-4 and the pool. */
-export const TRANSFER_TIERS = [1, 2, 3, 4, 5] as const;
 
 export const windowKey = (w: {
 	seasonNo: number;
@@ -109,7 +114,10 @@ export function clubTransfers(
 	};
 }
 
-/** The game's transfers, all or of one club (with a season) or player, newest first (one query). */
+/**
+ * The game's transfers, all or of one club (with a season) or player, newest first. One query, and
+ * with any move one more for the countries of the clubs.
+ */
 export async function loadTransfers(
 	db: Db,
 	gameId: number,
@@ -148,6 +156,9 @@ export async function loadTransfers(
 				${clubId === undefined ? sql`` : sql`and (t.from_club_id = ${clubId} or t.to_club_id = ${clubId})`}
 				${playerId === undefined ? sql`` : sql`and t.player_id = ${playerId}`}`,
 	);
+	// The country of a club never changes: the leagues of season 1 give it for every season.
+	const clubs = rows.length === 0 ? null : await loadLeagueClubs(db, gameId, 1);
+	const countryOf = (clubId: number) => clubs?.get(clubId)?.country ?? null;
 	return sortTransfers(
 		rows.map((r) => ({
 			seasonNo: r.season_no,
@@ -161,9 +172,11 @@ export async function loadTransfers(
 			fromClubId: r.from_club_id,
 			fromClubName: r.from_club_name,
 			fromTier: r.seller_tier,
+			fromCountry: countryOf(r.from_club_id),
 			toClubId: r.to_club_id,
 			toClubName: r.to_club_name,
 			toTier: r.buyer_tier,
+			toCountry: countryOf(r.to_club_id),
 			price: Number(r.price),
 			income: Number(r.income),
 		})),

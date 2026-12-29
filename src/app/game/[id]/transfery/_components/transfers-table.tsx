@@ -7,7 +7,9 @@ import type { ReactNode } from "react";
 import { Pagination } from "~/components/ui/pagination";
 import { SortHeader } from "~/components/ui/sort-header";
 import { useTable } from "~/components/ui/use-table";
+import type { CareerCountry } from "~/engine/career-leagues";
 import type { TransferRow } from "~/server/game/transfer-history";
+import { ClubCountry } from "../../_components/country-name";
 import { amountFormat } from "../../_components/points-format";
 import { POSITION_RANK } from "../../_components/position-rank";
 import { useTierName } from "../../_components/tier-name";
@@ -80,7 +82,12 @@ export function TransfersTable({
 	const format = useFormatter();
 	const table = useTable(rows, { accessors: ACCESSORS, pageSize: 10 });
 
-	const club = (clubId: number, name: string, tier: number) => (
+	const club = (
+		clubId: number,
+		name: string,
+		tier: number,
+		country: CareerCountry | null,
+	) => (
 		<>
 			<Link className="hover:underline" href={`/game/${gameId}/klub/${clubId}`}>
 				{name}
@@ -88,6 +95,7 @@ export function TransfersTable({
 			<span className="text-muted-foreground block text-xs">
 				{tierName(tier)}
 			</span>
+			<ClubCountry country={country} />
 		</>
 	);
 	const cell = (column: TransferColumn, r: TransferRow): ReactNode => {
@@ -115,9 +123,9 @@ export function TransfersTable({
 			case "season":
 				return t(`title.${r.window}`, { season: r.seasonNo });
 			case "from":
-				return club(r.fromClubId, r.fromClubName, r.fromTier);
+				return club(r.fromClubId, r.fromClubName, r.fromTier, r.fromCountry);
 			case "to":
-				return club(r.toClubId, r.toClubName, r.toTier);
+				return club(r.toClubId, r.toClubName, r.toTier, r.toCountry);
 			case "price":
 				return format.number(r.price, amountFormat(r.price));
 			case "income":

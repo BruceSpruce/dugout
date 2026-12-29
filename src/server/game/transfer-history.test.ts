@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import type { Db } from "~/import/api-football/load";
+
 import {
 	clubTransfers,
 	groupTransferWindows,
+	loadTransfers,
 	pickTier,
 	pickWindow,
 	type TransferRow,
@@ -22,9 +25,11 @@ const move = (over: Partial<TransferRow> = {}): TransferRow => ({
 	fromClubId: 10,
 	fromClubName: "From",
 	fromTier: 2,
+	fromCountry: "England",
 	toClubId: 20,
 	toClubName: "To",
 	toTier: 1,
+	toCountry: "England",
 	price: 10,
 	income: 8,
 	...over,
@@ -80,5 +85,46 @@ describe("filters", () => {
 		const t = clubTransfers(rows, 20);
 		expect(t.arrivals.map((r) => r.seq)).toEqual([1]);
 		expect(t.departures.map((r) => r.seq)).toEqual([2]);
+	});
+});
+
+describe("loadTransfers", () => {
+	/** Answers the queries in turn and counts them. */
+	const fakeDb = (...answers: unknown[][]) => {
+		const calls = { n: 0 };
+		const db = {
+			execute: async () => answers[calls.n++] ?? [],
+		} as unknown as Db;
+		return { db, calls };
+	};
+	const stored = {
+		season_no: 1,
+		window: "summer",
+		seq: 1,
+		player_id: 1,
+		from_club_id: 10,
+		to_club_id: 20,
+	};
+
+	it("gives each club the country of its league, null for a club in none", async () => {
+		const { db, calls } = fakeDb(
+			[stored, { ...stored, seq: 2, from_club_id: 20, to_club_id: 30 }],
+			[
+				{ club_id: 10, tier: 1, league_api_id: 39 },
+				{ club_id: 20, tier: 1, league_api_id: 140 },
+			],
+		);
+		const rows = await loadTransfers(db, 1);
+		expect(rows.map((r) => [r.fromCountry, r.toCountry])).toEqual([
+			["England", "Spain"],
+			["Spain", null],
+		]);
+		expect(calls.n).toBe(2);
+	});
+
+	it("reads no countries without a move", async () => {
+		const { db, calls } = fakeDb([]);
+		expect(await loadTransfers(db, 1)).toEqual([]);
+		expect(calls.n).toBe(1);
 	});
 });

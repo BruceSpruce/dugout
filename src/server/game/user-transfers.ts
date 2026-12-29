@@ -10,6 +10,7 @@
 import { inArray, sql } from "drizzle-orm";
 
 import type { PlayerAttributes, Position } from "~/engine/attributes";
+import type { CareerCountry } from "~/engine/career-leagues";
 import type { CoachWindow } from "~/engine/coach-market";
 import {
 	buyersFor,
@@ -32,6 +33,7 @@ import type { Db } from "~/import/api-football/load";
 import { AppError, type AppErrorCode } from "~/server/app-error";
 import { club } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
+import type { LeagueClubs } from "./coach-market";
 import { rerankCoaches } from "./coach-ranking";
 import { prospectStars } from "./generations";
 import { sortSquad } from "./lineup";
@@ -236,6 +238,8 @@ export type MarketBuyer = {
 	clubId: number;
 	clubName: string;
 	tier: number;
+	/** The country of its league; null = unknown. */
+	country: CareerCountry | null;
 	/** What it pays, and what the user gets of it. */
 	price: number;
 	income: number;
@@ -274,6 +278,7 @@ export type TransferMarketView = {
 		clubId: number;
 		clubName: string;
 		tier: number;
+		country: CareerCountry | null;
 		price: number;
 		/** He asks to leave his club. */
 		wantsAway: boolean;
@@ -295,6 +300,8 @@ export function marketLists(
 	{ input, user, waiting }: TradeState,
 	clubNames: ReadonlyMap<number, string>,
 	nationalities: ReadonlyMap<number, string | null> = new Map(),
+	/** The league clubs of the season, for their countries. */
+	clubs: ReadonlyMap<number, { country: CareerCountry }> = new Map(),
 ): Pick<
 	TransferMarketView,
 	| "spendable"
@@ -309,6 +316,7 @@ export function marketLists(
 		[...input.squads.values()].flat().map((p) => [p.playerId, p]),
 	);
 	const nameOf = (clubId: number) => clubNames.get(clubId) ?? `#${clubId}`;
+	const countryOf = (clubId: number) => clubs.get(clubId)?.country ?? null;
 	const viewOf = (p: PlayerAttributes): MarketPlayer => {
 		const age = input.ages.get(p.playerId) ?? null;
 		return {
@@ -325,6 +333,7 @@ export function marketLists(
 		clubId: m.toClubId,
 		clubName: nameOf(m.toClubId),
 		tier: m.buyerTier,
+		country: countryOf(m.toClubId),
 		price: m.price,
 		income: m.income,
 	});
@@ -357,6 +366,7 @@ export function marketLists(
 						clubId: o.fromClubId,
 						clubName: nameOf(o.fromClubId),
 						tier: o.sellerTier,
+						country: countryOf(o.fromClubId),
 						price: o.price,
 						wantsAway: o.wantsAway,
 					},
@@ -449,12 +459,12 @@ async function loadTradeState(
 	gameId: number,
 	now: WindowTime,
 	hooks: TransferHooks,
-): Promise<TradeState & { lapsed: OpenRequest[] }> {
+): Promise<TradeState & { lapsed: OpenRequest[]; clubs: LeagueClubs }> {
 	const world = await loadUserTransferWorld(db, gameId, now, hooks);
 	if (world === null) throw new AppError("unemployed");
-	const { input, user } = world;
+	const { input, user, clubs } = world;
 	const open = await loadOpenRequests(db, gameId);
-	return { input, user, ...requestQueue(open, input, user) };
+	return { input, user, clubs, ...requestQueue(open, input, user) };
 }
 
 /** Stamps the decision on open requests of a game. */
@@ -690,6 +700,7 @@ export async function loadTransferMarket(
 			state,
 			new Map(names.map((n) => [n.id, n.name])),
 			nationalities,
+			state.clubs,
 		),
 	};
 }

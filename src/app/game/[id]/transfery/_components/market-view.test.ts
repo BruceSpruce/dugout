@@ -21,6 +21,7 @@ const row = (playerId: number, over: Partial<MarketRow> = {}): MarketRow => ({
 	clubId: 1,
 	clubName: "Club",
 	tier: 2,
+	country: "England",
 	price: 10,
 	wantsAway: false,
 	...over,
@@ -45,6 +46,21 @@ describe("filterMarket", () => {
 			ids(filterMarket(rows, { ...NO_FILTER, position: "Attacker" }, 0)),
 		).toEqual([2]);
 		expect(ids(filterMarket(rows, { ...NO_FILTER, tier: 3 }, 0))).toEqual([3]);
+	});
+
+	it("filters by country, together with the other filters", () => {
+		const two = [
+			...rows,
+			row(5, { country: "Spain" }),
+			row(6, { country: "Spain", tier: 3 }),
+			row(7, { country: null }),
+		];
+		expect(
+			ids(filterMarket(two, { ...NO_FILTER, country: "Spain" }, 0)),
+		).toEqual([5, 6]);
+		expect(
+			ids(filterMarket(two, { ...NO_FILTER, country: "Spain", tier: 3 }, 0)),
+		).toEqual([6]);
 	});
 
 	it("counts a price equal to the balance as affordable", () => {

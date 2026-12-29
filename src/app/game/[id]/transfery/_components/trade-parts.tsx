@@ -11,12 +11,14 @@ import { useState, useTransition } from "react";
 import { Button } from "~/components/ui/button";
 import { Pagination } from "~/components/ui/pagination";
 import { useTable } from "~/components/ui/use-table";
+import type { CareerCountry } from "~/engine/career-leagues";
 import { errorText } from "~/i18n/error-text";
 import type {
 	MarketBuyer,
 	TransferMarketView,
 } from "~/server/game/user-transfers";
 import { api } from "~/trpc/react";
+import { ClubCountry } from "../../_components/country-name";
 import { amountFormat } from "../../_components/points-format";
 import { useTierName } from "../../_components/tier-name";
 import { balanceAfter } from "./market-view";
@@ -109,17 +111,19 @@ export function Confirm({
 	);
 }
 
-/** Name of a club and its tier. */
+/** Name of a club, its tier and, in a career of several countries, its country. */
 export function ClubCell({
 	gameId,
 	clubId,
 	name,
 	tier,
+	country,
 }: {
 	gameId: number;
 	clubId: number;
 	name: string;
 	tier: number;
+	country: CareerCountry | null;
 }) {
 	const tierName = useTierName();
 	return (
@@ -130,6 +134,7 @@ export function ClubCell({
 			<span className="text-muted-foreground block text-xs">
 				{tierName(tier)}
 			</span>
+			<ClubCountry country={country} />
 		</>
 	);
 }
@@ -191,6 +196,7 @@ export function BuyerList({
 							<div className="flex flex-col">
 								<ClubCell
 									clubId={c.clubId}
+									country={c.country}
 									gameId={gameId}
 									name={c.clubName}
 									tier={c.tier}

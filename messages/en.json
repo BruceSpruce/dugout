@@ -1385,6 +1385,8 @@
 		"market": {
 			"allPositions": "All positions",
 			"league": "League",
+			"country": "Country",
+			"allCountries": "All countries",
 			"affordable": "I can afford",
 			"weakest": "Your weakest starter in this position: {overall}.",
 			"gain": "Difference",

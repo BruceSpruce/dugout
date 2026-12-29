@@ -5671,6 +5671,7 @@ function marketFaults(
 			seller.is_human ||
 			w.playerOf.get(m.playerId)?.clubId !== m.clubId ||
 			!mobile(m.playerId) ||
+			m.country !== w.countryOf(m.clubId) ||
 			w.sold(m.clubId) >= limit ||
 			!w.canLose(m.clubId, m.playerId) ||
 			!near(m.price, w.terms(m.playerId, m.clubId, own.club_id).price)
@@ -5704,6 +5705,7 @@ function marketFaults(
 			if (
 				!buyer ||
 				buyer.is_human ||
+				c.country !== w.countryOf(c.clubId) ||
 				!mobile(playerId) ||
 				(w.factOf.get(playerId)?.age ?? 99) > R.maxAge ||
 				w.bought(c.clubId) >= limit ||
@@ -6364,6 +6366,8 @@ async function checkTransferLedger(
 					t?.player_id === r.playerId &&
 					t.from_club_id === r.fromClubId &&
 					t.to_club_id === r.toClubId &&
+					r.fromCountry === leagues.get(r.fromClubId)?.country &&
+					r.toCountry === leagues.get(r.toClubId)?.country &&
 					t.price === r.price &&
 					t.income === r.income
 				);
