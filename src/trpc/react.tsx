@@ -8,6 +8,7 @@ import { useState } from "react";
 import SuperJSON from "superjson";
 
 import type { AppRouter } from "~/server/api/root";
+import { shouldLogOp } from "./log-rules";
 import { createQueryClient } from "./query-client";
 
 let clientQueryClientSingleton: QueryClient | undefined;
@@ -45,12 +46,10 @@ export function TRPCReactProvider(props: { children: React.ReactNode }) {
 		api.createClient({
 			links: [
 				loggerLink({
-					// data.setKey carries the API key: never logged. The type of a "down" op lacks `path`,
-					// but the link passes the whole op (input included) both ways.
+					// The type of a "down" op lacks `path`, but the link passes the whole op (input
+					// included) both ways.
 					enabled: (op) =>
-						!("path" in op && op.path === "data.setKey") &&
-						(process.env.NODE_ENV === "development" ||
-							(op.direction === "down" && op.result instanceof Error)),
+						shouldLogOp(op, process.env.NODE_ENV === "development"),
 				}),
 				httpBatchStreamLink({
 					transformer: SuperJSON,
