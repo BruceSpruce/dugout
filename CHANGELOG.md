@@ -41,7 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Upgrading
 
-- No database migration. Running careers with Spain play the Copa this season if they have not reached the second round of the League Cup yet, otherwise from next season. Careers without Spain go on without it.
+- Run `npm run db:migrate` before you start the new version: it adds one column. A career with an open pre-season swap keeps its 3 candidates. Running careers with Spain play the Copa this season if they have not reached the second round of the League Cup yet, otherwise from next season. Careers without Spain go on without it.
 - Running careers play the Community Shield from their next season, and those with Spain the Supercopa this season if they have not reached the fourth round of the League Cup yet.
 
 ## [0.6.0] - 2026-12-27
