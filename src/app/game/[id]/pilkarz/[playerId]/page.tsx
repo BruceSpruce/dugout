@@ -2,11 +2,12 @@ import { TRPCError } from "@trpc/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getFormatter, getLocale, getTranslations } from "next-intl/server";
+import { NationFlag } from "~/components/ui/nation-flag";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { Panel } from "~/components/ui/panel";
 import { PotentialStars } from "~/components/ui/potential-stars";
 import { cupKeyOf, cupRoundKey, leagueKeyOf } from "~/i18n/labels";
-import { flagEmoji, nationalityLabel } from "~/i18n/nationality";
+import { nationalityLabel } from "~/i18n/nationality";
 import { api } from "~/trpc/server";
 import { ATTRIBUTE_GROUPS } from "../../_components/attribute-groups";
 import { AttributeRow } from "../../_components/attribute-row";
@@ -132,7 +133,6 @@ export default async function PlayerDashboardPage({
 	const nationName =
 		nationalityLabel(header.nationalityCode, locale, subregionNames) ??
 		header.nationality;
-	const flag = flagEmoji(header.nationalityCode);
 
 	const isKeeper = header.position === "Goalkeeper";
 	const stats: [string, React.ReactNode][] = [
@@ -248,8 +248,7 @@ export default async function PlayerDashboardPage({
 					<span className="text-muted-foreground">{t("nationality")} </span>
 					{nationName ? (
 						<span>
-							{flag ? `${flag} ` : ""}
-							{nationName}
+							<NationFlag code={header.nationalityCode} /> {nationName}
 						</span>
 					) : (
 						"—"

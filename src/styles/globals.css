@@ -198,6 +198,14 @@
 /* Title artwork (src/app/_components/title-art.tsx). The picture keeps its proportions at the
    height of the frame; where it is wider than the frame it pans once, left to right. */
 @layer components {
+	/* A flag without an emoji (NationFlag): the size of the text, like the emoji flags. */
+	.nation-flag {
+		display: inline-block;
+		width: auto;
+		height: 0.85em;
+		vertical-align: -0.08em;
+	}
+
 	.art-hero {
 		height: max(20rem, min(60svh, 43vw));
 	}

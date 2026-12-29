@@ -5,15 +5,12 @@
 
 import Link from "next/link";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
+import { NationFlag } from "~/components/ui/nation-flag";
 import { Pagination } from "~/components/ui/pagination";
 import { SortHeader } from "~/components/ui/sort-header";
 import { useFitPageSize } from "~/components/ui/use-fit-page-size";
 import { useTable } from "~/components/ui/use-table";
-import {
-	flagEmoji,
-	nationalityCode,
-	nationalityLabel,
-} from "~/i18n/nationality";
+import { hasFlag, nationalityCode, nationalityLabel } from "~/i18n/nationality";
 import type { RankingRow } from "~/server/game/ranking";
 import { ClubBadge } from "./club-badge";
 import {
@@ -212,7 +209,6 @@ export function CoachRankingTable({
 					<tbody>
 						{table.rows.map((r) => {
 							const code = nationalityCode(r.nationality);
-							const flag = flagEmoji(code);
 							return (
 								<tr
 									className={
@@ -227,7 +223,7 @@ export function CoachRankingTable({
 										<RankChange change={r.rankChange} />
 									</td>
 									<td className={left}>
-										{flag ? (
+										{hasFlag(code) ? (
 											<span
 												className="mr-1"
 												title={
@@ -236,7 +232,7 @@ export function CoachRankingTable({
 													undefined
 												}
 											>
-												{flag}
+												<NationFlag code={code} />
 											</span>
 										) : null}
 										<Link

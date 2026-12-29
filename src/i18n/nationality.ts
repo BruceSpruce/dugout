@@ -188,6 +188,16 @@ export function flagEmoji(code: string | null): string | null {
 	return null;
 }
 
+/** Local picture of a flag that has no emoji (public/flags); null for every other code. */
+export function flagImage(code: string | null): string | null {
+	return code === "GB-NIR" ? "/flags/gb-nir.svg" : null;
+}
+
+/** Whether a table can draw a flag of the code (NationFlag); an <option> only has the emoji. */
+export function hasFlag(code: string | null): boolean {
+	return flagEmoji(code) !== null || flagImage(code) !== null;
+}
+
 /**
  * Localized country name: Intl.DisplayNames for two-letter codes only (it throws RangeError on
  * GB-ENG), subregions from `subregionNames` keyed by the full code; null when unknown.

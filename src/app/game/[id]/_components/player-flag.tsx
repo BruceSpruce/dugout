@@ -4,8 +4,10 @@
 
 import { useLocale, useTranslations } from "next-intl";
 
+import { NationFlag } from "~/components/ui/nation-flag";
 import {
 	flagEmoji,
+	hasFlag,
 	nationalityCode,
 	nationalityLabel,
 	withNationality,
@@ -39,14 +41,14 @@ export function useNameWithFlag(): (
 	};
 }
 
-/** The flag before a name in a table; the country name where there is no emoji; else nothing. */
+/** The flag before a name in a table; the country name where there is none; else nothing. */
 export function PlayerFlag({ nationality }: { nationality: string | null }) {
 	const label = useNationalityLabel()(nationality);
 	if (label === null) return null;
-	const flag = flagEmoji(nationalityCode(nationality));
-	return flag ? (
+	const code = nationalityCode(nationality);
+	return hasFlag(code) ? (
 		<span aria-label={label} className="mr-1" role="img" title={label}>
-			{flag}
+			<NationFlag code={code} />
 		</span>
 	) : (
 		<span className="text-muted-foreground mr-1 text-xs">{label}</span>

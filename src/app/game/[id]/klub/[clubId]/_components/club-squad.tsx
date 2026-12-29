@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useMemo } from "react";
+import { NationFlag } from "~/components/ui/nation-flag";
 import { PotentialStars } from "~/components/ui/potential-stars";
 import { SortHeader } from "~/components/ui/sort-header";
 import { Tabs } from "~/components/ui/tabs";
 import { useTable } from "~/components/ui/use-table";
 import type { AttributeId } from "~/engine/attributes";
-import { flagEmoji, nationalityLabel } from "~/i18n/nationality";
+import { nationalityLabel } from "~/i18n/nationality";
 import type { SquadPlayerRow } from "~/server/game/club-dashboard";
 import { ATTRIBUTE_GROUPS } from "../../../_components/attribute-groups";
 import { ratingClass } from "../../../_components/rating";
@@ -250,14 +251,12 @@ export function ClubSquad({
 			label: t("nationality"),
 			right: false,
 			render: (r) => {
-				const flag = flagEmoji(r.nationalityCode);
 				const name =
 					nationalityLabel(r.nationalityCode, locale, subregionNames) ??
 					r.nationality;
 				return name ? (
 					<span title={name}>
-						{flag ? `${flag} ` : ""}
-						{name}
+						<NationFlag code={r.nationalityCode} /> {name}
 					</span>
 				) : (
 					"—"

@@ -1,7 +1,10 @@
+import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
 	flagEmoji,
+	flagImage,
+	hasFlag,
 	nationalityCode,
 	nationalityLabel,
 	withNationality,
@@ -226,6 +229,22 @@ describe("nationalityLabel", () => {
 		expect(nationalityLabel(null, "pl", subregions)).toBeNull();
 		expect(nationalityLabel("GB-WLS", "pl", subregions)).toBeNull();
 		expect(nationalityLabel("toString", "pl", {})).toBeNull();
+	});
+});
+
+describe("flagImage", () => {
+	it("is a file of public/ for a subregion without an emoji only", () => {
+		const image = flagImage("GB-NIR");
+		expect(existsSync(`public${image}`)).toBe(true);
+		for (const code of ["PL", "GB-ENG", "XYZ", null]) {
+			expect(flagImage(code)).toBeNull();
+		}
+	});
+
+	it("gives Northern Ireland a flag, an unknown code none", () => {
+		expect(["GB-NIR", "GB-WLS", "PL"].every(hasFlag)).toBe(true);
+		expect(hasFlag("XYZ")).toBe(false);
+		expect(hasFlag(null)).toBe(false);
 	});
 });
 

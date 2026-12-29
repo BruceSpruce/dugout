@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getFormatter, getLocale, getTranslations } from "next-intl/server";
+import { NationFlag } from "~/components/ui/nation-flag";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { Panel } from "~/components/ui/panel";
 import type { GoalId } from "~/engine/board-goal";
@@ -13,11 +14,7 @@ import {
 	leagueKeyOf,
 	leagueShortKeyOf,
 } from "~/i18n/labels";
-import {
-	flagEmoji,
-	nationalityCode,
-	nationalityLabel,
-} from "~/i18n/nationality";
+import { nationalityCode, nationalityLabel } from "~/i18n/nationality";
 import { api } from "~/trpc/server";
 import { BoardGoal, outcomeClass } from "../../_components/board-goal";
 import { ClubBadge } from "../../_components/club-badge";
@@ -145,7 +142,6 @@ export default async function CoachDashboardPage({
 				"GB-NIR": tn("GB-NIR"),
 			}) ?? status.nationality)
 		: null;
-	const flag = flagEmoji(natCode);
 
 	const hasRecords = data.matchCount > 0;
 	const best = data.bestLeaguePlace;
@@ -171,8 +167,13 @@ export default async function CoachDashboardPage({
 				</div>
 				{nationName || status.age !== null ? (
 					<p className="text-muted-foreground mt-2 text-sm">
+						{nationName ? (
+							<>
+								<NationFlag code={natCode} />{" "}
+							</>
+						) : null}
 						{[
-							nationName ? `${flag ? `${flag} ` : ""}${nationName}` : null,
+							nationName,
 							status.age === null ? null : t("age", { age: status.age }),
 						]
 							.filter((x): x is string => x !== null)
