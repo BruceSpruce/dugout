@@ -118,8 +118,10 @@ npm run db:migrate
 npm run open:load                 # clubs and fixtures from openfootball
 npm run squads:generate           # coaches and generated squads
 npm run pool:generate             # Spanish tiers 3-4 and the non-league pools (after open:load)
-npm run dev                       # http://localhost:3000
+npm run preview                   # builds the game, then http://localhost:3000
 ```
+
+Next time `npm start` is enough; run `npm run preview` again after an upgrade. `npm run dev` is for working on the code: every request is much slower there, so the match stutters.
 
 If you already have a database, back it up (`pg_dump`) before `db:migrate`.
 
@@ -132,11 +134,12 @@ npm run db:migrate
 npm run open:load                 # these three are idempotent; they add the leagues that are missing
 npm run squads:generate
 npm run pool:generate
+npm run preview                   # builds the new version and starts it
 ```
 
-A new career needs every league of both countries, so a database loaded before the Spanish leagues were added needs the last three commands before you start one; until then the new-career form names the missing leagues. Running careers do not change. The Docker setup loads the missing leagues itself.
+A new career needs every league of both countries, so a database loaded before the Spanish leagues were added needs the three loading commands before you start one; until then the new-career form names the missing leagues. Running careers do not change. The Docker setup loads the missing leagues itself.
 
-From 0.5.0 to 0.6.0: finish a match in progress before you upgrade, because the match engine has changed. `db:migrate` replaces one index and adds one column. Careers keep working, without Spain; for a new career load the Spanish leagues with the last three commands above.
+From 0.5.0 to 0.6.0: finish a match in progress before you upgrade, because the match engine has changed. `db:migrate` replaces one index and adds one column. Careers keep working, without Spain; for a new career load the Spanish leagues with the three loading commands above.
 
 From 0.4.0 to 0.5.0: `db:migrate` adds tables for transfers, generations and requests to leave. Careers keep working: transfers start in the next window, academy players come in the next summer.
 
@@ -175,7 +178,8 @@ You can also run it by hand: `npm run daily:fetch`. It uses the key from `.env` 
 
 | Command                                                   | What it does                                                       |
 | --------------------------------------------------------- | ------------------------------------------------------------------ |
-| `npm run dev`                                             | Development server                                                 |
+| `npm run preview`                                         | Production build, then its server: the way to play                 |
+| `npm run dev`                                             | Development server (slower, for working on the code)               |
 | `npm run build` / `npm start`                             | Production build and server                                        |
 | `npm run open:load`                                       | Load clubs and fixtures of 11 leagues from openfootball            |
 | `npm run pool:generate`                                   | Generate Spanish tiers 3-4 and the pools (run after `open:load`)   |
