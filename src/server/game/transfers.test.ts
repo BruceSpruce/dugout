@@ -21,6 +21,7 @@ import {
 	transferWindowSeed,
 	userClubOf,
 } from "./transfers";
+import { requestQueue } from "./user-transfers";
 
 const player = (
 	playerId: number,
@@ -94,7 +95,6 @@ const seats = [
 ];
 const base = {
 	window: "summer" as const,
-	country: "England" as const,
 	seasonYear: 2025,
 	seats,
 	clubs,
@@ -159,7 +159,7 @@ describe("transferWindowInput", () => {
 		for (let game = 1; game <= 30; game++) {
 			const plan = planTransferWindow(
 				transferWindowInput(base),
-				createRng(transferWindowSeed(game, 2, "summer", "England")),
+				createRng(transferWindowSeed(game, 2, "summer")),
 			);
 			moves += plan.length;
 			for (const m of plan) {
@@ -170,6 +170,21 @@ describe("transferWindowInput", () => {
 			}
 		}
 		expect(moves).toBeGreaterThan(0);
+	});
+});
+
+describe("a world of England alone", () => {
+	it("plans the moves written down from the code with a market per country", () => {
+		const plan = planTransferWindow(
+			transferWindowInput(base),
+			createRng(transferWindowSeed(2, 2, "summer")),
+		);
+		expect(
+			plan.map((m) => [m.playerId, m.fromClubId, m.toClubId, m.price]),
+		).toEqual([
+			[607, 6, 2, 660],
+			[614, 6, 3, 480],
+		]);
 	});
 });
 
@@ -201,25 +216,24 @@ describe("ledgerRow", () => {
 });
 
 describe("transferWindowSeed", () => {
-	it("differs by game, season, window and country", () => {
+	it("differs by game, season and window", () => {
 		const seeds = [
-			transferWindowSeed(1, 1, "winter", "England"),
-			transferWindowSeed(1, 2, "summer", "England"),
-			transferWindowSeed(1, 2, "winter", "England"),
-			transferWindowSeed(2, 2, "winter", "England"),
-			transferWindowSeed(1, 1, "winter", "Spain"),
+			transferWindowSeed(1, 1, "winter"),
+			transferWindowSeed(1, 2, "summer"),
+			transferWindowSeed(1, 2, "winter"),
+			transferWindowSeed(2, 2, "winter"),
 		];
 		expect(new Set(seeds).size).toBe(seeds.length);
 	});
 
 	it("keeps the seed of careers with England alone", () => {
 		// Written down from the code before the countries: a change would change every career.
-		expect(transferWindowSeed(1, 2, "summer", "England")).toBe(2948238864);
+		expect(transferWindowSeed(1, 2, "summer")).toBe(2948238864);
 	});
 });
 
 describe("a world of two countries", () => {
-	// Clubs 11-16 as 1-6 in Spain, 20 overall points better and with rich coaches.
+	// Clubs 11-16 as 1-6 in Spain, one overall point better.
 	const both: LeagueClubs = new Map<number, LeagueClub>([
 		...[...clubs].map(
 			([id, { tier }]) =>
@@ -227,69 +241,95 @@ describe("a world of two countries", () => {
 		),
 		...clubs,
 	]);
+	const spanishSquads = [...clubs.keys()].map(
+		(id) => [id + 10, squadOf(id + 10, 51 + id * 2)] as const,
+	);
 	const world = {
 		...base,
 		clubs: both,
-		squads: new Map([
-			...squads,
-			...[...clubs.keys()].map(
-				(id) => [id + 10, squadOf(id + 10, 70 + id * 2)] as const,
-			),
-		]),
-		seats: [11, 12, 13, 15, 16]
-			.map((id) => seat(id, { points: 50_000 }))
-			.concat(seats),
+		squads: new Map([...squads, ...spanishSquads]),
+		seats: [11, 12, 13, 15, 16].map((id) => seat(id)).concat(seats),
 	};
 	const spanish = (clubId: number) => clubId > 10;
+	const floorsOf = (clubIds: number[]) =>
+		leagueFloors(
+			new Map([
+				[1, new Map(clubIds.map((id) => [id, world.squads.get(id) ?? []]))],
+			]),
+			new Map([[1, "4-3-3"]]),
+		)[1];
 
-	it("gives England the same clubs, floors and moves with and without Spain", () => {
-		const alone = transferWindowInput(base);
+	it("the AI coaches trade across the border in both directions", () => {
 		const input = transferWindowInput(world);
-		expect(input.floors).toEqual(alone.floors);
-		expect(input.clubs).toEqual(alone.clubs);
-		expect([...input.squads.keys()].some(spanish)).toBe(false);
-		let moves = 0;
-		for (let game = 1; game <= 10; game++) {
-			const rng = () =>
-				createRng(transferWindowSeed(game, 2, "summer", "England"));
-			const planned = planTransferWindow(input, rng());
-			expect(planned).toEqual(planTransferWindow(alone, rng()));
-			moves += planned.length;
-		}
-		expect(moves).toBeGreaterThan(0);
-	});
-
-	it("gives Spain a market and floors of its own", () => {
-		const input = transferWindowInput({ ...world, country: "Spain" });
-		expect(input.clubs.map((c) => c.clubId)).toEqual([11, 12, 13, 15, 16]);
-		expect(input.floors[1]).toBeGreaterThan(
-			transferWindowInput(world).floors[1] ?? 100,
-		);
-		const planned = Array.from({ length: 10 }, (_, game) =>
-			planTransferWindow(input, createRng(game)),
-		).flat();
-		expect(planned.length).toBeGreaterThan(0);
-		expect(
-			planned.every((m) => spanish(m.fromClubId) && spanish(m.toClubId)),
-		).toBe(true);
-	});
-
-	it("the user in England sees no Spanish seller or buyer", () => {
-		const user = userClubOf(world.seats, both);
-		if (!user) throw new Error("no user");
-		const alone = transferWindowInput(base);
-		const input = transferWindowInput(world);
-		const offers = marketFor(input, user);
-		expect(offers.length).toBeGreaterThan(0);
-		expect(offers).toEqual(marketFor(alone, user));
-		expect(offers.some((o) => spanish(o.fromClubId))).toBe(false);
-		// Everybody asks to leave: the clubs that want them are English too.
-		const buyers = (squads.get(1) ?? []).flatMap((p) =>
-			[true, false].flatMap((onRequest) =>
-				buyersFor(input, user, p.playerId, { onRequest }),
+		expect(input.clubs.map((c) => c.clubId)).toEqual([
+			11, 12, 13, 15, 16, 2, 3, 5, 6,
+		]);
+		const moves = Array.from({ length: 30 }, (_, game) =>
+			planTransferWindow(
+				input,
+				createRng(transferWindowSeed(game, 2, "summer")),
 			),
+		).flat();
+		const ways = new Set(
+			moves.map((m) => `${spanish(m.fromClubId)} -> ${spanish(m.toClubId)}`),
 		);
-		expect(buyers.length).toBeGreaterThan(0);
-		expect(buyers.some((b) => spanish(b.toClubId))).toBe(false);
+		expect(ways).toContain("true -> false");
+		expect(ways).toContain("false -> true");
 	});
+
+	it("a tier has one floor, from the clubs of both countries", () => {
+		const { floors } = transferWindowInput(world);
+		expect(floors[1]).toBe(floorsOf([1, 2, 3, 4, 11, 12, 13, 14]));
+		// With a much stronger Spain it lies between the floors of the two countries alone.
+		const strongSpain = new Map(
+			spanishSquads.map(([id]) => [id, squadOf(id, 80)]),
+		);
+		const spain = new Map([...both].filter(([id]) => spanish(id)));
+		const floorIn = (over: Partial<typeof world>) =>
+			transferWindowInput({ ...world, ...over }).floors[1] ?? Number.NaN;
+		const mixed = floorIn({ squads: new Map([...squads, ...strongSpain]) });
+		expect(mixed).toBeGreaterThan(floorIn({ clubs, seats }));
+		expect(mixed).toBeLessThan(
+			floorIn({ clubs: spain, squads: strongSpain, seats: [] }),
+		);
+		// The same floors in every row, whichever country the club is of.
+		const moves = Array.from({ length: 30 }, (_, game) =>
+			planTransferWindow(transferWindowInput(world), createRng(game)),
+		).flat();
+		expect(moves.length).toBeGreaterThan(0);
+		for (const m of moves) {
+			expect(m.buyerFloor).toBe(floors[m.buyerTier]);
+			expect(m.sellerFloor).toBe(floors[m.sellerTier]);
+		}
+	});
+
+	it.each([
+		["England", 1, spanish],
+		["Spain", 11, (clubId: number) => !spanish(clubId)],
+	] as const)(
+		"the user in %s sees the sellers and buyers of the other country, on request too",
+		(_, clubId, isAbroad) => {
+			const seatsNow = world.seats
+				.filter((s) => s.clubId !== 1 && s.clubId !== clubId)
+				.concat(seat(clubId, { isHuman: true }));
+			const user = userClubOf(seatsNow, both);
+			if (!user) throw new Error("no user");
+			const input = transferWindowInput({ ...world, seats: seatsNow });
+			const abroad = (ids: number[]) => new Set(ids.map(isAbroad));
+			const sellers = marketFor(input, user).map((o) => o.fromClubId);
+			expect(abroad(sellers)).toEqual(new Set([true, false]));
+			const squad = input.squads.get(clubId) ?? [];
+			const buyers = squad.flatMap((p) =>
+				buyersFor(input, user, p.playerId, { onRequest: false }),
+			);
+			expect(abroad(buyers.map((b) => b.toClubId)).has(true)).toBe(true);
+			const { waiting } = requestQueue(
+				squad.map((p) => ({ playerId: p.playerId, marketValue: 1, cost: 1 })),
+				input,
+				user,
+			);
+			const interested = waiting.flatMap((r) => r.buyers);
+			expect(abroad(interested.map((b) => b.toClubId)).has(true)).toBe(true);
+		},
+	);
 });

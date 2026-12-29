@@ -20,6 +20,7 @@ import {
 	decideKeep,
 	decidePurchase,
 	decideSale,
+	listedPlayerIds,
 	marketLists,
 	type OpenRequest,
 	openWindowOf,
@@ -377,6 +378,17 @@ describe("marketLists", () => {
 			expect(p.nationality).toBe(p.playerId === A ? "Poland" : null);
 		}
 		expect(lists.squad.every((p) => p.nationality === null)).toBe(true);
+	});
+
+	it("lists nobody listedPlayerIds leaves out", () => {
+		const shown = [
+			...lists.requests.map((r) => r.player),
+			...lists.market,
+			...lists.squad,
+		].map((p) => p.playerId);
+		expect(new Set(listedPlayerIds(state({ waiting })))).toEqual(
+			new Set(shown),
+		);
 	});
 
 	it("shows what can happen now: offers, buyers, requests in order and the trades left", () => {

@@ -65,7 +65,7 @@ export const WINTER_WINDOW_LAST_POSITION = CALENDAR.positionOfLeagueStep(
 );
 
 /** Seed of a country's draws in a window: England keeps the window's own seed. */
-export const countrySeed = (seed: number, country: CareerCountry): number =>
+const countrySeed = (seed: number, country: CareerCountry): number =>
 	country === "England" ? seed : hashString(`${country}|${seed}`);
 
 /** Seed of a window's sacking draws: one stream per game, season, window and country. */

@@ -24,7 +24,8 @@
 // window (before the human's decision) checkTransferWindow compares its ledger rows with the world
 // it left, at the end checkTransferLedger recomputes prices, incomes, limits and clubs with the
 // rules written here (TRANSFER_RULES). The user's transfers: after the AI rows are checked and his
-// offers decided he trades in every open window (tradeHuman: a sale, a purchase, refusals), outside
+// offers decided he trades in every open window (tradeHuman: a sale, a purchase, refusals; in a
+// career of several countries across the border when somebody there can trade with him), outside
 // one he gets the expected refusal; in one window his whole squad is forced to ask to leave (test
 // hook forceLeaveRequests, never passed by the routers): the start is refused, one player is kept,
 // one sold, all are settled (checkLeaveRequests, checkArrivals). Generations: the summer's retirements and academy players
@@ -5019,7 +5020,7 @@ const TRANSFER_RULES = {
 	squadMin: 20,
 	squadMax: 60,
 	positions: { Goalkeeper: 2, Defender: 6, Midfielder: 6, Attacker: 3 },
-	/** The floor of a tier of one country: this share of the overalls of its clubs' best elevens is below it. */
+	/** The floor of a tier: this share of the overalls of the best elevens of its clubs, of every country, is below it. */
 	floorShare: 0.1,
 	/** What keeping a player who asks to leave costs, as a share of his value in the user's league. */
 	keepShare: [0.15, 0.4],
@@ -5098,25 +5099,20 @@ function transferTerms(
 	return { price, income };
 }
 
-/** Key of the floors: every country has its own per tier. */
-const floorKey = (league: CareerLeague | undefined) =>
-	league === undefined ? "?" : `${league.country} tier ${league.tier}`;
-
 /**
- * The floor of every tier of every country (floorKey) by the rules written here, from the best
- * elevens of its clubs; `formationOf` is the stored formation of a club's coach.
+ * The floor of every tier by the rules written here, from the best elevens of its clubs of every
+ * country; `formationOf` is the stored formation of a club's coach.
  */
 function tierFloors(
 	leagues: ReadonlyMap<number, CareerLeague>,
 	squads: ReadonlyMap<number, readonly PlayerAttributes[]>,
 	formationOf: (clubId: number) => string | undefined,
-): Map<string, number> {
-	const overalls = new Map<string, number[]>();
-	for (const [clubId, league] of leagues) {
+): Map<number, number> {
+	const overalls = new Map<number, number[]>();
+	for (const [clubId, { tier }] of leagues) {
 		const { formation } = coachTactic(formationOf(clubId) ?? "");
-		const key = floorKey(league);
-		const list = overalls.get(key) ?? [];
-		overalls.set(key, list);
+		const list = overalls.get(tier) ?? [];
+		overalls.set(tier, list);
 		for (const { player } of bestElevenFor(
 			[...(squads.get(clubId) ?? [])],
 			formation,
@@ -5125,16 +5121,43 @@ function tierFloors(
 		}
 	}
 	return new Map(
-		[...overalls].map(([key, list]) => {
+		[...overalls].map(([tier, list]) => {
 			const sorted = list.sort((a, b) => a - b);
 			return [
-				key,
+				tier,
 				sorted[Math.floor(sorted.length * TRANSFER_RULES.floorShare)] ??
 					Number.NaN,
 			];
 		}),
 	);
 }
+
+/**
+ * "from -> to" of the transfers between clubs of two countries, and how many of the rows have a club
+ * outside the leagues of the career.
+ */
+function borderCrossings(
+	leagues: ReadonlyMap<number, CareerLeague>,
+	transfers: readonly TransferLedgerRow[],
+): { crossings: string[]; unknown: number } {
+	const crossings: string[] = [];
+	let unknown = 0;
+	for (const t of transfers) {
+		const from = leagues.get(t.from_club_id)?.country;
+		const to = leagues.get(t.to_club_id)?.country;
+		if (from === undefined || to === undefined) unknown++;
+		else if (from !== to) crossings.push(`${from} -> ${to}`);
+	}
+	return { crossings, unknown };
+}
+
+/** "n (a x, b y)": how many texts, and how many of each. */
+const tally = (xs: readonly string[]) =>
+	`${xs.length}${xs.length === 0 ? "" : ` (${[...new Set(xs)].map((x) => `${x} ${xs.filter((y) => y === x).length}`).join(", ")})`}`;
+
+/** Whether the clubs of these leagues are of more than one country. */
+const ofSeveralCountries = (leagues: ReadonlyMap<number, CareerLeague>) =>
+	new Set([...leagues.values()].map((l) => l.country)).size > 1;
 
 /** Current club of every player of the game's world. */
 async function playerClubs(
@@ -5207,11 +5230,12 @@ function applyTransfers(
  * else changes the world): the number of moves it reported = its ledger rows, at its position; the
  * buyer and the seller are the AI coaches who hold the two clubs, never the human; overall, age and
  * tiers of the rows = the player's stored overall, his full years on 1 July (an unknown birth date
- * counts as 1997-07-01) and the season's leagues;
- * both clubs of a move are of one country; the floors of every row = those of the two clubs' tiers in
- * that country, worked out here from the squads before the window; nobody injured or too old moved; every player is at his new club; squads
- * within the bounds (a sale leaves the least number, a purchase the most); every buyer still has the
- * reserve, so no balance fell below zero.
+ * counts as 1997-07-01) and the season's leagues; both clubs of a move are in a league of the
+ * career, of one country or of two (counted and printed); the floors of every row = those of the
+ * two clubs' tiers, worked out here from the squads of all countries before the window; nobody
+ * injured or too old moved; every player is at his new club; squads within the bounds (a sale
+ * leaves the least number, a purchase the most); every buyer still has the reserve, so no balance
+ * fell below zero.
  */
 async function checkTransferWindow(
 	db: DbOrTx,
@@ -5284,11 +5308,7 @@ async function checkTransferWindow(
 			leagues.get(t.from_club_id)?.tier !== t.seller_tier
 		);
 	}).length;
-	const abroad = rows.filter(
-		(t) =>
-			leagues.get(t.from_club_id)?.country !==
-			leagues.get(t.to_club_id)?.country,
-	).length;
+	const { crossings, unknown } = borderCrossings(leagues, rows);
 	// The squads before the window: a player moves at most once in it.
 	const cameFrom = new Map(rows.map((t) => [t.player_id, t.from_club_id]));
 	const before = new Map<number, PlayerAttributes[]>();
@@ -5302,10 +5322,12 @@ async function checkTransferWindow(
 		before,
 		(clubId) => coachOf.get(clubId)?.formation,
 	);
+	const floorOf = (clubId: number) =>
+		floors.get(leagues.get(clubId)?.tier ?? Number.NaN);
 	const wrongFloors = rows.filter(
 		(t) =>
-			floors.get(floorKey(leagues.get(t.to_club_id))) !== t.buyer_floor ||
-			floors.get(floorKey(leagues.get(t.from_club_id))) !== t.seller_floor,
+			floorOf(t.to_club_id) !== t.buyer_floor ||
+			floorOf(t.from_club_id) !== t.seller_floor,
 	).length;
 	const perCountry = CAREER_COUNTRIES.map(
 		(country) =>
@@ -5316,9 +5338,9 @@ async function checkTransferWindow(
 			rows.every((t, i) => t.position === position && t.seq === i + 1) &&
 			seatWrong === 0 &&
 			factsWrong === 0 &&
-			abroad === 0 &&
+			unknown === 0 &&
 			wrongFloors === 0,
-		`${label}: ${rows.length} ledger rows = ${reported} reported, at position ${position}; ${seatWrong} not between the AI coaches of the two clubs, ${factsWrong} with an overall, age, tier, injury or club other than the world's, ${abroad} between two countries (${perCountry}), ${wrongFloors} with a floor other than the tier's in its country`,
+		`${label}: ${rows.length} ledger rows = ${reported} reported, at position ${position}; ${seatWrong} not between the AI coaches of the two clubs, ${factsWrong} with an overall, age, tier, injury or club other than the world's, ${unknown} with a club in no league of the career (buyers: ${perCountry}), ${wrongFloors} with a floor other than the tier's`,
 	);
 	const outOfBounds = rows.filter((t) => {
 		const role = playerOf.get(t.player_id)?.position;
@@ -5352,7 +5374,7 @@ async function checkTransferWindow(
 	);
 	const text = `s${seasonNo} ${window} ${rows.length}`;
 	console.log(
-		`${label}: ${rows.length} players (up ${ways.up}, same tier ${ways.same}, down ${ways.down}), paid ${rows.reduce((n, t) => n + t.price, 0).toFixed(1)}, received ${rows.reduce((n, t) => n + t.income, 0).toFixed(1)}`,
+		`${label}: ${rows.length} players (up ${ways.up}, same tier ${ways.same}, down ${ways.down}), paid ${rows.reduce((n, t) => n + t.price, 0).toFixed(1)}, received ${rows.reduce((n, t) => n + t.income, 0).toFixed(1)}${ofSeveralCountries(leagues) ? `; across the border ${tally(crossings)}` : ""}`,
 	);
 	return text;
 }
@@ -5500,8 +5522,9 @@ const near = (a: number, b: number) =>
 
 /**
  * The world a trade of the user is judged by, read and worked out here with the rules of
- * TRANSFER_RULES: squads, tiers, coaches by club, ages, injuries, the floors of the tiers of each country (the
- * best elevens as they are now) and the moves of the window so far.
+ * TRANSFER_RULES: squads, tiers and countries of the clubs, coaches by club, ages, injuries, the
+ * floors of the tiers (the best elevens of all countries as they are now) and the moves of the window
+ * so far.
  */
 async function loadTradeWorld(
 	db: DbOrTx,
@@ -5559,8 +5582,7 @@ async function loadTradeWorld(
 		[...squads.values()].flat().map((p) => [p.playerId, p]),
 	);
 	const tierOf = (clubId: number) => leagues.get(clubId)?.tier ?? Number.NaN;
-	const floorOf = (clubId: number) =>
-		floors.get(floorKey(leagues.get(clubId))) ?? Number.NaN;
+	const floorOf = (clubId: number) => floors.get(tierOf(clubId)) ?? Number.NaN;
 	const countryOf = (clubId: number) => leagues.get(clubId)?.country;
 	return {
 		squads,
@@ -5571,9 +5593,11 @@ async function loadTradeWorld(
 		playerOf,
 		factOf,
 		tierOf,
-		/** Floor of the club's tier in its country. */
+		/** Floor of the club's tier. */
 		floorOf,
 		countryOf,
+		/** The countries of the career. */
+		countries: new Set([...leagues.values()].map((l) => l.country)),
 		movedIds: new Set(moves.map((t) => t.player_id)),
 		/** Moves of a club that count towards its limits, the AI coach's before the user included. */
 		bought: (clubId: number) =>
@@ -5612,11 +5636,12 @@ type TradeWorld = Awaited<ReturnType<typeof loadTradeWorld>>;
 type MarketAnswer = Awaited<
 	ReturnType<ReturnType<typeof createCaller>["game"]["transferMarket"]>
 >;
+type MarketClubs = MarketAnswer["squad"][number]["clubs"];
 
 /**
  * Entries of the market screen that break the rules: a price, income or limit other than the ones
- * worked out here, a player or club that cannot trade or is of another country, a missing own player, a request other than
- * the stored one or out of order.
+ * worked out here, a player or club that cannot trade, a country of the career without a seller while
+ * he may buy, a missing own player, a request other than the stored one or out of order.
  */
 function marketFaults(
 	view: MarketAnswer,
@@ -5644,7 +5669,6 @@ function marketFaults(
 		if (
 			!seller ||
 			seller.is_human ||
-			w.countryOf(m.clubId) !== w.countryOf(own.club_id) ||
 			w.playerOf.get(m.playerId)?.clubId !== m.clubId ||
 			!mobile(m.playerId) ||
 			w.sold(m.clubId) >= limit ||
@@ -5652,6 +5676,17 @@ function marketFaults(
 			!near(m.price, w.terms(m.playerId, m.clubId, own.club_id).price)
 		) {
 			out.push(`for sale: player ${m.playerId} of club ${m.clubId}`);
+		}
+	}
+	// With a purchase left and room in the squad every country has somebody for sale.
+	if (
+		w.countries.size > 1 &&
+		w.bought(own.club_id) < limit &&
+		(w.squads.get(own.club_id)?.length ?? 0) < R.squadMax
+	) {
+		const sellers = new Set(view.market.map((m) => w.countryOf(m.clubId)));
+		for (const country of w.countries) {
+			if (!sellers.has(country)) out.push(`nobody for sale in ${country}`);
 		}
 	}
 	const buyers = [
@@ -5669,7 +5704,6 @@ function marketFaults(
 			if (
 				!buyer ||
 				buyer.is_human ||
-				w.countryOf(c.clubId) !== w.countryOf(own.club_id) ||
 				!mobile(playerId) ||
 				(w.factOf.get(playerId)?.age ?? 99) > R.maxAge ||
 				w.bought(c.clubId) >= limit ||
@@ -5720,9 +5754,10 @@ function marketFaults(
  * squad was made to ask) are his players', at 15-40% of the market value worked out here; while one
  * waits, the start, a stage, a purchase and the request behind the first are refused; then each is
  * settled in turn, the first he can pay for kept, another sold, the rest kept while he can pay. After
- * them one sale and one purchase when the rules allow them, and the refusals of bad terms, a player
- * nobody trades, a moved position and a used up limit. Each trade is compared with the world before
- * it: the ledger row, both balances, the player's club, limits, squad bounds and the saved lineup.
+ * them one sale and one purchase when the rules allow them, each with a club of another country when
+ * one can trade with him, and the refusals of bad terms, a player nobody trades, a moved position and
+ * a used up limit. Each trade is compared with the world before it: the ledger row, both balances, the
+ * player's club, limits, squad bounds and the saved lineup.
  */
 async function tradeHuman(
 	db: Db,
@@ -6050,15 +6085,22 @@ async function tradeHuman(
 	if (view.block !== null) fault(`block ${view.block} without a request`);
 	const forSale = view.market.length;
 	const wantedOwn = view.squad.filter((p) => p.clubs.length > 0).length;
-	const offers = view.squad
-		.flatMap((p) => p.clubs.slice(0, 1).map((club) => ({ p, club })))
-		.filter(({ club }) => club.income > 0)
-		.sort(
-			(a, b) =>
-				Number(a.p.starter) - Number(b.p.starter) ||
-				b.club.income - a.club.income,
-		);
-	const [sale] = offers;
+	const isAbroad = (club: { clubId: number }) =>
+		opened.countryOf(club.clubId) !== opened.countryOf(clubId);
+	/** The best sale of a player to one of the clubs `clubsOf` leaves: a reserve first, then by income. */
+	const bestSale = (clubsOf: (clubs: MarketClubs) => MarketClubs) =>
+		view.squad
+			.flatMap((p) => clubsOf(p.clubs).map((club) => ({ p, club })))
+			.filter(({ club }) => club.income > 0)
+			.sort(
+				(a, b) =>
+					Number(a.p.starter) - Number(b.p.starter) ||
+					b.club.income - a.club.income,
+			)[0];
+	// Every buyer is searched for one abroad: the first of a player is only the one with the lowest id
+	// of those who pay the same.
+	const saleAbroad = bestSale((clubs) => clubs.filter(isAbroad));
+	const sale = saleAbroad ?? bestSale((clubs) => clubs.slice(0, 1));
 	const done: string[] = [];
 	if (sale) {
 		const { playerId } = sale.p;
@@ -6079,7 +6121,9 @@ async function tradeHuman(
 	}
 	const [dear] = view.market.filter((m) => m.price > spendable + 1e-6);
 	if (dear) await refuse("transferTooExpensive", { kind: "buy", ...dear });
-	const wanted = view.market.find((m) => m.price <= spendable - 1e-6);
+	const affordable = view.market.filter((m) => m.price <= spendable - 1e-6);
+	const wantedAbroad = affordable.find(isAbroad);
+	const wanted = wantedAbroad ?? affordable[0];
 	if (wanted) {
 		const { playerId, price } = wanted;
 		const trade = { kind: "buy", playerId, price } as const;
@@ -6097,6 +6141,16 @@ async function tradeHuman(
 		for (const f of marketFaults(view, await world(), window)) fault(f);
 	}
 	const after = await world();
+	// A sale or a purchase abroad that was possible is in the ledger.
+	const crossed = (coach: "seller_coach_id" | "buyer_coach_id") =>
+		after.moves.some(
+			(t) =>
+				t[coach] === own.id &&
+				!log.requestSales.has(windowPlayer(t)) &&
+				after.countryOf(t.from_club_id) !== after.countryOf(t.to_club_id),
+		);
+	if (saleAbroad && !crossed("seller_coach_id")) fault("no sale abroad");
+	if (wantedAbroad && !crossed("buyer_coach_id")) fault("no purchase abroad");
 	if (after.bought(clubId) >= R.limit[window]) {
 		if (view.market.length > 0) fault("players for sale over the limit");
 		await refuse("transferLimit", { kind: "buy", playerId: 1, price: 0 });
@@ -6120,7 +6174,7 @@ async function tradeHuman(
 		`${label}: ${done.join(", ") || "no trade the rules allow"}; ${forSale} players for sale, ${wantedOwn} own players with an interested club; balance ${own.points.toFixed(2)} -> ${after.human?.points.toFixed(2) ?? "?"}, lowest of all coaches ${lowest.toFixed(3)}; market read max ${Math.max(...marketMs).toFixed(0)} ms, trade max ${Math.max(0, ...tradeMs).toFixed(0)} ms; ${wrong.length} wrong${wrong.length > 0 ? ` (${wrong.slice(0, 5).join("; ")})` : ""}`,
 	);
 	log.windows.push(
-		`s${seasonNo} ${window} requests ${opened.requests.length} (kept ${settled.kept}, sold ${settled.sold}), ${done.join(", ") || "no other trade"}`,
+		`s${seasonNo} ${window} requests ${opened.requests.length} (kept ${settled.kept}, sold ${settled.sold}), ${done.join(", ") || "no other trade"}${opened.countries.size > 1 ? `, across the border: sale ${saleAbroad ? "made" : "not possible"}, purchase ${wantedAbroad ? "made" : "not possible"}` : ""}`,
 	);
 	await checkArrivals(db, check, gameId, `season ${seasonNo} ${window}`);
 }
@@ -6228,7 +6282,9 @@ async function checkArrivals(
  * of the human (by coach id: he may take over a club that traded in the same window) are exactly the
  * trades of `log`; at most the window's limit of purchases and of sales per club, a sale on a
  * player's request apart; every moved player is at the club of
- * his last move. The transfers screen lists the same windows and rows, newest window first.
+ * his last move. In a career of several countries at least one transfer between AI coaches crossed the
+ * border when a window ran, in one of a single country none did. The transfers screen lists the same
+ * windows and rows, newest window first.
  */
 async function checkTransferLedger(
 	db: Db,
@@ -6279,6 +6335,17 @@ async function checkTransferLedger(
 			overLimit === 0 &&
 			elsewhere.length === 0,
 		`transfer ledger: ${rows.length} moves of ${last.size} players in ${windowsRun} windows; ${wrong.length} with a price or income other than the rules${example ? ` (season ${example.season_no} ${example.window} ${example.seq}: ${example.price}/${example.income}, expected ${transferTerms(example).price}/${transferTerms(example).income})` : ""}, ${ofHuman.length} with the human ${logged ? "=" : "other than"} his ${log.moves.size} trades, ${overLimit} clubs over the limit of a window, ${elsewhere.length} players not at the club of their last move`,
+	);
+	// The country of a club never changes: the leagues of season 1 give it for every season.
+	const leagues = await loadClubLeagues(db, gameId, 1);
+	const ofAi = rows.filter((t) => !ofHuman.includes(t));
+	const { crossings } = borderCrossings(leagues, ofAi);
+	const several = ofSeveralCountries(leagues);
+	check(
+		several
+			? windowsRun === 0 || crossings.length > 0
+			: borderCrossings(leagues, rows).crossings.length === 0,
+		`transfer ledger: across the border ${tally(crossings)} of ${ofAi.length} transfers between AI coaches, ${tally(borderCrossings(leagues, ofHuman).crossings)} of ${ofHuman.length} of the user, in a career of ${several ? "several countries" : "one country"}`,
 	);
 	const screen = groupTransferWindows(await loadTransfers(db, gameId));
 	const shown = screen.flatMap((w) => w.rows);
@@ -7161,7 +7228,8 @@ function marketSummary(moves: MoveRow[]): string[] {
  * source of a hire is checked (`new` when, and only when, the coach had no club before the move, from
  * his spells) and that every club hiring, left or offered is in a league of the career; the hires and
  * the user's offers from another country than the coach's last club are counted, and printed in a
- * career of several countries. Both clubs of every transfer must be of one country.
+ * career of several countries. So are the transfers, one market too: both clubs must be in a league of
+ * the career.
  */
 async function checkBorders(
 	db: DbOrTx,
@@ -7225,26 +7293,18 @@ async function checkBorders(
 	);
 	const badOffers = offers.filter((o) => countryOf(o.club_id) === undefined);
 	const transfers = await loadTransferLedger(db, gameId);
-	const badTransfers = transfers.filter(
-		(t) =>
-			countryOf(t.from_club_id) === undefined ||
-			countryOf(t.from_club_id) !== countryOf(t.to_club_id),
-	);
+	const { crossings, unknown } = borderCrossings(leagues, transfers);
 	const per = (clubIds: number[]) =>
 		CAREER_COUNTRIES.map(
 			(c) => `${c} ${clubIds.filter((id) => countryOf(id) === c).length}`,
 		).join(", ");
 	check(
-		badHires.length === 0 &&
-			badOffers.length === 0 &&
-			badTransfers.length === 0,
-		`${label}: markets and countries: ${badHires.length} of ${hired.length} hires with a wrong source or club (${per(hired.map((m) => m.club_id))}), ${badOffers.length} of ${offers.length} offers of an unknown club (${per(offers.map((o) => o.club_id))}), ${badTransfers.length} of ${transfers.length} transfers between two countries (${per(transfers.map((t) => t.to_club_id))})`,
+		badHires.length === 0 && badOffers.length === 0 && unknown === 0,
+		`${label}: markets and countries: ${badHires.length} of ${hired.length} hires with a wrong source or club (${per(hired.map((m) => m.club_id))}), ${badOffers.length} of ${offers.length} offers of an unknown club (${per(offers.map((o) => o.club_id))}), ${unknown} of ${transfers.length} transfers with an unknown club (${per(transfers.map((t) => t.to_club_id))})`,
 	);
-	if (new Set([...leagues.values()].map((l) => l.country)).size > 1) {
-		const count = (xs: string[]) =>
-			`${xs.length}${xs.length === 0 ? "" : ` (${[...new Set(xs)].map((x) => `${x} ${xs.filter((y) => y === x).length}`).join(", ")})`}`;
+	if (ofSeveralCountries(leagues)) {
 		console.log(
-			`${label}: cross-border hires ${count(hired.flatMap(crossing))} of ${hired.length}, cross-border offers ${count(offers.flatMap(crossing))} of ${offers.length}`,
+			`${label}: cross-border hires ${tally(hired.flatMap(crossing))} of ${hired.length}, cross-border offers ${tally(offers.flatMap(crossing))} of ${offers.length}, cross-border transfers ${tally(crossings)} of ${transfers.length}`,
 		);
 	}
 }
@@ -7259,8 +7319,8 @@ async function checkBorders(
  * per club; every spell start after the career start, every closed spell and every move match each
  * other; every ledger row lies in a spell of its coach at its club; the season rows of `seasonNo`
  * have exactly one open row per league club (its current coach in the current season), and one row
- * left in the winter per club a coach left then. The sources of the hires are right and
- * no transfer joins two countries (checkBorders). Prints the windows' moves.
+ * left in the winter per club a coach left then. The sources of the hires are right and the clubs of
+ * the transfers known (checkBorders). Prints the windows' moves.
  */
 async function checkCoachMarket(
 	db: DbOrTx,

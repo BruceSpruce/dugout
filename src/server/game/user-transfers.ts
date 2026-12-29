@@ -1,11 +1,11 @@
 // The user's transfers (FR-032, rules in ~/engine/transfers.ts): while the transfer window is open
-// (dugout_game.transfer_window_position = the game's position, set by runTransferWindow) he buys from
-// and sells to the AI clubs of his club's country by their own rules, and settles the requests of his players to leave
-// (dugout_game_leave_request, stored when the window opened), one at a time and before anything else:
-// he pays to keep the player or sells him. A request whose turn has come and which no club can buy
-// any more is void at once for every read and decision (requestQueue); reads never write, so the next
-// trade or start stores it as `lapsed` (settleBeforeStart). The facts, the decisions and the view
-// rows are pure (tested without a database).
+// (dugout_game.transfer_window_position = the game's position, set by runTransferWindow) he buys
+// from and sells to the AI clubs of every country by their own rules, and settles the requests of
+// his players to leave (dugout_game_leave_request, stored when the window opened), one at a time
+// and before anything else: he pays to keep the player or sells him. A request whose turn has come
+// and which no club can buy any more is void at once for every read and decision (requestQueue);
+// reads never write, so the next trade or start stores it as `lapsed` (settleBeforeStart). The
+// facts, the decisions and the view rows are pure (tested without a database).
 
 import { inArray, sql } from "drizzle-orm";
 
@@ -283,6 +283,12 @@ export type TransferMarketView = {
 	/** Lowest overall of a starter per position in the user's best eleven. */
 	weakestStarters: Partial<Record<Position, number>>;
 };
+
+/** The players marketLists shows; the requests are of the user's own squad. */
+export const listedPlayerIds = ({ input, user }: TradeState): number[] => [
+	...marketFor(input, user).map((o) => o.playerId),
+	...(input.squads.get(user.clubId) ?? []).map((p) => p.playerId),
+];
 
 /** The lists of the market view. */
 export function marketLists(
@@ -675,10 +681,7 @@ export async function loadTransferMarket(
 			.select({ id: club.id, name: club.name })
 			.from(club)
 			.where(inArray(club.id, clubIds)),
-		loadNationalities(
-			db,
-			[...state.input.squads.values()].flat().map((p) => p.playerId),
-		),
+		loadNationalities(db, listedPlayerIds(state)),
 	]);
 	return {
 		...base,
