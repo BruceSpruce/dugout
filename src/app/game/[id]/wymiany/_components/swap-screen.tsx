@@ -1,7 +1,7 @@
 "use client";
 
-// The current start swap of a career begun at a random club: the leaving player, up to three
-// candidates, pick / skip / finish. The server decides what is open; every mutation refetches it.
+// The current start swap of a career begun at a random club: the leaving player, the candidates
+// (their number is set at the career start), pick / skip / finish. The server decides what is open; every mutation refetches it.
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -16,6 +16,13 @@ import { AttributeCompare } from "./attribute-compare";
 
 type StartSwapState = RouterOutputs["game"]["startSwap"];
 type SwapPlayer = Extract<StartSwapState, { open: true }>["leaving"];
+
+/** Columns of the candidate cards: 4 and 5 go side by side only on a wide screen. */
+function candidateColumns(count: number): string {
+	if (count >= 5) return "sm:grid-cols-3 lg:grid-cols-5";
+	if (count === 4) return "sm:grid-cols-2 lg:grid-cols-4";
+	return "sm:grid-cols-3";
+}
 
 function PlayerFacts({ player }: { player: SwapPlayer }) {
 	const t = useTranslations("startSwap");
@@ -119,7 +126,7 @@ export function SwapScreen({
 	}
 
 	return (
-		<div className="flex w-full max-w-3xl flex-col gap-4">
+		<div className="flex w-full max-w-5xl flex-col gap-4">
 			{state.total > 1 ? (
 				<h2 className="text-xl font-bold">
 					{t("swapOf", { swapNo: state.swapNo, total: state.total })}
@@ -159,7 +166,9 @@ export function SwapScreen({
 				{state.candidates.length === 0 ? (
 					<p className="text-muted-foreground">{t("noCandidates")}</p>
 				) : (
-					<ul className="grid gap-3 sm:grid-cols-3">
+					<ul
+						className={`grid gap-3 ${candidateColumns(state.candidates.length)}`}
+					>
 						{state.candidates.map((c) => (
 							<li key={c.playerId}>
 								<Panel bodyClassName="flex flex-col gap-3" className="h-full">

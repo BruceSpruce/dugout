@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- A career can start in Spain: draw a random club of a random country or of a chosen one, or pick any club of tiers 1-4 of England or Spain. The random draw takes a club of the fourth tier and never a reserve team. The pre-season swap offers 5 candidates after a random country and 4 after a chosen one; `db:migrate` adds one column (#87).
 - Copa del Rey: 126 Spanish clubs, all first teams of La Liga and Segunda División and the best of the third and fourth tier; reserve teams and the non-league pool do not play. Last season's top four of La Liga enter in the round of 32. The club from the lower league is at home up to the quarter-final, the semi-final has two legs decided on aggregate, and the final is on neutral ground. Level ties go to extra time and penalties.
 - At a Spanish club you play the Copa and get messages about its draws. Winning it brings the coach the biggest cup bonus: 7 match stakes of his league (FA Cup 4, League Cup 3). Its top five scorers count for the season-end bonus too.
 - The cup screen has a Copa del Rey tab in every career with Spain. Cup records, coach achievements and the season summary include the Copa; a two-legged semi-final counts there as one tie with the goals of both matches.

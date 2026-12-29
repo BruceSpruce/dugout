@@ -2,7 +2,7 @@
 
 ![Dugout: one team bench running from a rainy lower-league ground to a European cup night](docs/screenshots/banner.webp)
 
-A single-player, offline football manager game that runs on your own machine. You start a coaching career in the English football pyramid, can move to a club in Spain when a job offer comes, pick the lineup and tactics, play every matchday minute by minute with live commentary and substitutions, and carry your club from one season into the next.
+A single-player, offline football manager game that runs on your own machine. You start a coaching career in the English or the Spanish football pyramid, can move to the other country when a job offer comes, pick the lineup and tactics, play every matchday minute by minute with live commentary and substitutions, and carry your club from one season into the next.
 
 The game is available in English and Polish, in a light or dark theme (switches in the top-right corner, next to the sound switch).
 
@@ -29,10 +29,10 @@ The game is available in English and Polish, in a light or dark theme (switches 
 
 ### Career
 
-- Career start: a random League Two club or any club of tiers 1-4. Careers start in England: four leagues (Premier League, Championship, League One, League Two) plus two generated pool groups below them.
-- Spain, in the background until you take a job there: La Liga, Segunda División, Primera Federación (2 groups), Segunda Federación (5 groups) and five generated pool groups play every round with the same match engine and have their own transfer market; the coach market is shared with England. Pick the country above the league tabs to see their tables, results, clubs, coaches and players. The season ends by the real Spanish rules: two-legged play-offs, promotion and relegation on every tier, and reserve teams kept below their first team. Careers created before Spain was added go on without it.
+- Career start: a random club of a random or a chosen country (England or Spain) from its fourth tier, or any club of tiers 1-4 of either country. The random draw never gives a reserve team; a reserve team, which you can pick yourself, never plays the Copa del Rey. England has four leagues (Premier League, Championship, League One, League Two) plus two generated pool groups below them.
+- Spain, in the background while your career is in England (and England while it is in Spain): La Liga, Segunda División, Primera Federación (2 groups), Segunda Federación (5 groups) and five generated pool groups play every round with the same match engine and have their own transfer market; the coach market is shared with England. Pick the country above the league tabs to see their tables, results, clubs, coaches and players. The season ends by the real Spanish rules: two-legged play-offs, promotion and relegation on every tier, and reserve teams kept below their first team. Careers created before Spain was added go on without it.
 - Your coach: name, nationality and birth date on the new-career form; leave the name empty and one is drawn to fit the nationality, and the nationality and age are drawn when you open the form.
-- Start swap: after a random start below the top tier the board brings in one player from a club of the league above; you compare every attribute of the candidates with the player who would leave (the best values stand out), look at your squad on the same screen, and pick one or pass.
+- Start swap: after a random start the board brings in one player from the lower half of a league one level above in the same country (of each of its groups), with 5 candidates after a random country and 4 after a chosen one; you compare every attribute of the candidates with the player who would leave (the best values stand out), look at your squad on the same screen, and pick one or pass.
 - Manager ranking: coach points weighted by the level of the league, with bonuses for every cup and for top-5 scorers of your squad.
 - Board objective for every season, with a review at the end.
 - Promotions and relegations between all English tiers, including the pool, with play-offs in the Championship, League One and League Two; the next seasons follow.
@@ -213,7 +213,7 @@ npm run build
 - Nationality flags are emoji; on Windows they show as letters ([#28](https://github.com/BruceSpruce/dugout/issues/28)).
 - There are no club crests; the player dashboard shows badges with initials ([#27](https://github.com/BruceSpruce/dugout/issues/27)).
 - Single-player and offline: no multiplayer, no synchronisation.
-- A career starts in England; you can move to Spain only by a job offer. Players do not move between the two countries. The first season is 2024/25.
+- A career starts in England or Spain; you can move to the other country only by a job offer. Players do not move between the two countries. The first season is 2024/25.
 - A career saved before a cup was added gets it when that cup's first round is still ahead, otherwise from its next season.
 
 See the [open issues](https://github.com/BruceSpruce/dugout/issues) for more.

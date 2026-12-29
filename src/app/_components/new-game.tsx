@@ -5,6 +5,8 @@ import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Panel } from "~/components/ui/panel";
+import type { CareerCountry } from "~/engine/career-leagues";
+import { START_SWAP_CANDIDATES } from "~/engine/start-swap";
 import { appErrorOf, type ErrorTranslator, errorText } from "~/i18n/error-text";
 import { leagueKeyOf } from "~/i18n/labels";
 import {
@@ -19,6 +21,9 @@ import {
 	drawCoachNationality,
 } from "~/server/game/coach-profile";
 import { api } from "~/trpc/react";
+import { useCountryName } from "../game/[id]/_components/country-name";
+import { CountryTabs } from "../game/[id]/_components/country-tabs";
+import { groupByCountry } from "../game/[id]/_components/league-countries";
 
 function leagueName(t: ErrorTranslator, leagueApiId: number | string): string {
 	const key = leagueKeyOf(leagueApiId);
@@ -38,15 +43,16 @@ function careerErrorText(t: ErrorTranslator, error: unknown): string {
 const field =
 	"bg-surface text-foreground ring-border placeholder:text-muted-foreground rounded px-2 py-1 ring-1";
 
-/** The country the form offers. */
-const COUNTRY = "England";
-
-/** New career: coach profile (names, nationality, age), a random League Two club or a club of tiers 1-4. */
+/**
+ * New career: coach profile (names, nationality, age), then a random club of a random or a chosen
+ * country, or a chosen club of tiers 1-4 of any country.
+ */
 export function NewGame() {
 	const t = useTranslations();
 	const router = useRouter();
 	const locale = useLocale();
 	const tn = useTranslations("player.nation");
+	const countryName = useCountryName();
 	const [firstName, setFirstName] = useState("");
 	const [lastName, setLastName] = useState("");
 	// Drawn after mount (a random value in the initial state would differ between server and client).
@@ -60,7 +66,8 @@ export function NewGame() {
 		setAgeText(String(a));
 	}, []);
 	const [picking, setPicking] = useState(false);
-	const [tier, setTier] = useState(1);
+	// The picked league (competitionSeasonId); null = the top league of the open country.
+	const [leagueId, setLeagueId] = useState<number | null>(null);
 	const world = api.game.worldClubs.useQuery(undefined, { retry: false });
 	const create = api.game.create.useMutation({
 		onSuccess: ({ gameId, startSwaps }) =>
@@ -85,16 +92,16 @@ export function NewGame() {
 		COACH_AGE_MAX,
 		Math.max(COACH_AGE_MIN, Math.round(Number(ageText)) || drawnAge),
 	);
-	const start = (clubId?: number) =>
+	// No choice = a random club of a random country.
+	const start = (choice: { clubId?: number; country?: CareerCountry } = {}) =>
 		create.mutate({
-			...(clubId === undefined ? { country: COUNTRY } : { clubId }),
+			...choice,
 			firstName: firstName.trim() || undefined,
 			lastName: lastName.trim() || undefined,
 			nationality,
 			age,
 		});
-	const leagues = world.data?.filter((c) => c.country === COUNTRY) ?? [];
-	const competition = leagues.find((c) => c.tier === tier);
+	const countries = groupByCountry(world.data ?? []);
 
 	const pill = (active: boolean) =>
 		`rounded-full px-3 py-1 text-sm font-semibold ${
@@ -173,14 +180,38 @@ export function NewGame() {
 							/>
 						</label>
 					</div>
-					<div className="flex flex-wrap items-center gap-3">
-						<Button
-							disabled={busy || !ready}
-							onClick={() => start()}
-							type="button"
-						>
+					<fieldset>
+						<legend className="mb-2 text-sm font-semibold">
 							{t("career.randomClub")}
-						</Button>
+						</legend>
+						<div className="flex flex-wrap items-center gap-3">
+							<Button
+								disabled={busy || !ready}
+								onClick={() => start()}
+								type="button"
+							>
+								{t("career.randomCountry")}
+							</Button>
+							{countries.map(({ country }) => (
+								<Button
+									disabled={busy || !ready}
+									key={country}
+									onClick={() => start({ country })}
+									type="button"
+									variant="secondary"
+								>
+									{countryName(country)}
+								</Button>
+							))}
+						</div>
+						<p className="text-muted-foreground mt-2 text-sm">
+							{t("career.randomClubHint", {
+								random: START_SWAP_CANDIDATES.randomCountry,
+								chosen: START_SWAP_CANDIDATES.chosenCountry,
+							})}
+						</p>
+					</fieldset>
+					<div>
 						<Button
 							aria-expanded={picking}
 							disabled={busy || !ready}
@@ -192,50 +223,66 @@ export function NewGame() {
 						</Button>
 					</div>
 					{picking ? (
-						<div className="flex flex-col gap-3">
-							<div className="flex flex-wrap gap-2">
-								{leagues.map((c) => (
-									<button
-										className={pill(c.tier === tier)}
-										key={c.competitionSeasonId}
-										onClick={() => setTier(c.tier)}
-										type="button"
-									>
-										{leagueName(t, c.leagueApiId)}
-									</button>
-								))}
-							</div>
-							<ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-								{(competition?.clubs ?? []).map((c) => (
-									<li key={c.clubId}>
-										<button
-											className="border-border bg-surface hover:bg-surface-muted flex w-full flex-col items-center gap-2 rounded-lg border p-3 text-center disabled:opacity-50"
-											disabled={busy || !ready}
-											onClick={() => start(c.clubId)}
-											type="button"
-										>
-											{c.logoUrl ? (
-												// biome-ignore lint/performance/noImgElement: external logo URLs, no remote image config
-												<img
-													alt={c.name}
-													className="h-12 w-12"
-													src={c.logoUrl}
-												/>
-											) : null}
-											<span className="text-sm font-semibold">{c.name}</span>
-											{c.coach ? (
-												<span className="text-muted-foreground text-xs">
-													{t("home.coach", {
-														name: c.coach.name,
-														formation: c.coach.formation,
-													})}
-												</span>
-											) : null}
-										</button>
-									</li>
-								))}
-							</ul>
-						</div>
+						<CountryTabs
+							countries={countries.map(({ country, leagues }) => {
+								const competition =
+									leagues.find((c) => c.competitionSeasonId === leagueId) ??
+									leagues[0];
+								return {
+									country,
+									content: (
+										<div className="flex flex-col gap-3">
+											<div className="flex flex-wrap gap-2">
+												{leagues.map((c) => (
+													<button
+														aria-pressed={c === competition}
+														className={pill(c === competition)}
+														key={c.competitionSeasonId}
+														onClick={() => setLeagueId(c.competitionSeasonId)}
+														type="button"
+													>
+														{leagueName(t, c.leagueApiId)}
+													</button>
+												))}
+											</div>
+											<ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+												{(competition?.clubs ?? []).map((c) => (
+													<li key={c.clubId}>
+														<button
+															className="border-border bg-surface hover:bg-surface-muted flex w-full flex-col items-center gap-2 rounded-lg border p-3 text-center disabled:opacity-50"
+															disabled={busy || !ready}
+															onClick={() => start({ clubId: c.clubId })}
+															type="button"
+														>
+															{c.logoUrl ? (
+																// biome-ignore lint/performance/noImgElement: external logo URLs, no remote image config
+																<img
+																	alt={c.name}
+																	className="h-12 w-12"
+																	src={c.logoUrl}
+																/>
+															) : null}
+															<span className="text-sm font-semibold">
+																{c.name}
+															</span>
+															{c.coach ? (
+																<span className="text-muted-foreground text-xs">
+																	{t("home.coach", {
+																		name: c.coach.name,
+																		formation: c.coach.formation,
+																	})}
+																</span>
+															) : null}
+														</button>
+													</li>
+												))}
+											</ul>
+										</div>
+									),
+								};
+							})}
+							onValueChange={() => setLeagueId(null)}
+						/>
 					) : null}
 					{create.error ? (
 						<p className="text-danger">{careerErrorText(t, create.error)}</p>
