@@ -34,7 +34,7 @@
 // position that announces it, every other one is left unseen up to its cup position; both through the
 // API on the round, cup, club and inbox screens. Deletes the career at the end unless --keep.
 //
-// Run:   npm run career:smoke -- [--steps 65] [--season2-steps 3] [--club <club id>] [--seed 1] [--sack-human] [--abroad] [--split-country background|interrupted|mixed] [--countries England] [--no-super-cups] [--keep]
+// Run:   npm run career:smoke -- [--steps 65] [--season2-steps 3] [--club <club id> | --start-country England|Spain|random] [--seed 1] [--sack-human] [--abroad] [--split-country background|interrupted|mixed] [--countries England] [--no-super-cups] [--keep]
 // Needs: DATABASE_URL in .env and a loaded career world (every league of CAREER_LEAGUES, or of
 //          --countries).
 // --steps: the last position of season 1 to play, 1 to 65 (CALENDAR: the season starts with the
@@ -45,7 +45,12 @@
 // --season2-steps: the last position of season 2 to play after its start (0 = the Community Shield
 //          only); 6 reach round 1 of the Copa del Rey, 22 the round in which its top four enter
 //          (checkCopaOrder), 27 the final of the Supercopa.
-// --club:  the human's club (a club of tiers 1-4); default a random League Two club.
+// --club:  the human's club (a club of tiers 1-4 of either country); default a random club, see
+//          --start-country.
+// --start-country: where the random club comes from: a country of --countries (default England) or
+//          random (the draw takes the country too). Not with --club. Checks the club (the lowest
+//          league of the country, no reserve team) and the candidates of its start swap: 5 for a
+//          random country, 4 for a chosen one, all from the lower half of a league above.
 // --sack-human: the season 1 winter window sacks the human (test hook forceSackHuman of the step
 //          writes, never passed by the routers); with --steps 65 the smoke then plays idle steps,
 //          skips to the season end, starts season 2 (summer window: at least one offer, a step
@@ -57,8 +62,8 @@
 //          window brings him an offer from England, which he accepts before --season2-steps. Checks
 //          his club and country after each decision, a session of paid training and a traded window
 //          in Spain, no cup draws of England while he is there, his league played to the end and his
-//          goal, and the history of season 1. Needs --steps 65 and both countries; not with
-//          --sack-human.
+//          goal, and the history of season 1. Needs --steps 65, both countries and a career that
+//          starts in England (also with --club); not with --sack-human.
 // --split-country: both pool groups play as another country (test hook countryOf of the starts and
 //          step writes, never passed by the routers), so the user's live match names it and its
 //          matches wait in game_live_match.other_background. background: playOthersInDb before the
@@ -283,7 +288,7 @@ import {
 import { careerStageOf, START_COUNTRY } from "../src/server/game/world";
 
 const USAGE =
-	"Usage: npm run career:smoke -- [--steps 1..65] [--season2-steps 3] [--club <club id>] [--seed 1] [--sack-human] [--abroad] [--split-country background|interrupted|mixed] [--countries England] [--no-super-cups] [--keep]";
+	"Usage: npm run career:smoke -- [--steps 1..65] [--season2-steps 3] [--club <club id> | --start-country England|Spain|random] [--seed 1] [--sack-human] [--abroad] [--split-country background|interrupted|mixed] [--countries England] [--no-super-cups] [--keep]";
 
 /** The country the human works in with --abroad, from the winter to the end of season 1. */
 const ABROAD: CareerCountry = "Spain";
@@ -355,6 +360,23 @@ const countriesArg = process.argv.includes("--countries")
 const isCountry = (x: string): x is CareerCountry =>
 	CAREER_LEAGUES.some((l) => l.country === x);
 const countries = countriesArg?.filter(isCountry);
+/** --start-country as given (default START_COUNTRY); undefined with --club. main rejects an unknown one. */
+const startCountryArg =
+	process.argv.includes("--start-country") || !process.argv.includes("--club")
+		? (arg("start-country", START_COUNTRY) ?? "")
+		: undefined;
+/** The country the career must start in; undefined with --club or a random one. */
+const startCountry =
+	startCountryArg !== undefined && isCountry(startCountryArg)
+		? startCountryArg
+		: undefined;
+/** The start of a career at a random club, by the rules of the game (S-31). */
+const START_RULES = {
+	/** The lowest league of the country; the candidates of the swap play one tier above. */
+	tier: 4,
+	/** Candidates of the swap when the country is drawn too, and when it is chosen. */
+	candidates: { random: 5, chosen: 4 },
+} as const;
 /** The leagues the career must have, in the order of the registry. */
 const expectedLeagues = CAREER_LEAGUES.filter(
 	(l) => countries === undefined || countries.includes(l.country),
@@ -7023,11 +7045,37 @@ function drawWatch(
 		);
 	};
 
-	const report = () =>
-		check(
-			seen.marked > 0 && seen.withMatch > 0 && seen.live > 0 && seen.played > 0,
-			`cup draws in season 1: ${seen.marked} marked as seen when announced; ${seen.atCup} unseen at the cup position (${seen.withMatch} with the user's match, ${seen.live} looked at during it), ${seen.played} shown once played (each at least 1)`,
+	/**
+	 * `startedIn`: the country the career started in. A club of Spain's lowest league plays only the
+	 * Copa, and many of them not even that, so there the counts are required only as far as the user's
+	 * matches in it go: the first one is marked as seen, the second one left unseen.
+	 */
+	const report = async (startedIn: CareerCountry) => {
+		const line = `cup draws in season 1: ${seen.marked} marked as seen when announced; ${seen.atCup} unseen at the cup position (${seen.withMatch} with the user's match, ${seen.live} looked at during it), ${seen.played} shown once played`;
+		const marked = seen.marked > 0;
+		const unseen = seen.withMatch > 0 && seen.live > 0 && seen.played > 0;
+		if (startedIn !== "Spain") {
+			check(marked && unseen, `${line} (each at least 1)`);
+			return;
+		}
+		const [copa] = await db.execute<{ n: number }>(
+			sql`select count(*)::int as n from dugout_game_coach_match m
+				join dugout_game_coach h on h.id = m.coach_id and h.is_human
+				join dugout_fixture f on f.id = m.fixture_id
+				join dugout_competition_season cs on cs.id = f.competition_season_id
+				where m.game_id = ${gameId} and m.season_no = 1
+					and cs.league_api_id = ${COPA_DEL_REY_ID}`,
 		);
+		const own = copa?.n ?? 0;
+		const told = `${line}; ${own} matches of the user in the Copa del Rey`;
+		if (own === 0) console.log(`${told} (informational)`);
+		else {
+			check(
+				marked && (own < 2 || unseen),
+				`${told} (${own < 2 ? "marked at least 1, the rest informational" : "each at least 1"})`,
+			);
+		}
+	};
 	return { at, live, report };
 }
 
@@ -8554,6 +8602,93 @@ async function checkPlayerDashboards(
 }
 
 /**
+ * The start of a career at a random club against START_RULES: the club is a first team of the lowest
+ * league of the right country, and its swap offers the right number of candidates (stored in the row
+ * and drawn), all from the lower half of their own league one tier above in the same country. The
+ * places are worked out here: the table of the real results, in a league without them the number of
+ * the club in its source key.
+ */
+async function checkStartClub(
+	db: Db,
+	check: Check,
+	gameId: number,
+	clubId: number,
+): Promise<void> {
+	const league = (await loadClubLeagues(db, gameId, 1)).get(clubId);
+	const [own] = await db
+		.select({ sourceKey: schema.club.sourceKey })
+		.from(schema.club)
+		.where(eq(schema.club.id, clubId));
+	const senior = seniorClubKeyOf(own?.sourceKey ?? "");
+	check(
+		league?.tier === START_RULES.tier &&
+			(startCountry === undefined || league.country === startCountry) &&
+			own !== undefined &&
+			senior === undefined,
+		`start club ${clubId} (${own?.sourceKey ?? "?"}): tier ${league?.tier ?? "?"} of ${league?.country ?? "?"} (expected tier ${START_RULES.tier} of ${startCountry ?? "any country"}), ${senior === undefined ? "a first team" : `a reserve team of ${senior}`}`,
+	);
+	const expected =
+		startCountry === undefined
+			? START_RULES.candidates.random
+			: START_RULES.candidates.chosen;
+	const rows = await db
+		.select({ candidates: schema.gameStartSwap.candidates })
+		.from(schema.gameStartSwap)
+		.where(eq(schema.gameStartSwap.gameId, gameId));
+	const swap = await loadStartSwap(db, gameId);
+	const offered = swap.open ? swap.candidates : [];
+	check(
+		rows.length > 0 &&
+			rows.every((r) => r.candidates === expected) &&
+			offered.length === expected,
+		`start swap candidates: ${offered.length} offered, stored ${rows.map((r) => r.candidates).join(",") || "none"} (expected ${expected})`,
+	);
+	const places = await db.execute<{
+		club_id: number;
+		league_api_id: number;
+		place: number;
+		clubs: number;
+	}>(
+		sql`with sides as (
+				select cs.league_api_id, x.club_id, x.gf, x.ga
+				from dugout_game_competition gc
+				join dugout_competition_season cs on cs.id = gc.competition_season_id
+				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+				cross join lateral (values (f.home_club_id, f.home_goals, f.away_goals),
+					(f.away_club_id, f.away_goals, f.home_goals)) as x(club_id, gf, ga)
+				where gc.game_id = ${gameId} and gc.season_no = 1 and gc.stage = 'league'
+			), records as (
+				select league_api_id, club_id, count(gf) as played,
+					coalesce(sum(case when gf > ga then 3 when gf = ga then 1 else 0 end), 0) as points,
+					coalesce(sum(gf - ga), 0) as diff, coalesce(sum(gf), 0) as scored
+				from sides group by league_api_id, club_id
+			)
+			select r.club_id, r.league_api_id,
+				(row_number() over (partition by r.league_api_id order by r.points desc, r.diff desc,
+					r.scored desc,
+					case when r.played = 0 then split_part(c.source_key, ':', 3)::int end,
+					c.name))::int as place,
+				(count(*) over (partition by r.league_api_id))::int as clubs
+			from records r join dugout_club c on c.id = r.club_id`,
+	);
+	const placeOf = new Map(places.map((p) => [p.club_id, p]));
+	const at = offered.map((c) => placeOf.get(c.clubId));
+	const wrong = at.filter((p) => {
+		const from = p && findCareerLeague(p.league_api_id);
+		return (
+			!from ||
+			from.country !== league?.country ||
+			from.tier !== START_RULES.tier - 1 ||
+			p.place <= Math.floor(p.clubs / 2)
+		);
+	}).length;
+	check(
+		offered.length > 0 && wrong === 0,
+		`start swap candidates from the lower half of a league one tier above: ${at.map((p) => (p ? `${p.league_api_id} place ${p.place}/${p.clubs}` : "?")).join(", ")}; ${wrong} wrong`,
+	);
+}
+
+/**
  * Exercises the start swaps of a random-club career through the server code: refresh keeps the
  * draw, creation made START_SWAPS rows, the shown players carry 18 attributes, an out-of-order
  * pick is refused, swap 1 picks candidate 1 (clubs exchanged, squad sizes and lineup kept) and
@@ -8964,6 +9099,12 @@ async function main(): Promise<number> {
 	const sackHuman = process.argv.includes("--sack-human");
 	const abroad = process.argv.includes("--abroad");
 	if (
+		(clubId !== undefined && startCountryArg !== undefined) ||
+		(startCountryArg !== undefined &&
+			startCountryArg !== "random" &&
+			(startCountry === undefined ||
+				(countriesArg !== undefined &&
+					!countriesArg.includes(startCountry)))) ||
 		!Number.isInteger(steps) ||
 		steps < 1 ||
 		steps > CALENDAR.PLAYOFF_POSITIONS.final ||
@@ -8978,6 +9119,7 @@ async function main(): Promise<number> {
 				!countriesArg.includes(START_COUNTRY))) ||
 		(abroad &&
 			(sackHuman ||
+				(startCountryArg !== undefined && startCountry !== START_COUNTRY) ||
 				steps < CALENDAR.PLAYOFF_POSITIONS.final ||
 				(countriesArg !== undefined && !countriesArg.includes(ABROAD))))
 	) {
@@ -9010,6 +9152,7 @@ async function main(): Promise<number> {
 		const creation = await timed(() =>
 			createCareer(db, {
 				clubId,
+				country: startCountry,
 				coach: humanCoachProfile(
 					{ firstName: "Smoke", nationality: "England", age: 40 },
 					rng,
@@ -9041,6 +9184,12 @@ async function main(): Promise<number> {
 		console.log(
 			`createCareer: ${creation.ms.toFixed(0)} ms, ${creation.q} queries`,
 		);
+		const startedIn = careerLeagueOf(first.human.leagueApiId).country;
+		if (abroad && startedIn !== START_COUNTRY) {
+			throw new Error(
+				`--abroad needs a career that starts in ${START_COUNTRY}, club ${created.clubId} is in ${startedIn}`,
+			);
+		}
 		const leagueIds = await loadLeagueIds(db, id);
 		check(
 			leagueIds.join() === expectedLeagues.join() &&
@@ -9049,6 +9198,13 @@ async function main(): Promise<number> {
 		);
 		await checkGoals(db, check, id, 1);
 		const swapsOpened = created.startSwaps;
+		check(
+			swapsOpened === (clubId === undefined),
+			`start swap ${swapsOpened ? "open" : "none"} (expected only for a random club)`,
+		);
+		if (clubId === undefined) {
+			await checkStartClub(db, check, id, created.clubId);
+		}
 		if (swapsOpened) await checkStartSwaps(db, check, id, created.clubId);
 		const position = async () => {
 			const c = await loadCareer(db, id);
@@ -9901,7 +10057,7 @@ async function main(): Promise<number> {
 			await checkScorerBonus(db, check, id, 1);
 			await checkBonusView(db, check, id, 1);
 			await checkInbox(db, check, id, "season 1 end", 1, false);
-			draws.report();
+			await draws.report(startedIn);
 			if (abroad) await checkAbroad(db, check, id, training);
 			// Before startSeason: the points and ranks as the last step of the season left them.
 			await checkEvaluation(db, check, id, 1, tables, winners, spain);

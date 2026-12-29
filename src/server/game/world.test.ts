@@ -7,6 +7,8 @@ import {
 	FA_CUP_ID,
 	LEAGUE_CUP_ID,
 } from "~/engine/world-calendar";
+import { SPANISH_GROUPS } from "~/import/world/spain";
+import { seniorClubKeyOf } from "~/import/world/spain-clubs";
 import { AppError } from "~/server/app-error";
 import type { LeagueAggregate } from "./leagues";
 import {
@@ -15,6 +17,7 @@ import {
 	coachSeats,
 	type GameCompetitionRow,
 	pickRandomClub,
+	pickStartClub,
 	pickWorldVersion,
 	REPORT_LEAGUES,
 	type SeedFixture,
@@ -292,6 +295,101 @@ describe("pickRandomClub", () => {
 
 	it("throws on an empty list", () => {
 		expect(() => pickRandomClub([], () => 0)).toThrow();
+	});
+});
+
+describe("pickStartClub", () => {
+	/** Deterministic LCG in [0, 1). */
+	const lcg = (seed: number) => {
+		let x = seed;
+		return () => {
+			x = (x * 1103515245 + 12345) % 2 ** 31;
+			return x / 2 ** 31;
+		};
+	};
+	const ids = (first: number, n: number) =>
+		Array.from({ length: n }, (_, i) => ({ clubId: first + i }));
+	const england = [
+		{ country: "England" as const, tier: 1 as const, clubs: ids(1, 20) },
+		{ country: "England" as const, tier: 4 as const, clubs: ids(101, 24) },
+		{ country: "England" as const, tier: 5 as const, clubs: ids(201, 24) },
+	];
+	// Tiers 3-5 of Spain with their real source keys.
+	const sourceKeys = new Map<number, string | null>();
+	const spain = SPANISH_GROUPS.map((g, i) => {
+		const clubs = ids(1000 * (i + 1), g.size);
+		clubs.forEach((c, k) => {
+			sourceKeys.set(c.clubId, `${g.key}:${k + 1}`);
+		});
+		return { country: "Spain" as const, tier: g.tier, clubs };
+	});
+	const world = [...england, ...spain];
+	const lowest = spain.filter((c) => c.tier === 4).flatMap((c) => c.clubs);
+	const isReserve = (clubId: number) =>
+		seniorClubKeyOf(sourceKeys.get(clubId) ?? "") !== undefined;
+	const pick = (over: Partial<Parameters<typeof pickStartClub>[0]> = {}) =>
+		pickStartClub({ world, sourceKeys, rng: lcg(1), ...over });
+
+	it("draws every first team of Spain's lowest league and no reserve team", () => {
+		expect(lowest).toHaveLength(90);
+		const firstTeams = lowest.filter((c) => !isReserve(c.clubId));
+		expect(firstTeams).toHaveLength(73);
+		const rng = lcg(7);
+		const drawn = new Set<number>();
+		for (let i = 0; i < 5000; i++) {
+			const p = pick({ country: "Spain", rng });
+			expect(p?.swapCandidates).toBe(4);
+			if (p) drawn.add(p.clubId);
+		}
+		expect([...drawn].sort((a, b) => a - b)).toEqual(
+			firstTeams.map((c) => c.clubId),
+		);
+	});
+
+	it("a random country: each with the same chance, 5 candidates", () => {
+		const rng = lcg(12345);
+		const drawn = { England: 0, Spain: 0 };
+		for (let i = 0; i < 10_000; i++) {
+			const p = pick({ rng });
+			expect(p?.swapCandidates).toBe(5);
+			const clubId = p?.clubId ?? 0;
+			const home = world.find((c) => c.clubs.some((k) => k.clubId === clubId));
+			expect(home?.tier).toBe(4);
+			expect(isReserve(clubId)).toBe(false);
+			if (home) drawn[home.country]++;
+		}
+		expect(drawn.England).toBeGreaterThan(4700);
+		expect(drawn.Spain).toBeGreaterThan(4700);
+	});
+
+	it("takes no number for the country when it is chosen or the only one", () => {
+		const leagueTwo = ids(101, 24).map((c) => c.clubId);
+		for (let seed = 1; seed <= 50; seed++) {
+			const expected = pickRandomClub(leagueTwo, lcg(seed));
+			expect(pick({ country: "England", rng: lcg(seed) })).toEqual({
+				clubId: expected,
+				swapCandidates: 4,
+			});
+			expect(pick({ world: england, rng: lcg(seed) })).toEqual({
+				clubId: expected,
+				swapCandidates: 5,
+			});
+		}
+	});
+
+	it("a chosen club of tiers 1-4 of either country, a reserve team too, has no swap", () => {
+		const reserve = lowest.find((c) => isReserve(c.clubId))?.clubId ?? 0;
+		for (const clubId of [1, 101, reserve]) {
+			expect(pick({ clubId })).toEqual({ clubId, swapCandidates: null });
+		}
+	});
+
+	it("is null for a pool club, an unknown club and a country outside the world", () => {
+		const pool = spain.find((c) => c.tier === 5)?.clubs[0]?.clubId;
+		expect(pick({ clubId: 201 })).toBeNull();
+		expect(pick({ clubId: pool })).toBeNull();
+		expect(pick({ clubId: 999_999 })).toBeNull();
+		expect(pick({ world: england, country: "Spain" })).toBeNull();
 	});
 });
 

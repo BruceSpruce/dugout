@@ -16,6 +16,7 @@ import { START_SWAPS } from "~/engine/start-swap";
 import type { Db } from "~/import/api-football/load";
 import { AppError, type AppErrorData, appError } from "~/server/app-error";
 import {
+	club,
 	coach,
 	game,
 	gameCoach,
@@ -42,8 +43,7 @@ import {
 	type CareerStage,
 	careerStageOf,
 	coachSeats,
-	POOL_TIER,
-	pickRandomClub,
+	pickStartClub,
 	START_COUNTRY,
 	START_TIER,
 	type WorldCompetition,
@@ -442,17 +442,21 @@ export async function loadWorldClubs(
 
 /**
  * Creates a career in one transaction: the game, the world of season 1 (game_competition), a
- * coaching seat for every club of the world, the human's at `clubId` (a club of tiers 1-4 of
- * START_COUNTRY) or at a random League Two club, the attributes of the world's players (dugout_game_player_attributes),
- * the seats' start points and ranking, their goals of season 1 and its Community Shield (the career
- * starts there, seasonStartOf).
- * `clubNotInWorld` for a club outside those tiers and that country, `worldSquadTooSmall` when a club of the world
- * keeps fewer than 11 players after the world's player assignment.
+ * coaching seat for every club of the world, the human's at `clubId` (a club of tiers 1-4 of any
+ * country) or at a random club of the lowest league of `country`, without both of a random country
+ * (pickStartClub; a random club comes with a start swap), the attributes of the world's players
+ * (dugout_game_player_attributes), the seats' start points and ranking, their goals of season 1 and
+ * its Community Shield (the career starts there, seasonStartOf).
+ * `clubNotInWorld` for a club outside those tiers or a country outside the world,
+ * `worldSquadTooSmall` when a club of the world keeps fewer than 11 players after the world's player
+ * assignment.
  */
 export async function createCareer(
 	db: Db,
 	input: {
 		clubId?: number;
+		/** The country of the random club; ignored with `clubId`. */
+		country?: CareerCountry;
 		coach: { name: string; nationality: string; birthDate: string };
 		rng: () => number;
 		/**
@@ -468,20 +472,26 @@ export async function createCareer(
 	const loaded = await loadWorldClubs(db, input.countries);
 	if (!loaded.ok) return loaded;
 	const { world } = loaded;
-	const playable = world.filter(
-		(c) => c.country === START_COUNTRY && c.tier < POOL_TIER,
-	);
-	let clubId = input.clubId;
-	if (clubId === undefined) {
-		clubId = pickRandomClub(
-			playable
-				.filter((c) => c.tier === START_TIER)
-				.flatMap((c) => c.clubs.map((k) => k.clubId)),
-			input.rng,
-		);
-	} else if (!playable.some((c) => c.clubs.some((k) => k.clubId === clubId))) {
-		return { ok: false, error: appError("clubNotInWorld") };
-	}
+	// The source keys tell the reserve teams, which are never drawn.
+	const startTierClubs = world
+		.filter((c) => c.tier === START_TIER)
+		.flatMap((c) => c.clubs.map((k) => k.clubId));
+	const keys =
+		input.clubId === undefined && startTierClubs.length > 0
+			? await db
+					.select({ id: club.id, sourceKey: club.sourceKey })
+					.from(club)
+					.where(inArray(club.id, startTierClubs))
+			: [];
+	const picked = pickStartClub({
+		world,
+		sourceKeys: new Map(keys.map((k) => [k.id, k.sourceKey])),
+		clubId: input.clubId,
+		country: input.country,
+		rng: input.rng,
+	});
+	if (!picked) return { ok: false, error: appError("clubNotInWorld") };
+	const { clubId, swapCandidates } = picked;
 	const seats = coachSeats(
 		world.flatMap((c) => c.clubs.map((k) => k.clubId)),
 		world.flatMap((c) =>
@@ -492,10 +502,6 @@ export async function createCareer(
 		clubId,
 		input.coach,
 	);
-	// Swaps only for a career at a random club below the top tier.
-	const startSwaps =
-		input.clubId === undefined &&
-		world.some((c) => c.tier > 1 && c.clubs.some((k) => k.clubId === clubId));
 	const start = seasonStartOf(input);
 	let gameId: number | null;
 	try {
@@ -549,11 +555,12 @@ export async function createCareer(
 				minutes: squadMinutes(squads),
 				squads,
 			});
-			if (startSwaps) {
+			if (swapCandidates !== null) {
 				await tx.insert(gameStartSwap).values(
 					Array.from({ length: START_SWAPS }, (_, i) => ({
 						gameId: created.id,
 						swapNo: i + 1,
+						candidates: swapCandidates,
 					})),
 				);
 			}
@@ -568,5 +575,5 @@ export async function createCareer(
 	}
 	if (gameId === null)
 		return { ok: false, error: appError("gameCreateFailed") };
-	return { ok: true, gameId, clubId, startSwaps };
+	return { ok: true, gameId, clubId, startSwaps: swapCandidates !== null };
 }

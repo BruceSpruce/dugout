@@ -1,0 +1,2 @@
+ALTER TABLE "dugout_game_start_swap" ADD COLUMN "candidates" integer DEFAULT 3 NOT NULL;--> statement-breakpoint
+ALTER TABLE "dugout_game_start_swap" ADD CONSTRAINT "game_start_swap_candidates_ck" CHECK ("dugout_game_start_swap"."candidates" between 1 and 5);

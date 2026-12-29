@@ -1,5 +1,5 @@
 // Career world builder (pure): which version of each world league a new career plays, the coaching
-// seats of every club of the world, the random League Two club, the club each player starts at and the
+// seats of every club of the world, the club the human starts at, the club each player starts at and the
 // start ranking of the coaches. The DB layer is in load-career.ts, coach-ranking.ts and the game
 // router.
 
@@ -7,6 +7,7 @@ import { CAREER_LEAGUES, type CareerCountry } from "~/engine/career-leagues";
 import { leagueTable } from "~/engine/club-strength";
 import { rankCoaches, seedPoints } from "~/engine/coach-points";
 import { shownCupAt } from "~/engine/cups";
+import { START_SWAP_CANDIDATES } from "~/engine/start-swap";
 import { DEFAULT_TACTIC } from "~/engine/tactics";
 import type { Tier } from "~/engine/tier-strength";
 import {
@@ -16,13 +17,17 @@ import {
 	roundAtStep,
 } from "~/engine/world-calendar";
 import { careerTierOf, POOL_SEASON } from "~/import/world/england";
+import { seniorClubKeyOf } from "~/import/world/spain-clubs";
 import { AppError, type AppErrorData, appError } from "~/server/app-error";
 import { isPlayable, type LeagueAggregate, MIN_SQUAD_SIZE } from "./leagues";
 
-/** Tier of the League Two clubs a random career starts in. */
+/** Tier of the clubs a career at a random club starts at, in every country: the lowest league. */
 export const START_TIER = 4;
 
-/** Country of those clubs, and of every club a career can start at. */
+/**
+ * The first country of the world, which every career has; a career can start in any of them. The
+ * default where no country is known: the balance reports and an unemployed human without a last club.
+ */
 export const START_COUNTRY: CareerCountry = "England";
 
 /** Tier of the non-league pool groups. */
@@ -171,6 +176,54 @@ export function pickRandomClub(clubIds: number[], rng: () => number): number {
 	if (clubIds.length === 0) throw new Error("pickRandomClub: no clubs");
 	const i = Math.min(clubIds.length - 1, Math.floor(rng() * clubIds.length));
 	return clubIds[i] as number;
+}
+
+/**
+ * The club the human starts at and the number of candidates in his start swap (null = no swap);
+ * null when the world has no such club. A chosen club: any of tiers 1-4 of any country, reserve teams
+ * too, without a swap. Without one a random club of tier START_TIER that is no reserve team, of
+ * `country` or of a random country (each with the same chance, then each of its clubs). The country
+ * takes a number of `rng` only when there is one to draw. `sourceKeys` (club.source_key by club id)
+ * is read only for the clubs of START_TIER.
+ */
+export function pickStartClub(input: {
+	world: readonly {
+		country: CareerCountry;
+		tier: Tier;
+		clubs: readonly { clubId: number }[];
+	}[];
+	sourceKeys: ReadonlyMap<number, string | null>;
+	clubId?: number;
+	country?: CareerCountry;
+	rng: () => number;
+}): { clubId: number; swapCandidates: number | null } | null {
+	const { world, sourceKeys, clubId, rng } = input;
+	if (clubId !== undefined) {
+		const found = world.some(
+			(c) => c.tier < POOL_TIER && c.clubs.some((k) => k.clubId === clubId),
+		);
+		return found ? { clubId, swapCandidates: null } : null;
+	}
+	const countries = [...new Set(world.map((c) => c.country))];
+	const country =
+		input.country ??
+		(countries.length > 1
+			? countries[
+					Math.min(countries.length - 1, Math.floor(rng() * countries.length))
+				]
+			: countries[0]);
+	if (country === undefined || !countries.includes(country)) return null;
+	const clubIds = world
+		.filter((c) => c.country === country && c.tier === START_TIER)
+		.flatMap((c) => c.clubs.map((k) => k.clubId))
+		.filter((id) => seniorClubKeyOf(sourceKeys.get(id) ?? "") === undefined);
+	return {
+		clubId: pickRandomClub(clubIds, rng),
+		swapCandidates:
+			input.country === undefined
+				? START_SWAP_CANDIDATES.randomCountry
+				: START_SWAP_CANDIDATES.chosenCountry,
+	};
 }
 
 /** A competition of a game's world joined with its competition_season. */

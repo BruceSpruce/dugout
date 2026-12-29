@@ -5,7 +5,7 @@ import {
 	type AttributeId,
 	type PlayerAttributeValues,
 } from "~/engine/attributes";
-import { careerLeagueOf } from "~/engine/career-leagues";
+import { CAREER_COUNTRIES, careerLeagueOf } from "~/engine/career-leagues";
 import { isCupId } from "~/engine/cups";
 import { TRAINING_AREAS } from "~/engine/paid-training";
 import type { TrainingArea } from "~/engine/player-development";
@@ -153,7 +153,7 @@ import {
 	loadTransferMarket,
 	sellPlayerInTx,
 } from "~/server/game/user-transfers";
-import { POOL_TIER, START_COUNTRY } from "~/server/game/world";
+import { POOL_TIER } from "~/server/game/world";
 
 const gameNotFound = () => appTRPCError("NOT_FOUND", appError("gameNotFound"));
 const MAX_INT = 2147483647;
@@ -241,33 +241,38 @@ async function startSwapAction(run: () => Promise<void>): Promise<void> {
 }
 
 export const gameRouter = createTRPCRouter({
-	/** Clubs of tiers 1-4 of START_COUNTRY (by tier), where a career can start, with their coach; worldNotLoaded otherwise. */
+	/**
+	 * The leagues of tiers 1-4 of every country (order of the registry), whose clubs a career can
+	 * start at, with the clubs and their coaches; worldNotLoaded otherwise.
+	 */
 	worldClubs: publicProcedure.query(async ({ ctx }) => {
 		const loaded = await loadWorldClubs(ctx.db);
 		if (!loaded.ok) throw appTRPCError("NOT_FOUND", loaded.error);
-		return loaded.world.filter(
-			(c) => c.country === START_COUNTRY && c.tier < POOL_TIER,
-		);
+		return loaded.world.filter((c) => c.tier < POOL_TIER);
 	}),
 
 	/**
-	 * Creates a career: without `clubId` at a random League Two club; an empty first and/or last
-	 * name is drawn from a name pool of the coach's nationality; `age` is the coach's age in
-	 * season 1.
+	 * Creates a career at the club `clubId`, or at a random club of the lowest league of `country`,
+	 * without both of a random country (never both given); an empty first and/or last name is drawn
+	 * from a name pool of the coach's nationality; `age` is the coach's age in season 1.
 	 */
 	create: publicProcedure
 		.input(
-			z.object({
-				clubId: id.optional(),
-				firstName: z.string().trim().max(MAX_COACH_NAME).optional(),
-				lastName: z.string().trim().max(MAX_COACH_NAME).optional(),
-				nationality: z.string().refine(isKnownNationality),
-				age: z.number().int().min(COACH_AGE_MIN).max(COACH_AGE_MAX),
-			}),
+			z
+				.object({
+					clubId: id.optional(),
+					country: z.enum(CAREER_COUNTRIES).optional(),
+					firstName: z.string().trim().max(MAX_COACH_NAME).optional(),
+					lastName: z.string().trim().max(MAX_COACH_NAME).optional(),
+					nationality: z.string().refine(isKnownNationality),
+					age: z.number().int().min(COACH_AGE_MIN).max(COACH_AGE_MAX),
+				})
+				.refine((x) => x.clubId === undefined || x.country === undefined),
 		)
 		.mutation(async ({ ctx, input }) => {
 			const created = await createCareer(ctx.db, {
 				clubId: input.clubId,
+				country: input.country,
 				coach: humanCoachProfile(input, Math.random, seasonYearOf(1)),
 				rng: Math.random,
 			});

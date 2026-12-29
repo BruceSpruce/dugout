@@ -15,7 +15,6 @@ import {
 import { careerLeagueOf } from "~/engine/career-leagues";
 import { ageAt } from "~/engine/player-development";
 import {
-	bottomHalf,
 	drawStartSwapOpen,
 	START_SWAPS,
 	type StartSwapDraw,
@@ -65,23 +64,26 @@ export type StartSwapState =
 	  };
 
 /**
- * The clubs of the league one tier above the user's league in the same country, with their places;
- * empty for a club without a place or a country.
+ * The clubs whose players can come in a swap: the lower half (place > floor(clubs / 2)) of every
+ * league one tier above the user's league in the same country, each league by its own places (Spain
+ * has two of tier 3). Empty for a club without a place or a country.
  */
-export function clubsOfLeagueAbove(
+export function swapPoolClubs(
 	places: ReadonlyMap<number, StartPlace>,
 	countryOfClub: ReadonlyMap<number, string>,
 	userClubId: number,
-): { clubId: number; position: number }[] {
+): number[] {
 	const userTier = places.get(userClubId)?.tier;
 	const country = countryOfClub.get(userClubId);
 	if (userTier === undefined || country === undefined) return [];
 	return [...places]
 		.filter(
 			([clubId, p]) =>
-				p.tier === userTier - 1 && countryOfClub.get(clubId) === country,
+				p.tier === userTier - 1 &&
+				countryOfClub.get(clubId) === country &&
+				p.position > Math.floor(p.clubs / 2),
 		)
-		.map(([clubId, p]) => ({ clubId, position: p.position }));
+		.map(([clubId]) => clubId);
 }
 
 /** A saved lineup with `leavingId` replaced by `incomingId` in the same slot (starters and bench). */
@@ -167,7 +169,10 @@ async function currentSwap(
 	lock: boolean,
 ): Promise<Current> {
 	const pendingQuery = tx
-		.select({ swapNo: gameStartSwap.swapNo })
+		.select({
+			swapNo: gameStartSwap.swapNo,
+			candidates: gameStartSwap.candidates,
+		})
 		.from(gameStartSwap)
 		.where(pendingSwap(gameId))
 		.orderBy(asc(gameStartSwap.swapNo));
@@ -195,7 +200,7 @@ async function currentSwap(
 	const userClubId = human?.clubId ?? null;
 	if (userClubId === null) return CLOSED;
 
-	// Real places of season 1 (as the coach start points); the league one tier above the user's in
+	// Real places of season 1 (as the coach start points); the leagues one tier above the user's in
 	// his country.
 	const fixtures = await tx.execute<{
 		competition_season_id: number;
@@ -250,9 +255,7 @@ async function currentSwap(
 		countryOfClub.set(f.home_club_id, country);
 		countryOfClub.set(f.away_club_id, country);
 	}
-	const poolClubs = bottomHalf(
-		clubsOfLeagueAbove(places, countryOfClub, userClubId),
-	);
+	const poolClubs = swapPoolClubs(places, countryOfClub, userClubId);
 
 	const squads = await loadGameSquads(tx, gameId, [userClubId, ...poolClubs]);
 	const squad = squads.get(userClubId) ?? [];
@@ -282,6 +285,7 @@ async function currentSwap(
 		pool,
 		excludedIds,
 		stayingIds,
+		candidates: first.candidates,
 	});
 	if (!draw) return CLOSED;
 

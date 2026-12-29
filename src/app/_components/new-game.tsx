@@ -38,6 +38,9 @@ function careerErrorText(t: ErrorTranslator, error: unknown): string {
 const field =
 	"bg-surface text-foreground ring-border placeholder:text-muted-foreground rounded px-2 py-1 ring-1";
 
+/** The country the form offers. */
+const COUNTRY = "England";
+
 /** New career: coach profile (names, nationality, age), a random League Two club or a club of tiers 1-4. */
 export function NewGame() {
 	const t = useTranslations();
@@ -84,13 +87,14 @@ export function NewGame() {
 	);
 	const start = (clubId?: number) =>
 		create.mutate({
-			clubId,
+			...(clubId === undefined ? { country: COUNTRY } : { clubId }),
 			firstName: firstName.trim() || undefined,
 			lastName: lastName.trim() || undefined,
 			nationality,
 			age,
 		});
-	const competition = world.data?.find((c) => c.tier === tier);
+	const leagues = world.data?.filter((c) => c.country === COUNTRY) ?? [];
+	const competition = leagues.find((c) => c.tier === tier);
 
 	const pill = (active: boolean) =>
 		`rounded-full px-3 py-1 text-sm font-semibold ${
@@ -190,7 +194,7 @@ export function NewGame() {
 					{picking ? (
 						<div className="flex flex-col gap-3">
 							<div className="flex flex-wrap gap-2">
-								{world.data.map((c) => (
+								{leagues.map((c) => (
 									<button
 										className={pill(c.tier === tier)}
 										key={c.competitionSeasonId}

@@ -784,7 +784,9 @@ export const gameCoachOffer = createTable(
 // Pre-season swaps of a career started at a random club (src/engine/start-swap.ts): START_SWAPS rows created
 // pending (`decided_at` null) at career creation (older careers may hold up to 3, the check allows
 // 1-3; rows beyond START_SWAPS are ignored); a pick sets the leaving and incoming player and
-// the club on the other side, a skip sets `skipped`. The draw itself is deterministic from the game id.
+// the club on the other side, a skip sets `skipped`. The draw itself is deterministic from the game id
+// and `candidates`, the number of players it offers (START_SWAP_CANDIDATES by the way the career
+// started; 3 in older careers), so that number is stored.
 export const gameStartSwap = createTable(
 	"game_start_swap",
 	{
@@ -797,10 +799,15 @@ export const gameStartSwap = createTable(
 		otherClubId: integer("other_club_id").references(() => club.id),
 		decidedAt: timestamp("decided_at", { withTimezone: true }),
 		skipped: boolean().notNull().default(false),
+		candidates: integer().notNull().default(3),
 	},
 	(t) => [
 		primaryKey({ columns: [t.gameId, t.swapNo] }),
 		check("game_start_swap_no_ck", sql`${t.swapNo} between 1 and 3`),
+		check(
+			"game_start_swap_candidates_ck",
+			sql`${t.candidates} between 1 and 5`,
+		),
 	],
 );
 
