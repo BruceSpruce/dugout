@@ -2995,7 +2995,8 @@ async function lastClubOf(
  * Season 1 in the history of the API once season 2 has started: the league, place and record of the
  * club the human finished the season with (`clubId`, lastClubOf), his own goal and outcome there and the
  * club's move, which must agree with the tiers of the two seasons (also when he was sacked and
- * another coach finished the season with it).
+ * another coach finished the season with it). After one season the all-time table of every league is
+ * its final table, with one title for the first club.
  */
 async function checkHistory(
 	db: DbOrTx,
@@ -3005,7 +3006,7 @@ async function checkHistory(
 	clubId: number,
 	tables: Map<number, number[]>,
 ) {
-	const { seasons } = await api.game.history({ gameId });
+	const { seasons, allTime } = await api.game.history({ gameId });
 	const shown = seasons.find((x) => x.seasonNo === 1);
 	const before = (await loadClubLeagues(db, gameId, 1)).get(clubId);
 	const after = (await loadClubLeagues(db, gameId, 2)).get(clubId);
@@ -3044,6 +3045,22 @@ async function checkHistory(
 			shown.move === (final?.move ?? "stayed") &&
 			direction === by,
 		`history of season 1: club ${clubId} of ${before?.country ?? "?"}, league ${shown?.leagueApiId ?? "?"}, place ${shown?.position ?? "?"} (table ${place}), goal ${shown?.goal ?? "-"} ${shown?.outcome ?? "not evaluated"} (his row: ${own?.goal ?? "none"} ${own?.outcome ?? "not evaluated"}), move ${shown?.move ?? "-"} (tier ${before?.tier ?? "?"} -> ${after?.tier ?? "?"})`,
+	);
+	const wrong = [...tables].filter(([leagueApiId, clubs]) => {
+		const rows = allTime.find((t) => t.leagueApiId === leagueApiId)?.rows;
+		return (
+			rows?.length !== clubs.length ||
+			rows.some(
+				(r, i) =>
+					r.clubId !== clubs[i] ||
+					r.seasons !== 1 ||
+					r.titles !== (i === 0 ? 1 : 0),
+			)
+		);
+	});
+	check(
+		tables.size > 0 && allTime.length === tables.size && wrong.length === 0,
+		`all-time tables after season 1: ${allTime.length} of ${tables.size} leagues, ${wrong.length} different from the final table`,
 	);
 }
 

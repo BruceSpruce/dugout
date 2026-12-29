@@ -9,7 +9,8 @@ import { useFitPageSize } from "~/components/ui/use-fit-page-size";
 import { useTable } from "~/components/ui/use-table";
 import type { RouterOutputs } from "~/trpc/react";
 
-type Row = RouterOutputs["game"]["history"]["allTime"][number] & {
+type AllTimeRows = RouterOutputs["game"]["history"]["allTime"][number]["rows"];
+type Row = AllTimeRows[number] & {
 	position: number;
 };
 type SortKey =
@@ -48,7 +49,7 @@ export function AllTimeTable({
 	userClubId,
 }: {
 	gameId: number;
-	rows: RouterOutputs["game"]["history"]["allTime"];
+	rows: AllTimeRows;
 	userClubId: number;
 }) {
 	const t = useTranslations("history");

@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { api } from "~/trpc/server";
-import { AllTimeTable } from "./_components/all-time-table";
+import { AllTimeTables } from "./_components/all-time-tables";
 import { SeasonsTable } from "./_components/seasons-table";
 
 export const dynamic = "force-dynamic";
@@ -57,10 +57,11 @@ export default async function HistoryPage({
 					<section className="w-full max-w-3xl">
 						<h2 className="mb-2 text-xl font-bold">{t("allTime")}</h2>
 						<p className="text-foreground mb-2 text-sm">{t("allTimeNote")}</p>
-						<AllTimeTable
+						<AllTimeTables
 							gameId={gameId}
-							rows={allTime}
+							tables={allTime}
 							userClubId={userClubId}
+							userLeagueApiId={data.leagueApiId}
 						/>
 					</section>
 				</>

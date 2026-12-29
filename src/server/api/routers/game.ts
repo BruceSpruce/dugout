@@ -1,6 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-
 import {
 	ATTRIBUTE_IDS,
 	type AttributeId,
@@ -23,6 +22,7 @@ import { AppError, appError, isAppError } from "~/server/app-error";
 import { game, gameCoach, gameLineup } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
 import { isFormation } from "~/server/engine-input/coaches";
+import { allTimeTables, loadLeagueSeasonRecords } from "~/server/game/all-time";
 import { loadClubDashboard } from "~/server/game/club-dashboard";
 import { loadCoachDashboard } from "~/server/game/coach-dashboard";
 import {
@@ -861,7 +861,12 @@ export const gameRouter = createTRPCRouter({
 				userClubId: g.clubId,
 			});
 			return {
-				...history,
+				/** Of every league with a completed season, in the order of CAREER_LEAGUES. */
+				allTime: allTimeTables(
+					await loadLeagueSeasonRecords(ctx.db, input.gameId, before),
+				),
+				/** The user's league: the all-time tables open on it. */
+				leagueApiId: g.leagueApiId,
 				seasons: history.seasons.map((s) => {
 					const leagueApiId =
 						leagueOf.get(s.seasonNo)?.leagueApiId ?? g.leagueApiId;

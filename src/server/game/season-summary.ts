@@ -85,20 +85,6 @@ export type GameHistory = {
 		goalsAgainst: number;
 		goalDiff: number;
 	}[];
-	allTime: {
-		clubId: number;
-		name: string;
-		seasons: number;
-		titles: number;
-		played: number;
-		won: number;
-		drawn: number;
-		lost: number;
-		goalsFor: number;
-		goalsAgainst: number;
-		goalDiff: number;
-		points: number;
-	}[];
 };
 
 /**
@@ -170,8 +156,7 @@ export function seasonSummary(input: {
 }
 
 /**
- * Completed seasons (the caller passes only season_no < the game's season_no) and the
- * all-time table, ordered by points, goal difference, goals for, name. A season's own `clubs`
+ * Completed seasons (the caller passes only season_no < the game's season_no). A season's own `clubs`
  * (the user's league of that season) replace `clubs` for that season, and its own `userClubId`
  * (the user's club of that season) replaces `userClubId`.
  */
@@ -187,7 +172,6 @@ export function gameHistory(input: {
 }): GameHistory {
 	const { clubs, userClubId } = input;
 	const sorted = [...input.seasons].sort((a, b) => a.seasonNo - b.seasonNo);
-	const all = new Map<number, GameHistory["allTime"][number]>();
 	const seasons: GameHistory["seasons"] = [];
 	for (const season of sorted) {
 		const s = seasonSummary({
@@ -202,42 +186,8 @@ export function gameHistory(input: {
 			...s.user,
 			goalDiff: s.user.goalsFor - s.user.goalsAgainst,
 		});
-		for (const row of s.table) {
-			const a = all.get(row.clubId) ?? {
-				clubId: row.clubId,
-				name: row.name,
-				seasons: 0,
-				titles: 0,
-				played: 0,
-				won: 0,
-				drawn: 0,
-				lost: 0,
-				goalsFor: 0,
-				goalsAgainst: 0,
-				goalDiff: 0,
-				points: 0,
-			};
-			a.seasons += 1;
-			if (row.position === 1) a.titles += 1;
-			a.played += row.played;
-			a.won += row.won;
-			a.drawn += row.drawn;
-			a.lost += row.lost;
-			a.goalsFor += row.goalsFor;
-			a.goalsAgainst += row.goalsAgainst;
-			a.goalDiff += row.goalsFor - row.goalsAgainst;
-			a.points += row.points;
-			all.set(row.clubId, a);
-		}
 	}
-	const allTime = [...all.values()].sort(
-		(a, b) =>
-			b.points - a.points ||
-			b.goalDiff - a.goalDiff ||
-			b.goalsFor - a.goalsFor ||
-			a.name.localeCompare(b.name),
-	);
-	return { seasons, allTime };
+	return { seasons };
 }
 
 /**

@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Before the start of a match its screen lists every injured or suspended player of your saved line-up, with a button to the squad screen; you used to learn about the first one only after clicking Start match (#112).
 - Players and coaches from Northern Ireland have a flag; emoji have none, so the tables showed the country name in its place (#114).
 - Table columns that are not plain from their name explain themselves: a dotted underline marks them, and a hint shows under the mouse, on keyboard focus and after a tap, in every table (#115).
+- The history screen has an all-time table for every league of the career, with a country and league picker; the single table added up the leagues your clubs played in, whatever their level (#116).
 
 ### Changed
 

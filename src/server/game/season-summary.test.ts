@@ -198,73 +198,9 @@ describe("gameHistory", () => {
 		]);
 	});
 
-	it("all-time table: sums, titles, tie on points broken by goal difference", () => {
-		// Bravo and Delta both 9 points: Bravo +4 (10:6) ahead of Delta +2 (12:10)
-		// although Delta scored more.
-		expect(history.allTime).toEqual([
-			{
-				clubId: 4,
-				name: "Bravo",
-				seasons: 2,
-				titles: 1,
-				played: 6,
-				won: 2,
-				drawn: 3,
-				lost: 1,
-				goalsFor: 10,
-				goalsAgainst: 6,
-				goalDiff: 4,
-				points: 9,
-			},
-			{
-				clubId: 1,
-				name: "Delta",
-				seasons: 2,
-				titles: 1,
-				played: 6,
-				won: 2,
-				drawn: 3,
-				lost: 1,
-				goalsFor: 12,
-				goalsAgainst: 10,
-				goalDiff: 2,
-				points: 9,
-			},
-			{
-				clubId: 2,
-				name: "Alfa",
-				seasons: 2,
-				titles: 0,
-				played: 6,
-				won: 2,
-				drawn: 1,
-				lost: 3,
-				goalsFor: 6,
-				goalsAgainst: 10,
-				goalDiff: -4,
-				points: 7,
-			},
-			{
-				clubId: 3,
-				name: "Charlie",
-				seasons: 2,
-				titles: 0,
-				played: 6,
-				won: 1,
-				drawn: 3,
-				lost: 2,
-				goalsFor: 3,
-				goalsAgainst: 5,
-				goalDiff: -2,
-				points: 6,
-			},
-		]);
-	});
-
 	it("empty when no season is completed", () => {
 		expect(gameHistory({ clubs, seasons: [], userClubId: 1 })).toEqual({
 			seasons: [],
-			allTime: [],
 		});
 	});
 });
@@ -283,13 +219,12 @@ describe("completedSeasons", () => {
 		// The running season 3 never reaches the history.
 		const h = gameHistory({ clubs, seasons, userClubId: 1 });
 		expect(h.seasons.map((s) => s.seasonNo)).toEqual([1, 2]);
-		expect(h.allTime.find((a) => a.clubId === 1)?.played).toBe(6);
 		expect(completedSeasons(rows, 1)).toEqual([]);
 	});
 });
 
 describe("gameHistory with the user's league per season", () => {
-	it("a season's own clubs replace the default clubs in its table and the all-time one", () => {
+	it("a season's own clubs replace the default clubs in its table", () => {
 		// Season 2 in another league: Delta and two clubs not in season 1.
 		const other = [
 			{ clubId: 1, name: "Delta" },
@@ -312,17 +247,6 @@ describe("gameHistory with the user's league per season", () => {
 			[1, "Bravo", 2],
 			[2, "Delta", 1],
 		]);
-		const seasonsOf = Object.fromEntries(
-			h.allTime.map((a) => [a.name, a.seasons]),
-		);
-		expect(seasonsOf).toEqual({
-			Delta: 2,
-			Bravo: 1,
-			Charlie: 1,
-			Alfa: 1,
-			Golf: 1,
-			Hotel: 1,
-		});
 	});
 });
 
