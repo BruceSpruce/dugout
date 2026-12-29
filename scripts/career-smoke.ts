@@ -6757,6 +6757,7 @@ async function checkPayloads(
 		"game.season": [api.game.season({ gameId, seasonNo: who.season_no - 1 })],
 		"game.history": [api.game.history(g)],
 		"game.lineup": [Promise.resolve(lineup)],
+		"game.lineupProblems": [api.game.lineupProblems(g)],
 		"game.aiLineup": [
 			api.game.aiLineup({ gameId, formation: tactic.formation }),
 		],

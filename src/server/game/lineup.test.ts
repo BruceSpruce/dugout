@@ -7,7 +7,9 @@ import {
 	aiProposal,
 	sortSquad,
 	squadForRound,
+	unavailablePlayers,
 	unavailableReason,
+	validateAvailability,
 	validateLineup,
 	withCareerMinutes,
 } from "./lineup";
@@ -191,6 +193,36 @@ describe("squadForRound", () => {
 		expect(
 			unavailableReason({ ...freshState(), suspendedFor: 2, injuredFor: 0 }),
 		).toEqual({ kind: "suspension", matches: 2 });
+	});
+});
+
+describe("unavailablePlayers", () => {
+	const problem = (where: string, name: string, code: string, n: number) => ({
+		code: "playerUnavailable",
+		params: { where, name, reason: { code, params: { n } } },
+	});
+
+	it("names everybody who cannot play, starters first; the save and the start refuse the first", () => {
+		const states = new Map([
+			[7, { ...freshState(), suspendedFor: 1 }],
+			[17, { ...freshState(), injuredFor: 9 }],
+			// Not in the lineup.
+			[21, { ...freshState(), injuredFor: 3 }],
+		]);
+		const all = unavailablePlayers(good, squad, states);
+		expect(all).toEqual([
+			problem("starters", "P17", "unavailableInjury", 9),
+			problem("bench", "P7", "unavailableSuspension", 1),
+		]);
+		expect(validateAvailability(good, squad, states)).toEqual({
+			ok: false,
+			error: all[0],
+		});
+	});
+
+	it("is empty when everybody can play", () => {
+		expect(unavailablePlayers(good, squad, new Map())).toEqual([]);
+		expect(validateAvailability(good, squad, new Map())).toEqual({ ok: true });
 	});
 });
 

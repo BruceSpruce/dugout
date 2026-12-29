@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Button } from "~/components/ui/button";
+import { Button, buttonClass } from "~/components/ui/button";
 import { Panel } from "~/components/ui/panel";
 import { PitchView, PlayerIcon } from "~/components/ui/pitch-view";
 import { Tabs } from "~/components/ui/tabs";
@@ -687,6 +687,17 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 		{ gameId },
 		{ enabled: query.isSuccess && !view },
 	);
+	// Start screen only: who of the saved lineup cannot play. Never from the cache: the user comes
+	// back here right after repairing it.
+	const lineup = api.game.lineupProblems.useQuery(
+		{ gameId },
+		{
+			enabled: query.isSuccess && !view && typeof day.data?.clubId === "number",
+			gcTime: 0,
+			retry: false,
+			staleTime: 0,
+		},
+	);
 	// Start screen only: the draw of the cup round, while the user has not seen it.
 	const drawWindow = useDrawWindow(gameId, day.data?.clubId ?? -1);
 	const [playing, setPlaying] = useState(false);
@@ -846,6 +857,7 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 			setError({ cause: e, fallback: "startFailed" });
 			// Players may have asked to leave since the screen was read: show the way to them.
 			void day.refetch();
+			void lineup.refetch();
 		}
 	};
 
@@ -929,10 +941,17 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 	}
 
 	if (!view) {
+		const problems = lineup.data?.problems ?? [];
 		const errorCode = error ? appErrorOf(error.cause)?.code : undefined;
 		const skladHint =
 			errorCode === "savedLineupInvalid" || errorCode === "playerUnavailable";
 		const screen = day.data;
+		const startBlocked =
+			start.isPending ||
+			day.isFetching ||
+			!screen ||
+			lineup.isFetching ||
+			problems.length > 0;
 		const dayRows = !screen
 			? []
 			: CALENDAR.isLeaguePosition(screen.step, screen.country)
@@ -981,9 +1000,24 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 				) : (
 					<>
 						<p>{tm("noMatch")}</p>
+						{problems.length > 0 ? (
+							<div className="flex flex-col items-start gap-2" role="alert">
+								<ul className="text-danger">
+									{problems.map((p) => (
+										<li key={String(p.params?.name)}>{errorText(t, p)}</li>
+									))}
+								</ul>
+								<Link
+									className={buttonClass("primary", "sm")}
+									href={`/game/${gameId}/sklad`}
+								>
+									{tm("goToLineup")}
+								</Link>
+							</div>
+						) : null}
 						{/* Disabled until the transfer window is known: starting would close it. */}
 						<TransferStartGate
-							disabled={start.isPending || day.isFetching || !screen}
+							disabled={startBlocked}
 							gameId={gameId}
 							label={tm("startMatch")}
 							open={screen?.transferWindow ?? null}
@@ -991,10 +1025,11 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 						>
 							{(label) => (
 								<Button
-									disabled={start.isPending || day.isFetching || !screen}
+									disabled={startBlocked}
 									onClick={() => void onStart()}
 									size="sm"
 									type="button"
+									variant={problems.length > 0 ? "secondary" : "primary"}
 								>
 									{label}
 								</Button>
@@ -1021,7 +1056,8 @@ export function MatchScreen({ gameId }: { gameId: number }) {
 						rows={dayRows}
 					/>
 				)}
-				{errorMessage ? (
+				{errorMessage &&
+				!(errorCode === "playerUnavailable" && problems.length > 0) ? (
 					<p className="text-danger">
 						{errorMessage}
 						{skladHint ? (

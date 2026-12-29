@@ -210,32 +210,39 @@ export function unavailableReason(
 	return null;
 }
 
+/** `playerUnavailable` for every injured or suspended player of a lineup, starters first. */
+export function unavailablePlayers(
+	lineup: { starters: number[]; bench: number[] },
+	squad: PlayerAttributes[],
+	states: Map<number, PlayerState>,
+): AppErrorData[] {
+	const byId = new Map(squad.map((p) => [p.playerId, p]));
+	return [...lineup.starters, ...lineup.bench].flatMap((id) => {
+		const reason = unavailableReason(states.get(id));
+		if (!reason) return [];
+		return [
+			appError("playerUnavailable", {
+				where: lineup.starters.includes(id) ? "starters" : "bench",
+				name: byId.get(id)?.name ?? `#${id}`,
+				reason: appError(
+					reason.kind === "injury"
+						? "unavailableInjury"
+						: "unavailableSuspension",
+					{ n: reason.matches },
+				),
+			}),
+		];
+	});
+}
+
 /** Rejects injured or suspended starters and bench players (first one found, starters first). */
 export function validateAvailability(
 	lineup: { starters: number[]; bench: number[] },
 	squad: PlayerAttributes[],
 	states: Map<number, PlayerState>,
 ): LineupValidation {
-	const byId = new Map(squad.map((p) => [p.playerId, p]));
-	for (const id of [...lineup.starters, ...lineup.bench]) {
-		const reason = unavailableReason(states.get(id));
-		if (reason) {
-			return {
-				ok: false,
-				error: appError("playerUnavailable", {
-					where: lineup.starters.includes(id) ? "starters" : "bench",
-					name: byId.get(id)?.name ?? `#${id}`,
-					reason: appError(
-						reason.kind === "injury"
-							? "unavailableInjury"
-							: "unavailableSuspension",
-						{ n: reason.matches },
-					),
-				}),
-			};
-		}
-	}
-	return { ok: true };
+	const [error] = unavailablePlayers(lineup, squad, states);
+	return error ? { ok: false, error } : { ok: true };
 }
 
 /**

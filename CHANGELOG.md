@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The line-up, training, substitution, buying and selling lists show the nationality of each player (#105).
 - The pre-season swap screen shows the nationality of the player leaving and of each candidate, in the attribute comparison too (#109).
 - The home page opens with a picture of one bench from the lower leagues to a European cup night, and the first load of a browser tab shows it full screen for three seconds; a click or a key skips it (#99).
+- Before the start of a match its screen lists every injured or suspended player of your saved line-up, with a button to the squad screen; you used to learn about the first one only after clicking Start match (#112).
 
 ### Changed
 
@@ -31,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The Polish name of the marking attribute is written in full, not as its column abbreviation (#104).
 - On a phone the Buy and Sell tabs of the transfer screen no longer scroll the whole page sideways, only their tables (#110).
+- In development, a refusal the screen already explains no longer opens the Next.js error overlay (#111).
 
 ### Upgrading
 

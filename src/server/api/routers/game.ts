@@ -79,6 +79,7 @@ import {
 	STYLE_IDS,
 	sortSquad,
 	squadForRound,
+	unavailablePlayers,
 	validateAvailability,
 	validateLineup,
 	withCareerMinutes,
@@ -973,6 +974,25 @@ export const gameRouter = createTRPCRouter({
 				// Rating shift of the user's coach (attack and defense), unrounded; 0 before the
 				// career has its start points.
 				coachEffect: data.coachEffect,
+			};
+		}),
+
+	/**
+	 * The players of the saved lineup who cannot play the coming match (`playerUnavailable`, starters
+	 * first): the reason why `match.start` would refuse. Empty without a saved lineup.
+	 */
+	lineupProblems: publicProcedure
+		.input(z.object({ gameId }))
+		.query(async ({ ctx, input }) => {
+			const data = await clubSquadOf(ctx.db, input.gameId);
+			const [saved] = await ctx.db
+				.select({ starters: gameLineup.starters, bench: gameLineup.bench })
+				.from(gameLineup)
+				.where(eq(gameLineup.gameId, input.gameId));
+			return {
+				problems: saved
+					? unavailablePlayers(saved, data.squad, data.states)
+					: [],
 			};
 		}),
 
