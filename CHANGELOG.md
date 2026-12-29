@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The home page opens with a picture of one bench from the lower leagues to a European cup night, and the first load of a browser tab shows it full screen for three seconds; a click or a key skips it (#99).
 - Before the start of a match its screen lists every injured or suspended player of your saved line-up, with a button to the squad screen; you used to learn about the first one only after clicking Start match (#112).
 - Players and coaches from Northern Ireland have a flag; emoji have none, so the tables showed the country name in its place (#114).
+- Table columns that are not plain from their name explain themselves: a dotted underline marks them, and a hint shows under the mouse, on keyboard focus and after a tap, in every table (#115).
 
 ### Changed
 

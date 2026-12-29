@@ -44,6 +44,7 @@ export function SellTab({
 	const t = useTranslations("transfers");
 	const tl = useTranslations("labels");
 	const tc = useTranslations("common.potential");
+	const hint = useTranslations("columnHint");
 	const format = useFormatter();
 	const [open, setOpen] = useState<number | null>(null);
 	const table = useTable(view.squad, {
@@ -66,11 +67,19 @@ export function SellTab({
 								<SortHeader
 									align={RIGHT.has(c) ? "right" : "left"}
 									className={`px-1.5 py-1 ${RIGHT.has(c) ? "text-right" : "text-left"}`}
+									hint={
+										c === "potential"
+											? tc("hint")
+											: c === "clubs"
+												? hint("interested")
+												: c === "overall"
+													? hint("overall")
+													: undefined
+									}
 									key={c}
 									onSort={table.onSort}
 									sort={table.sort}
 									sortKey={c}
-									title={c === "potential" ? tc("hint") : undefined}
 								>
 									{c === "potential"
 										? tc("title")

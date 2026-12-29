@@ -4,8 +4,9 @@
 // (buildStandings), so switching is local state only, without extra requests.
 
 import Link from "next/link";
-import { useFormatter, useTranslations } from "next-intl";
+import { useFormatter, useLocale, useTranslations } from "next-intl";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { HintTh } from "~/components/ui/hint";
 
 import { Pagination } from "~/components/ui/pagination";
 import { SortHeader } from "~/components/ui/sort-header";
@@ -127,6 +128,10 @@ export function LeagueTable(props: LeagueTableProps) {
 	const standings =
 		props.variant === "live" ? liveStandings(props.rows) : props.standings;
 	const t = useTranslations("common.table");
+	const hint = useTranslations("columnHint");
+	const locale = useLocale();
+	const resultName = (r: "W" | "D" | "L") =>
+		t(`resultName.${r}`).toLocaleLowerCase(locale);
 	const format = useFormatter();
 	const voices = useSpeechVoices();
 	const [speakersOn, setSpeakersOn] = useSpeakersSetting();
@@ -317,31 +322,69 @@ export function LeagueTable(props: LeagueTableProps) {
 								<Col left live={live} sortKey="club" state={mainTable}>
 									{t("club")}
 								</Col>
-								<Col live={live} sortKey="played" state={mainTable}>
+								<Col
+									hint={hint("played")}
+									live={live}
+									sortKey="played"
+									state={mainTable}
+								>
 									{t("played")}
 								</Col>
-								<Col live={live} sortKey="won" state={mainTable}>
+								<Col
+									hint={hint("won")}
+									live={live}
+									sortKey="won"
+									state={mainTable}
+								>
 									{t("won")}
 								</Col>
-								<Col live={live} sortKey="drawn" state={mainTable}>
+								<Col
+									hint={hint("drawn")}
+									live={live}
+									sortKey="drawn"
+									state={mainTable}
+								>
 									{t("drawn")}
 								</Col>
-								<Col live={live} sortKey="lost" state={mainTable}>
+								<Col
+									hint={hint("lost")}
+									live={live}
+									sortKey="lost"
+									state={mainTable}
+								>
 									{t("lost")}
 								</Col>
-								<Col live={live} sortKey="goals" state={mainTable}>
+								<Col
+									hint={hint("goals")}
+									live={live}
+									sortKey="goals"
+									state={mainTable}
+								>
 									{t("goals")}
 								</Col>
-								<Col live={live} sortKey="goalDiff" state={mainTable}>
+								<Col
+									hint={hint("goalDiff")}
+									live={live}
+									sortKey="goalDiff"
+									state={mainTable}
+								>
 									{t("goalDiff")}
 								</Col>
-								<Col live={live} sortKey="points" state={mainTable}>
+								<Col
+									hint={hint("tablePoints")}
+									live={live}
+									sortKey="points"
+									state={mainTable}
+								>
 									{t("points")}
 								</Col>
 								{live ? null : (
-									<th className="px-1.5 py-1 text-left font-semibold">
+									<HintTh
+										className="px-1.5 py-1 text-left font-semibold"
+										hint={hint("form")}
+									>
 										{t("form")}
-									</th>
+									</HintTh>
 								)}
 							</tr>
 						</thead>
@@ -404,19 +447,19 @@ export function LeagueTable(props: LeagueTableProps) {
 								<Col left sortKey="club" state={ouTable}>
 									{t("club")}
 								</Col>
-								<Col sortKey="played" state={ouTable}>
+								<Col hint={hint("played")} sortKey="played" state={ouTable}>
 									{t("played")}
 								</Col>
-								<Col sortKey="over" state={ouTable}>
+								<Col hint={hint("over")} sortKey="over" state={ouTable}>
 									{t("over")}
 								</Col>
-								<Col sortKey="under" state={ouTable}>
+								<Col hint={hint("under")} sortKey="under" state={ouTable}>
 									{t("under")}
 								</Col>
-								<Col sortKey="goals" state={ouTable}>
+								<Col hint={hint("goalsTotal")} sortKey="goals" state={ouTable}>
 									{t("goals")}
 								</Col>
-								<Col sortKey="average" state={ouTable}>
+								<Col hint={hint("average")} sortKey="average" state={ouTable}>
 									{t("average")}
 								</Col>
 							</tr>
@@ -457,11 +500,19 @@ export function LeagueTable(props: LeagueTableProps) {
 								<Col left sortKey="club" state={htftTable}>
 									{t("club")}
 								</Col>
-								<Col sortKey="played" state={htftTable}>
+								<Col hint={hint("played")} sortKey="played" state={htftTable}>
 									{t("played")}
 								</Col>
 								{HTFT_COMBOS.map((c) => (
-									<Col key={c} sortKey={c} state={htftTable}>
+									<Col
+										hint={hint("htft", {
+											half: resultName(c[0] as "W" | "D" | "L"),
+											full: resultName(c[1] as "W" | "D" | "L"),
+										})}
+										key={c}
+										sortKey={c}
+										state={htftTable}
+									>
 										{t(`htft.${c}`)}
 									</Col>
 								))}
@@ -552,10 +603,18 @@ export function LeagueTable(props: LeagueTableProps) {
 										<Col left sortKey="club" state={ratingTable}>
 											{t("club")}
 										</Col>
-										<Col sortKey="apps" state={ratingTable}>
+										<Col
+											hint={hint("ratedApps")}
+											sortKey="apps"
+											state={ratingTable}
+										>
 											{t("ratings.apps")}
 										</Col>
-										<Col sortKey="avg" state={ratingTable}>
+										<Col
+											hint={hint("avgRating")}
+											sortKey="avg"
+											state={ratingTable}
+										>
 											{t("ratings.avg")}
 										</Col>
 									</tr>
@@ -648,6 +707,7 @@ function Col<K extends string>({
 	state,
 	left = false,
 	live = false,
+	hint,
 	children,
 }: {
 	sortKey: K;
@@ -655,16 +715,24 @@ function Col<K extends string>({
 	left?: boolean;
 	/** The live variant has no sorting. */
 	live?: boolean;
+	hint?: string;
 	children: ReactNode;
 }) {
 	const className = left
 		? "px-1.5 py-1 text-left font-semibold"
 		: "px-1.5 py-1 text-right font-semibold";
-	if (live) return <th className={className}>{children}</th>;
+	if (live) {
+		return (
+			<HintTh className={className} hint={hint}>
+				{children}
+			</HintTh>
+		);
+	}
 	return (
 		<SortHeader
 			align={left ? "left" : "right"}
 			className={className}
+			hint={hint}
 			onSort={state.onSort}
 			sort={state.sort}
 			sortKey={sortKey}

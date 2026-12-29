@@ -3,6 +3,7 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
+import { HintTh } from "~/components/ui/hint";
 import type {
 	CoachWindowMove,
 	CoachWindowView,
@@ -20,6 +21,7 @@ export function CoachWindowTables({
 	gameId?: number;
 }) {
 	const t = useTranslations("coachWindow");
+	const hint = useTranslations("columnHint");
 	const tr = useTranslations("ranking");
 	const sacked = view.moves.filter((m) => m.kind === "sacked");
 	const hired = view.moves.filter((m) => m.kind === "hired");
@@ -69,7 +71,9 @@ export function CoachWindowTables({
 							<tr>
 								<th className={headLeft}>{t("col.coach")}</th>
 								<th className={headLeft}>{t("col.club")}</th>
-								<th className={headLeft}>{t("col.reason")}</th>
+								<HintTh className={headLeft} hint={hint("sackReason")}>
+									{t("col.reason")}
+								</HintTh>
 							</tr>
 						</thead>
 						<tbody>
@@ -99,7 +103,9 @@ export function CoachWindowTables({
 							<tr>
 								<th className={headLeft}>{t("col.coach")}</th>
 								<th className={headLeft}>{t("col.club")}</th>
-								<th className={headLeft}>{t("col.source")}</th>
+								<HintTh className={headLeft} hint={hint("hireSource")}>
+									{t("col.source")}
+								</HintTh>
 							</tr>
 						</thead>
 						<tbody>

@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getFormatter, getLocale, getTranslations } from "next-intl/server";
+import { HintTh } from "~/components/ui/hint";
 import { NationFlag } from "~/components/ui/nation-flag";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { Panel } from "~/components/ui/panel";
@@ -62,6 +63,7 @@ export default async function CoachDashboardPage({
 		throw e;
 	}
 	const t = await getTranslations("coach");
+	const hint = await getTranslations("columnHint");
 	const tc = await getTranslations("common");
 	const tl = await getTranslations("career.league");
 	const tg = await getTranslations("goal");
@@ -345,8 +347,12 @@ export default async function CoachDashboardPage({
 							<thead className="text-muted-foreground">
 								<tr>
 									<th className={th}>{t("players.name")}</th>
-									<th className={thRight}>{t("players.apps")}</th>
-									<th className={thRight}>{t("players.rating")}</th>
+									<HintTh className={thRight} hint={hint("apps")}>
+										{t("players.apps")}
+									</HintTh>
+									<HintTh className={thRight} hint={hint("avgRating")}>
+										{t("players.rating")}
+									</HintTh>
 									<th className={thRight}>{t("players.goals")}</th>
 									<th className={thRight}>{t("players.assists")}</th>
 								</tr>
@@ -392,9 +398,15 @@ export default async function CoachDashboardPage({
 									<th className={th}>{t("seasons.season")}</th>
 									<th className={th}>{t("seasons.league")}</th>
 									<th className={thRight}>{t("seasons.place")}</th>
-									<th className={th}>{t("seasons.goal")}</th>
-									<th className={th}>{t("seasons.outcome")}</th>
-									<th className={th}>{t("seasons.move")}</th>
+									<HintTh className={th} hint={hint("goal")}>
+										{t("seasons.goal")}
+									</HintTh>
+									<HintTh className={th} hint={hint("outcome")}>
+										{t("seasons.outcome")}
+									</HintTh>
+									<HintTh className={th} hint={hint("move")}>
+										{t("seasons.move")}
+									</HintTh>
 								</tr>
 							</thead>
 							<tbody>
@@ -438,7 +450,9 @@ export default async function CoachDashboardPage({
 									<th className={th}>{t("spells.club")}</th>
 									<th className={th}>{t("spells.from")}</th>
 									<th className={th}>{t("spells.to")}</th>
-									<th className={th}>{t("spells.end")}</th>
+									<HintTh className={th} hint={hint("spellEnd")}>
+										{t("spells.end")}
+									</HintTh>
 								</tr>
 							</thead>
 							<tbody>

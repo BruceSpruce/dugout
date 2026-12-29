@@ -44,14 +44,20 @@ export function UpsetsTable({
 	const tl = useTranslations("career.league");
 	const tls = useTranslations("career.leagueShort");
 	const tcup = useTranslations("round.cup");
+	const hint = useTranslations("columnHint");
 	const table = useTable(rows, {
 		accessors: ACCESSORS,
 		isFocus: (r) => r.mine,
 		pageSize: 10,
 	});
+	const hints: Partial<Record<SortKey, string>> = {
+		tierGap: hint("tierGap"),
+		coach: hint("upsetCoach"),
+	};
 	const head = (key: SortKey, label: string, cls = left) => (
 		<SortHeader
 			className={cls}
+			hint={hints[key]}
 			onSort={table.onSort}
 			sort={table.sort}
 			sortKey={key}

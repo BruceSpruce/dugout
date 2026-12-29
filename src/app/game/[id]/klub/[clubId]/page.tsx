@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
+import { HintTh } from "~/components/ui/hint";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { Panel } from "~/components/ui/panel";
 import { cupKeyOf, cupRoundKey, leagueKeyOf } from "~/i18n/labels";
@@ -54,6 +55,7 @@ export default async function ClubDashboardPage({
 		throw e;
 	}
 	const t = await getTranslations("club");
+	const hint = await getTranslations("columnHint");
 	const tco = await getTranslations("coach");
 	const tc = await getTranslations("common");
 	const tl = await getTranslations("career.league");
@@ -254,7 +256,9 @@ export default async function ClubDashboardPage({
 						<table className="w-full text-sm">
 							<thead className="text-muted-foreground">
 								<tr>
-									<th className={thRight}>{t("fixtures.step")}</th>
+									<HintTh className={thRight} hint={hint("fixtureStep")}>
+										{t("fixtures.step")}
+									</HintTh>
 									<th className={th}>{t("fixtures.venue")}</th>
 									<th className={th}>{t("fixtures.opponent")}</th>
 									<th className={thRight}>{t("fixtures.score")}</th>
@@ -417,8 +421,12 @@ export default async function ClubDashboardPage({
 									<th className={th}>{t("seasons.season")}</th>
 									<th className={th}>{t("seasons.league")}</th>
 									<th className={thRight}>{t("seasons.place")}</th>
-									<th className={thRight}>{t("seasons.points")}</th>
-									<th className={th}>{t("seasons.move")}</th>
+									<HintTh className={thRight} hint={hint("tablePoints")}>
+										{t("seasons.points")}
+									</HintTh>
+									<HintTh className={th} hint={hint("move")}>
+										{t("seasons.move")}
+									</HintTh>
 									<th className={th}>{t("seasons.coach")}</th>
 								</tr>
 							</thead>
@@ -459,7 +467,9 @@ export default async function ClubDashboardPage({
 								<th className={th}>{t("coaches.coach")}</th>
 								<th className={th}>{t("coaches.from")}</th>
 								<th className={th}>{t("coaches.to")}</th>
-								<th className={th}>{t("coaches.end")}</th>
+								<HintTh className={th} hint={hint("spellEnd")}>
+									{t("coaches.end")}
+								</HintTh>
 							</tr>
 						</thead>
 						<tbody>

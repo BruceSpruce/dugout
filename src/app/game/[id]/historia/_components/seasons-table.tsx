@@ -53,15 +53,27 @@ export function SeasonsTable({
 	const tc = useTranslations("common");
 	const tl = useTranslations("career.league");
 	const tg = useTranslations("goal");
+	const hint = useTranslations("columnHint");
 	const table = useTable(rows, { accessors: ACCESSORS });
 	const leagueName = (leagueApiId: number) => {
 		const key = leagueKeyOf(leagueApiId);
 		return key ? tl(key) : String(leagueApiId);
 	};
+	const hints: Partial<Record<SortKey, string>> = {
+		move: hint("move"),
+		goal: hint("goal"),
+		won: hint("won"),
+		drawn: hint("drawn"),
+		lost: hint("lost"),
+		goals: hint("goals"),
+		goalDiff: hint("goalDiff"),
+		points: hint("tablePoints"),
+	};
 	const head = (key: SortKey, label: string, cls: string, align?: "right") => (
 		<SortHeader
 			align={align}
 			className={cls}
+			hint={hints[key]}
 			onSort={table.onSort}
 			sort={table.sort}
 			sortKey={key}

@@ -74,6 +74,7 @@ export function BuyTab({
 	const tierName = useTierName();
 	const several = useSeveralCountries();
 	const tc = useTranslations("common.potential");
+	const hint = useTranslations("columnHint");
 	const format = useFormatter();
 	const points = usePoints();
 	const [filter, setFilter] = useState<MarketFilter>(NO_FILTER);
@@ -179,17 +180,17 @@ export function BuyTab({
 										<SortHeader
 											align={RIGHT.has(c) ? "right" : "left"}
 											className={`px-1.5 py-1 ${RIGHT.has(c) ? "text-right" : "text-left"}`}
+											hint={
+												c === "potential"
+													? tc("hint")
+													: c === "gain" || c === "overall" || c === "price"
+														? hint(c)
+														: undefined
+											}
 											key={c}
 											onSort={table.onSort}
 											sort={table.sort}
 											sortKey={c}
-											title={
-												c === "gain"
-													? t("market.gainHint")
-													: c === "potential"
-														? tc("hint")
-														: undefined
-											}
 										>
 											{c === "gain"
 												? t("market.gain")

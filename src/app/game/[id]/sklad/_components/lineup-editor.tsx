@@ -259,6 +259,7 @@ export function LineupEditor({
 	const [detailId, setDetailId] = useState<number | null>(null);
 	const t = useTranslations();
 	const tLineup = useTranslations("lineup");
+	const hint = useTranslations("columnHint");
 	const tl = useTranslations("labels");
 	const tAttr = useTranslations("attributes");
 	const format = useFormatter();
@@ -617,21 +618,22 @@ export function LineupEditor({
 									<SortHeader
 										align="right"
 										className="py-1 pr-2 text-right"
+										hint={
+											col === "potential"
+												? t("common.potential.hint")
+												: hint(col)
+										}
 										key={col}
 										onSort={table.onSort}
 										sort={table.sort}
 										sortKey={col}
-										title={
-											col === "potential"
-												? t("common.potential.hint")
-												: undefined
-										}
 									>
 										{tLineup(`col.${col}`)}
 									</SortHeader>
 								))}
 								<SortHeader
 									className="py-1"
+									hint={hint("lineupStatus")}
 									onSort={table.onSort}
 									sort={table.sort}
 									sortKey="status"

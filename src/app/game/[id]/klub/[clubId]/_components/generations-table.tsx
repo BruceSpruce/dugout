@@ -37,6 +37,8 @@ export function GenerationsTable({
 }) {
 	const t = useTranslations("club.generations.col");
 	const tpos = useTranslations("labels.position");
+	const hint = useTranslations("columnHint");
+	const potentialHint = useTranslations("common.potential")("hint");
 	const format = useFormatter();
 	const table = useTable(rows, { accessors: ACCESSORS, pageSize: 10 });
 
@@ -76,6 +78,13 @@ export function GenerationsTable({
 								<SortHeader
 									align={alignOf(c)}
 									className={`px-1.5 py-1 ${alignOf(c) === "right" ? "text-right" : "text-left"}`}
+									hint={
+										c === "overall"
+											? hint("overall")
+											: c === "potential"
+												? potentialHint
+												: undefined
+									}
 									key={c}
 									onSort={table.onSort}
 									sort={table.sort}

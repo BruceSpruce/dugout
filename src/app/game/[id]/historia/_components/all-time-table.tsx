@@ -53,6 +53,7 @@ export function AllTimeTable({
 }) {
 	const t = useTranslations("history");
 	const tc = useTranslations("common");
+	const hint = useTranslations("columnHint");
 	const numbered: Row[] = rows.map((r, i) => ({ ...r, position: i + 1 }));
 	const fit = useFitPageSize();
 	const table = useTable(numbered, {
@@ -60,10 +61,22 @@ export function AllTimeTable({
 		isFocus: (r) => r.clubId === userClubId,
 		pageSize: fit.pageSize,
 	});
+	const hints: Partial<Record<SortKey, string>> = {
+		seasons: hint("seasonsPlayed"),
+		titles: hint("titles"),
+		played: hint("played"),
+		won: hint("won"),
+		drawn: hint("drawn"),
+		lost: hint("lost"),
+		goals: hint("goals"),
+		goalDiff: hint("goalDiff"),
+		points: hint("tablePoints"),
+	};
 	const head = (key: SortKey, label: string, cls: string, align?: "right") => (
 		<SortHeader
 			align={align}
 			className={cls}
+			hint={hints[key]}
 			onSort={table.onSort}
 			sort={table.sort}
 			sortKey={key}

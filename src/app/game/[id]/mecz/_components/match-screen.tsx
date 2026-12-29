@@ -6,6 +6,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button, buttonClass } from "~/components/ui/button";
+import { HintTh } from "~/components/ui/hint";
 import { Panel } from "~/components/ui/panel";
 import { PitchView, PlayerIcon } from "~/components/ui/pitch-view";
 import { Tabs } from "~/components/ui/tabs";
@@ -303,6 +304,21 @@ const PLAYER_COLUMNS = [
 	"rating",
 ] as const;
 
+/** Columns of the player tables with an explanation (columnHint). */
+const HINT_KEY: Partial<
+	Record<
+		(typeof PLAYER_COLUMNS)[number],
+		"assists" | "shots" | "keyPasses" | "passes" | "condition" | "matchRating"
+	>
+> = {
+	assists: "assists",
+	shots: "shots",
+	keyPasses: "keyPasses",
+	passes: "passes",
+	condition: "condition",
+	rating: "matchRating",
+};
+
 const numberCell =
 	"pr-0.5 pl-1 text-right text-xs tabular-nums whitespace-nowrap";
 
@@ -457,6 +473,7 @@ function Pitch({
 	gameId?: number;
 }) {
 	const t = useTranslations("match");
+	const hint = useTranslations("columnHint");
 	const tl = useTranslations("labels");
 	return (
 		<Panel className="min-w-0" padding="sm">
@@ -472,19 +489,18 @@ function Pitch({
 					<thead className="text-muted-foreground text-xs">
 						<tr>
 							{PLAYER_COLUMNS.map((column) => (
-								<th
+								<HintTh
 									className={`px-0.5 font-normal whitespace-nowrap first:pl-0 last:pr-0 ${
 										column === "position" || column === "player"
 											? "text-left"
 											: "text-right"
 									}`}
+									hint={HINT_KEY[column] && hint(HINT_KEY[column])}
 									key={column}
-									scope="col"
-									title={t(`column.${column}.full`)}
 								>
 									<span aria-hidden="true">{t(`column.${column}.short`)}</span>
 									<span className="sr-only">{t(`column.${column}.full`)}</span>
-								</th>
+								</HintTh>
 							))}
 						</tr>
 					</thead>

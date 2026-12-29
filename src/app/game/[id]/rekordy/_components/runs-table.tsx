@@ -36,10 +36,18 @@ function CupRunsTable({
 	const tl = useTranslations("career.league");
 	const tls = useTranslations("career.leagueShort");
 	const tcup = useTranslations("round.cup");
+	const hint = useTranslations("columnHint");
 	const table = useTable(rows, { accessors: ACCESSORS });
+	const hints: Partial<Record<SortKey, string>> = {
+		tier: hint("runTier"),
+		stage: hint("stage"),
+		season: hint("runSeason"),
+		times: hint("times"),
+	};
 	const head = (key: SortKey, label: string, cls = cell) => (
 		<SortHeader
 			className={cls}
+			hint={hints[key]}
 			onSort={table.onSort}
 			sort={table.sort}
 			sortKey={key}

@@ -77,7 +77,8 @@ const tdRight = "px-1.5 py-1 text-right tabular-nums";
 type Column = {
 	key: Key;
 	label: string;
-	title?: string;
+	/** Explains the column (SortHeader). */
+	hint?: string;
 	right: boolean;
 	render: (r: SquadPlayerRow) => ReactNode;
 };
@@ -97,7 +98,6 @@ function SquadTable({
 }) {
 	const t = useTranslations("club.squad");
 	const tpos = useTranslations("labels.position");
-	const tp = useTranslations("player");
 	const { rows, sort, onSort } = useTable(squad, { accessors });
 	const cols = columns;
 	return (
@@ -110,7 +110,6 @@ function SquadTable({
 							onSort={onSort}
 							sort={sort}
 							sortKey="position"
-							title={tp("position")}
 						>
 							{t("position")}
 						</SortHeader>
@@ -126,11 +125,11 @@ function SquadTable({
 							<SortHeader
 								align={c.right ? "right" : "left"}
 								className={c.right ? thRight : th}
+								hint={c.hint}
 								key={c.key}
 								onSort={onSort}
 								sort={sort}
 								sortKey={c.key}
-								title={c.title}
 							>
 								{c.label}
 							</SortHeader>
@@ -181,9 +180,9 @@ export function ClubSquad({
 	const t = useTranslations("club.squad");
 	const tl = useTranslations("lineup");
 	const ta = useTranslations("attributes");
-	const tp = useTranslations("player");
 	const tn = useTranslations("player.nation");
 	const tcp = useTranslations("common.potential");
+	const hint = useTranslations("columnHint");
 	const locale = useLocale();
 	const format = useFormatter();
 	const num = (v: number, digits: number) =>
@@ -211,27 +210,22 @@ export function ClubSquad({
 		key: Key,
 		label: string,
 		render: Column["render"],
-		title?: string,
+		hint?: string,
 	): Column => ({
 		key,
 		label,
-		title,
+		hint,
 		right: true,
 		render,
 	});
 	const aggregates = AGGREGATES.map((a) =>
-		plain(
-			a,
-			tl(`col.${a}`),
-			(r) => num(r[a], 1),
-			a === "discipline" ? ta("discipline") : ta(`group.${a}`),
-		),
+		plain(a, tl(`col.${a}`), (r) => num(r[a], 1), hint(a)),
 	);
 	const overallCol = plain(
 		"overall",
 		tl("col.overall"),
 		(r) => num(r.overall, 1),
-		tp("overall"),
+		hint("overall"),
 	);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: names depend only on the locale
 	const accessors = useMemo(
@@ -268,7 +262,7 @@ export function ClubSquad({
 		{
 			key: "potential",
 			label: t("potential"),
-			title: tcp("hint"),
+			hint: tcp("hint"),
 			right: false,
 			render: (r) => <PotentialStars empty="—" stars={r.potentialStars} />,
 		},
@@ -276,11 +270,12 @@ export function ClubSquad({
 			"fitness",
 			tl("col.fitness"),
 			(r) => `${num(r.fitness, 1)}%`,
-			tp("status.fitness"),
+			hint("fitness"),
 		),
 		{
 			key: "status",
 			label: tl("col.status"),
+			hint: hint("squadStatus"),
 			right: false,
 			render: (r) =>
 				r.unavailable ? (
@@ -293,11 +288,21 @@ export function ClubSquad({
 		},
 	];
 	const season: Column[] = [
-		plain("apps", t("apps"), (r) => r.apps),
-		plain("minutes", t("minutes"), (r) => format.number(r.minutes)),
+		plain("apps", t("apps"), (r) => r.apps, hint("apps")),
+		plain(
+			"minutes",
+			t("minutes"),
+			(r) => format.number(r.minutes),
+			hint("minutes"),
+		),
 		plain("goals", t("goals"), (r) => r.goals),
-		plain("assists", t("assists"), (r) => r.assists),
-		plain("rating", t("rating"), (r) => ratingBox(r.avgTenths)),
+		plain("assists", t("assists"), (r) => r.assists, hint("assists")),
+		plain(
+			"rating",
+			t("rating"),
+			(r) => ratingBox(r.avgTenths),
+			hint("avgRating"),
+		),
 	];
 	const attributes: Column[] = [
 		overallCol,
@@ -305,7 +310,10 @@ export function ClubSquad({
 			...plain(`attr:${id}`, t(`short.${id}`), (r: SquadPlayerRow) =>
 				num(r.values[id], 1),
 			),
-			title: ta(id),
+			hint:
+				id === "injuryProneness"
+					? `${ta(id)} (${ta("lowerIsBetter")})`
+					: ta(id),
 		})),
 	];
 

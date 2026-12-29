@@ -3,6 +3,7 @@
 
 import Link from "next/link";
 import { useFormatter, useTranslations } from "next-intl";
+import { HintTh } from "~/components/ui/hint";
 
 import type { Position } from "~/engine/attributes";
 import { POSITION_IDS } from "~/i18n/labels";
@@ -29,6 +30,7 @@ export function DevelopmentPanel({
 	const t = useTranslations("development");
 	const tl = useTranslations("labels");
 	const ta = useTranslations("attributes");
+	const hint = useTranslations("columnHint");
 	const format = useFormatter();
 	if (rows.length === 0) return null;
 	const one = { minimumFractionDigits: 1, maximumFractionDigits: 1 } as const;
@@ -46,10 +48,18 @@ export function DevelopmentPanel({
 							<th className={headLeft}>{t("name")}</th>
 							<th className={headLeft}>{t("position")}</th>
 							<th className={headRight}>{t("age")}</th>
-							<th className={headRight}>{t("rating")}</th>
-							<th className={headRight}>{t("apps")}</th>
-							<th className={headRight}>{t("overall")}</th>
-							<th className={headLeft}>{t("changes")}</th>
+							<HintTh className={headRight} hint={hint("avgRating")}>
+								{t("rating")}
+							</HintTh>
+							<HintTh className={headRight} hint={hint("ratedApps")}>
+								{t("apps")}
+							</HintTh>
+							<HintTh className={headRight} hint={hint("overallSeason")}>
+								{t("overall")}
+							</HintTh>
+							<HintTh className={headLeft} hint={hint("changes")}>
+								{t("changes")}
+							</HintTh>
 						</tr>
 					</thead>
 					<tbody>

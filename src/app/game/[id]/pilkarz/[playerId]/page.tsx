@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getFormatter, getLocale, getTranslations } from "next-intl/server";
+import { HintTh } from "~/components/ui/hint";
 import { NationFlag } from "~/components/ui/nation-flag";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { Panel } from "~/components/ui/panel";
@@ -58,6 +59,7 @@ export default async function PlayerDashboardPage({
 		throw e;
 	}
 	const t = await getTranslations("player");
+	const hint = await getTranslations("columnHint");
 	const tc = await getTranslations("common");
 	const tpo = await getTranslations("common.potential");
 	const tl = await getTranslations("career.league");
@@ -354,11 +356,19 @@ export default async function PlayerDashboardPage({
 									<th className={th}>{t("last.opponent")}</th>
 									<th className={th}>{t("last.venue")}</th>
 									<th className={thRight}>{t("last.score")}</th>
-									<th className={thRight}>{t("last.minutes")}</th>
-									<th className={thRight}>{t("last.goals")}</th>
-									<th className={thRight}>{t("last.assists")}</th>
+									<HintTh className={thRight} hint={hint("minutes")}>
+										{t("last.minutes")}
+									</HintTh>
+									<HintTh className={thRight} hint={hint("playerGoals")}>
+										{t("last.goals")}
+									</HintTh>
+									<HintTh className={thRight} hint={hint("assists")}>
+										{t("last.assists")}
+									</HintTh>
 									<th className={th}>{t("last.cards")}</th>
-									<th className={thRight}>{t("last.rating")}</th>
+									<HintTh className={thRight} hint={hint("matchRating")}>
+										{t("last.rating")}
+									</HintTh>
 								</tr>
 							</thead>
 							<tbody>
@@ -468,12 +478,20 @@ export default async function PlayerDashboardPage({
 									<th className={th}>{t("history.club")}</th>
 									<th className={th}>{t("history.league")}</th>
 									<th className={thRight}>{t("history.age")}</th>
-									<th className={thRight}>{t("history.apps")}</th>
-									<th className={thRight}>{t("history.minutes")}</th>
+									<HintTh className={thRight} hint={hint("apps")}>
+										{t("history.apps")}
+									</HintTh>
+									<HintTh className={thRight} hint={hint("minutes")}>
+										{t("history.minutes")}
+									</HintTh>
 									<th className={thRight}>{t("history.goals")}</th>
 									<th className={thRight}>{t("history.assists")}</th>
-									<th className={thRight}>{t("history.rating")}</th>
-									<th className={thRight}>{t("history.overall")}</th>
+									<HintTh className={thRight} hint={hint("avgRating")}>
+										{t("history.rating")}
+									</HintTh>
+									<HintTh className={thRight} hint={hint("overallSeason")}>
+										{t("history.overall")}
+									</HintTh>
 								</tr>
 							</thead>
 							<tbody>

@@ -52,6 +52,17 @@ const RIGHT: ReadonlySet<TransferColumn> = new Set([
 	"income",
 ]);
 
+/** Columns with an explanation (columnHint). */
+const HINT_KEY: Partial<
+	Record<TransferColumn, "overall" | "window" | "price" | "income">
+> = {
+	overall: "overall",
+	window: "window",
+	season: "window",
+	price: "price",
+	income: "income",
+};
+
 /** A sortable, paged list of transfers with the chosen columns; keeps the order of `rows` until a sort. */
 export function TransfersTable({
 	gameId,
@@ -63,6 +74,7 @@ export function TransfersTable({
 	columns: readonly TransferColumn[];
 }) {
 	const t = useTranslations("transfers");
+	const hint = useTranslations("columnHint");
 	const tpos = useTranslations("labels.position");
 	const tierName = useTierName();
 	const format = useFormatter();
@@ -119,18 +131,22 @@ export function TransfersTable({
 				<table className="w-full text-sm">
 					<thead className="text-muted-foreground">
 						<tr>
-							{columns.map((c) => (
-								<SortHeader
-									align={RIGHT.has(c) ? "right" : "left"}
-									className={`px-1.5 py-1 ${RIGHT.has(c) ? "text-right" : "text-left"}`}
-									key={c}
-									onSort={table.onSort}
-									sort={table.sort}
-									sortKey={c}
-								>
-									{t(`col.${c}`)}
-								</SortHeader>
-							))}
+							{columns.map((c) => {
+								const hintKey = HINT_KEY[c];
+								return (
+									<SortHeader
+										align={RIGHT.has(c) ? "right" : "left"}
+										className={`px-1.5 py-1 ${RIGHT.has(c) ? "text-right" : "text-left"}`}
+										hint={hintKey && hint(hintKey)}
+										key={c}
+										onSort={table.onSort}
+										sort={table.sort}
+										sortKey={c}
+									>
+										{t(`col.${c}`)}
+									</SortHeader>
+								);
+							})}
 						</tr>
 					</thead>
 					<tbody>

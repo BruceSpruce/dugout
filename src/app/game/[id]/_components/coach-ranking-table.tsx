@@ -90,6 +90,7 @@ export function CoachRankingTable({
 		pageSize: paged ? fit.pageSize : undefined,
 	});
 	const t = useTranslations("ranking");
+	const hint = useTranslations("columnHint");
 	const format = useFormatter();
 	const locale = useLocale();
 	const tn = useTranslations("player.nation");
@@ -121,6 +122,7 @@ export function CoachRankingTable({
 							<SortHeader
 								align="left"
 								className={headLeft}
+								hint={hint("rankChange")}
 								onSort={table.onSort}
 								sort={table.sort}
 								sortKey="change"
@@ -158,6 +160,7 @@ export function CoachRankingTable({
 								<SortHeader
 									align="left"
 									className={headLeft}
+									hint={hint("tier")}
 									onSort={table.onSort}
 									sort={table.sort}
 									sortKey="tier"
@@ -168,6 +171,7 @@ export function CoachRankingTable({
 							<SortHeader
 								align="right"
 								className={headRight}
+								hint={hint("lastMatch")}
 								onSort={table.onSort}
 								sort={table.sort}
 								sortKey="lastMatch"
@@ -178,6 +182,7 @@ export function CoachRankingTable({
 								<SortHeader
 									align="right"
 									className={headRight}
+									hint={hint("seasonPoints")}
 									onSort={table.onSort}
 									sort={table.sort}
 									sortKey="season"
@@ -188,6 +193,7 @@ export function CoachRankingTable({
 							<SortHeader
 								align="right"
 								className={headRight}
+								hint={hint("coachPoints")}
 								onSort={table.onSort}
 								sort={table.sort}
 								sortKey="points"
@@ -197,10 +203,10 @@ export function CoachRankingTable({
 							<SortHeader
 								align="right"
 								className={headRight}
+								hint={t("coachEffectHint")}
 								onSort={table.onSort}
 								sort={table.sort}
 								sortKey="effect"
-								title={t("coachEffectHint")}
 							>
 								{t("col.coachEffect")}
 							</SortHeader>
