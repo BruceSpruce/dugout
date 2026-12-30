@@ -72,13 +72,13 @@ The game is available in English and Polish, in a light or dark theme (switches 
 
 ## Play with Docker
 
-You need only Docker with Compose, and the source code of this repository: `git clone` it or download the ZIP from GitHub. In its folder run:
+You need only Docker with Compose (on Windows and macOS: Docker Desktop) and one file, [compose.yaml](https://raw.githubusercontent.com/BruceSpruce/dugout/main/compose.yaml). Save it in a folder of its own and run there:
 
 ```bash
-docker compose up                 # builds the game on the first run, then http://localhost:3000
+docker compose up                 # downloads the game on the first run, then http://localhost:3000
 ```
 
-The first run needs the internet (base images, npm packages, a font) and takes a few minutes; then the game loads its open data once and works offline. The database lives in a Docker volume, so careers survive a restart. The port is open on your machine only, because the game has no login.
+The first run needs the internet; then the game loads its open data once and works offline. The database lives in a Docker volume, so careers survive a restart. The port is open on your machine only, because the game has no login.
 
 ```bash
 docker compose stop               # stop (or Ctrl+C); `docker compose up` continues
@@ -87,17 +87,34 @@ docker compose down -v            # remove the game with ALL careers
 
 When port 3000 is taken, put the line `DUGOUT_PORT=3001` into a file named `.env` in the same folder and open that port instead.
 
-To upgrade, back up the database, get the new source code and build again; the start applies the migrations and keeps your careers (see [Upgrading](#upgrading) for what each version changes):
+To upgrade, back up the database, replace `compose.yaml` with the new one (in a clone: `git pull`) and start the game again; the start applies the migrations and keeps your careers (see [Upgrading](#upgrading) for what each version changes):
 
 ```bash
 docker compose up -d db
 docker compose exec db pg_dump -U postgres -f /tmp/backup.sql dugout
 docker compose cp db:/tmp/backup.sql dugout-backup.sql
-git pull
+docker compose up                 # with the new compose.yaml
+```
+
+Real squads work here too: open the Data screen and see [Real squads](#real-squads-optional).
+
+### Build the image yourself
+
+In a clone of the repository `docker compose up --build` builds the image from the source code instead of downloading it; it takes a few minutes. Compose also builds it when the published image cannot be downloaded.
+
+### The build stops with a certificate error
+
+`UNABLE_TO_GET_ISSUER_CERT_LOCALLY` or `unable to get local issuer certificate` during the build means that an antivirus or a company proxy inspects HTTPS on your computer. The published image needs no build, so use it if you can. To build anyway, give the build the certificates Windows trusts: in the folder of the repository run in PowerShell
+
+```powershell
+$pem = Get-ChildItem Cert:\LocalMachine\Root, Cert:\CurrentUser\Root | ForEach-Object {
+  "-----BEGIN CERTIFICATE-----`n" + [Convert]::ToBase64String($_.RawData, 'InsertLineBreaks') + "`n-----END CERTIFICATE-----"
+}
+[IO.File]::WriteAllText("$PWD\docker\certs\ca.pem", ($pem -join "`n"))
 docker compose up --build
 ```
 
-Real squads work here too: open the Data screen and see [Real squads](#real-squads-optional). On Windows use Docker Desktop; it should not need a WSL shell, but nobody has tested it yet.
+On another system save the certificate of the antivirus or the proxy as a `.pem` file in `docker/certs/`. The game inside such an image trusts it too, which the download on the Data screen needs behind the same proxy.
 
 The rest of this file is about running the game from source, for development.
 

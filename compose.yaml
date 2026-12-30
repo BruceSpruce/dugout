@@ -1,4 +1,6 @@
 # The whole game with only Docker installed: `docker compose up`, then http://localhost:3000.
+# This file alone is enough: it starts the published image of its version. In a clone of the
+# repository `docker compose up --build` builds the image from the source code instead.
 # Development does not use this file (start-database.sh and `npm run dev`).
 # No container name may contain "dugout-postgres": start-database.sh would take it for its own.
 
@@ -6,6 +8,8 @@ name: dugout
 
 services:
   app:
+    # The version of package.json (tested); .github/workflows/docker-image.yml publishes it.
+    image: ghcr.io/brucespruce/dugout:${DUGOUT_VERSION:-0.7.0}
     build: .
     ports:
       # This machine only: the game has no login.
