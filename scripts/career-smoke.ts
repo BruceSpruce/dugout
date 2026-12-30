@@ -8858,9 +8858,9 @@ async function checkStartSwaps(
 type SplitFixture = { fixtureId: number; country: string };
 
 /**
- * The league and play-off fixtures of season `seasonNo` played at positions `from`..`to`, with their
- * country (--split-country). Cups are left out: they belong to the registry's country and have
- * positions of their own.
+ * The league, play-off and cup fixtures of season `seasonNo` played at positions `from`..`to`, with
+ * their country (--split-country). A cup has the country of its rules, never the test country: at a
+ * position with cup rounds of two countries the user's cup match names the other one.
  */
 async function loadSplitFixtures(
 	db: DbOrTx,
@@ -8872,7 +8872,7 @@ async function loadSplitFixtures(
 	const rows = await db.execute<{
 		id: number;
 		round: number;
-		stage: "league" | "playoff";
+		stage: "league" | "playoff" | "cup";
 		league_api_id: number;
 		total_rounds: number;
 	}>(
@@ -8882,29 +8882,32 @@ async function loadSplitFixtures(
 			join dugout_competition_season cs on cs.id = gc.competition_season_id
 			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo}
-				and gc.stage in ('league', 'playoff')`,
+				and gc.stage in ('league', 'playoff', 'cup')`,
 	);
 	return rows
-		.filter((f) => {
-			const position =
-				f.stage === "playoff"
-					? CALENDAR.positionOfPlayoffRound(
-							f.round,
-							splitCountryOf(f.league_api_id),
-						)
-					: CALENDAR.positionOfLeagueStep(
-							stepOfRound(
-								f.round,
-								f.total_rounds,
-								splitCountryOf(f.league_api_id),
+		.map((f) => {
+			if (f.stage === "cup") {
+				const cup = cupIdOf(f.league_api_id);
+				return {
+					fixtureId: f.id,
+					country: CUP_DEFS[cup].country,
+					position: CALENDAR.positionOfCupRound(cup, f.round),
+				};
+			}
+			const country = splitCountryOf(f.league_api_id);
+			return {
+				fixtureId: f.id,
+				country,
+				position:
+					f.stage === "playoff"
+						? CALENDAR.positionOfPlayoffRound(f.round, country)
+						: CALENDAR.positionOfLeagueStep(
+								stepOfRound(f.round, f.total_rounds, country),
 							),
-						);
-			return position >= from && position <= to;
+			};
 		})
-		.map((f) => ({
-			fixtureId: f.id,
-			country: splitCountryOf(f.league_api_id),
-		}));
+		.filter((f) => f.position >= from && f.position <= to)
+		.map(({ fixtureId, country }) => ({ fixtureId, country }));
 }
 
 /**
