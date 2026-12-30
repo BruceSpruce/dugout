@@ -2,9 +2,13 @@
 
 What Dugout is working towards. Plans change; the [issues](https://github.com/BruceSpruce/dugout/issues) show the current state. Updated with every release.
 
-## Now: M-4 Spain in the career world
+## Next: European cups
 
-The world grows beyond one country: Spanish leagues next to the English ones, one manager ranking, one coach market and one transfer market for both ([#87](https://github.com/BruceSpruce/dugout/issues/87)). It is also the ground for European cups.
+A ranking of European clubs ([#89](https://github.com/BruceSpruce/dugout/issues/89)) and the Champions League ([#88](https://github.com/BruceSpruce/dugout/issues/88)), then the Europa League ([#90](https://github.com/BruceSpruce/dugout/issues/90)) and the Conference League ([#91](https://github.com/BruceSpruce/dugout/issues/91)). Not planned in detail yet.
+
+## Last milestone: M-4 Spain in the career world
+
+Closed 2026-12-30 (v0.6.0-v0.7.0). The world grew beyond one country: Spanish leagues next to the English ones, one manager ranking, one coach market and one transfer market for both ([#87](https://github.com/BruceSpruce/dugout/issues/87)). It is also the ground for European cups.
 
 ### Done (v0.6.0)
 
@@ -14,15 +18,13 @@ The world grows beyond one country: Spanish leagues next to the English ones, on
 - Play with only Docker installed ([#93](https://github.com/BruceSpruce/dugout/issues/93)).
 - Fresh legs for substitutes ([#57](https://github.com/BruceSpruce/dugout/issues/57)) and faster rounds ([#18](https://github.com/BruceSpruce/dugout/issues/18), [#13](https://github.com/BruceSpruce/dugout/issues/13)).
 
-### Done (after v0.6.0)
+### Done (v0.7.0)
 
 - **Copa del Rey**: 126 Spanish clubs, a two-legged semi-final, played by you at a Spanish club and in the background otherwise.
 - **Super cups**: the Community Shield before the season and the Supercopa de España in the middle of it ([#64](https://github.com/BruceSpruce/dugout/issues/64)).
 - **One transfer market**: AI clubs and your own club buy and sell across England and Spain.
-
-### Next
-
-- A career start in Spain.
+- **A career start in Spain**: a random club of a random or a chosen country, or any club of tiers 1-4 of either country, with more candidates in the start swap.
+- An all-time table for every league ([#116](https://github.com/BruceSpruce/dugout/issues/116)), hints that explain the table columns ([#115](https://github.com/BruceSpruce/dugout/issues/115)) and a title picture ([#99](https://github.com/BruceSpruce/dugout/issues/99)).
 
 ## Earlier milestones
 
@@ -64,7 +66,6 @@ The world grows beyond one country: Spanish leagues next to the English ones, on
 
 ## Later or not planned
 
-- European cups: a ranking of European clubs ([#89](https://github.com/BruceSpruce/dugout/issues/89)), Champions League ([#88](https://github.com/BruceSpruce/dugout/issues/88)), Europa League ([#90](https://github.com/BruceSpruce/dugout/issues/90)) and Conference League ([#91](https://github.com/BruceSpruce/dugout/issues/91)).
 - Server mode with friends in one shared world (later milestone).
 - Player attribute corrections from players (later).
 - Real names for the non-league pool clubs (if a source is found).

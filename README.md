@@ -10,20 +10,20 @@ The game is available in English and Polish, in a light or dark theme (switches 
 
 ![A live League Two match at the 72nd minute: events, the table of player statistics and ratings, an injury, substitutions and the other matches of the round](docs/screenshots/match.png)
 
-|                                                                                                                                              |                                                                                                                    |
-| -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| ![Round screen of a coach in Spain: open transfer window, board objective, country picker and the La Liga table](docs/screenshots/round.png) | ![Squad screen: training focus and a paid team session with its result](docs/screenshots/squad.png)                |
-| Round: board objective, next match, tables of every league in England and Spain                                                              | Squad: training focus, paid training, formation and lineup                                                         |
-| ![Job offer from a La Liga club for a coach in League Two, next to the La Liga table](docs/screenshots/offers.png)                           | ![FA Cup screen: your match won on penalties and every tie of the round](docs/screenshots/cup.png)                 |
-| Job offers after a coach window, from England or Spain                                                                                       | Cups: your matches and all rounds                                                                                  |
-| ![Manager ranking across all leagues, with the player's coach highlighted](docs/screenshots/ranking.png)                                     | ![Coach dashboard: ranking points, best place, coach effect and board objective](docs/screenshots/coach.png)       |
-| Manager ranking of the coaches of both countries                                                                                             | Coach dashboard: points, ranking, objective and records                                                            |
-| ![Player dashboard: age, position, overall, potential stars, fitness, form and attributes](docs/screenshots/player.png)                      | ![Club dashboard: coach, strength, table position and the league table](docs/screenshots/club.png)                 |
-| Player dashboard: status, potential, attributes                                                                                              | Club dashboard: strength, league table, squad, fixtures                                                            |
-| ![Cup draw window: seeded and unseeded pots and the pairs drawn so far](docs/screenshots/draw.png)                                           | ![Cup records: the biggest upsets of the career](docs/screenshots/records.png)                                     |
-| Cup draw: pots and pairs, one ball per click                                                                                                 | Cup records: biggest upsets and furthest runs                                                                      |
-| ![Transfers screen: the open summer window with players for sale and their prices](docs/screenshots/transfers.png)                           | ![Start swap: the leaving player next to three candidates, the best values highlighted](docs/screenshots/swap.png) |
-| Transfers: your open window, prices in coach points                                                                                          | Start swap: candidates compared with the leaving player                                                            |
+|                                                                                                                                                 |                                                                                                                             |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| ![Round screen of a coach in Spain: open transfer window, board objective, country picker and the La Liga table](docs/screenshots/round.png)    | ![Squad screen: training focus and a paid team session with its result](docs/screenshots/squad.png)                         |
+| Round: board objective, next match, tables of every league in England and Spain                                                                 | Squad: training focus, paid training, formation and lineup                                                                  |
+| ![Job offer from a La Liga club for a coach in League Two, next to the La Liga table](docs/screenshots/offers.png)                              | ![Copa del Rey screen of a Spanish club: your match lost on penalties and every tie of the round](docs/screenshots/cup.png) |
+| Job offers after a coach window, from England or Spain                                                                                          | Cups: your matches and all rounds                                                                                           |
+| ![Manager ranking across all leagues, with the player's coach highlighted](docs/screenshots/ranking.png)                                        | ![Coach dashboard: ranking points, best place, coach effect and board objective](docs/screenshots/coach.png)                |
+| Manager ranking of the coaches of both countries                                                                                                | Coach dashboard: points, ranking, objective and records                                                                     |
+| ![Player dashboard: age, position, overall, potential stars, fitness, form and attributes](docs/screenshots/player.png)                         | ![Club dashboard: coach, strength, table position and the league table](docs/screenshots/club.png)                          |
+| Player dashboard: status, potential, attributes                                                                                                 | Club dashboard: strength, league table, squad, fixtures                                                                     |
+| ![Cup draw window: seeded and unseeded pots and the pairs drawn so far](docs/screenshots/draw.png)                                              | ![Cup records: the biggest upsets of the career](docs/screenshots/records.png)                                              |
+| Cup draw: pots and pairs, one ball per click                                                                                                    | Cup records: biggest upsets and furthest runs                                                                               |
+| ![Transfers screen: the open summer window with players of English and Spanish clubs for sale and their prices](docs/screenshots/transfers.png) | ![Start swap: the leaving player next to five candidates, the best values highlighted](docs/screenshots/swap.png)           |
+| Transfers: your open window, prices in coach points                                                                                             | Start swap: candidates compared with the leaving player                                                                     |
 
 ## Features
 
@@ -50,7 +50,7 @@ The game is available in English and Polish, in a light or dark theme (switches 
 - Inbox with messages about cup draws, coach windows, transfers, academy players and retirements, the season end and other events.
 - Player development once per season (age, potential, ratings, the club coach) and a training focus you choose.
 - Paid training: spend coach points on a team session of an area (a small chance for every player, with an injury risk) or on one player (a bigger chance, no injury), at most once per league matchday and 15 times per season, and see the result at once; attributes improved this season are green on the squad screen. The points you pay lower your ranking; AI coaches pay the same prices.
-- Season summary and history of all seasons.
+- Season summary, history of all seasons and an all-time table for every league.
 
 ### Matches
 
@@ -61,7 +61,7 @@ The game is available in English and Polish, in a light or dark theme (switches 
 
 ### Tables and dashboards
 
-- League tables with form, home/away, over/under, half-time/full-time, scorers and average ratings; click a column to sort, long lists are paged to fit the screen.
+- League tables with form, home/away, over/under, half-time/full-time, scorers and average ratings; click a column to sort, long lists are paged to fit the screen, and a hint explains every column whose name is not plain.
 - Club name pronunciation: 🔈 buttons next to the club names (English and, where the system has a voice, the club's own language, e.g. ES for Spanish); the Welsh clubs' Welsh names are bundled recordings (CY) that work without a system voice; hide the buttons with the small speaker icon above the table.
 - Dashboards for every coach, club and player; the club dashboard has the league table and the full squad with sortable parameters.
 
@@ -139,6 +139,8 @@ npm run preview                   # builds the new version and starts it
 
 A new career needs every league of both countries, so a database loaded before the Spanish leagues were added needs the three loading commands before you start one; until then the new-career form names the missing leagues. Running careers do not change. The Docker setup loads the missing leagues itself.
 
+From 0.6.0 to 0.7.0: `db:migrate` adds one column. Careers keep working. Those with Spain get the Copa del Rey this season if they have not reached the second round of the League Cup yet, and the Supercopa if they have not reached its fourth round, otherwise from the next season; the Community Shield comes with the next season in every career.
+
 From 0.5.0 to 0.6.0: finish a match in progress before you upgrade, because the match engine has changed. `db:migrate` replaces one index and adds one column. Careers keep working, without Spain; for a new career load the Spanish leagues with the three loading commands above.
 
 From 0.4.0 to 0.5.0: `db:migrate` adds tables for transfers, generations and requests to leave. Careers keep working: transfers start in the next window, academy players come in the next summer.
@@ -213,7 +215,7 @@ npm run build
 - Nationality flags are emoji; on Windows they show as letters ([#28](https://github.com/BruceSpruce/dugout/issues/28)).
 - There are no club crests; the player dashboard shows badges with initials ([#27](https://github.com/BruceSpruce/dugout/issues/27)).
 - Single-player and offline: no multiplayer, no synchronisation.
-- A career starts in England or Spain; you can move to the other country only by a job offer. Players do not move between the two countries. The first season is 2024/25.
+- A career starts in England or Spain; you can move to the other country only by a job offer. The first season is 2024/25.
 - A career saved before a cup was added gets it when that cup's first round is still ahead, otherwise from its next season.
 
 See the [open issues](https://github.com/BruceSpruce/dugout/issues) for more.

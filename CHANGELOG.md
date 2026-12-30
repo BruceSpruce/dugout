@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-30
+
 ### Added
 
 - One transfer market for England and Spain: AI clubs buy and sell across the border, you can buy from and sell to the clubs of both countries, and a player who asks to leave may go abroad. The transfers screen names the country of a club and its Buy tab filters by country (#87).
