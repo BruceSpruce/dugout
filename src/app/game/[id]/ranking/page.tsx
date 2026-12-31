@@ -56,12 +56,12 @@ export default async function RankingPage({
 
 	return (
 		<PageShell className="flex min-h-screen flex-col items-center gap-8 px-4 py-10">
-			<div className="w-full max-w-3xl">
+			<div className="w-full max-w-5xl">
 				<BackLink href={`/game/${id}`}>{tc("backToRound")}</BackLink>
 				<h1 className="mt-2 text-3xl font-extrabold">{t("title")}</h1>
 			</div>
 
-			<section className="w-full max-w-3xl">
+			<section className="w-full max-w-5xl">
 				<LeagueTabs label={t("tabsLabel")} tabs={tabs} />
 				{rows.length === 0 ? (
 					<p className="text-foreground">{t("notYet")}</p>
