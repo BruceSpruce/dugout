@@ -156,6 +156,8 @@ npm run preview                   # builds the new version and starts it
 
 A new career needs every league of both countries, so a database loaded before the Spanish leagues were added needs the three loading commands before you start one; until then the new-career form names the missing leagues. Running careers do not change. The Docker setup loads the missing leagues itself.
 
+From 0.7.0 to 0.7.1: no migration; the game itself does not change.
+
 From 0.6.0 to 0.7.0: `db:migrate` adds one column. Careers keep working. Those with Spain get the Copa del Rey this season if they have not reached the second round of the League Cup yet, and the Supercopa if they have not reached its fourth round, otherwise from the next season; the Community Shield comes with the next season in every career.
 
 From 0.5.0 to 0.6.0: finish a match in progress before you upgrade, because the match engine has changed. `db:migrate` replaces one index and adds one column. Careers keep working, without Spain; for a new career load the Spanish leagues with the three loading commands above.

@@ -9,7 +9,7 @@ name: dugout
 services:
   app:
     # The version of package.json (tested); .github/workflows/docker-image.yml publishes it.
-    image: ghcr.io/brucespruce/dugout:${DUGOUT_VERSION:-0.7.0}
+    image: ghcr.io/brucespruce/dugout:${DUGOUT_VERSION:-0.7.1}
     build: .
     ports:
       # This machine only: the game has no login.

@@ -18,6 +18,10 @@ Closed 2026-12-30 (v0.6.0-v0.7.0). The world grew beyond one country: Spanish le
 - Play with only Docker installed ([#93](https://github.com/BruceSpruce/dugout/issues/93)).
 - Fresh legs for substitutes ([#57](https://github.com/BruceSpruce/dugout/issues/57)) and faster rounds ([#18](https://github.com/BruceSpruce/dugout/issues/18), [#13](https://github.com/BruceSpruce/dugout/issues/13)).
 
+### Done (v0.7.1)
+
+- A ready Docker image with every release ([#94](https://github.com/BruceSpruce/dugout/issues/94)) and a build that works behind HTTPS inspection ([#118](https://github.com/BruceSpruce/dugout/issues/118)).
+
 ### Done (v0.7.0)
 
 - **Copa del Rey**: 126 Spanish clubs, a two-legged semi-final, played by you at a Spanish club and in the background otherwise.

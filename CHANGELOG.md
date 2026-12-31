@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-31
+
 ### Added
 
 - A ready Docker image with every release, for Intel/AMD and ARM: `docker compose up` downloads it, and `compose.yaml` alone is enough, without the source code. `docker compose up --build` still builds it from a clone (#94).
