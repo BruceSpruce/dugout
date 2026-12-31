@@ -228,7 +228,7 @@ export function CoachRankingTable({
 									<td className={`${left} whitespace-nowrap tabular-nums`}>
 										<RankChange change={r.rankChange} />
 									</td>
-									<td className={left}>
+									<td className={`${left} whitespace-nowrap`}>
 										{hasFlag(code) ? (
 											<span
 												className="mr-1"
