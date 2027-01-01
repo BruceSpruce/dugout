@@ -56,44 +56,35 @@ const ZONES: Record<number, Range[]> = {
 	39: [[1, 5, "ucl"], [6, 6, "uel"], [7, 7, "uecl"], ...careerZones(39)],
 	// La Liga: European places on top of the career rules
 	140: [[1, 5, "ucl"], [6, 7, "uel"], [8, 8, "uecl"], ...careerZones(140)],
-	// Bundesliga
+	// The background leagues: European places only, nobody goes down. Bundesliga
 	78: [
 		[1, 4, "ucl"],
 		[5, 5, "uel"],
 		[6, 6, "uecl"],
-		[16, 16, "relegationPlayoff"],
-		[17, 18, "relegation"],
 	],
 	// Serie A
 	135: [
 		[1, 4, "ucl"],
 		[5, 5, "uel"],
 		[6, 6, "uecl"],
-		[18, 20, "relegation"],
 	],
 	// Ligue 1
 	61: [
 		[1, 4, "ucl"],
 		[5, 5, "uel"],
 		[6, 6, "uecl"],
-		[16, 16, "relegationPlayoff"],
-		[17, 18, "relegation"],
 	],
 	// Eredivisie
 	88: [
 		[1, 2, "ucl"],
 		[3, 3, "uel"],
 		[4, 4, "uecl"],
-		[16, 16, "relegationPlayoff"],
-		[17, 18, "relegation"],
 	],
 	// Primeira Liga
 	94: [
 		[1, 2, "ucl"],
 		[3, 3, "uel"],
 		[4, 4, "uecl"],
-		[16, 16, "relegationPlayoff"],
-		[17, 18, "relegation"],
 	],
 };
 

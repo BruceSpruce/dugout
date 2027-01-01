@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Panel } from "~/components/ui/panel";
-import type { CareerCountry } from "~/engine/career-leagues";
+import { isMarketCountry, type MarketCountry } from "~/engine/career-leagues";
 import { START_SWAP_CANDIDATES } from "~/engine/start-swap";
 import { appErrorOf, type ErrorTranslator, errorText } from "~/i18n/error-text";
 import { leagueKeyOf } from "~/i18n/labels";
@@ -93,7 +93,7 @@ export function NewGame() {
 		Math.max(COACH_AGE_MIN, Math.round(Number(ageText)) || drawnAge),
 	);
 	// No choice = a random club of a random country.
-	const start = (choice: { clubId?: number; country?: CareerCountry } = {}) =>
+	const start = (choice: { clubId?: number; country?: MarketCountry } = {}) =>
 		create.mutate({
 			...choice,
 			firstName: firstName.trim() || undefined,
@@ -192,17 +192,20 @@ export function NewGame() {
 							>
 								{t("career.randomCountry")}
 							</Button>
-							{countries.map(({ country }) => (
-								<Button
-									disabled={busy || !ready}
-									key={country}
-									onClick={() => start({ country })}
-									type="button"
-									variant="secondary"
-								>
-									{countryName(country)}
-								</Button>
-							))}
+							{countries
+								.map((g) => g.country)
+								.filter(isMarketCountry)
+								.map((country) => (
+									<Button
+										disabled={busy || !ready}
+										key={country}
+										onClick={() => start({ country })}
+										type="button"
+										variant="secondary"
+									>
+										{countryName(country)}
+									</Button>
+								))}
 						</div>
 						<p className="text-muted-foreground mt-2 text-sm">
 							{t("career.randomClubHint", {

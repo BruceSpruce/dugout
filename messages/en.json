@@ -359,7 +359,12 @@
 			"900012": "Spanish Non-League B",
 			"900013": "Spanish Non-League C",
 			"900014": "Spanish Non-League D",
-			"900015": "Spanish Non-League E"
+			"900015": "Spanish Non-League E",
+			"135": "Serie A",
+			"78": "Bundesliga",
+			"61": "Ligue 1",
+			"88": "Eredivisie",
+			"94": "Primeira Liga"
 		},
 		"leagueShort": {
 			"39": "PL",
@@ -381,7 +386,12 @@
 			"900012": "ES-B",
 			"900013": "ES-C",
 			"900014": "ES-D",
-			"900015": "ES-E"
+			"900015": "ES-E",
+			"135": "SA",
+			"78": "BL",
+			"61": "L1F",
+			"88": "ED",
+			"94": "PRL"
 		}
 	},
 	"round": {
@@ -426,7 +436,12 @@
 			"900012": "Pool ES-B",
 			"900013": "Pool ES-C",
 			"900014": "Pool ES-D",
-			"900015": "Pool ES-E"
+			"900015": "Pool ES-E",
+			"135": "Serie A",
+			"78": "Bundesliga",
+			"61": "Ligue 1",
+			"88": "Eredivisie",
+			"94": "Primeira Liga"
 		},
 		"seasonEnd": "Season {season} · Season over",
 		"playoffs": {

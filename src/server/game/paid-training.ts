@@ -8,7 +8,11 @@
 import { and, count, eq, inArray, sql } from "drizzle-orm";
 
 import type { AttributeId, PlayerAttributes } from "~/engine/attributes";
-import { CAREER_COUNTRIES, careerLeagueOf } from "~/engine/career-leagues";
+import {
+	careerLeagueOf,
+	isMarketCountry,
+	MARKET_COUNTRIES,
+} from "~/engine/career-leagues";
 import { deriveSeed } from "~/engine/live-match";
 import {
 	aiChoice,
@@ -559,8 +563,8 @@ async function loadSessionsUsed(
 }
 
 /**
- * The sessions of the AI coaches in a step write, after its coach points: only of the countries in
- * which the write covers a league position with a league step left after it (aiTrainingStepOf). Paid
+ * The sessions of the AI coaches in a step write, after its coach points: only of the market
+ * countries in which the write covers a league position with a league step left after it (aiTrainingStepOf). Paid
  * at the position the game moves to, i.e. before its matches. Squads and states are read only for the clubs whose
  * coach trains, in one query each. Returns the number of sessions.
  */
@@ -574,7 +578,7 @@ export async function runAiTraining(
 		aiTrainingStepOf(finish.from, finish.next, country);
 	// The same step in every country that has one.
 	const leagueStep =
-		CAREER_COUNTRIES.map(stepOf).find((s) => s !== null) ?? null;
+		MARKET_COUNTRIES.map(stepOf).find((s) => s !== null) ?? null;
 	if (leagueStep === null) return 0;
 	const [human] = await tx.execute<{ id: number }>(
 		sql`select id from dugout_game_coach where game_id = ${gameId} and is_human`,
@@ -587,11 +591,11 @@ export async function runAiTraining(
 		seasonNo,
 		leagueStep,
 		humanCoachId: human?.id ?? null,
-		seats: seats.filter(
-			(s) =>
-				s.league_api_id !== null &&
-				stepOf(careerLeagueOf(s.league_api_id).country) !== null,
-		),
+		seats: seats.filter((s) => {
+			if (s.league_api_id === null) return false;
+			const { country } = careerLeagueOf(s.league_api_id);
+			return isMarketCountry(country) && stepOf(country) !== null;
+		}),
 		used,
 	});
 	if (trainers.length === 0) return 0;

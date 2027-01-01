@@ -4,9 +4,17 @@ import { CAREER_LEAGUES } from "~/engine/career-leagues";
 import { groupByCountry, openingLeague } from "./league-countries";
 
 describe("groupByCountry", () => {
-	it("splits the world into countries, England first, leagues in order", () => {
+	it("splits the world into countries, England first, the background last, leagues in order", () => {
 		const groups = groupByCountry(CAREER_LEAGUES);
-		expect(groups.map((g) => g.country)).toEqual(["England", "Spain"]);
+		expect(groups.map((g) => g.country)).toEqual([
+			"England",
+			"Spain",
+			"Italy",
+			"Germany",
+			"France",
+			"Netherlands",
+			"Portugal",
+		]);
 		expect(groups.flatMap((g) => g.leagues)).toEqual(CAREER_LEAGUES);
 	});
 

@@ -12,7 +12,7 @@
 // the same as a sequential run with the same seed.
 // Exit:  0 pass, 1 gate failed or error.
 
-import { CAREER_COUNTRIES } from "../src/engine/career-leagues";
+import { MARKET_COUNTRIES } from "../src/engine/career-leagues";
 import { summarizeGenerationsReport } from "../src/engine/generations-report";
 import { runReportCli } from "./training-runner";
 
@@ -20,7 +20,7 @@ runReportCli({
 	name: "generations:report",
 	defaultSeasons: 20,
 	defaultRuns: 15,
-	countries: CAREER_COUNTRIES,
+	countries: MARKET_COUNTRIES,
 	sides: [
 		{ variant: "B", transfers: true, generations: false },
 		{ variant: "B", transfers: true, generations: true },

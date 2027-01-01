@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CAREER_LEAGUES } from "./career-leagues";
+import { CAREER_LEAGUES, isMarketCountry } from "./career-leagues";
 import {
 	CAREER_LEAGUE_SIZES,
 	CAREER_RULES,
@@ -240,6 +240,45 @@ describe("transitionWorld with Spain", () => {
 		const short = both();
 		short.tables[141] = spanish(141).slice(1);
 		expect(() => transitionWorld(short)).toThrow(/league 141/);
+	});
+
+	it("passes the background leagues on with the same clubs; one without a table is left out", () => {
+		const BACKGROUND = CAREER_LEAGUES.filter(
+			(l) => !isMarketCountry(l.country),
+		).map((l) => l.leagueApiId as CareerLeagueId);
+		expect(BACKGROUND).toEqual([135, 78, 61, 88, 94]);
+		const own = (id: CareerLeagueId) =>
+			Array.from(
+				{ length: CAREER_LEAGUE_SIZES[id] },
+				(_, i) => 50_000 + 100 * BACKGROUND.indexOf(id) + 50 - i,
+			);
+		for (const base of [input(3), both(3)]) {
+			const without = transitionWorld(base);
+			for (const ids of [BACKGROUND, BACKGROUND.slice(1, 3)]) {
+				const next = transitionWorld({
+					...base,
+					tables: {
+						...base.tables,
+						...Object.fromEntries(ids.map((id) => [id, own(id)])),
+					},
+				});
+				expect(next).toEqual({
+					...without,
+					leagues: {
+						...without.leagues,
+						...Object.fromEntries(
+							ids.map((id) => [id, own(id).sort((x, y) => x - y)]),
+						),
+					},
+				});
+			}
+		}
+		const short = both();
+		short.tables[78] = own(78).slice(1);
+		expect(() => transitionWorld(short)).toThrow(/league 78/);
+		const twice = both();
+		twice.tables[78] = [club(39, 1), ...own(78).slice(1)];
+		expect(() => transitionWorld(twice)).toThrow(/two table places/);
 	});
 
 	it("needs Spain's play-offs and club data with its tables", () => {

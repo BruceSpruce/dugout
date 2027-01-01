@@ -9,8 +9,8 @@ import { availableParallelism } from "node:os";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import {
-	CAREER_COUNTRIES,
 	type CareerCountry,
+	MARKET_COUNTRIES,
 } from "../src/engine/career-leagues";
 import type { DevelopmentReportInput } from "../src/engine/development-report";
 import {
@@ -173,15 +173,15 @@ async function main(cli: ReportCli): Promise<number> {
 	const wanted = cli.countries
 		? arg("countries", cli.countries.join(","))?.split(",")
 		: undefined;
-	const countries = CAREER_COUNTRIES.filter((c) => wanted?.includes(c));
+	const countries = MARKET_COUNTRIES.filter((c) => wanted?.includes(c));
 	// England is in every world (the default path of loadWorldInput is England alone).
 	if (
 		wanted &&
-		(wanted.some((c) => !countries.includes(c as CareerCountry)) ||
+		(wanted.some((c) => !countries.some((known) => known === c)) ||
 			!countries.includes("England"))
 	) {
 		console.error(
-			`--countries must be a list of ${CAREER_COUNTRIES.join(", ")} with England`,
+			`--countries must be a list of ${MARKET_COUNTRIES.join(", ")} with England`,
 		);
 		return 1;
 	}
@@ -205,7 +205,7 @@ async function main(cli: ReportCli): Promise<number> {
 		workers < 1
 	) {
 		console.error(
-			`Usage: npm run ${cli.name} -- [--seasons ${cli.defaultSeasons}] [--runs ${cli.defaultRuns}] [--seed 1] [--source generated|api] [--workers N]${cli.countries ? ` [--countries ${CAREER_COUNTRIES.join(",")}]` : ""}`,
+			`Usage: npm run ${cli.name} -- [--seasons ${cli.defaultSeasons}] [--runs ${cli.defaultRuns}] [--seed 1] [--source generated|api] [--workers N]${cli.countries ? ` [--countries ${MARKET_COUNTRIES.join(",")}]` : ""}`,
 		);
 		return 1;
 	}

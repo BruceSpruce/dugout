@@ -1,5 +1,5 @@
-// Fitted match-model parameters of the `generated` squad version for tiers 1-4 of England and Spain,
-// so a user without an API key gets a calibrated model without running `--fit`. Written where the
+// Fitted match-model parameters of the `generated` squad version for tiers 1-4 of England and Spain
+// and the five background leagues, so a user without an API key gets a calibrated model without running `--fit`. Written where the
 // database has null: by open:load, and by pool:generate for the Spanish tiers 3 and 4. The pool
 // groups of both countries stay on MATCH_MODEL.
 // 39-42 fitted 2026-12-25 on a fresh no-key database with the substitutes' boost (sub-impulse-cards):
@@ -8,6 +8,7 @@
 // 875-879 have no results and aim at the fixed target of their tier (engine/calibration-targets.ts).
 // Tier 3 has a lower strengthBeta than tier 4 although it is the stronger league: its real points
 // spread (7.9, tier 4 12.9) is about what chance alone gives, see STRENGTH_SPREAD in world/spain.ts.
+// 135, 78, 61, 88 and 94 are provisional: the values of the maintainer's database of 2027-01-01.
 // These values depend on the squad generator: refit and update this map after changing it.
 
 export type GeneratedParams = { strengthBeta: number; logBaseGoals: number };
@@ -41,6 +42,17 @@ export const GENERATED_PARAMS: Readonly<Record<number, GeneratedParams>> = {
 		logBaseGoals: -0.13418652051578378,
 	},
 	879: { strengthBeta: 0.055, logBaseGoals: -0.14372648034294735 },
+	135: {
+		strengthBeta: 0.07181259930817616,
+		logBaseGoals: -0.20759394827019098,
+	},
+	78: { strengthBeta: 0.055, logBaseGoals: 0.13824593615009467 },
+	61: { strengthBeta: 0.05309317487848222, logBaseGoals: 0.06850239830890373 },
+	88: { strengthBeta: 0.055, logBaseGoals: 0.038494448387840954 },
+	94: {
+		strengthBeta: 0.07270224016195648,
+		logBaseGoals: -0.13796092739104276,
+	},
 };
 
 export type StoredParams = {

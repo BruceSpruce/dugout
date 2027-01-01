@@ -2,14 +2,17 @@ import { describe, expect, it } from "vitest";
 
 import {
 	byCareerLeague,
+	CAREER_COUNTRIES,
 	CAREER_LEAGUES,
 	careerLeagueOf,
 	countryRank,
 	findCareerLeague,
+	isMarketCountry,
+	MARKET_COUNTRIES,
 } from "./career-leagues";
 
 describe("CAREER_LEAGUES", () => {
-	it("lists the leagues of England, then of Spain, with their tiers, in draw order", () => {
+	it("lists the leagues of England, of Spain, then of the background, with their tiers, in draw order", () => {
 		expect(
 			CAREER_LEAGUES.map((l) => [l.leagueApiId, l.country, l.tier]),
 		).toEqual([
@@ -33,6 +36,11 @@ describe("CAREER_LEAGUES", () => {
 			[900013, "Spain", 5],
 			[900014, "Spain", 5],
 			[900015, "Spain", 5],
+			[135, "Italy", 1],
+			[78, "Germany", 1],
+			[61, "France", 1],
+			[88, "Netherlands", 1],
+			[94, "Portugal", 1],
 		]);
 	});
 
@@ -55,6 +63,22 @@ describe("CAREER_LEAGUES", () => {
 	});
 });
 
+describe("MARKET_COUNTRIES", () => {
+	it("are the first countries of the registry, the others have one league of tier 1", () => {
+		expect(CAREER_COUNTRIES.slice(0, 2)).toEqual([...MARKET_COUNTRIES]);
+		expect(CAREER_COUNTRIES.filter(isMarketCountry)).toEqual([
+			"England",
+			"Spain",
+		]);
+		for (const country of CAREER_COUNTRIES.slice(2)) {
+			expect(
+				CAREER_LEAGUES.filter((l) => l.country === country).map((l) => l.tier),
+			).toEqual([1]);
+		}
+		expect(isMarketCountry("Testland")).toBe(false);
+	});
+});
+
 describe("careerLeagueOf", () => {
 	it("returns the entry of a career league", () => {
 		expect(careerLeagueOf(41)).toEqual({
@@ -66,8 +90,8 @@ describe("careerLeagueOf", () => {
 	});
 
 	it("throws for a league outside the career", () => {
-		// 78: an imported league without a career; 48: a cup, not a league.
-		for (const id of [78, 48]) {
+		// 79: a league that is not loaded at all; 48: a cup, not a league.
+		for (const id of [79, 48]) {
 			expect(findCareerLeague(id)).toBeUndefined();
 			expect(() => careerLeagueOf(id)).toThrow(String(id));
 		}
@@ -76,24 +100,25 @@ describe("careerLeagueOf", () => {
 
 describe("byCareerLeague", () => {
 	it("keeps the order of the registry, not of the integer keys", () => {
-		const record = { 900001: "a", 140: "b", 39: "c", 900011: "d" };
+		const record = { 900001: "a", 140: "b", 39: "c", 900011: "d", 61: "e" };
 		expect(byCareerLeague(record)).toEqual([
 			[39, "c"],
 			[900001, "a"],
 			[140, "b"],
 			[900011, "d"],
+			[61, "e"],
 		]);
 	});
 
 	it("throws for a league outside the career", () => {
-		expect(() => byCareerLeague({ 39: 1, 78: 1 })).toThrow("78");
+		expect(() => byCareerLeague({ 39: 1, 79: 1 })).toThrow("79");
 	});
 });
 
 describe("countryRank", () => {
 	it("puts England first and a league outside the career last", () => {
-		expect([39, 900002, 140, 900015, 48].map(countryRank)).toEqual([
-			0, 0, 1, 1, 2,
+		expect([39, 900002, 140, 900015, 135, 94, 48].map(countryRank)).toEqual([
+			0, 0, 1, 1, 2, 6, 7,
 		]);
 	});
 });

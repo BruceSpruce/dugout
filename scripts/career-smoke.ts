@@ -48,7 +48,7 @@
 //          (checkCopaOrder), 27 the final of the Supercopa.
 // --club:  the human's club (a club of tiers 1-4 of either country); default a random club, see
 //          --start-country.
-// --start-country: where the random club comes from: a country of --countries (default England) or
+// --start-country: where the random club comes from: a market country of --countries (default England) or
 //          random (the draw takes the country too). Not with --club. Checks the club (the lowest
 //          league of the country, no reserve team) and the candidates of its start swap: 5 for a
 //          random country, 4 for a chosen one, all from the lower half of a league above.
@@ -113,6 +113,8 @@ import {
 	type CareerLeague,
 	careerLeagueOf,
 	findCareerLeague,
+	isMarketCountry,
+	MARKET_COUNTRIES,
 } from "../src/engine/career-leagues";
 import type { CoachWindow } from "../src/engine/coach-market";
 import {
@@ -361,14 +363,14 @@ const countriesArg = process.argv.includes("--countries")
 const isCountry = (x: string): x is CareerCountry =>
 	CAREER_LEAGUES.some((l) => l.country === x);
 const countries = countriesArg?.filter(isCountry);
-/** --start-country as given (default START_COUNTRY); undefined with --club. main rejects an unknown one. */
+/** --start-country as given (default START_COUNTRY); undefined with --club. main rejects one outside MARKET_COUNTRIES. */
 const startCountryArg =
 	process.argv.includes("--start-country") || !process.argv.includes("--club")
 		? (arg("start-country", START_COUNTRY) ?? "")
 		: undefined;
 /** The country the career must start in; undefined with --club or a random one. */
 const startCountry =
-	startCountryArg !== undefined && isCountry(startCountryArg)
+	startCountryArg !== undefined && isMarketCountry(startCountryArg)
 		? startCountryArg
 		: undefined;
 /** The start of a career at a random club, by the rules of the game (S-31). */
@@ -1380,7 +1382,7 @@ async function checkRepeatedPlayoffs(
 	let again = "";
 	try {
 		await db.transaction(async (tx) => {
-			for (const country of CAREER_COUNTRIES) {
+			for (const country of MARKET_COUNTRIES) {
 				await createPlayoffSemis(tx, gameId, seasonNo, country);
 				await createPlayoffFinals(tx, gameId, seasonNo, country);
 			}
@@ -1428,7 +1430,9 @@ async function cardsPerCountry(
 			group by a.club_id`,
 	);
 	const leagues = await loadClubLeagues(db, gameId, seasonNo);
-	const counts: Record<CareerCountry, number> = { England: 0, Spain: 0 };
+	const counts = Object.fromEntries(
+		CAREER_COUNTRIES.map((c) => [c, 0]),
+	) as Record<CareerCountry, number>;
 	for (const r of rows) {
 		const country = leagues.get(r.club_id)?.country;
 		if (!country) throw new Error(`club ${r.club_id} in no league`);
@@ -5101,7 +5105,7 @@ function transferTerms(
 
 /**
  * The floor of every tier by the rules written here, from the best elevens of its clubs of every
- * country; `formationOf` is the stored formation of a club's coach.
+ * market country; `formationOf` is the stored formation of a club's coach.
  */
 function tierFloors(
 	leagues: ReadonlyMap<number, CareerLeague>,
@@ -5109,7 +5113,8 @@ function tierFloors(
 	formationOf: (clubId: number) => string | undefined,
 ): Map<number, number> {
 	const overalls = new Map<number, number[]>();
-	for (const [clubId, { tier }] of leagues) {
+	for (const [clubId, { tier, country }] of leagues) {
+		if (!isMarketCountry(country)) continue;
 		const { formation } = coachTactic(formationOf(clubId) ?? "");
 		const list = overalls.get(tier) ?? [];
 		overalls.set(tier, list);
@@ -5329,7 +5334,7 @@ async function checkTransferWindow(
 			floorOf(t.to_club_id) !== t.buyer_floor ||
 			floorOf(t.from_club_id) !== t.seller_floor,
 	).length;
-	const perCountry = CAREER_COUNTRIES.map(
+	const perCountry = MARKET_COUNTRIES.map(
 		(country) =>
 			`${country} ${rows.filter((t) => leagues.get(t.to_club_id)?.country === country).length}`,
 	).join(", ");
@@ -5596,8 +5601,10 @@ async function loadTradeWorld(
 		/** Floor of the club's tier. */
 		floorOf,
 		countryOf,
-		/** The countries of the career. */
-		countries: new Set([...leagues.values()].map((l) => l.country)),
+		/** The countries of the career with a market. */
+		countries: new Set(
+			[...leagues.values()].map((l) => l.country).filter(isMarketCountry),
+		),
 		movedIds: new Set(moves.map((t) => t.player_id)),
 		/** Moves of a club that count towards its limits, the AI coach's before the user included. */
 		bought: (clubId: number) =>
@@ -5640,7 +5647,7 @@ type MarketClubs = MarketAnswer["squad"][number]["clubs"];
 
 /**
  * Entries of the market screen that break the rules: a price, income or limit other than the ones
- * worked out here, a player or club that cannot trade, a country of the career without a seller while
+ * worked out here, a player or club that cannot trade, a market country of the career without a seller while
  * he may buy, a missing own player, a request other than the stored one or out of order.
  */
 function marketFaults(
@@ -7299,7 +7306,7 @@ async function checkBorders(
 	const transfers = await loadTransferLedger(db, gameId);
 	const { crossings, unknown } = borderCrossings(leagues, transfers);
 	const per = (clubIds: number[]) =>
-		CAREER_COUNTRIES.map(
+		MARKET_COUNTRIES.map(
 			(c) => `${c} ${clubIds.filter((id) => countryOf(id) === c).length}`,
 		).join(", ");
 	check(
@@ -7311,6 +7318,63 @@ async function checkBorders(
 			`${label}: cross-border hires ${tally(hired.flatMap(crossing))} of ${hired.length}, cross-border offers ${tally(offers.flatMap(crossing))} of ${offers.length}, cross-border transfers ${tally(crossings)} of ${transfers.length}`,
 		);
 	}
+}
+
+/**
+ * The leagues played in the background only: none of their clubs or coaches is in a move, offer,
+ * transfer, request to leave or paid session, every club keeps the coach it started with, and in
+ * season 2 every league has the same clubs. Nothing to check in a career without them.
+ */
+async function checkBackgroundLeagues(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	seasonNo: number,
+) {
+	const clubsOf = async (season: number) =>
+		new Map(
+			(await loadMembership(db, gameId, season))
+				.filter((m) => !isMarketCountry(careerLeagueOf(m.leagueApiId).country))
+				.map((m) => [m.clubId, m.leagueApiId]),
+		);
+	const first = await clubsOf(1);
+	if (first.size === 0) return;
+	const now = await clubsOf(seasonNo);
+	const moved = [...first].filter(([id, league]) => now.get(id) !== league);
+	const clubs = sql`${`{${[...first.keys()].join(",")}}`}::int[]`;
+	const [n] = await db.execute<Record<string, number>>(
+		sql`select
+				(select count(*) from dugout_game_coach_move where game_id = ${gameId} and kind = 'sacked'
+					and club_id = any(${clubs}))::int as sackings,
+				(select count(*) from dugout_game_coach_move where game_id = ${gameId} and kind = 'hired'
+					and (club_id = any(${clubs}) or from_club_id = any(${clubs})))::int as hires,
+				(select count(*) from dugout_game_coach_offer where game_id = ${gameId}
+					and club_id = any(${clubs}))::int as offers,
+				(select count(*) from dugout_game_transfer where game_id = ${gameId}
+					and (from_club_id = any(${clubs}) or to_club_id = any(${clubs})))::int as transfers,
+				(select count(*) from dugout_game_leave_request where game_id = ${gameId}
+					and club_id = any(${clubs}))::int as requests,
+				(select count(*) from dugout_game_training_session where game_id = ${gameId}
+					and club_id = any(${clubs}))::int as sessions,
+				(select count(*) from dugout_game_coach_spell where game_id = ${gameId}
+					and club_id = any(${clubs}) and from_season = 1 and to_season is null)::int as kept,
+				(select count(*) from dugout_game_coach_spell where game_id = ${gameId}
+					and club_id = any(${clubs}))::int as spells`,
+	);
+	const { kept, spells, ...market } = n ?? {};
+	check(
+		n !== undefined &&
+			Object.values(market).every((x) => x === 0) &&
+			kept === first.size &&
+			spells === first.size &&
+			moved.length === 0 &&
+			now.size === first.size,
+		`background leagues (${first.size} clubs): ${Object.entries(market)
+			.map(([what, x]) => `${x} ${what}`)
+			.join(
+				", ",
+			)}; ${kept}/${first.size} coaches since the start; season ${seasonNo}: ${moved.length} clubs in another league, ${now.size} clubs`,
+	);
 }
 
 /**
@@ -10529,6 +10593,7 @@ async function main(): Promise<number> {
 			`deltas with the weight of their tier (cup: the higher tier of the two clubs), play-offs x ${PLAYOFF_WEIGHT_FACTOR}, within luck and protection (${weights?.playoff ?? 0} play-off rows, ${weights?.cup ?? 0} cup rows): ${weights?.wrong ?? "?"} wrong`,
 		);
 		await checkRanks(db, check, id, worldClubs.size);
+		await checkBackgroundLeagues(db, check, id, at.seasonNo);
 		await checkCoachMarket(
 			db,
 			check,

@@ -354,8 +354,34 @@ describe("goalLadder", () => {
 		}
 	});
 
+	it("ends the ladder of a background league at about three quarters, without survival", () => {
+		const places = (id: number) => goalLadder(id).map((r) => [r.id, r.place]);
+		expect(places(135)).toEqual([
+			["title", 1],
+			["topFour", 4],
+			["europe", 6],
+			["upperHalf", 10],
+			["midTable", 15],
+		]);
+		for (const id of [78, 61]) {
+			expect(places(id).slice(2)).toEqual([
+				["europe", 6],
+				["upperHalf", 9],
+				["midTable", 14],
+			]);
+		}
+		for (const id of [88, 94]) {
+			expect(places(id)).toEqual([
+				["title", 1],
+				["europe", 4],
+				["upperHalf", 9],
+				["midTable", 14],
+			]);
+		}
+	});
+
 	it("throws for a league outside the career world", () => {
-		expect(() => goalLadder(78)).toThrow("78");
+		expect(() => goalLadder(79)).toThrow("79");
 	});
 });
 

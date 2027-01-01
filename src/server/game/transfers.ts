@@ -1,8 +1,8 @@
 // Transfer windows of a career (FR-032, rules in ~/engine/transfers.ts): the AI coaches buy and
 // sell players right after the coach window, in summer (startSeason, before the goals) and in
 // winter (the step write that leaves the last league step before the window). transferWindowInput
-// is the pure assembly of the engine's input: one market of the clubs of every country, with one
-// floor per tier. loadTransferWorld reads it from the game, and runTransferWindow plans, moves the
+// is the pure assembly of the engine's input: one market of the clubs of the market countries, with
+// one floor per tier. loadTransferWorld reads it from the game, and runTransferWindow plans, moves the
 // players, writes the ledger dugout_game_transfer and opens the window for the user
 // (dugout_game.transfer_window_position): his trades are in user-transfers.ts, the requests of his
 // players to leave are stored here (openLeaveRequests). Every sum of the coach points counts the
@@ -35,7 +35,7 @@ import { seasonYearOf } from "~/import/world/england";
 import { game, gameLeaveRequest, gameTransfer } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
 import { coachTactic } from "~/server/engine-input/coaches";
-import { type LeagueClubs, loadLeagueClubs } from "./coach-market";
+import { type LeagueClubs, loadLeagueClubs, marketOf } from "./coach-market";
 import { rerankCoaches } from "./coach-ranking";
 import { loadBirthDates, loadSeedKeys } from "./development";
 import { insertMessage } from "./inbox";
@@ -88,9 +88,9 @@ export function userClubOf(
 }
 
 /**
- * The engine's input of a window (`clubs`: the league clubs of the season, of every country). Buyers
+ * The engine's input of a window (`clubs`: the market clubs of the season, marketOf). Buyers
  * and sellers are the clubs of the AI coaches in `seats`: the human's club and a club without a coach
- * are left out. The floors come from every club of a tier in all countries, those clubs included.
+ * are left out. The floors come from every club of a tier in `clubs`, those clubs included.
  * Players with matches to miss through injury do not move. Ages are full years in `seasonYear`.
  */
 export function transferWindowInput(input: {
@@ -207,7 +207,7 @@ export type TransferWorld = {
 	seedOf: RequestSeeds;
 };
 
-/** The coaches who hold a club and the leagues of the season. */
+/** The coaches who hold a club and the league clubs of the season, both of the market countries. */
 async function loadSeats(db: DbOrTx, gameId: number, seasonNo: number) {
 	const rows = await db.execute<{
 		coach_id: number;
@@ -227,7 +227,8 @@ async function loadSeats(db: DbOrTx, gameId: number, seasonNo: number) {
 		points: Number(s.points),
 		formation: s.formation,
 	}));
-	return { seats, clubs: await loadLeagueClubs(db, gameId, seasonNo) };
+	const market = marketOf(await loadLeagueClubs(db, gameId, seasonNo), seats);
+	return { seats: market.coaches, clubs: market.clubs };
 }
 
 /**

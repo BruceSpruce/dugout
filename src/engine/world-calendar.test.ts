@@ -696,6 +696,36 @@ describe("calendar of a country (spain-promotion-relegation p2)", () => {
 	});
 });
 
+describe("calendar of a background country (european-background-leagues p1)", () => {
+	const positions = Array.from({ length: 71 }, (_, p) => p);
+
+	it.each(["Italy", "Germany", "France", "Netherlands", "Portugal"])(
+		"%s: the league steps of England, no play-offs and no cups",
+		(country) => {
+			expect(lastLeagueStepOf(country)).toBe(46);
+			expect(playoffRoundsOf(country)).toBe(0);
+			for (const rounds of [34, 38]) {
+				for (let r = 1; r <= rounds; r++) {
+					expect(stepOfRound(r, rounds, country)).toBe(
+						stepOfRound(r, rounds, "England"),
+					);
+				}
+			}
+			for (const p of positions) {
+				expect(CALENDAR.playoffRoundOf(p, country)).toBeNull();
+				expect(CALENDAR.cupAt(p, country)).toBeNull();
+				expect(CALENDAR.isLeaguePosition(p, country)).toBe(
+					CALENDAR.isLeaguePosition(p, "England"),
+				);
+			}
+			for (const round of [0, 1, 3]) {
+				expect(() => CALENDAR.positionOfPlayoffRound(round, country)).toThrow();
+				expect(playoffStageOf(round, country)).toBeNull();
+			}
+		},
+	);
+});
+
 describe("playoffStageOf", () => {
 	const stages = (country: string, playout = false) =>
 		[0, 1, 2, 3, 4, 5].map((r) => playoffStageOf(r, country, playout));

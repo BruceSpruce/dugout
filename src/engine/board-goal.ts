@@ -139,6 +139,21 @@ const spanishPool = (id: CareerLeagueId): GoalRung[] => [
 	rung("midTable", 14),
 ];
 
+/**
+ * A league of the background: nobody goes down, so the last rung is a place at about three quarters
+ * of the table. `europe` = its last European place.
+ */
+const backgroundLadder = (id: CareerLeagueId, europe: number): GoalRung[] => {
+	const size = CAREER_LEAGUE_SIZES[id];
+	return [
+		rung("title", 1),
+		...(europe > 4 ? [rung("topFour", 4)] : []),
+		rung("europe", europe),
+		rung("upperHalf", size / 2),
+		rung("midTable", Math.round(size * 0.75)),
+	];
+};
+
 const LADDERS: Record<CareerLeagueId, GoalRung[]> = {
 	39: [
 		rung("title", 1),
@@ -181,6 +196,11 @@ const LADDERS: Record<CareerLeagueId, GoalRung[]> = {
 	900013: spanishPool(900013),
 	900014: spanishPool(900014),
 	900015: spanishPool(900015),
+	135: backgroundLadder(135, 6),
+	78: backgroundLadder(78, 6),
+	61: backgroundLadder(61, 6),
+	88: backgroundLadder(88, 4),
+	94: backgroundLadder(94, 4),
 };
 
 /** The rungs of a league of the career world, hardest first; throws for another league. */

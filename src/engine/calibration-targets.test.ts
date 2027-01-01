@@ -28,9 +28,9 @@ describe("calibrationTargetOf", () => {
 		);
 		expect(others).toEqual([
 			39, 40, 41, 42, 900001, 900002, 140, 141, 900011, 900012, 900013, 900014,
-			900015,
+			900015, 135, 78, 61, 88, 94,
 		]);
 		// Outside the career world.
-		expect(calibrationTargetOf(78)).toBeUndefined();
+		expect(calibrationTargetOf(79)).toBeUndefined();
 	});
 });

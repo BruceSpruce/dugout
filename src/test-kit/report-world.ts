@@ -1,5 +1,5 @@
 // Test data only: the input of the world reports in memory, the career world of CareerSeason
-// (England, Spain or both) with 15 flat players per club.
+// (England and Spain, or the countries asked for) with 15 flat players per club.
 
 import { flatValues } from "~/engine/__fixtures__/attribute-values";
 import {

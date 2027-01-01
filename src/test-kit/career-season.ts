@@ -1,5 +1,6 @@
-// Test data only: a finished season of a whole career world in memory (England, Spain or both) and
-// its play-offs, played by a given rule.
+// Test data only: a finished season of a whole career world in memory (England and Spain, or the
+// countries asked for; a background league has its table and nothing more) and its play-offs, played
+// by a given rule.
 
 import { CAREER_LEAGUES, careerLeagueOf } from "~/engine/career-leagues";
 import {

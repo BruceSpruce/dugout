@@ -3,7 +3,20 @@
 
 import type { Tier } from "./tier-strength";
 
-export type CareerCountry = "England" | "Spain";
+/**
+ * The countries whose clubs share the market of a career: its start, job offers, sackings, hires,
+ * transfers and paid training. Every other country plays one top league in the background only.
+ */
+export const MARKET_COUNTRIES = ["England", "Spain"] as const;
+export type MarketCountry = (typeof MARKET_COUNTRIES)[number];
+
+export type CareerCountry =
+	| MarketCountry
+	| "Italy"
+	| "Germany"
+	| "France"
+	| "Netherlands"
+	| "Portugal";
 
 export type CareerLeague = {
 	/** API-Football league id; the pool groups use ids outside its range. */
@@ -12,7 +25,10 @@ export type CareerLeague = {
 	tier: Tier;
 };
 
-/** By country (England first), then tier; this order drives the random draws of a career, keep it. */
+/**
+ * By country (England first, those of the background last), then tier; this order drives the random
+ * draws of a career, keep it.
+ */
 export const CAREER_LEAGUES: readonly CareerLeague[] = [
 	{ leagueApiId: 39, country: "England", tier: 1 },
 	{ leagueApiId: 40, country: "England", tier: 2 },
@@ -34,12 +50,21 @@ export const CAREER_LEAGUES: readonly CareerLeague[] = [
 	{ leagueApiId: 900013, country: "Spain", tier: 5 },
 	{ leagueApiId: 900014, country: "Spain", tier: 5 },
 	{ leagueApiId: 900015, country: "Spain", tier: 5 },
+	{ leagueApiId: 135, country: "Italy", tier: 1 },
+	{ leagueApiId: 78, country: "Germany", tier: 1 },
+	{ leagueApiId: 61, country: "France", tier: 1 },
+	{ leagueApiId: 88, country: "Netherlands", tier: 1 },
+	{ leagueApiId: 94, country: "Portugal", tier: 1 },
 ];
 
 /** The countries of the career world in the order of CAREER_LEAGUES. */
 export const CAREER_COUNTRIES: readonly CareerCountry[] = [
 	...new Set(CAREER_LEAGUES.map((l) => l.country)),
 ];
+
+/** Whether the clubs of a country take part in the market (MARKET_COUNTRIES). */
+export const isMarketCountry = (country: string): country is MarketCountry =>
+	(MARKET_COUNTRIES as readonly string[]).includes(country);
 
 /** Undefined for a league outside the career world. */
 export function findCareerLeague(

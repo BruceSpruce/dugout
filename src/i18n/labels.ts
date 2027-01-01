@@ -56,6 +56,11 @@ export const LEAGUE_KEYS = [
 	"900013",
 	"900014",
 	"900015",
+	"135",
+	"78",
+	"61",
+	"88",
+	"94",
 ] as const;
 export type LeagueKey = (typeof LEAGUE_KEYS)[number];
 

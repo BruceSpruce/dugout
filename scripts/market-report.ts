@@ -11,7 +11,7 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
-import { CAREER_COUNTRIES } from "../src/engine/career-leagues";
+import { MARKET_COUNTRIES } from "../src/engine/career-leagues";
 import { buildMarketReport } from "../src/engine/coach-market-report";
 import { POOL_SEASON } from "../src/import/world/england";
 import * as schema from "../src/server/db/schema";
@@ -57,7 +57,7 @@ async function main(): Promise<number> {
 		let world: Awaited<ReturnType<typeof loadWorldInput>>;
 		try {
 			world = await loadWorldInput(db, source, {
-				countries: CAREER_COUNTRIES,
+				countries: MARKET_COUNTRIES,
 			});
 		} catch (e) {
 			console.error(e instanceof Error ? e.message : String(e));

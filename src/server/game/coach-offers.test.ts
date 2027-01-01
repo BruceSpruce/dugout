@@ -196,7 +196,7 @@ describe("move entries", () => {
 });
 
 describe("the chain of the decision", () => {
-	const league = (tier: number, country: "England" | "Spain") => ({
+	const league = (tier: number, country: "England" | "Spain" | "Italy") => ({
 		tier,
 		country,
 	});
@@ -241,6 +241,13 @@ describe("the chain of the decision", () => {
 			).unemployed,
 		).toEqual([{ coachId: 50, points: 9000 }]);
 		expect(() => chainCandidates([coach(1, 99, 0)], clubs)).toThrow("club 99");
+	});
+
+	it("leaves the coaches of a background league out of the candidates and medians", () => {
+		const wide = new Map([...clubs, [70, league(1, "Italy")] as const]);
+		expect(chainCandidates([coach(700, 70, 99_999), ...coaches], wide)).toEqual(
+			chainCandidates(coaches, clubs),
+		);
 	});
 
 	const decide = (accepted: PendingOffer | null, pending: PendingOffer[]) =>

@@ -16,10 +16,10 @@
 
 import {
 	byCareerLeague,
-	CAREER_COUNTRIES,
 	CAREER_LEAGUES,
 	type CareerCountry,
 	careerLeagueOf,
+	MARKET_COUNTRIES,
 } from "./career-leagues";
 import { leagueTable } from "./club-strength";
 import {
@@ -93,7 +93,9 @@ const CUP_DRAW = 100;
 const CUP_RESULT = 200;
 
 /** League whose model plays the cups of a country (tier 2, as the game). */
-const CUP_MODEL_LEAGUE: Readonly<Record<CareerCountry, CareerLeagueId>> = {
+const CUP_MODEL_LEAGUE: Readonly<
+	Partial<Record<CareerCountry, CareerLeagueId>>
+> = {
 	England: 40,
 	Spain: 141,
 };
@@ -283,7 +285,7 @@ export function simulateMarket(
 		}
 		return country;
 	};
-	const countries = CAREER_COUNTRIES.filter((c) =>
+	const countries: CareerCountry[] = MARKET_COUNTRIES.filter((c) =>
 		input.leagues.some((l) => careerLeagueOf(l.leagueApiId).country === c),
 	);
 	const cupModelOf = (country: CareerCountry) =>
@@ -644,6 +646,11 @@ export type MarketReport = SackingSummary & {
 const COUNTRY_LABELS: Record<CareerCountry, string> = {
 	England: "Anglia",
 	Spain: "Hiszpania",
+	Italy: "Włochy",
+	Germany: "Niemcy",
+	France: "Francja",
+	Netherlands: "Holandia",
+	Portugal: "Portugalia",
 };
 
 const mean = (xs: number[]) =>

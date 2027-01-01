@@ -15,7 +15,7 @@
 // the same as a sequential run with the same seed.
 // Exit:  0 pass, 1 gate failed or error.
 
-import { CAREER_COUNTRIES } from "../src/engine/career-leagues";
+import { MARKET_COUNTRIES } from "../src/engine/career-leagues";
 import {
 	summarizeTraderReport,
 	summarizeTransfersReport,
@@ -29,7 +29,7 @@ runReportCli({
 	defaultSeasons: 10,
 	// 5 runs are too noisy for the immediate relegations (3 pp between seeds).
 	defaultRuns: 15,
-	countries: CAREER_COUNTRIES,
+	countries: MARKET_COUNTRIES,
 	// The worker processes get no options: their tasks carry the side.
 	...(process.argv.includes("--trader")
 		? {

@@ -53,6 +53,27 @@ function finished(
 	return s;
 }
 
+describe("the leagues of the background", () => {
+	it("keep their clubs; the other leagues and the play-offs are as without them", () => {
+		const alone = finished();
+		const wide = finished(["England", "Spain", "Italy", "Portugal"]);
+		expect(semisOf(wide)).toEqual(semisOf(alone));
+		const without = worldTransitionOf(alone.outcome(), SEED);
+		const next = worldTransitionOf(wide.outcome(), SEED);
+		const sorted = (id: number) =>
+			[...(wide.tables[id] ?? [])].sort((a, b) => a - b);
+		expect(next).toEqual({
+			...without,
+			tables: {
+				...without.tables,
+				135: wide.tables[135],
+				94: wide.tables[94],
+			},
+			leagues: { ...without.leagues, 135: sorted(135), 94: sorted(94) },
+		});
+	});
+});
+
 describe("Spain's play-off competitions", () => {
 	it("semi-finals and play-out in rounds 1 and 2, the finals in rounds 3 and 4", () => {
 		const s = new CareerSeason();

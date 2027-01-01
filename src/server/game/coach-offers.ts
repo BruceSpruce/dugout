@@ -3,8 +3,8 @@
 // out of its hiring chain; the decision completes the window in one transaction under the game row
 // lock: the human moves (spells, moves, season row, saved lineup dropped), the AI coach displaced by
 // a `replace` offer is sacked, the hiring chain fills every vacancy still open (declined offers, the
-// human's former club, whatever their countries) with the window's rules from the coaches of the whole
-// world, coaches are re-ranked and the offers stamped.
+// human's former club, whatever their countries) with the window's rules from the coaches of the
+// market countries, coaches are re-ranked and the offers stamped.
 // The cupDraw messages he has not been shown yet are written again for the new club (rewriteCupDraws).
 // While an offer is pending no step and no season start may run (assertNoPendingOffers).
 // With the transfer window of the same position open, the requests of the players of the club he
@@ -31,6 +31,7 @@ import {
 	leaveSeasonRow,
 	loadLeagueClubs,
 	type MoveEntry,
+	marketOf,
 	tierMediansOf,
 	type WindowHire,
 	type WindowWrite,
@@ -116,8 +117,8 @@ export function decisionMoved(
 }
 
 /**
- * The candidates of the decision's hiring chain, the coaches of every country, with the medians per
- * tier of the world. Throws for a coach at a club in no league.
+ * The candidates of the decision's hiring chain, the coaches of every market country (marketOf), with
+ * the medians per tier among them. Throws for a coach at a club in no league.
  */
 export function chainCandidates(
 	coaches: readonly {
@@ -126,21 +127,22 @@ export function chainCandidates(
 		isHuman: boolean;
 		points: number;
 	}[],
-	clubs: LeagueClubs,
+	leagueClubs: LeagueClubs,
 ): Pick<
 	Parameters<typeof hiringChain>[0],
 	"unemployed" | "employed" | "tierMedians"
 > {
-	const employed = coaches.flatMap(({ clubId, ...c }) => {
+	const market = marketOf(leagueClubs, coaches);
+	const employed = market.coaches.flatMap(({ clubId, ...c }) => {
 		if (clubId === null) return [];
-		const club = clubs.get(clubId);
+		const club = market.clubs.get(clubId);
 		if (club === undefined) {
 			throw new Error(`coach-offers: club ${clubId} is in no league`);
 		}
 		return [{ ...c, clubId, tier: club.tier }];
 	});
 	return {
-		unemployed: coaches
+		unemployed: market.coaches
 			.filter((c) => c.clubId === null && !c.isHuman)
 			.map((c) => ({ coachId: c.coachId, points: c.points })),
 		employed,

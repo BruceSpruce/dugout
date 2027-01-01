@@ -13,7 +13,7 @@ import {
 	marketFor,
 	planTransferWindow,
 } from "~/engine/transfers";
-import type { LeagueClub, LeagueClubs } from "./coach-market";
+import { type LeagueClub, type LeagueClubs, marketOf } from "./coach-market";
 import {
 	ledgerRow,
 	type TransferSeat,
@@ -275,6 +275,39 @@ describe("a world of two countries", () => {
 		);
 		expect(ways).toContain("true -> false");
 		expect(ways).toContain("false -> true");
+	});
+
+	it("is the same input and plan with and without the leagues of the background", () => {
+		const italian = Array.from({ length: 6 }, (_, i) => 31 + i);
+		const wideClubs = new Map<number, LeagueClub>([
+			...italian.map((id) => [id, { tier: 1, country: "Italy" }] as const),
+			...both,
+		]);
+		const wideSeats = [...italian.map((id) => seat(id)), ...world.seats];
+		const wide = {
+			...world,
+			squads: new Map([
+				...world.squads,
+				...italian.map((id) => [id, squadOf(id, 85)] as const),
+			]),
+		};
+		const market = marketOf(wideClubs, wideSeats);
+		const input = transferWindowInput({
+			...wide,
+			clubs: market.clubs,
+			seats: market.coaches,
+		});
+		expect(input).toEqual(transferWindowInput(world));
+		const plan = (from: typeof input) =>
+			planTransferWindow(from, createRng(transferWindowSeed(1, 2, "summer")));
+		expect(plan(input)).toEqual(plan(transferWindowInput(world)));
+		// Without the filter they would raise the floor of the tier.
+		const mixed = transferWindowInput({
+			...wide,
+			clubs: wideClubs,
+			seats: wideSeats,
+		});
+		expect(mixed.floors[1]).toBeGreaterThan(input.floors[1] ?? 0);
 	});
 
 	it("a tier has one floor, from the clubs of both countries", () => {

@@ -34,7 +34,10 @@ describe("resolveGeneratedParams", () => {
 		const ids = CAREER_LEAGUES.filter((l) => l.tier <= 4).map(
 			(l) => l.leagueApiId,
 		);
-		expect(Object.keys(GENERATED_PARAMS).map(Number)).toEqual(ids);
+		// Integer keys come out sorted, the registry is in draw order.
+		expect(Object.keys(GENERATED_PARAMS).map(Number)).toEqual(
+			ids.sort((a, b) => a - b),
+		);
 	});
 
 	it("keeps every strengthBeta inside the range of the fit", () => {

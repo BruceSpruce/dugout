@@ -12,6 +12,8 @@ import {
 import {
 	coachCountries,
 	coachWindowSeed,
+	type LeagueClub,
+	marketOf,
 	planCoachWindow,
 	runCoachWindow,
 	type WindowLedgerRow,
@@ -629,6 +631,35 @@ describe("the window of two countries", () => {
 				true,
 			);
 		}
+	});
+
+	it("is the same plan with and without the leagues of the background", () => {
+		// Twenty rich clubs of tier 1 whose coaches lose every match.
+		const italy = Array.from({ length: 20 }, (_, i) =>
+			seat({ clubId: 5000 + i, tier: 1, points: 50_000 + i }),
+		);
+		const clubs = new Map<number, LeagueClub>([
+			...both.map(
+				(s) =>
+					[s.clubId, { tier: s.tier, country: countryOfId(s.clubId) }] as const,
+			),
+			...italy.map((s) => [s.clubId, { tier: 1, country: "Italy" }] as const),
+		]);
+		const idle = { coachId: 1, clubId: null, points: 50 };
+		const market = marketOf(clubs, [...italy, ...both, idle]);
+		expect(market.coaches).toEqual([...both, idle]);
+		expect([...market.clubs.keys()]).toEqual(both.map((s) => s.clubId));
+		const seats = market.coaches.flatMap((c) => ("tier" in c ? [c] : []));
+		for (const seasonNo of seasons) {
+			for (const window of ["winter", "summer"] as const) {
+				expect(windowOf(seasonNo, seats, { window })).toEqual(
+					windowOf(seasonNo, both, { window }),
+				);
+			}
+		}
+		// A coach whose club is in no league is not dropped in silence.
+		const lost = { coachId: 9, clubId: 9999, points: 0 };
+		expect(marketOf(clubs, [lost]).coaches).toEqual([lost]);
 	});
 
 	it("numbers the new coaches along the chain, each mostly from the country of his club", () => {

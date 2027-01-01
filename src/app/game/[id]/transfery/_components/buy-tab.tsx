@@ -9,7 +9,7 @@ import { PotentialStars } from "~/components/ui/potential-stars";
 import { SortHeader } from "~/components/ui/sort-header";
 import { useTable } from "~/components/ui/use-table";
 import type { Position } from "~/engine/attributes";
-import { CAREER_COUNTRIES, type CareerCountry } from "~/engine/career-leagues";
+import { type CareerCountry, MARKET_COUNTRIES } from "~/engine/career-leagues";
 import { TRANSFER_TIERS } from "~/server/game/transfer-tiers";
 import type { TransferMarketView } from "~/server/game/user-transfers";
 import { useCountryName } from "../../_components/country-name";
@@ -143,7 +143,7 @@ export function BuyTab({
 							value={filter.country ?? ""}
 						>
 							<option value="">{t("market.allCountries")}</option>
-							{CAREER_COUNTRIES.map((c) => (
+							{MARKET_COUNTRIES.map((c) => (
 								<option key={c} value={c}>
 									{countryName(c)}
 								</option>

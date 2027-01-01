@@ -35,6 +35,6 @@ describe("the career world of England", () => {
 	});
 
 	it("gives no default tier to a league outside the career", () => {
-		expect(() => careerTierOf(78)).toThrow("78");
+		expect(() => careerTierOf(79)).toThrow("79");
 	});
 });

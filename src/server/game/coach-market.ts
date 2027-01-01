@@ -8,7 +8,8 @@
 // (`humanOffers`): their vacancies are held out of the hiring chain until his decision
 // (coach-offers.ts), which completes the window.
 // The sackings are drawn per country, each on its own seed, so they do not depend on the other
-// countries; the rest is one market of the whole world: the medians per tier, the human's offers and
+// countries; the rest is one market of the market countries (marketOf; the leagues of the other
+// countries only play, their coaches keep their clubs): the medians per tier, the human's offers and
 // the hiring chain. A new coach comes mostly from the country of the club that hires him. The human
 // belongs to the country of his club, while unemployed to that of his last club (coachCountries):
 // it gives the seed of his draws and the country his offers start with.
@@ -19,6 +20,7 @@ import {
 	CAREER_COUNTRIES,
 	type CareerCountry,
 	careerLeagueOf,
+	isMarketCountry,
 } from "~/engine/career-leagues";
 import {
 	COACH_MARKET,
@@ -105,6 +107,25 @@ export type LeagueClub = { tier: number; country: CareerCountry };
 
 /** The league clubs of one season of a game, by club id. */
 export type LeagueClubs = ReadonlyMap<number, LeagueClub>;
+
+/**
+ * The market of a season: the clubs of the market countries and their coaches, with the unemployed.
+ * Every window reads its clubs and coaches through it, so the background leagues change neither the
+ * medians, the floors nor the draws. A coach at a club in no league stays: the windows refuse him.
+ */
+export function marketOf<T extends { clubId: number | null }>(
+	clubs: LeagueClubs,
+	coaches: readonly T[],
+): { clubs: LeagueClubs; coaches: T[] } {
+	const inMarket = (club: LeagueClub) => isMarketCountry(club.country);
+	return {
+		clubs: new Map([...clubs].filter(([, club]) => inMarket(club))),
+		coaches: coaches.filter(({ clubId }) => {
+			const club = clubId === null ? undefined : clubs.get(clubId);
+			return club === undefined || inMarket(club);
+		}),
+	};
+}
 
 /** Country of a club by the leagues of a season; throws for a club in no league. */
 export const countryOfClubIn =
@@ -779,15 +800,15 @@ export async function runCoachWindow(
 ): Promise<WindowResult> {
 	const { position } = opts;
 	const ledgerSeason = window === "winter" ? seasonNo : seasonNo - 1;
-	const clubs = await loadLeagueClubs(tx, gameId, seasonNo);
+	const leagueClubs = await loadLeagueClubs(tx, gameId, seasonNo);
 	const ledgerClubs =
 		window === "winter"
-			? clubs
+			? leagueClubs
 			: await loadLeagueClubs(tx, gameId, ledgerSeason);
 	const ledgerTiers = new Map(
 		[...ledgerClubs].map(([clubId, c]) => [clubId, c.tier]),
 	);
-	const coaches = await tx.execute<{
+	const rows = await tx.execute<{
 		coach_id: number;
 		club_id: number | null;
 		is_human: boolean;
@@ -796,34 +817,43 @@ export async function runCoachWindow(
 		sql`select id as coach_id, club_id, is_human, points from dugout_game_coach
 			where game_id = ${gameId}`,
 	);
-	const seats: WindowSeat[] = [];
-	const unemployed: { coachId: number; points: number; isHuman: boolean }[] =
-		[];
-	for (const c of coaches) {
-		if (c.club_id === null) {
-			unemployed.push({
-				coachId: c.coach_id,
-				points: Number(c.points),
-				isHuman: c.is_human,
-			});
-			continue;
-		}
-		const tier = clubs.get(c.club_id)?.tier;
-		if (tier === undefined) {
-			throw new Error(
-				`coach-market: club ${c.club_id} is in no league of season ${seasonNo}`,
-			);
-		}
-		seats.push({
+	const { clubs, coaches } = marketOf(
+		leagueClubs,
+		rows.map((c) => ({
 			coachId: c.coach_id,
 			clubId: c.club_id,
 			isHuman: c.is_human,
 			points: Number(c.points),
+		})),
+	);
+	const seats: WindowSeat[] = [];
+	const unemployed: { coachId: number; points: number; isHuman: boolean }[] =
+		[];
+	for (const c of coaches) {
+		if (c.clubId === null) {
+			unemployed.push({
+				coachId: c.coachId,
+				points: c.points,
+				isHuman: c.isHuman,
+			});
+			continue;
+		}
+		const tier = clubs.get(c.clubId)?.tier;
+		if (tier === undefined) {
+			throw new Error(
+				`coach-market: club ${c.clubId} is in no league of season ${seasonNo}`,
+			);
+		}
+		seats.push({
+			coachId: c.coachId,
+			clubId: c.clubId,
+			isHuman: c.isHuman,
+			points: c.points,
 			tier,
 			previousTier:
-				window === "summer" ? (ledgerTiers.get(c.club_id) ?? null) : null,
+				window === "summer" ? (ledgerTiers.get(c.clubId) ?? null) : null,
 			relegated:
-				window === "summer" && (opts.relegated?.has(c.club_id) ?? false),
+				window === "summer" && (opts.relegated?.has(c.clubId) ?? false),
 		});
 	}
 	const range =
@@ -869,11 +899,7 @@ export async function runCoachWindow(
 		}),
 	);
 	const { inputs, sacked, hires, offers } = planCoachWindow({
-		countryOf: coachCountries(
-			coaches.map((c) => ({ coachId: c.coach_id, clubId: c.club_id })),
-			await loadLastClubs(tx, gameId),
-			clubs,
-		),
+		countryOf: coachCountries(coaches, await loadLastClubs(tx, gameId), clubs),
 		countryOfClub: countryOfClubIn(clubs),
 		gameId,
 		seasonNo,
@@ -886,7 +912,8 @@ export async function runCoachWindow(
 		),
 		ledgerTiers,
 		unemployed,
-		coachCount: coaches.length,
+		// Of the whole world: it numbers the new coaches of the game.
+		coachCount: rows.length,
 		forceSackHuman: opts.forceSackHuman,
 		forceOfferFrom: opts.forceOfferFrom,
 	});

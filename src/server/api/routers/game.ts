@@ -5,7 +5,7 @@ import {
 	type AttributeId,
 	type PlayerAttributeValues,
 } from "~/engine/attributes";
-import { CAREER_COUNTRIES, careerLeagueOf } from "~/engine/career-leagues";
+import { careerLeagueOf, MARKET_COUNTRIES } from "~/engine/career-leagues";
 import { isCupId } from "~/engine/cups";
 import { TRAINING_AREAS } from "~/engine/paid-training";
 import type { TrainingArea } from "~/engine/player-development";
@@ -153,7 +153,7 @@ import {
 	loadTransferMarket,
 	sellPlayerInTx,
 } from "~/server/game/user-transfers";
-import { POOL_TIER } from "~/server/game/world";
+import { isStartLeague } from "~/server/game/world";
 
 const gameNotFound = () => appTRPCError("NOT_FOUND", appError("gameNotFound"));
 const MAX_INT = 2147483647;
@@ -242,13 +242,13 @@ async function startSwapAction(run: () => Promise<void>): Promise<void> {
 
 export const gameRouter = createTRPCRouter({
 	/**
-	 * The leagues of tiers 1-4 of every country (order of the registry), whose clubs a career can
+	 * The leagues of tiers 1-4 of the market countries (order of the registry), whose clubs a career can
 	 * start at, with the clubs and their coaches; worldNotLoaded otherwise.
 	 */
 	worldClubs: publicProcedure.query(async ({ ctx }) => {
 		const loaded = await loadWorldClubs(ctx.db);
 		if (!loaded.ok) throw appTRPCError("NOT_FOUND", loaded.error);
-		return loaded.world.filter((c) => c.tier < POOL_TIER);
+		return loaded.world.filter(isStartLeague);
 	}),
 
 	/**
@@ -261,7 +261,7 @@ export const gameRouter = createTRPCRouter({
 			z
 				.object({
 					clubId: id.optional(),
-					country: z.enum(CAREER_COUNTRIES).optional(),
+					country: z.enum(MARKET_COUNTRIES).optional(),
 					firstName: z.string().trim().max(MAX_COACH_NAME).optional(),
 					lastName: z.string().trim().max(MAX_COACH_NAME).optional(),
 					nationality: z.string().refine(isKnownNationality),

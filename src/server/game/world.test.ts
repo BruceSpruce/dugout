@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { CareerCountry } from "~/engine/career-leagues";
 import {
 	CALENDAR,
 	COPA_DEL_REY_ID,
@@ -16,6 +17,7 @@ import {
 	careerStageOf,
 	coachSeats,
 	type GameCompetitionRow,
+	isStartLeague,
 	pickRandomClub,
 	pickStartClub,
 	pickWorldVersion,
@@ -129,16 +131,21 @@ describe("buildWorld", () => {
 			[5, 900013],
 			[5, 900014],
 			[5, 900015],
+			[1, 135],
+			[1, 78],
+			[1, 61],
+			[1, 88],
+			[1, 94],
 		]);
 		expect(world.competitions.map((c) => c.competitionSeasonId)).toEqual(
-			Array.from({ length: 20 }, (_, i) => 101 + i),
+			Array.from({ length: 25 }, (_, i) => 101 + i),
 		);
 	});
 
-	it("is missing the leagues of the other country when they are not loaded", () => {
+	it("is missing the leagues of the other countries when they are not loaded", () => {
 		const england = fullWorld().slice(0, 6);
 		const world = buildWorld(england);
-		expect(!world.ok && world.missing).toHaveLength(14);
+		expect(!world.ok && world.missing).toHaveLength(19);
 		// The test hook narrows the world before the missing leagues are counted.
 		const only = buildWorld(england, ["England"]);
 		expect(only.ok && only.competitions.map((c) => c.leagueApiId)).toEqual([
@@ -171,7 +178,7 @@ describe("buildWorld", () => {
 		const world = buildWorld([
 			...fullWorld().filter((a) => a.leagueApiId !== 41),
 			agg({ competitionSeasonId: 300, leagueApiId: 41, season: 2023 }),
-			agg({ competitionSeasonId: 301, leagueApiId: 78 }),
+			agg({ competitionSeasonId: 301, leagueApiId: 79 }),
 		]);
 		expect(world.ok).toBe(false);
 		if (world.ok) return;
@@ -348,7 +355,7 @@ describe("pickStartClub", () => {
 
 	it("a random country: each with the same chance, 5 candidates", () => {
 		const rng = lcg(12345);
-		const drawn = { England: 0, Spain: 0 };
+		const drawn: Partial<Record<CareerCountry, number>> = {};
 		for (let i = 0; i < 10_000; i++) {
 			const p = pick({ rng });
 			expect(p?.swapCandidates).toBe(5);
@@ -356,7 +363,7 @@ describe("pickStartClub", () => {
 			const home = world.find((c) => c.clubs.some((k) => k.clubId === clubId));
 			expect(home?.tier).toBe(4);
 			expect(isReserve(clubId)).toBe(false);
-			if (home) drawn[home.country]++;
+			if (home) drawn[home.country] = (drawn[home.country] ?? 0) + 1;
 		}
 		expect(drawn.England).toBeGreaterThan(4700);
 		expect(drawn.Spain).toBeGreaterThan(4700);
@@ -382,6 +389,23 @@ describe("pickStartClub", () => {
 		for (const clubId of [1, 101, reserve]) {
 			expect(pick({ clubId })).toEqual({ clubId, swapCandidates: null });
 		}
+	});
+
+	it("never starts in a league of the background, and draws as without one", () => {
+		const italy = {
+			country: "Italy" as const,
+			tier: 1 as const,
+			clubs: ids(50_001, 20),
+		};
+		const wide = [...world, italy];
+		expect(pick({ world: wide, clubId: 50_001 })).toBeNull();
+		expect(pick({ world: wide, country: "Italy" })).toBeNull();
+		for (let seed = 1; seed <= 50; seed++) {
+			expect(pick({ world: wide, rng: lcg(seed) })).toEqual(
+				pick({ rng: lcg(seed) }),
+			);
+		}
+		expect(wide.filter(isStartLeague)).not.toContain(italy);
 	});
 
 	it("is null for a pool club, an unknown club and a country outside the world", () => {
@@ -420,7 +444,7 @@ describe("squadSourcesOf", () => {
 	});
 
 	it("throws for a league outside the career", () => {
-		expect(() => squadSourcesOf([row({ leagueApiId: 78 })])).toThrow("78");
+		expect(() => squadSourcesOf([row({ leagueApiId: 79 })])).toThrow("79");
 	});
 
 	it("leaves out play-offs, later seasons and competitions of a game", () => {

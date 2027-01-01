@@ -11,7 +11,11 @@
 // another, so what is played there is always asked per country.
 // Pure module: no imports outside src/engine/.
 
-import { CAREER_COUNTRIES, type CareerCountry } from "./career-leagues";
+import {
+	CAREER_COUNTRIES,
+	type CareerCountry,
+	isMarketCountry,
+} from "./career-leagues";
 
 /** League steps of a world season (of the country with the longest one). */
 export const WORLD_STEPS = 46;
@@ -26,7 +30,7 @@ export const PLAYOFF_ROUNDS = 3;
 type CountrySeason = {
 	/** Last league step: every league of the country plays its last round there. */
 	readonly lastStep: number;
-	/** Rounds of its play-offs, one position each, the last one right before the season end. */
+	/** Rounds of its play-offs, one position each, the last one right before the season end; 0 = none. */
 	readonly playoffRounds: number;
 	/**
 	 * Steps without a match per number of rounds, for the numbers whose even spread would pause in
@@ -43,7 +47,16 @@ const STANDARD_SEASON: CountrySeason = {
 	pauses: { 34: [1, 4, 8, 12, 17, 21, 24, 27, 32, 35, 40, 44] },
 };
 
+/** A country played in the background only: one league with the pauses of England and no play-offs. */
+const BACKGROUND_SEASON: CountrySeason = {
+	...STANDARD_SEASON,
+	playoffRounds: 0,
+};
+
 const COUNTRY_SEASONS: ReadonlyMap<string, CountrySeason> = new Map([
+	...CAREER_COUNTRIES.filter((c) => !isMarketCountry(c)).map(
+		(c): [string, CountrySeason] => [c, BACKGROUND_SEASON],
+	),
 	[
 		"Spain",
 		{
