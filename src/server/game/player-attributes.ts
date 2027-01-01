@@ -55,9 +55,10 @@ export async function loadSquadSources(
 		owner_game_id: number | null;
 		competition_season_id: number;
 		league_api_id: number;
+		squad_source: string;
 	}>(
 		sql`select gc.season_no, gc.stage, cs.game_id as owner_game_id, gc.competition_season_id,
-				cs.league_api_id
+				cs.league_api_id, cs.squad_source
 			from dugout_game_competition gc
 			join dugout_competition_season cs on cs.id = gc.competition_season_id
 			where gc.game_id = ${gameId} and gc.season_no = 1`,
@@ -69,6 +70,7 @@ export async function loadSquadSources(
 			ownerGameId: r.owner_game_id,
 			competitionSeasonId: r.competition_season_id,
 			leagueApiId: r.league_api_id,
+			squadSource: r.squad_source,
 		})),
 	);
 }
@@ -129,7 +131,7 @@ export async function loadWorldClubOf(
 
 /**
  * Attributes of every player of the career's world, computed from the season stats: each squad
- * source competition at its tier (computeTierAttributes), each player in his one club
+ * source competition at its tier and strength offset (computeTierAttributes), each player in his one club
  * (loadWorldClubOf, with its `worldSquadTooSmall`), once (the first source by tier keeps him).
  * What snapshotWorldAttributes stores and career:smoke recomputes.
  */
@@ -149,7 +151,11 @@ export async function computeWorldAttributes(
 				`player-attributes: no competition season ${s.competitionSeasonId}`,
 			);
 		}
-		for (const p of computeTierAttributes(attrs.players, s.tier)) {
+		for (const p of computeTierAttributes(
+			attrs.players,
+			s.tier,
+			s.strengthOffset,
+		)) {
 			if (clubOf.get(p.playerId) !== p.clubId || seen.has(p.playerId)) continue;
 			seen.add(p.playerId);
 			out.push(p);

@@ -8,7 +8,8 @@
 // 875-879 have no results and aim at the fixed target of their tier (engine/calibration-targets.ts).
 // Tier 3 has a lower strengthBeta than tier 4 although it is the stronger league: its real points
 // spread (7.9, tier 4 12.9) is about what chance alone gives, see STRENGTH_SPREAD in world/spain.ts.
-// 135, 78, 61, 88 and 94 are provisional: the values of the maintainer's database of 2027-01-01.
+// 135, 78, 61, 88 and 94 fitted 2027-01-01 with the same command and the strength offsets of their
+// leagues (strengthOffset in engine/career-leagues.ts): refit them after changing an offset too.
 // These values depend on the squad generator: refit and update this map after changing it.
 
 export type GeneratedParams = { strengthBeta: number; logBaseGoals: number };
@@ -42,17 +43,11 @@ export const GENERATED_PARAMS: Readonly<Record<number, GeneratedParams>> = {
 		logBaseGoals: -0.13418652051578378,
 	},
 	879: { strengthBeta: 0.055, logBaseGoals: -0.14372648034294735 },
-	135: {
-		strengthBeta: 0.07181259930817616,
-		logBaseGoals: -0.20759394827019098,
-	},
-	78: { strengthBeta: 0.055, logBaseGoals: 0.13824593615009467 },
-	61: { strengthBeta: 0.05309317487848222, logBaseGoals: 0.06850239830890373 },
-	88: { strengthBeta: 0.055, logBaseGoals: 0.038494448387840954 },
-	94: {
-		strengthBeta: 0.07270224016195648,
-		logBaseGoals: -0.13796092739104276,
-	},
+	135: { strengthBeta: 0.07209337432734002, logBaseGoals: -0.2057352889198131 },
+	78: { strengthBeta: 0.05657122383709286, logBaseGoals: 0.14529318530029273 },
+	61: { strengthBeta: 0.05030387765917767, logBaseGoals: 0.09910611869407104 },
+	88: { strengthBeta: 0.055, logBaseGoals: 0.046119106670999846 },
+	94: { strengthBeta: 0.07345491052080869, logBaseGoals: -0.12160666179277368 },
 };
 
 export type StoredParams = {

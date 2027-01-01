@@ -37,6 +37,8 @@ export type LiveCalibrationInput = {
 	leagueApiId?: number;
 	/** Career tier of the league (strength offset); missing = 1. */
 	tier?: Tier;
+	/** The league's own strength offset (CareerLeague.strengthOffset); missing = 0. */
+	strengthOffset?: number;
 	players: PlayerInput[];
 	clubs: { clubId: number; name: string }[];
 	fixtures: SeasonFixture[];
@@ -321,7 +323,11 @@ export function buildLiveCalibrationReport(
 	const model = opts.model ?? LIVE_MODEL;
 	const squads = new Map<number, PlayerAttributes[]>();
 	for (const c of input.clubs) squads.set(c.clubId, []);
-	for (const a of computeTierAttributes(input.players, input.tier ?? 1)) {
+	for (const a of computeTierAttributes(
+		input.players,
+		input.tier ?? 1,
+		input.strengthOffset,
+	)) {
 		const list = squads.get(a.clubId);
 		if (list) list.push(a);
 		else squads.set(a.clubId, [a]);

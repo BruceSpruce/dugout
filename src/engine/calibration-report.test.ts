@@ -751,6 +751,16 @@ describe("bramki kondycji i kontuzji (lineup-subs-hints)", () => {
 		expect(r.failed).toContain("avgLineupFitness");
 	});
 
+	it("dopasowanie liczy na kadrach z przesunięciem siły ligi", () => {
+		const input = build();
+		const squads = calibrationFitInput({ ...input, strengthOffset: 7 }).season
+			.squads;
+		expect([...squads.values()].flat()).toEqual(
+			expect.arrayContaining(computeTierAttributes(input.players, 1, 7)),
+		);
+		expect(squads).not.toEqual(calibrationFitInput(input).season.squads);
+	});
+
 	it("λ zmeczonej jedenastki: mniej strzelonych, wiecej straconych", () => {
 		const input = build();
 		const squad = computeTierAttributes(

@@ -122,14 +122,17 @@ function tierValues(
 
 /**
  * Attributes of one competition's players on the career-wide scale: the single entry point.
- * The aggregates are aggregateAttributes of the returned (rounded) values.
+ * `strengthOffset` is the competition's own shift in percentile points, on top of that of its tier
+ * (a league of the registry: CareerLeague.strengthOffset). The aggregates are aggregateAttributes of
+ * the returned (rounded) values.
  */
 export function computeTierAttributes(
 	players: PlayerInput[],
 	tier: Tier,
+	strengthOffset = 0,
 	offsets: Record<Tier, number> = TIER_STRENGTH_OFFSET,
 ): PlayerAttributes[] {
-	const offset = offsets[tier];
+	const offset = offsets[tier] + strengthOffset;
 	const pct = leaguePercentiles(players);
 	return players.map((p, i) => {
 		const own = pct[i];

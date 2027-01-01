@@ -40,7 +40,7 @@ LEAGUES="39:PL 40:Championship 140:LaLiga 78:Bundesliga 135:SerieA 61:Ligue1 88:
 #   78  homeWinPct: one global homeAdvantage, Bundesliga 2024 had an unusually small home edge (2026-11-21)
 #   94  kadry: CF Estrela da Amadora has 0 players in the API-Football import, so --mark-ready skips the
 #       league; without it (MARK_READY=0) the same squads fail goalsPerMatch
-#   135 drawPct (generated): 24.1 against the 24.19 floor, within the noise; the api version is ready (S-14)
+#   135 drawPct (generated): 23.9-24.5 on seeds 1-4 against the 24.19 floor, within the noise; the api version is ready (S-14)
 ACCEPTED="api:78:FAIL(homeWinPct) generated:78:FAIL(homeWinPct) api:94:FAIL(kadry) api:94:FAIL(goalsPerMatch) generated:135:FAIL(drawPct)"
 
 failed=0

@@ -5,11 +5,14 @@ import {
 	CAREER_COUNTRIES,
 	CAREER_LEAGUES,
 	careerLeagueOf,
+	careerStrengthOffset,
 	countryRank,
 	findCareerLeague,
+	GENERATED_SQUAD_OFFSET,
 	isMarketCountry,
 	MARKET_COUNTRIES,
 } from "./career-leagues";
+import { TIER_STRENGTH_OFFSET } from "./tier-strength";
 
 describe("CAREER_LEAGUES", () => {
 	it("lists the leagues of England, of Spain, then of the background, with their tiers, in draw order", () => {
@@ -60,6 +63,56 @@ describe("CAREER_LEAGUES", () => {
 			].sort((a, b) => a - b);
 			expect(tiers).toEqual(tiers.map((_, i) => i + 1));
 		}
+	});
+});
+
+describe("strengthOffset", () => {
+	it("is set for the background leagues only, weaker leagues never lower, above the Championship", () => {
+		const offsets = CAREER_LEAGUES.filter(
+			(l) => l.strengthOffset !== undefined,
+		).map((l) => [l.country, l.strengthOffset]);
+		expect(offsets).toEqual([
+			["Italy", 1],
+			["Germany", 2],
+			["France", 4],
+			["Netherlands", 5],
+			["Portugal", 5],
+		]);
+		for (const [, offset] of offsets) {
+			expect(offset).toBeLessThan(TIER_STRENGTH_OFFSET[2]);
+		}
+		for (const l of CAREER_LEAGUES.filter((x) => isMarketCountry(x.country))) {
+			expect(l).not.toHaveProperty("strengthOffset");
+		}
+	});
+});
+
+describe("careerStrengthOffset", () => {
+	const of = (squadSource: string, englandSource?: string, market = false) =>
+		careerStrengthOffset({
+			strengthOffset: 4,
+			market,
+			squadSource,
+			englandSource,
+		});
+
+	it("adds the squad kind difference only to generated squads next to a real league 39", () => {
+		expect(of("generated", "api")).toBe(4 + GENERATED_SQUAD_OFFSET);
+		expect(of("api", "api")).toBe(4);
+		expect(of("generated", "generated")).toBe(4);
+		expect(of("api", "generated")).toBe(4);
+		expect(of("generated")).toBe(4);
+	});
+
+	it("never adds it to a market country and counts a missing own offset as 0", () => {
+		expect(of("generated", "api", true)).toBe(4);
+		expect(
+			careerStrengthOffset({
+				market: true,
+				squadSource: "generated",
+				englandSource: "api",
+			}),
+		).toBe(0);
 	});
 });
 

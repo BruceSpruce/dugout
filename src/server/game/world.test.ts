@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import type { CareerCountry } from "~/engine/career-leagues";
+import {
+	type CareerCountry,
+	findCareerLeague,
+	GENERATED_SQUAD_OFFSET,
+} from "~/engine/career-leagues";
 import {
 	CALENDAR,
 	COPA_DEL_REY_ID,
@@ -424,6 +428,7 @@ describe("squadSourcesOf", () => {
 		ownerGameId: null,
 		competitionSeasonId: 1,
 		leagueApiId: 39,
+		squadSource: "generated",
 		...over,
 	});
 
@@ -436,10 +441,35 @@ describe("squadSourcesOf", () => {
 				row({ competitionSeasonId: 1 }),
 			]),
 		).toEqual([
-			{ competitionSeasonId: 1, tier: 1 },
-			{ competitionSeasonId: 2, tier: 2 },
-			{ competitionSeasonId: 5, tier: 5 },
-			{ competitionSeasonId: 6, tier: 5 },
+			{ competitionSeasonId: 1, tier: 1, strengthOffset: 0 },
+			{ competitionSeasonId: 2, tier: 2, strengthOffset: 0 },
+			{ competitionSeasonId: 5, tier: 5, strengthOffset: 0 },
+			{ competitionSeasonId: 6, tier: 5, strengthOffset: 0 },
+		]);
+	});
+
+	it("gives a background league its offset, more on generated squads next to a real league 39", () => {
+		const offsets = (england: string, netherlands: string) =>
+			squadSourcesOf([
+				row({
+					competitionSeasonId: 9,
+					leagueApiId: 88,
+					squadSource: netherlands,
+				}),
+				row({ competitionSeasonId: 5, leagueApiId: 140 }),
+				row({ squadSource: england }),
+				// Another version of league 39 that is not the squad source of this career.
+				row({ competitionSeasonId: 3, seasonNo: 2, squadSource: "api" }),
+			]).map((s) => s.strengthOffset);
+		const own = findCareerLeague(88)?.strengthOffset ?? 0;
+		expect(own).toBeGreaterThan(0);
+		expect(offsets("generated", "generated")).toEqual([0, 0, own]);
+		expect(offsets("generated", "api")).toEqual([0, 0, own]);
+		expect(offsets("api", "api")).toEqual([0, 0, own]);
+		expect(offsets("api", "generated")).toEqual([
+			0,
+			0,
+			own + GENERATED_SQUAD_OFFSET,
 		]);
 	});
 
@@ -467,7 +497,7 @@ describe("squadSourcesOf", () => {
 				row({ competitionSeasonId: 102, leagueApiId: 42, ownerGameId: 7 }),
 				row({ competitionSeasonId: 4, leagueApiId: 42, stage: "playoff" }),
 			]),
-		).toEqual([{ competitionSeasonId: 2, tier: 2 }]);
+		).toEqual([{ competitionSeasonId: 2, tier: 2, strengthOffset: 0 }]);
 	});
 });
 

@@ -23,11 +23,21 @@ export type CareerLeague = {
 	leagueApiId: number;
 	country: CareerCountry;
 	tier: Tier;
+	/**
+	 * Percentile points taken off the squads of this league on top of TIER_STRENGTH_OFFSET, as the
+	 * attributes are percentiles within one league; absent = 0. See the values of CAREER_LEAGUES.
+	 */
+	strengthOffset?: number;
 };
 
 /**
  * By country (England first, those of the background last), then tier; this order drives the random
  * draws of a career, keep it.
+ *
+ * strengthOffset of the background leagues, measured 2027-01-01 on the squads of 2024/25, mean best
+ * eleven of the clubs on generated / real (api) squads: England 67.7 / 61.0, Italy 66.8 / 59.5,
+ * Germany 66.0 / 58.5, France 63.8 / 55.9, Portugal 63.1 / 55.6, Netherlands 62.9 / 54.9,
+ * Championship 60.3 / 54.9. The two kinds of squads are not on one scale, see GENERATED_SQUAD_OFFSET.
  */
 export const CAREER_LEAGUES: readonly CareerLeague[] = [
 	{ leagueApiId: 39, country: "England", tier: 1 },
@@ -50,12 +60,42 @@ export const CAREER_LEAGUES: readonly CareerLeague[] = [
 	{ leagueApiId: 900013, country: "Spain", tier: 5 },
 	{ leagueApiId: 900014, country: "Spain", tier: 5 },
 	{ leagueApiId: 900015, country: "Spain", tier: 5 },
-	{ leagueApiId: 135, country: "Italy", tier: 1 },
-	{ leagueApiId: 78, country: "Germany", tier: 1 },
-	{ leagueApiId: 61, country: "France", tier: 1 },
-	{ leagueApiId: 88, country: "Netherlands", tier: 1 },
-	{ leagueApiId: 94, country: "Portugal", tier: 1 },
+	{ leagueApiId: 135, country: "Italy", tier: 1, strengthOffset: 1 },
+	{ leagueApiId: 78, country: "Germany", tier: 1, strengthOffset: 2 },
+	{ leagueApiId: 61, country: "France", tier: 1, strengthOffset: 4 },
+	{ leagueApiId: 88, country: "Netherlands", tier: 1, strengthOffset: 5 },
+	{ leagueApiId: 94, country: "Portugal", tier: 1, strengthOffset: 5 },
 ];
+
+/**
+ * Percentile points that bring generated squads down to real ones: the best elevens of the five
+ * background leagues are 7.3-8.0 points stronger on generated squads (measured 2027-01-01 at equal
+ * offsets), and one percentile point takes about 0.96 off a best eleven.
+ */
+export const GENERATED_SQUAD_OFFSET = 8;
+
+/**
+ * Strength offset of a squad source in a career (on top of its tier's): its own `strengthOffset`
+ * and, for generated squads outside the market in a world whose Premier League has real squads,
+ * GENERATED_SQUAD_OFFSET. The market countries never get it. `squadSource` and `englandSource` are
+ * those of the career's own season 1, so the answer holds for its whole life.
+ */
+export function careerStrengthOffset(source: {
+	strengthOffset?: number;
+	/** Whether its clubs take part in the market (isMarketCountry). */
+	market: boolean;
+	/** competition_season.squad_source: "generated" or "api". */
+	squadSource: string;
+	/** squad_source of the career's league 39; undefined when it has none. */
+	englandSource: string | undefined;
+}): number {
+	const own = source.strengthOffset ?? 0;
+	const mixed =
+		!source.market &&
+		source.squadSource === "generated" &&
+		source.englandSource === "api";
+	return mixed ? own + GENERATED_SQUAD_OFFSET : own;
+}
 
 /** The countries of the career world in the order of CAREER_LEAGUES. */
 export const CAREER_COUNTRIES: readonly CareerCountry[] = [

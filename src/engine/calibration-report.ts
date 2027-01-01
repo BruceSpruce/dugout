@@ -88,6 +88,8 @@ export type CalibrationReportInput = {
 	season: string;
 	/** Career tier of the league (strength offset); missing = 1. */
 	tier?: Tier;
+	/** The league's own strength offset (CareerLeague.strengthOffset); missing = 0. */
+	strengthOffset?: number;
 	players: PlayerInput[];
 	clubs: { clubId: number; name: string; apiId: number | null }[];
 	results: FixtureResult[];
@@ -171,7 +173,10 @@ function findClub(input: CalibrationReportInput, query: string) {
 }
 
 function squadsOf(
-	input: Pick<CalibrationReportInput, "players" | "clubs" | "tier">,
+	input: Pick<
+		CalibrationReportInput,
+		"players" | "clubs" | "tier" | "strengthOffset"
+	>,
 	offsets: Record<Tier, number> = TIER_STRENGTH_OFFSET,
 ): Map<number, PlayerAttributes[]> {
 	const squads = new Map<number, PlayerAttributes[]>();
@@ -179,6 +184,7 @@ function squadsOf(
 	for (const a of computeTierAttributes(
 		input.players,
 		input.tier ?? 1,
+		input.strengthOffset,
 		offsets,
 	)) {
 		const list = squads.get(a.clubId);

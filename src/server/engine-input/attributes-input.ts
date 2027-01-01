@@ -136,6 +136,8 @@ export type AttributesInput = {
 	 * league outside the career (no offset).
 	 */
 	tier?: Tier;
+	/** The league's own strength offset (CareerLeague.strengthOffset); absent = 0. */
+	strengthOffset?: number;
 	players: PlayerInput[];
 	clubs: { clubId: number; name: string; apiId: number | null }[];
 	results: FixtureResult[];
@@ -237,8 +239,10 @@ export async function loadAttributesInput(
 		heightCm: r.height_cm,
 	}));
 
+	const league = findCareerLeague(season.league_api_id);
 	return {
-		tier: findCareerLeague(season.league_api_id)?.tier,
+		tier: league?.tier,
+		strengthOffset: league?.strengthOffset,
 		players: aggregatePlayerRows(stats, squad, played),
 		clubs: clubRows.map((c) => ({
 			clubId: c.club_id,

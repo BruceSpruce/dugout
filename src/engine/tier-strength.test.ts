@@ -100,6 +100,7 @@ describe("computeTierAttributes", () => {
 			for (const [i, r] of computeTierAttributes(
 				input,
 				tier,
+				0,
 				offsets,
 			).entries()) {
 				for (const id of SKILLS) {
@@ -116,9 +117,9 @@ describe("computeTierAttributes", () => {
 	});
 
 	it("keeps the order of every shifted attribute and never leaves the scale", () => {
-		const t1 = computeTierAttributes(input, 1, offsets);
+		const t1 = computeTierAttributes(input, 1, 0, offsets);
 		for (const tier of TIERS) {
-			const t = computeTierAttributes(input, tier, offsets);
+			const t = computeTierAttributes(input, tier, 0, offsets);
 			for (const id of SKILLS) {
 				const order = t1
 					.map((r, i) => ({ a: r.values[id], b: t[i]?.values[id] ?? -1 }))
@@ -132,6 +133,23 @@ describe("computeTierAttributes", () => {
 				}
 			}
 		}
+	});
+
+	it("adds the league's own offset to the offset of the tier, none by default", () => {
+		for (const tier of TIERS) {
+			expect(computeTierAttributes(input, tier, 0)).toEqual(
+				computeTierAttributes(input, tier),
+			);
+			expect(computeTierAttributes(input, tier, 7)).toEqual(
+				computeTierAttributes(input, tier, 0, {
+					...TIER_STRENGTH_OFFSET,
+					[tier]: TIER_STRENGTH_OFFSET[tier] + 7,
+				}),
+			);
+		}
+		expect(computeTierAttributes(input, 1, 7)).not.toEqual(
+			computeTierAttributes(input, 1),
+		);
 	});
 
 	it("does not shift discipline or injury proneness", () => {

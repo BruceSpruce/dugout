@@ -16,6 +16,8 @@ export type AttributesReportInput = {
 	season: string;
 	/** Career tier of the league (strength offset); missing = 1. */
 	tier?: Tier;
+	/** The league's own strength offset (CareerLeague.strengthOffset); missing = 0. */
+	strengthOffset?: number;
 	players: PlayerInput[];
 	clubs: { clubId: number; name: string; apiId: number | null }[];
 	results: FixtureResult[];
@@ -53,7 +55,11 @@ export function buildAttributesReport(
 ): AttributesReport {
 	const rhoMin = opts.rhoMin ?? 0.7;
 	const top6Min = opts.top6Min ?? 4;
-	const attrs = computeTierAttributes(input.players, input.tier ?? 1);
+	const attrs = computeTierAttributes(
+		input.players,
+		input.tier ?? 1,
+		input.strengthOffset,
+	);
 	const byClub = new Map<number, PlayerAttributes[]>();
 	for (const a of attrs) {
 		const list = byClub.get(a.clubId);

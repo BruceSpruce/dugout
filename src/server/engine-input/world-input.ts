@@ -90,7 +90,11 @@ export async function loadWorldInput(
 	const leagues: DevelopmentLeague[] = [];
 	for (const l of loaded) {
 		for (const c of l.clubs) squads.set(c.clubId, []);
-		for (const p of computeTierAttributes(l.players, l.tier)) {
+		for (const p of computeTierAttributes(
+			l.players,
+			l.tier,
+			l.strengthOffset,
+		)) {
 			if (clubOf.get(p.playerId) === p.clubId) squads.get(p.clubId)?.push(p);
 		}
 		for (const [clubId, tactic] of l.tactics ?? []) {

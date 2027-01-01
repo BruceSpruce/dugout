@@ -6,6 +6,8 @@
 import {
 	CAREER_LEAGUES,
 	type CareerCountry,
+	careerLeagueOf,
+	careerStrengthOffset,
 	isMarketCountry,
 	type MarketCountry,
 } from "~/engine/career-leagues";
@@ -21,7 +23,7 @@ import {
 	lastLeagueStepOf,
 	roundAtStep,
 } from "~/engine/world-calendar";
-import { careerTierOf, POOL_SEASON } from "~/import/world/england";
+import { POOL_SEASON } from "~/import/world/england";
 import { seniorClubKeyOf } from "~/import/world/spain-clubs";
 import { AppError, type AppErrorData, appError } from "~/server/app-error";
 import { isPlayable, type LeagueAggregate, MIN_SQUAD_SIZE } from "./leagues";
@@ -240,6 +242,9 @@ export function pickStartClub(input: {
 	};
 }
 
+/** Its squad source says whether a career plays on real squads (careerStrengthOffset). */
+const PREMIER_LEAGUE_ID = 39;
+
 /** A competition of a game's world joined with its competition_season. */
 export type GameCompetitionRow = {
 	seasonNo: number;
@@ -249,12 +254,16 @@ export type GameCompetitionRow = {
 	ownerGameId: number | null;
 	competitionSeasonId: number;
 	leagueApiId: number;
+	/** competition_season.squad_source. */
+	squadSource: string;
 };
 
 /** A competition the squads of a career come from, with the tier of its strength offset. */
 export type SquadSourceCompetition = {
 	competitionSeasonId: number;
 	tier: Tier;
+	/** On top of the offset of the tier (careerStrengthOffset). */
+	strengthOffset: number;
 };
 
 /**
@@ -266,14 +275,26 @@ export type SquadSourceCompetition = {
 export function squadSourcesOf(
 	worldRows: GameCompetitionRow[],
 ): SquadSourceCompetition[] {
-	return worldRows
-		.filter(
-			(r) => r.seasonNo === 1 && r.stage === "league" && r.ownerGameId === null,
-		)
-		.map((r) => ({
-			competitionSeasonId: r.competitionSeasonId,
-			tier: careerTierOf(r.leagueApiId),
-		}))
+	const leagues = worldRows.filter(
+		(r) => r.seasonNo === 1 && r.stage === "league" && r.ownerGameId === null,
+	);
+	const englandSource = leagues.find(
+		(r) => r.leagueApiId === PREMIER_LEAGUE_ID,
+	)?.squadSource;
+	return leagues
+		.map((r) => {
+			const { tier, country, strengthOffset } = careerLeagueOf(r.leagueApiId);
+			return {
+				competitionSeasonId: r.competitionSeasonId,
+				tier,
+				strengthOffset: careerStrengthOffset({
+					strengthOffset,
+					market: isMarketCountry(country),
+					squadSource: r.squadSource,
+					englandSource,
+				}),
+			};
+		})
 		.sort(
 			(a, b) =>
 				a.tier - b.tier || a.competitionSeasonId - b.competitionSeasonId,
