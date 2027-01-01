@@ -3,8 +3,8 @@ import type { Position } from "~/engine/attributes";
 import type { Role } from "~/engine/tactics";
 
 /**
- * Saves for the player in the goal slot, for a goalkeeper who has left the pitch (`role` null) and
- * for anybody with a save (an outfield player who stood in goal); shots for everybody else.
+ * Show saves for the player in goal and anybody with a save. After a goalkeeper
+ * leaves the pitch, keep showing shots if he took any and made no saves.
  */
 export function shotsOrSaves({
 	role,
@@ -17,7 +17,7 @@ export function shotsOrSaves({
 }): { kind: "shots" | "saves"; value: number } {
 	const saves =
 		role === "GK" ||
-		(role === null && position === "Goalkeeper") ||
+		(role === null && position === "Goalkeeper" && stats.shots === 0) ||
 		stats.saves > 0;
 	return saves
 		? { kind: "saves", value: stats.saves }
