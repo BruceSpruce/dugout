@@ -33,9 +33,15 @@ describe("shotsOrSaves", () => {
 		).toEqual({ kind: "saves", value: 2 });
 	});
 
-	it("bramkarz, ktory zszedl: obrony", () => {
+	it("bramkarz po zejsciu: strzaly tylko gdy strzelal i nie bronil", () => {
+		expect(
+			shotsOrSaves({ role: null, position: "Goalkeeper", stats: stats(2, 0) }),
+		).toEqual({ kind: "shots", value: 2 });
 		expect(
 			shotsOrSaves({ role: null, position: "Goalkeeper", stats: stats(0, 4) }),
+		).toEqual({ kind: "saves", value: 4 });
+		expect(
+			shotsOrSaves({ role: null, position: "Goalkeeper", stats: stats(1, 4) }),
 		).toEqual({ kind: "saves", value: 4 });
 		expect(
 			shotsOrSaves({ role: null, position: "Goalkeeper", stats: stats(0, 0) }),
