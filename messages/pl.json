@@ -1302,6 +1302,7 @@
 		"title": "Wymiana na starcie",
 		"intro": "Zaczynasz karierę w trudnym momencie dla klubu. Zarząd postanowił użyć swoich wpływów i obiecał ściągnąć przed sezonem obiecującego piłkarza z klubu ligi wyżej. Wybierz jednego z kandydatów: w zamian do jego klubu odejdzie zawodnik Twojej kadry na tej samej pozycji. Możesz też zrezygnować.",
 		"attributes": "Atrybuty",
+		"bestValue": "najlepsza wartość",
 		"swapOf": "Wymiana {swapNo} z {total}",
 		"leaving": "Oddajesz",
 		"candidates": "Do wyboru",

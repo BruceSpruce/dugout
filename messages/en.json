@@ -1302,6 +1302,7 @@
 		"title": "Start swap",
 		"intro": "You start your career at a difficult time for the club. The board has decided to use its influence and promised to bring in a promising player from a club of the league above before the season. Pick one of the candidates: in return a player of your squad in the same position moves to his club. You can also pass.",
 		"attributes": "Attributes",
+		"bestValue": "best value",
 		"swapOf": "Swap {swapNo} of {total}",
 		"leaving": "Leaving",
 		"candidates": "Candidates",

@@ -21,7 +21,7 @@ const LEAVING = "bg-highlight border-r-primary border-r-2 px-2";
 
 /**
  * One row per attribute in the display groups: the leaving player first, then every candidate. The
- * best value of a row is bold and coloured.
+ * best value of a row is bold and coloured, and named for screen readers.
  */
 export function AttributeCompare({ columns }: { columns: Column[] }) {
 	const t = useTranslations("attributes");
@@ -91,6 +91,9 @@ export function AttributeCompare({ columns }: { columns: Column[] }) {
 												key={c.key}
 											>
 												{fmt(c.values[id])}
+												{best.includes(i) ? (
+													<span className="sr-only"> ({ts("bestValue")})</span>
+												) : null}
 											</td>
 										))}
 									</tr>
