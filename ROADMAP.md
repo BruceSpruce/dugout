@@ -4,7 +4,11 @@ What Dugout is working towards. Plans change; the [issues](https://github.com/Br
 
 ## Next: European cups
 
-A ranking of European clubs ([#89](https://github.com/BruceSpruce/dugout/issues/89)) and the Champions League ([#88](https://github.com/BruceSpruce/dugout/issues/88)), then the Europa League ([#90](https://github.com/BruceSpruce/dugout/issues/90)) and the Conference League ([#91](https://github.com/BruceSpruce/dugout/issues/91)). Not planned in detail yet.
+A ranking of European clubs ([#89](https://github.com/BruceSpruce/dugout/issues/89)) and the Champions League ([#88](https://github.com/BruceSpruce/dugout/issues/88)), then the Europa League ([#90](https://github.com/BruceSpruce/dugout/issues/90)) and the Conference League ([#91](https://github.com/BruceSpruce/dugout/issues/91)) in a later milestone.
+
+### Done (not released yet)
+
+- **European leagues in the background**: Serie A, Bundesliga, Ligue 1, Eredivisie and Primeira Liga play every round of a new career, on one strength scale with the English and Spanish leagues, and 100 clubs from 40 other countries have their squads ready for the cups. Jobs, transfers and the manager ranking stay with England and Spain.
 
 ## Last milestone: M-4 Spain in the career world
 
