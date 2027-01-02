@@ -13,6 +13,7 @@ import {
 	calendarOf,
 	FA_CUP_AFTER_LEAGUE_STEPS,
 	FA_CUP_ID,
+	isLeagueOver,
 	isSummerPosition,
 	isSuperCup,
 	isWinterWindowWrite,
@@ -915,5 +916,17 @@ describe("super cups (super-cups p1)", () => {
 			false,
 			false,
 		]);
+	});
+
+	it("a league is over after its last round, also in a country without play-offs", () => {
+		for (const country of ["England", "Spain", "Italy", "Portugal"]) {
+			const last = CALENDAR.positionOfLeagueStep(lastLeagueStepOf(country));
+			expect(isLeagueOver(last, country), country).toBe(false);
+			for (let p = last + 1; p <= CALENDAR.SEASON_END_POSITION; p++) {
+				expect(isLeagueOver(p, country), `${country} ${p}`).toBe(true);
+			}
+		}
+		expect(CALENDAR.playoffRoundOf(63, "Italy")).toBeNull();
+		expect(isLeagueOver(63, "Italy")).toBe(true);
 	});
 });

@@ -582,6 +582,10 @@ export function calendarOf(
  */
 export const CALENDAR: WorldCalendar = calendarOf(CUP_SLOTS);
 
+/** Whether every league of a country has played its last round before a position, with or without play-offs. */
+export const isLeagueOver = (position: number, country: string): boolean =>
+	position > CALENDAR.positionOfLeagueStep(lastLeagueStepOf(country));
+
 /**
  * The position against which drawn cup rounds are revealed: the position of the human's upcoming
  * own league match while he has a club (`ownTotalRounds` set) and the game stands at a league

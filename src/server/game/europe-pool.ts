@@ -2,7 +2,7 @@
 // goals or fixtures. Their competition has no matches, so its clubs are read from the squads of the
 // imported season, never from fixtures. Thin SQL.
 
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 
 import { POOL_SEASON } from "~/import/world/england";
 import { EUROPE_POOL } from "~/import/world/europe-pool";
@@ -32,11 +32,21 @@ export async function loadPoolSeason(db: DbOrTx): Promise<number | null> {
 		: null;
 }
 
+/**
+ * Whether club `m.club_id` has players in the game: the squads of the pool are shared by all careers,
+ * so a club appended to the pool later must stay out of those that began without it.
+ */
+export const hasPlayersIn = (gameId: number): SQL =>
+	sql`exists (
+		select 1 from dugout_game_player_attributes a
+		where a.game_id = ${gameId} and a.club_id = m.club_id
+	)`;
+
 export type PoolClubInfo = { tier: number; country: string };
 
 /**
  * The pool clubs of a career with their tier and own country, in every season of it; empty for a
- * career created before the pool.
+ * career created before the pool. A club appended to the pool after the career began is not in it.
  */
 export async function loadPoolClubs(
 	db: DbOrTx,
@@ -51,7 +61,8 @@ export async function loadPoolClubs(
 			from dugout_game_competition gc
 			join dugout_squad_member m on m.competition_season_id = gc.competition_season_id
 			join dugout_club c on c.id = m.club_id
-			where gc.game_id = ${gameId} and gc.stage = 'pool'`,
+			where gc.game_id = ${gameId} and gc.stage = 'pool'
+				and ${hasPlayersIn(gameId)}`,
 	);
 	return new Map(
 		rows.map((r) => [

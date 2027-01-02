@@ -342,34 +342,39 @@ export async function loadRanking(
  * Points by coach id from the tables: seed_points + the ledger's sum + the bonuses of every season
  * (goal, move, League Cup trophy and top scorers) - the cost of his paid training sessions + the net
  * of his transfers (transferSums), never below zero (the bonuses are cut to that, a session and a
- * purchase need their price, a sum in another order may miss it by a float's rounding).
+ * purchase need their price, a sum in another order may miss it by a float's rounding). The sums are
+ * materialized: for a career younger than the statistics of the tables the planner expects one row and
+ * would else compute them again for every coach.
  */
 async function loadPointSums(
 	tx: DbOrTx,
 	gameId: number,
 ): Promise<Map<number, number>> {
 	const sums = await tx.execute<{ coach_id: number; points: number }>(
-		sql`select h.id as coach_id,
-				greatest(0, h.seed_points + coalesce(m.delta, 0) + coalesce(b.delta, 0)
-					- coalesce(t.cost, 0) + coalesce(x.delta, 0)) as points
-			from dugout_game_coach h
-			left join (
+		sql`with m as materialized (
 				select coach_id, sum(delta) as delta from dugout_game_coach_match
 				where game_id = ${gameId}
 				group by coach_id
-			) m on m.coach_id = h.id
-			left join (
+			), b as materialized (
 				select coach_id, sum(goal_delta + move_delta + cup_delta + scorer_delta) as delta
 				from dugout_game_coach_season
 				where game_id = ${gameId}
 				group by coach_id
-			) b on b.coach_id = h.id
-			left join (
+			), t as materialized (
 				select coach_id, sum(cost) as cost from dugout_game_training_session
 				where game_id = ${gameId}
 				group by coach_id
-			) t on t.coach_id = h.id
-			left join ${transferSums(gameId)} x on x.coach_id = h.id
+			), x as materialized (
+				select * from ${transferSums(gameId)} s
+			)
+			select h.id as coach_id,
+				greatest(0, h.seed_points + coalesce(m.delta, 0) + coalesce(b.delta, 0)
+					- coalesce(t.cost, 0) + coalesce(x.delta, 0)) as points
+			from dugout_game_coach h
+			left join m on m.coach_id = h.id
+			left join b on b.coach_id = h.id
+			left join t on t.coach_id = h.id
+			left join x on x.coach_id = h.id
 			where h.game_id = ${gameId}`,
 	);
 	return new Map(sums.map((s) => [s.coach_id, Number(s.points)]));

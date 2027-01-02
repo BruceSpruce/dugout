@@ -9,13 +9,18 @@ import { squadLevelOffset } from "~/engine/career-leagues";
 import type { AcademyStanding } from "~/engine/generations";
 import { EUROPE_POOL } from "~/import/world/europe-pool";
 import type { DbOrTx } from "~/server/db/types";
+import { hasPlayersIn } from "./europe-pool";
 import { loadStartPlaces } from "./start-places";
 import type { SquadSourceCompetition } from "./world";
 
-/** By club id; empty for a career without background leagues and pool. */
+/**
+ * By club id; empty for a career without background leagues and pool. `gameId`: the pool has only the
+ * clubs this career began with; without it (the report) all of them.
+ */
 export async function loadAcademyStandings(
 	db: DbOrTx,
 	sources: readonly SquadSourceCompetition[],
+	gameId?: number,
 ): Promise<Map<number, AcademyStanding>> {
 	const out = new Map<number, AcademyStanding>();
 	for (const source of sources) {
@@ -26,7 +31,7 @@ export async function loadAcademyStandings(
 		});
 		const spread = source.pool ? EUROPE_POOL.strengthSpread : 1;
 		const places = source.pool
-			? await loadPoolNumbers(db, source.competitionSeasonId)
+			? await loadPoolNumbers(db, source.competitionSeasonId, gameId)
 			: await loadStartPlaces(db, [source]);
 		for (const [clubId, { position, clubs }] of places) {
 			out.set(clubId, { strengthOffset, position, clubs, spread });
@@ -39,11 +44,13 @@ export async function loadAcademyStandings(
 async function loadPoolNumbers(
 	db: DbOrTx,
 	competitionSeasonId: number,
+	gameId: number | undefined,
 ): Promise<Map<number, { position: number; clubs: number }>> {
 	const rows = await db.execute<{ club_id: number; nr: number }>(
 		sql`select distinct m.club_id, split_part(c.source_key, ':', 3)::int as nr
 			from dugout_squad_member m join dugout_club c on c.id = m.club_id
-			where m.competition_season_id = ${competitionSeasonId}`,
+			where m.competition_season_id = ${competitionSeasonId}
+				${gameId === undefined ? sql`` : sql`and ${hasPlayersIn(gameId)}`}`,
 	);
 	return new Map(
 		rows.map((r) => [r.club_id, { position: r.nr, clubs: rows.length }]),

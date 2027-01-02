@@ -130,7 +130,7 @@ export const EUROPE_POOL = {
 	tier: 1,
 	country: "Europe",
 	name: { pl: "Pula europejska", en: "European pool" },
-	size: 100,
+	size: EUROPE_POOL_CLUBS.length,
 	/** Nominal matches of a club: no fixtures, but the players need minutes. */
 	rounds: 34,
 	/**

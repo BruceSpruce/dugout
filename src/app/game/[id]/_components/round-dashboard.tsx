@@ -16,7 +16,7 @@ import { Panel } from "~/components/ui/panel";
 import { type TabItem, Tabs } from "~/components/ui/tabs";
 import { type CareerCountry, careerLeagueOf } from "~/engine/career-leagues";
 import { START_SWAPS } from "~/engine/start-swap";
-import { CALENDAR } from "~/engine/world-calendar";
+import { CALENDAR, isLeagueOver } from "~/engine/world-calendar";
 import { errorText } from "~/i18n/error-text";
 import {
 	cupKeyOf,
@@ -340,13 +340,13 @@ export function RoundDashboard({
 		</p>
 	) : null;
 
-	/** The shown league is over: its country has reached its play-offs or the season end. */
+	/** The shown league is over, also while another country still plays its play-offs. */
 	const shownLeagueOver =
 		atSeasonEnd ||
-		CALENDAR.playoffRoundOf(
+		isLeagueOver(
 			screen.step,
 			careerLeagueOf(screen.league.leagueApiId).country,
-		) !== null;
+		);
 	const tableTab: TabItem = {
 		id: "table",
 		label: t("tabs.table"),

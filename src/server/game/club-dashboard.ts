@@ -48,6 +48,7 @@ import {
 	tableStandingOf,
 } from "./dashboard-data";
 import { seasonYearOf } from "./development";
+import { hasPlayersIn } from "./europe-pool";
 import {
 	clubGenerations,
 	type GenerationRow,
@@ -589,6 +590,7 @@ async function loadClubRow(
 					select 1 from dugout_game_competition gc
 					join dugout_squad_member m on m.competition_season_id = gc.competition_season_id
 					where gc.game_id = g.id and gc.stage = 'pool' and m.club_id = c.id
+						and ${hasPlayersIn(gameId)}
 				))`,
 	);
 	if (!r) return null;

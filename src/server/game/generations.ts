@@ -257,6 +257,7 @@ export async function runGenerations(
 	const standings = await loadAcademyStandings(
 		tx,
 		await loadSquadSources(tx, gameId),
+		gameId,
 	);
 	const squads = await loadGameSquads(tx, gameId);
 	const birthDates = await loadBirthDates(tx, gameId);
