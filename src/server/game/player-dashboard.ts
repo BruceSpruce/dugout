@@ -22,7 +22,14 @@ import type { CupId, PlayoffStage } from "~/engine/world-calendar";
 import { nationalityCode } from "~/i18n/nationality";
 import type { Db } from "~/import/api-football/load";
 import { cupIdOf } from "./cup";
-import { type ClubLeague, loadClubLeague } from "./dashboard-data";
+import {
+	type Aggregate,
+	aggregateOf,
+	type ClubLeague,
+	type LegScore,
+	loadClubLeague,
+	previousLegJoin,
+} from "./dashboard-data";
 import { seasonYearOf } from "./development";
 import { type GenerationRow, loadGenerations } from "./generation-history";
 import { prospectStars } from "./generations";
@@ -37,6 +44,7 @@ const round1 = (x: number) => Math.round(x * 10) / 10;
 
 /** An appearance of the player (game_player_match) with its fixture, the opponent and the club's side. */
 export type PlayerMatchRow = {
+	firstLeg?: LegScore;
 	seasonNo: number;
 	/** Position of the match in the season (CALENDAR). */
 	step: number;
@@ -185,6 +193,7 @@ export type LastMatch = {
 	home: boolean;
 	/** Score from the club's side; null without a result row. */
 	result: {
+		aggregate?: Aggregate;
 		goalsFor: number;
 		goalsAgainst: number;
 		extraTime: boolean;
@@ -230,6 +239,7 @@ export function lastMatches(
 				home: m.home,
 				result: r
 					? {
+							aggregate: aggregateOf(m),
 							goalsFor: m.home ? r.homeGoals : r.awayGoals,
 							goalsAgainst: m.home ? r.awayGoals : r.homeGoals,
 							extraTime: r.extraTime,
@@ -619,6 +629,8 @@ export async function loadPlayerDashboard(
 			home: boolean;
 			opponent_id: number;
 			opponent_name: string;
+			first_home_goals: number | null;
+			first_away_goals: number | null;
 			home_goals: number | null;
 			away_goals: number | null;
 			extra_time: boolean | null;
@@ -643,6 +655,7 @@ export async function loadPlayerDashboard(
 						gc.stage, case when gc.stage = 'cup' then cs.league_api_id end as cup,
 						cs.league_api_id, cs.squad_source, f.round, (f.home_club_id = pm.club_id) as home,
 						o.id as opponent_id, o.name as opponent_name,
+						leg.home_goals as first_home_goals, leg.away_goals as first_away_goals,
 						r.home_goals, r.away_goals, r.extra_time, r.home_pens, r.away_pens,
 						pm.minutes, pm.yellow, (pm.red is not null) as red, pm.goals, pm.assists, pm.shots,
 						pm.shots_on, pm.key_passes, pm.passes, pm.passes_ok, pm.tackles, pm.saves,
@@ -651,6 +664,7 @@ export async function loadPlayerDashboard(
 					join dugout_fixture f on f.id = pm.fixture_id
 					join dugout_game_competition gc on gc.game_id = pm.game_id
 						and gc.season_no = pm.season_no and gc.competition_season_id = f.competition_season_id
+					${previousLegJoin}
 					join dugout_competition_season cs on cs.id = gc.competition_season_id
 					join dugout_club mc on mc.id = pm.club_id
 					join dugout_club o
@@ -747,6 +761,10 @@ export async function loadPlayerDashboard(
 				}
 			: undefined,
 		matches: matchRows.map((r) => ({
+			firstLeg:
+				r.first_home_goals !== null && r.first_away_goals !== null
+					? { homeGoals: r.first_home_goals, awayGoals: r.first_away_goals }
+					: undefined,
 			seasonNo: r.season_no,
 			step: r.step,
 			fixtureId: r.fixture_id,

@@ -5,8 +5,9 @@
 import { sql } from "drizzle-orm";
 
 import type { GoalOutcome } from "~/engine/board-goal";
+import { CUP_RULES } from "~/engine/cups";
 import type { ClubMove } from "~/engine/season-transition";
-import type { CupId } from "~/engine/world-calendar";
+import type { CupId, PlayoffStage } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
 import { cupIdOf } from "./cup";
 import { loadFixtures, loadLeagueResults } from "./load-round-screen";
@@ -19,6 +20,41 @@ import {
 	type Standings,
 } from "./standings";
 import { POOL_TIER } from "./world";
+
+// A player can miss the first leg, so pair fixtures independently of appearances.
+export const previousLegJoin = sql`
+	left join dugout_fixture prev on gc.stage in ('cup', 'playoff')
+		and prev.competition_season_id = f.competition_season_id and prev.round = f.round - 1
+		and prev.home_club_id = f.away_club_id and prev.away_club_id = f.home_club_id
+	left join dugout_game_result leg on leg.game_id = gc.game_id
+		and leg.season_no = gc.season_no and leg.fixture_id = prev.id`;
+
+export type LegScore = { homeGoals: number; awayGoals: number };
+export type Aggregate = { for: number; against: number };
+
+export function aggregateOf(match: {
+	cup: CupId | null;
+	round: number;
+	playoffStage: PlayoffStage | null;
+	home: boolean;
+	firstLeg?: LegScore;
+	result: LegScore | null;
+}): Aggregate | undefined {
+	const { firstLeg, result, cup, playoffStage } = match;
+	if (!firstLeg || !result) return undefined;
+	const second =
+		cup !== null
+			? CUP_RULES[cup].legOf(match.round) === 2
+			: playoffStage === "semi2" ||
+				playoffStage === "final2" ||
+				playoffStage === "playout2";
+	if (!second) return undefined;
+	const home = result.homeGoals + firstLeg.awayGoals;
+	const away = result.awayGoals + firstLeg.homeGoals;
+	return match.home
+		? { for: home, against: away }
+		: { for: away, against: home };
+}
 
 /** A match of the coach's club with a result in the game (league, play-off or a cup). */
 export type ClubMatchRow = {

@@ -36,12 +36,16 @@ import {
 import { cupIdOf, loadRevealPosition } from "./cup";
 import { loadPendingDraws } from "./cup-draw-seen";
 import {
+	type Aggregate,
+	aggregateOf,
 	type ClubLeague,
 	type ClubMatchRow,
+	type LegScore,
 	loadClubLeague,
 	loadLeagueStandings,
 	loadMatches,
 	loadSeasons,
+	previousLegJoin,
 	type SeasonRow,
 	type TableStanding,
 	tableStandingOf,
@@ -290,6 +294,7 @@ export function strengthRank(
 
 /** A fixture of the club in the current season before it is turned into a dashboard row. */
 export type FixtureRow = {
+	firstLeg?: LegScore;
 	fixtureId: number;
 	stage: "league" | "playoff" | "cup";
 	/** The cup of a cup fixture (competition_season.league_api_id); null outside the cups. */
@@ -330,6 +335,7 @@ export type ClubFixture = {
 	opponentName: string;
 	/** Null = not played. */
 	result: {
+		aggregate?: Aggregate;
 		goalsFor: number;
 		goalsAgainst: number;
 		/** W/D/L from the goals after 90/120 minutes (a shootout does not change them). */
@@ -398,6 +404,7 @@ export function clubFixtures(
 							const pensFor = r.home ? r0.homePens : r0.awayPens;
 							const pensAgainst = r.home ? r0.awayPens : r0.homePens;
 							return {
+								aggregate: aggregateOf(r),
 								goalsFor,
 								goalsAgainst,
 								outcome:
@@ -736,8 +743,11 @@ async function loadClubFixtures(
 			home_club_id: number;
 			away_club_id: number;
 			opponent_name: string;
+			first_home_goals: number | null;
+			first_away_goals: number | null;
 		}>(
 			sql`select f.id as fixture_id, gc.stage,
+					leg.home_goals as first_home_goals, leg.away_goals as first_away_goals,
 					case when gc.stage = 'cup' then cs.league_api_id end as cup,
 					cs.league_api_id, cs.squad_source, f.round, f.kickoff_at,
 					f.home_club_id, f.away_club_id, o.name as opponent_name
@@ -745,6 +755,7 @@ async function loadClubFixtures(
 				join dugout_competition_season cs on cs.id = gc.competition_season_id
 				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 					and (f.home_club_id = ${club.clubId} or f.away_club_id = ${club.clubId})
+				${previousLegJoin}
 				join dugout_club o
 					on o.id = case when f.home_club_id = ${club.clubId} then f.away_club_id else f.home_club_id end
 				where gc.game_id = ${gameId} and gc.season_no = ${club.seasonNo}
@@ -805,6 +816,10 @@ async function loadClubFixtures(
 		const home = f.home_club_id === club.clubId;
 		rows.push({
 			fixtureId: f.fixture_id,
+			firstLeg:
+				f.first_home_goals !== null && f.first_away_goals !== null
+					? { homeGoals: f.first_home_goals, awayGoals: f.first_away_goals }
+					: undefined,
 			stage: f.stage,
 			cup: f.cup === null ? null : cupIdOf(Number(f.cup)),
 			playoffStage:

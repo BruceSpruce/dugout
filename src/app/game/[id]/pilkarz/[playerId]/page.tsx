@@ -10,6 +10,7 @@ import { PotentialStars } from "~/components/ui/potential-stars";
 import { cupKeyOf, cupRoundKey, leagueKeyOf } from "~/i18n/labels";
 import { nationalityLabel } from "~/i18n/nationality";
 import { api } from "~/trpc/server";
+import { AggregateScore } from "../../_components/aggregate-score";
 import { ATTRIBUTE_GROUPS } from "../../_components/attribute-groups";
 import { AttributeRow } from "../../_components/attribute-row";
 import { ClubBadge } from "../../_components/club-badge";
@@ -431,6 +432,9 @@ export default async function PlayerDashboardPage({
 														{tc(`table.result.${outcome}`)} {r.goalsFor}:
 														{r.goalsAgainst}
 														{marks.length > 0 ? ` (${marks.join(", ")})` : ""}
+														{r.aggregate && (
+															<AggregateScore score={r.aggregate} />
+														)}
 													</span>
 												) : (
 													"—"
