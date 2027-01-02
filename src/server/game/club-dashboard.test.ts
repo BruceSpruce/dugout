@@ -267,6 +267,65 @@ const fixture = (over: Partial<FixtureRow> = {}): FixtureRow => ({
 });
 
 describe("clubFixtures", () => {
+	it.each([
+		{ stage: "cup", cup: 143, playoffStage: null, round: 8 },
+		{ stage: "playoff", cup: null, playoffStage: "semi2", round: 2 },
+		{ stage: "playoff", cup: null, playoffStage: "final2", round: 4 },
+		{ stage: "playoff", cup: null, playoffStage: "playout2", round: 2 },
+	] as const)(
+		"adds both legs from the club's side in $stage round $round",
+		(tie) => {
+			const leg = (home: boolean) =>
+				fixture({
+					...tie,
+					country: "Spain",
+					home,
+					firstLeg: { homeGoals: 1, awayGoals: 0 },
+					result: {
+						homeGoals: 3,
+						awayGoals: 1,
+						extraTime: false,
+						homePens: null,
+						awayPens: null,
+					},
+				});
+			expect(clubFixtures([leg(true)])[0]?.result?.aggregate).toEqual({
+				for: 3,
+				against: 2,
+			});
+			expect(clubFixtures([leg(false)])[0]?.result?.aggregate).toEqual({
+				for: 2,
+				against: 3,
+			});
+		},
+	);
+
+	it("keeps penalties separate from the aggregate and skips unplayed legs", () => {
+		const tie = fixture({
+			stage: "cup",
+			cup: 143,
+			round: 8,
+			country: "Spain",
+			firstLeg: { homeGoals: 1, awayGoals: 0 },
+			result: {
+				homeGoals: 2,
+				awayGoals: 1,
+				extraTime: true,
+				homePens: 3,
+				awayPens: 4,
+			},
+		});
+		expect(clubFixtures([tie])[0]?.result).toMatchObject({
+			outcome: "W",
+			aggregate: { for: 2, against: 2 },
+			pens: { for: 3, against: 4 },
+		});
+		expect(clubFixtures([{ ...tie, result: null }])[0]?.result).toBeNull();
+		expect(
+			clubFixtures([{ ...tie, round: 9 }])[0]?.result?.aggregate,
+		).toBeUndefined();
+	});
+
 	it("orders by step, marks results from the club's side, and leaves unplayed without one", () => {
 		const out = clubFixtures([
 			fixture({ fixtureId: 30, round: 3 }),

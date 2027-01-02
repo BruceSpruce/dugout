@@ -157,6 +157,42 @@ describe("seasonStats", () => {
 });
 
 describe("lastMatches", () => {
+	it.each([
+		{ stage: "cup", cup: 143, playoffStage: null, round: 8 },
+		{ stage: "playoff", cup: null, playoffStage: "final2", round: 4 },
+	] as const)(
+		"uses the club's first leg even when the player missed it in $stage",
+		(tie) => {
+			const appearance = (home: boolean) =>
+				match({
+					...tie,
+					home,
+					clubId: 25,
+					firstLeg: { homeGoals: 2, awayGoals: 3 },
+				});
+			expect(lastMatches([appearance(true)])[0]?.result?.aggregate).toEqual({
+				for: 4,
+				against: 2,
+			});
+			expect(lastMatches([appearance(false)])[0]?.result?.aggregate).toEqual({
+				for: 2,
+				against: 4,
+			});
+		},
+	);
+
+	it("leaves single matches, first legs and missing first-leg results alone", () => {
+		const firstLeg = { homeGoals: 0, awayGoals: 1 };
+		for (const row of [
+			match({ firstLeg }),
+			match({ stage: "cup", cup: 143, round: 7, firstLeg }),
+			match({ stage: "playoff", playoffStage: "final", round: 3, firstLeg }),
+			match({ stage: "cup", cup: 143, round: 8 }),
+		]) {
+			expect(lastMatches([row])[0]?.result?.aggregate).toBeUndefined();
+		}
+	});
+
 	it("orders by season then step descending across seasons and keeps 10", () => {
 		const rows = [
 			...Array.from({ length: 8 }, (_, i) =>

@@ -8,6 +8,7 @@ import { Panel } from "~/components/ui/panel";
 import { cupKeyOf, cupRoundKey, leagueKeyOf } from "~/i18n/labels";
 import type { Leader } from "~/server/game/club-dashboard";
 import { api } from "~/trpc/server";
+import { AggregateScore } from "../../_components/aggregate-score";
 import { ClubBadge } from "../../_components/club-badge";
 import { FormStrip } from "../../_components/form-strip";
 import { LeagueTable } from "../../_components/league-table";
@@ -307,6 +308,9 @@ export default async function ClubDashboardPage({
 														{tc(`table.result.${r.outcome}`)} {r.goalsFor}:
 														{r.goalsAgainst}
 														{marks.length > 0 ? ` (${marks.join(", ")})` : ""}
+														{r.aggregate && (
+															<AggregateScore score={r.aggregate} />
+														)}
 													</span>
 												) : (
 													"–"
