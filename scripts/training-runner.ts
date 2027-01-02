@@ -24,7 +24,8 @@ import * as schema from "../src/server/db/schema";
 import { isSquadSource } from "../src/server/engine-input/competition-season";
 import { loadWorldInput } from "../src/server/engine-input/world-input";
 
-const WORKER_FLAG = "--training-worker";
+/** Marks a worker: the calling script started again by runParallel. */
+export const WORKER_FLAG = "--training-worker";
 
 /** One side of the comparison: what its runs simulate. */
 export type ReportSide = {
@@ -41,12 +42,12 @@ type Task = ReportSide & {
 	seasons: number;
 	runSeed: number;
 };
-type ToWorker =
-	| { type: "input"; input: DevelopmentReportInput }
-	| { type: "task"; id: number; task: Task };
-type FromWorker =
+type ToWorker<Input, T> =
+	| { type: "input"; input: Input }
+	| { type: "task"; id: number; task: T };
+type FromWorker<Run> =
 	| { type: "ready" }
-	| { type: "done"; id: number; run: TrainingRun }
+	| { type: "done"; id: number; run: Run }
 	| { type: "error"; id: number; message: string };
 
 export type ReportCli = {
@@ -67,16 +68,21 @@ export type ReportCli = {
 	) => { lines: string[]; exitCode: number };
 };
 
-function arg(name: string, fallback?: string): string | undefined {
+export function arg(name: string, fallback?: string): string | undefined {
 	const i = process.argv.indexOf(`--${name}`);
 	return i > -1 ? process.argv[i + 1] : fallback;
 }
 
+const simulateTask = (input: DevelopmentReportInput, task: Task) =>
+	simulateTrainingRun(input, { ...task, firstYear: POOL_SEASON });
+
 /** Child process: gets the world once, then runs the tasks it is sent. */
-function workerMain(): void {
-	let input: DevelopmentReportInput | null = null;
-	const send = (m: FromWorker) => process.send?.(m);
-	process.on("message", (m: ToWorker) => {
+export function workerMain<Input, T, Run>(
+	simulate: (input: Input, task: T) => Run,
+): void {
+	let input: Input | null = null;
+	const send = (m: FromWorker<Run>) => process.send?.(m);
+	process.on("message", (m: ToWorker<Input, T>) => {
 		if (m.type === "input") {
 			input = m.input;
 			send({ type: "ready" });
@@ -84,11 +90,7 @@ function workerMain(): void {
 		}
 		try {
 			if (!input) throw new Error("task before the world");
-			const run = simulateTrainingRun(input, {
-				...m.task,
-				firstYear: POOL_SEASON,
-			});
-			send({ type: "done", id: m.id, run });
+			send({ type: "done", id: m.id, run: simulate(input, m.task) });
 		} catch (e) {
 			send({
 				type: "error",
@@ -99,14 +101,18 @@ function workerMain(): void {
 	});
 }
 
-/** Runs the tasks on `workers` child processes; results in the order of `tasks`. */
-function runParallel(
-	input: DevelopmentReportInput,
-	tasks: Task[],
+/**
+ * Runs the tasks on `workers` child processes, the calling script with WORKER_FLAG and `flags`;
+ * results in the order of `tasks`.
+ */
+export function runParallel<Input, T, Run>(
+	input: Input,
+	tasks: T[],
 	workers: number,
-): Promise<TrainingRun[]> {
+	flags: string[] = [],
+): Promise<Run[]> {
 	return new Promise((resolve, reject) => {
-		const results: TrainingRun[] = [];
+		const results: Run[] = [];
 		let next = 0;
 		let done = 0;
 		let settled = false;
@@ -128,17 +134,17 @@ function runParallel(
 				child.kill();
 				return;
 			}
-			child.send({ type: "task", id, task } satisfies ToWorker);
+			child.send({ type: "task", id, task } satisfies ToWorker<Input, T>);
 		};
 		for (let w = 0; w < Math.min(workers, tasks.length); w++) {
 			const script = process.argv[1];
 			if (!script) throw new Error("no script path");
-			const child = fork(script, [WORKER_FLAG], {
+			const child = fork(script, [WORKER_FLAG, ...flags], {
 				serialization: "advanced",
 				execArgv: process.execArgv,
 			});
 			children.push(child);
-			child.on("message", (m: FromWorker) => {
+			child.on("message", (m: FromWorker<Run>) => {
 				if (m.type === "ready") feed(child);
 				else if (m.type === "error") finish(new Error(m.message));
 				else {
@@ -155,10 +161,14 @@ function runParallel(
 					finish(new Error(`worker exited with ${signal ?? `code ${code}`}`));
 				}
 			});
-			child.send({ type: "input", input } satisfies ToWorker);
+			child.send({ type: "input", input } satisfies ToWorker<Input, T>);
 		}
 	});
 }
+
+/** Child processes of a report without --workers. */
+export const defaultWorkers = () =>
+	Math.max(1, Math.min(10, Math.floor(availableParallelism() / 2)));
 
 async function main(cli: ReportCli): Promise<number> {
 	const url = process.env.DATABASE_URL;
@@ -185,12 +195,7 @@ async function main(cli: ReportCli): Promise<number> {
 		);
 		return 1;
 	}
-	const workers = Number(
-		arg(
-			"workers",
-			String(Math.max(1, Math.min(10, Math.floor(availableParallelism() / 2)))),
-		),
-	);
+	const workers = Number(arg("workers", String(defaultWorkers())));
 	if (source !== undefined && !isSquadSource(source)) {
 		console.error("--source must be generated or api");
 		return 1;
@@ -237,10 +242,12 @@ async function main(cli: ReportCli): Promise<number> {
 	}
 	const results =
 		workers === 1
-			? tasks.map((task) =>
-					simulateTrainingRun(world.input, { ...task, firstYear: POOL_SEASON }),
-				)
-			: await runParallel(world.input, tasks, workers);
+			? tasks.map((task) => simulateTask(world.input, task))
+			: await runParallel<DevelopmentReportInput, Task, TrainingRun>(
+					world.input,
+					tasks,
+					workers,
+				);
 	const report = cli.summarize(
 		results.filter((_, i) => i % 2 === 0),
 		results.filter((_, i) => i % 2 === 1),
@@ -256,14 +263,19 @@ async function main(cli: ReportCli): Promise<number> {
 /** Entry point of a report script: the report, or a worker of it (see WORKER_FLAG). */
 export function runReportCli(cli: ReportCli): void {
 	if (process.argv.includes(WORKER_FLAG)) {
-		workerMain();
+		workerMain(simulateTask);
 		return;
 	}
-	main(cli).then(
-		(code) => process.exit(code),
+	exitWith(cli.name, main(cli));
+}
+
+/** Ends the process with the exit code of a report, 1 on an error. */
+export function exitWith(name: string, code: Promise<number>): void {
+	code.then(
+		(c) => process.exit(c),
 		(e: unknown) => {
 			console.error(
-				`${cli.name} error: ${e instanceof Error ? e.message : String(e)}`,
+				`${name} error: ${e instanceof Error ? e.message : String(e)}`,
 			);
 			process.exit(1);
 		},

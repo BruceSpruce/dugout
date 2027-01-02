@@ -240,6 +240,157 @@ function carryChanges(
 	);
 }
 
+/** Rated appearances of a season and the sum of their ratings by player id. */
+export type SeasonRatings = Map<number, { apps: number; sum: number }>;
+
+/** The `onAppearance` of a season that adds up the ratings in `ratings`. */
+export const ratingsCollector =
+	(ratings: SeasonRatings) =>
+	(playerId: number, _clubId: number, rating: number | null): void => {
+		if (rating === null) return;
+		const r = ratings.get(playerId);
+		if (r) {
+			r.apps++;
+			r.sum += rating;
+		} else ratings.set(playerId, { apps: 1, sum: rating });
+	};
+
+/** Result of a club over the squad expectation in a season (input of coachDevelopmentOffsets). */
+export type CoachSeason = {
+	clubId: number;
+	league: number;
+	seasonResult: number;
+};
+
+/**
+ * One season of one league: a double round-robin of `clubIds`, schedule and matches from the run
+ * seed. With `develop` also the season result of every club over the squad part of the expected
+ * score, Σ (score - (p.home + 0.5 p.draw)) with outcomeProbabilities on the kickoff ratings.
+ */
+export function playLeagueSeason(input: {
+	league: DevelopmentLeague;
+	clubIds: number[];
+	names: ReadonlyMap<number, string>;
+	/** Season number, 1-based. */
+	season: number;
+	runSeed: number;
+	squads: Map<number, PlayerAttributes[]>;
+	tactics?: Map<number, Tactic>;
+	engine?: SeasonEngine;
+	develop: boolean;
+	onAppearance?: (
+		playerId: number,
+		clubId: number,
+		rating: number | null,
+	) => void;
+	onKickoff?: (f: SeasonFixture, home: Ratings, away: Ratings) => void;
+}): {
+	clubs: { clubId: number; name: string }[];
+	fixtures: SeasonFixture[];
+	/** In the order played. */
+	results: FixtureResult[];
+	seats: CoachSeason[];
+} {
+	const { league, clubIds, season, runSeed, develop, onKickoff } = input;
+	const id = league.leagueApiId;
+	const clubs = clubIds.map((clubId) => ({
+		clubId,
+		name: input.names.get(clubId) ?? `#${clubId}`,
+	}));
+	const fixtures: SeasonFixture[] = doubleRoundRobin(
+		clubIds,
+		deriveSeed(runSeed, season, id, KEY_FIXTURES),
+	);
+	// Squad part of the home side's expected result, in the order the matches are played.
+	const squadHome: number[] = [];
+	const model = league.model ?? MATCH_MODEL;
+	const atKickoff = (f: SeasonFixture, home: Ratings, away: Ratings) => {
+		onKickoff?.(f, home, away);
+		if (develop) {
+			const p = outcomeProbabilities(home, away, model);
+			squadHome.push(p.home + 0.5 * p.draw);
+		}
+	};
+	const { results } = simulateSeasonDetailed(
+		fixtures,
+		input.squads,
+		createRng(deriveSeed(runSeed, season, id)),
+		{
+			...(league.model ? { model: league.model } : {}),
+			...(input.tactics ? { tactics: input.tactics } : {}),
+			...(input.engine ? { engine: input.engine } : {}),
+			...(input.onAppearance ? { onAppearance: input.onAppearance } : {}),
+			...(develop || onKickoff ? { onKickoff: atKickoff } : {}),
+		},
+	);
+	if (!develop) return { clubs, fixtures, results, seats: [] };
+	const result = new Map(clubIds.map((c) => [c, 0]));
+	for (const [i, r] of results.entries()) {
+		const squad = squadHome[i];
+		if (squad === undefined) {
+			throw new Error("development-report: no kickoff for a match");
+		}
+		const score =
+			r.homeGoals > r.awayGoals ? 1 : r.homeGoals === r.awayGoals ? 0.5 : 0;
+		result.set(r.homeClubId, (result.get(r.homeClubId) ?? 0) + score - squad);
+		result.set(
+			r.awayClubId,
+			(result.get(r.awayClubId) ?? 0) + (1 - score) - (1 - squad),
+		);
+	}
+	const seats = [...result].map(([clubId, seasonResult]) => ({
+		clubId,
+		league: id,
+		seasonResult,
+	}));
+	return { clubs, fixtures, results, seats };
+}
+
+/** developPlayer for every player after a season (balanced training), each from his own stream. */
+export function developSquads(
+	from: Map<number, PlayerAttributes[]>,
+	opts: {
+		season: number;
+		/** Year of the season: ages are taken on its 1 July. */
+		year: number;
+		runSeed: number;
+		birthDates: ReadonlyMap<number, string | null>;
+		ratings: SeasonRatings;
+		coachOffsetOf: (clubId: number) => number;
+	},
+): Map<number, PlayerAttributes[]> {
+	return new Map(
+		[...from].map(([clubId, squad]) => [
+			clubId,
+			squad.map((p) => {
+				const r = opts.ratings.get(p.playerId);
+				const { values } = developPlayer(
+					{
+						values: p.values,
+						position: p.position,
+						age: ageAt(opts.birthDates.get(p.playerId) ?? null, opts.year),
+						ratedApps: r?.apps ?? 0,
+						avgRating: r ? r.sum / r.apps : null,
+						coachOffset: opts.coachOffsetOf(clubId),
+						focusShares: { balanced: 1 },
+						potential: p.potential ?? null,
+						overall: p.overall,
+					},
+					createRng(
+						deriveSeed(
+							opts.runSeed,
+							STREAM_DEVELOPMENT,
+							opts.season,
+							p.playerId,
+						),
+					),
+				);
+				return withValues(p, values);
+			}),
+		]),
+	);
+}
+
 /**
  * One run of the world: `seasons` seasons of every league (double round-robin of its current
  * clubs, schedule from the run seed), the play-off winner = the best placed club of the play-off
@@ -306,7 +457,7 @@ export function simulateWorld(
 	let promotedInto = new Map<number, number>();
 	const seasons: Map<number, TierSeason>[] = [];
 	// Ratings of the season being played; until the next one starts, of the finished one.
-	let ratings = new Map<number, { apps: number; sum: number }>();
+	let ratings: SeasonRatings = new Map();
 
 	for (let s = 1; s <= opts.seasons; s++) {
 		if (opts.beforeSeason && s > 1) {
@@ -324,16 +475,7 @@ export function simulateWorld(
 			squads = after;
 		}
 		ratings = new Map();
-		const onAppearance = opts.develop
-			? (playerId: number, _clubId: number, rating: number | null) => {
-					if (rating === null) return;
-					const r = ratings.get(playerId);
-					if (r) {
-						r.apps++;
-						r.sum += rating;
-					} else ratings.set(playerId, { apps: 1, sum: rating });
-				}
-			: undefined;
+		const onAppearance = opts.develop ? ratingsCollector(ratings) : undefined;
 
 		const tables: Record<number, number[]> = {};
 		const spanishTables: Record<number, SpanishTableRow[]> = {};
@@ -347,25 +489,10 @@ export function simulateWorld(
 			{ attack: number; defense: number; n: number }
 		>();
 		// Variant B: season result over the squad expectation per club, per league.
-		const coachSeats: {
-			clubId: number;
-			league: number;
-			seasonResult: number;
-		}[] = [];
+		const coachSeats: CoachSeason[] = [];
 		for (const league of input.leagues) {
 			const id = league.leagueApiId;
 			const clubIds = composition.get(id) ?? [];
-			const clubs = clubIds.map((clubId) => ({
-				clubId,
-				name: names.get(clubId) ?? `#${clubId}`,
-			}));
-			const fixtures: SeasonFixture[] = doubleRoundRobin(
-				clubIds,
-				deriveSeed(opts.runSeed, s, id, KEY_FIXTURES),
-			);
-			// Squad part of the home side's expected result, in the order the matches are played.
-			const squadHome: number[] = [];
-			const model = league.model ?? MATCH_MODEL;
 			// Fixtures in the order played and the clubs' kickoff ratings (the per-season hook).
 			const played: SeasonFixture[] = [];
 			const matchRatings: PlayedLeague["matchRatings"] = [];
@@ -382,56 +509,29 @@ export function simulateWorld(
 						n: 1,
 					});
 			};
-			const onKickoff = (f: SeasonFixture, home: Ratings, away: Ratings) => {
-				if (collect) {
-					played.push(f);
-					addRatings(f.homeClubId, home);
-					addRatings(f.awayClubId, away);
-				}
-				if (opts.afterMatches) matchRatings.push({ home, away });
-				if (opts.develop) {
-					const p = outcomeProbabilities(home, away, model);
-					squadHome.push(p.home + 0.5 * p.draw);
-				}
-			};
-			const { results } = simulateSeasonDetailed(
-				fixtures,
+			const { clubs, fixtures, results, seats } = playLeagueSeason({
+				league,
+				clubIds,
+				names,
+				season: s,
+				runSeed: opts.runSeed,
 				squads,
-				createRng(deriveSeed(opts.runSeed, s, id)),
-				{
-					...(league.model ? { model: league.model } : {}),
-					...(input.tactics ? { tactics: input.tactics } : {}),
-					...(opts.engine ? { engine: opts.engine } : {}),
-					...(onAppearance ? { onAppearance } : {}),
-					...(opts.develop || collect ? { onKickoff } : {}),
-				},
-			);
-			if (opts.develop) {
-				const result = new Map(clubIds.map((c) => [c, 0]));
-				for (const [i, r] of results.entries()) {
-					const squad = squadHome[i];
-					if (squad === undefined) {
-						throw new Error("development-report: no kickoff for a match");
-					}
-					const score =
-						r.homeGoals > r.awayGoals
-							? 1
-							: r.homeGoals === r.awayGoals
-								? 0.5
-								: 0;
-					result.set(
-						r.homeClubId,
-						(result.get(r.homeClubId) ?? 0) + score - squad,
-					);
-					result.set(
-						r.awayClubId,
-						(result.get(r.awayClubId) ?? 0) + (1 - score) - (1 - squad),
-					);
-				}
-				for (const [clubId, seasonResult] of result) {
-					coachSeats.push({ clubId, league: id, seasonResult });
-				}
-			}
+				develop: opts.develop,
+				...(input.tactics ? { tactics: input.tactics } : {}),
+				...(opts.engine ? { engine: opts.engine } : {}),
+				...(onAppearance ? { onAppearance } : {}),
+				...(collect
+					? {
+							onKickoff: (f, home, away) => {
+								played.push(f);
+								addRatings(f.homeClubId, home);
+								addRatings(f.awayClubId, away);
+								if (opts.afterMatches) matchRatings.push({ home, away });
+							},
+						}
+					: {}),
+			});
+			coachSeats.push(...seats);
 			const rows = leagueTable(results, clubs);
 			const table = rows.map((r) => r.clubId);
 			tables[id] = table;
@@ -477,37 +577,20 @@ export function simulateWorld(
 		if (opts.develop) {
 			const year = firstYear + s - 1;
 			const offsets = coachDevelopmentOffsets(coachSeats, coachMax);
-			const developSquads = (
+			const develop = (
 				from: Map<number, PlayerAttributes[]>,
 				coachOffsetOf: (clubId: number) => number,
 			) =>
-				new Map(
-					[...from].map(([clubId, squad]) => [
-						clubId,
-						squad.map((p) => {
-							const r = ratings.get(p.playerId);
-							const { values } = developPlayer(
-								{
-									values: p.values,
-									position: p.position,
-									age: ageAt(input.birthDates.get(p.playerId) ?? null, year),
-									ratedApps: r?.apps ?? 0,
-									avgRating: r ? r.sum / r.apps : null,
-									coachOffset: coachOffsetOf(clubId),
-									focusShares: { balanced: 1 },
-									potential: p.potential ?? null,
-									overall: p.overall,
-								},
-								createRng(
-									deriveSeed(opts.runSeed, STREAM_DEVELOPMENT, s, p.playerId),
-								),
-							);
-							return withValues(p, values);
-						}),
-					]),
-				);
-			squads = developSquads(squads, (clubId) => offsets.get(clubId) ?? 0);
-			if (shadow) shadow = developSquads(shadow, () => 0);
+				developSquads(from, {
+					season: s,
+					year,
+					runSeed: opts.runSeed,
+					birthDates: input.birthDates,
+					ratings,
+					coachOffsetOf,
+				});
+			squads = develop(squads, (clubId) => offsets.get(clubId) ?? 0);
+			if (shadow) shadow = develop(shadow, () => 0);
 		}
 
 		const transitionSeed = deriveSeed(opts.runSeed, s, KEY_TRANSITION);

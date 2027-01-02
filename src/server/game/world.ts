@@ -270,6 +270,8 @@ export type SquadSourceCompetition = {
 	strengthOffset: number;
 	/** The European pool: no fixtures, its clubs are those of its squads. Absent for a league. */
 	pool?: true;
+	/** Its squad_source when its clubs take no part in the market (isMarketCountry); else absent. */
+	background?: string;
 };
 
 /**
@@ -303,6 +305,7 @@ export function squadSourcesOf(
 						englandSource,
 					}),
 					pool: true,
+					background: r.squadSource,
 				};
 			}
 			const { tier, country, strengthOffset } = careerLeagueOf(r.leagueApiId);
@@ -315,6 +318,7 @@ export function squadSourcesOf(
 					squadSource: r.squadSource,
 					englandSource,
 				}),
+				...(isMarketCountry(country) ? {} : { background: r.squadSource }),
 			};
 		})
 		.sort(

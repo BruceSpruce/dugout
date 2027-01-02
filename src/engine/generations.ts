@@ -12,6 +12,7 @@ import {
 	type Position,
 	round1,
 } from "./attributes";
+import { bestEleven } from "./club-strength";
 import { drawHeight, HEIGHT_MODEL } from "./height";
 import { deriveSeed } from "./live-match";
 import {
@@ -75,6 +76,26 @@ const MATURE_AGE = DEVELOPMENT_MODEL.youngMaxAge + 1;
  * - retirement.regularApps, regularFactor: a player with that many rated appearances in the finished
  *   season retires less often.
  * - retirement.longInjury, injuryFactor: one with that many matches still to miss more often.
+ * - background.*: clubs outside the market, whose academies follow their standing (academyShift).
+ * - background.referenceOffset: strength offset with the mean of tier 1, that of the strongest
+ *   background league on generated squads: no background league has better academies than tier 1.
+ * - background.perOffsetPoint: points off the mean for every point of strength offset above it.
+ * - background.placeRange: points added for the first club of 2024/25 and taken off the last one,
+ *   linear in between; in the pool times the width of its strength ramp.
+ * - background.minPotential: the lowest potential, that of tier 5 (GENERATIONS.academy.potential).
+ *   Measured 2027-01-02 with `generations:report --background` (20 seasons, 15 runs; tuned on seeds
+ *   1-3, checked on 4-6, all PASS), best elevens of seasons 16-20 against season 1, range over the
+ *   six seeds, without the standing -> with it. Every league generated: Italy -2.4 to -2.1 -> -2.2
+ *   to -1.8, Germany -0.6 to -0.4 -> -1.2 to -0.9, France +0.5 to +0.9 -> -1.6 to -1.1, Netherlands
+ *   +1.4 to +2.1 -> -1.2 to -0.5, Portugal +1.4 to +1.6 -> -1.1 to -0.9, pool +6.5 to +6.6 -> -0.9.
+ *   Only England real: +4.4 to +8.8 in the leagues and +13.4 in the pool -> -0.6 to +0.8 and +0.2 to
+ *   +0.3. Italy, France and the Netherlands real too: Italy +2.5 to +2.8 -> -3.3 to -3.0 (the
+ *   largest), France -1.5 to -0.9, Netherlands -1.0 to -0.5.
+ *   Spread of the clubs 36-74% of season 1 in the leagues and 32-36% in the pool -> 77-119% and
+ *   97-103%; their order (rank correlation with season 1) -0.1 to 0.5 -> 0.63 to 0.93.
+ *   One point of offset takes about one point off a best eleven, and one point of potential moves it
+ *   by about 0.85. 1.0 per point fits generated squads alone better, but takes real ones, which lose
+ *   1.4 to 2.7 points more, out of the gate.
  */
 export const GENERATIONS = {
 	prospectMaxAge: DEVELOPMENT_MODEL.youngMaxAge,
@@ -107,6 +128,12 @@ export const GENERATIONS = {
 		regularFactor: 0.5,
 		longInjury: 8,
 		injuryFactor: 1.5,
+	},
+	background: {
+		referenceOffset: 1,
+		perOffsetPoint: 0.8,
+		placeRange: 7,
+		minPotential: 7.5,
 	},
 };
 
@@ -275,6 +302,24 @@ export function retires(input: RetirementInput, rng: Rng): boolean {
 	return draw < chance;
 }
 
+/**
+ * Rated appearances with those of the clubs that play no matches (the European pool): the best eleven
+ * of each counts as its regular players, so that they retire like regulars of a league.
+ */
+export function withPoolRegulars(
+	ratedApps: ReadonlyMap<number, number>,
+	squads: ReadonlyMap<number, PlayerAttributes[]>,
+	poolClubs: Iterable<number>,
+): Map<number, number> {
+	const out = new Map(ratedApps);
+	for (const clubId of poolClubs) {
+		for (const p of bestEleven(squads.get(clubId) ?? [])) {
+			out.set(p.playerId, GENERATIONS.retirement.regularApps);
+		}
+	}
+	return out;
+}
+
 /** An academy player before he gets an id and a name. */
 export type AcademyPlayer = Omit<
 	PlayerAttributes,
@@ -296,12 +341,45 @@ function drawBirthDate(age: number, seasonYear: number, rng: Rng): string {
 		.slice(0, 10);
 }
 
-function drawAcademyPotential(tier: number, rng: Rng): number {
+/**
+ * What the academy of a club outside the market follows: without transfers its own juniors alone
+ * keep the strength of its league and its place among the clubs.
+ */
+export type AcademyStanding = {
+	/** Strength offset of its squads in this career on the scale of generated ones (squadLevelOffset). */
+	strengthOffset: number;
+	/** Its place of 2024/25 in the league, or its number in the European pool; never changes. */
+	position: number;
+	/** Clubs of that league or pool. */
+	clubs: number;
+	/** Width of the strength ramp of the clubs: EUROPE_POOL.strengthSpread, 1 for a league. */
+	spread: number;
+};
+
+/** Points added to the mean potential of the tier for a club of this standing. */
+export function academyShift(standing: AcademyStanding): number {
+	const b = GENERATIONS.background;
+	const { strengthOffset, position, clubs, spread } = standing;
+	// 1 for the first club, -1 for the last one: 0 on average, so the mean follows from the offset.
+	const ramp = clubs > 1 ? 1 - (2 * (position - 1)) / (clubs - 1) : 0;
+	return (
+		b.perOffsetPoint * (b.referenceOffset - strengthOffset) +
+		b.placeRange * spread * ramp
+	);
+}
+
+/** `shift` moves the level of the tier (academyShift), not the talents. */
+function drawAcademyPotential(tier: number, shift: number, rng: Rng): number {
 	const a = GENERATIONS.academy;
 	const level = a.potential[tier];
 	if (!level) throw new Error(`generations: no potential for tier ${tier}`);
-	const { mean, sd } = rng() < a.talentChance ? a.talent : level;
-	return round1(clip(mean + sd * gaussian(rng), level.min, a.maxPotential));
+	const own = { mean: level.mean + shift, sd: level.sd };
+	const { mean, sd } = rng() < a.talentChance ? a.talent : own;
+	const min =
+		shift === 0
+			? level.min
+			: Math.max(level.min + shift, GENERATIONS.background.minPotential);
+	return round1(clip(mean + sd * gaussian(rng), min, a.maxPotential));
 }
 
 /**
@@ -380,8 +458,11 @@ export function academyIntake(input: {
 	squad: readonly { position: Position }[];
 	seasonYear: number;
 	seed: number;
+	/** Standing of a club outside the market, which its potentials follow; missing = its tier's. */
+	standing?: AcademyStanding;
 }): AcademyPlayer[] {
-	const { tier, squad, seasonYear, seed } = input;
+	const { tier, squad, seasonYear, seed, standing } = input;
+	const shift = standing ? academyShift(standing) : 0;
 	const a = GENERATIONS.academy;
 	const bounds = TRANSFERS.squad;
 	const counts: Record<Position, number> = {
@@ -414,7 +495,7 @@ export function academyIntake(input: {
 		const age = uniformInt(rng, a.ages);
 		const birthDate = drawBirthDate(age, seasonYear, rng);
 		const heightCm = drawHeight(position, `academy|${own}`);
-		const potential = drawAcademyPotential(tier, rng);
+		const potential = drawAcademyPotential(tier, shift, rng);
 		const reachable =
 			a.maxYearlyGain *
 			DEVELOPING_SHARE[position] *
@@ -443,8 +524,15 @@ export function academyIntake(input: {
 }
 
 export type GenerationsInput = {
-	/** Every club of the season that starts, with its new tier. */
-	clubs: readonly { clubId: number; tier: number }[];
+	/**
+	 * Every club of the season that starts, with its new tier; a club outside the market also with its
+	 * standing.
+	 */
+	clubs: readonly {
+		clubId: number;
+		tier: number;
+		standing?: AcademyStanding;
+	}[];
 	/** Squad by club id. */
 	squads: ReadonlyMap<number, readonly PlayerAttributes[]>;
 	/** Age by player id on 1 July of seasonYear; a missing entry is an unknown age. */
@@ -480,7 +568,7 @@ export function planGenerations(input: GenerationsInput): {
 	const retired: RetiredPlayer[] = [];
 	const joined: JoinedPlayer[] = [];
 	const clubs = [...input.clubs].sort((a, b) => a.clubId - b.clubId);
-	for (const { clubId, tier } of clubs) {
+	for (const { clubId, tier, standing } of clubs) {
 		const squad = [...(input.squads.get(clubId) ?? [])].sort(
 			(a, b) => a.playerId - b.playerId,
 		);
@@ -502,6 +590,7 @@ export function planGenerations(input: GenerationsInput): {
 			squad: staying,
 			seasonYear: input.seasonYear,
 			seed: input.seedOf(STREAM_ACADEMY, clubId),
+			...(standing ? { standing } : {}),
 		});
 		for (const p of intake) joined.push({ clubId, ...p });
 	}

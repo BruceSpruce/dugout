@@ -6,14 +6,26 @@
 // (no gate): the best elevens per country and tier and the transfers across the border.
 // The runs are simulateTrainingRun with `transfers`, so its proxies hold (see transfers-report.ts);
 // nobody is injured in the summer, and rated appearances are those of the league matches.
+// With --background instead the leagues outside the market and the European pool (background-world.ts):
+// variant A gives every academy the potentials of its tier, B those of the club's standing
+// (academyShift); gates on B that every league and the pool keep their level, the differences between
+// their clubs, their age and their squad sizes.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
+import {
+	type BackgroundInput,
+	type BackgroundRun,
+	type BackgroundSeason,
+	simulateBackgroundRun,
+} from "./background-world";
+import { spearman } from "./club-strength";
 import {
 	type DevelopmentReportInput,
 	POINTS_STD_MARGIN,
 	POINTS_STD_MAX,
 } from "./development-report";
 import { GENERATIONS } from "./generations";
+import type { SeasonEngine } from "./season";
 import {
 	runSeedOf,
 	simulateTrainingRun,
@@ -41,6 +53,9 @@ export const LEVEL_MARGIN = 4;
 export const ELEVEN_AGE_RANGE = { min: 24, max: 29 } as const;
 /** Gate: immediate relegations of promoted clubs in B at most A + this (percentage points). */
 export const GENERATIONS_RELEGATION_MARGIN_PP = 3;
+
+/** Gate: spread of the clubs' strength in the last seasons, as a share of that of season 1. */
+export const SPREAD_SHARE_RANGE = { min: 0.6, max: 1.4 } as const;
 
 export type GenerationsTierSummary = {
 	tier: number;
@@ -340,4 +355,198 @@ export function buildGenerationsReport(
 		seed,
 		ms: now() - t0,
 	});
+}
+
+// --- background ---------------------------------------------------------------------------------
+
+export type BackgroundGroupSummary = {
+	name: string;
+	levelFirst: number;
+	/** Mean best eleven in the last seasons without the standings (A) and with them (B). */
+	levelLastA: number;
+	levelLast: number;
+	/** Standard deviation over the runs of the change of the level in B. */
+	levelSpread: number;
+	/** Spread of the clubs' strength in season 1, and in the last seasons as a share of it. */
+	clubSpreadFirst: number;
+	spreadShareA: number;
+	spreadShare: number;
+	/** Rank correlation of the clubs' strength in the last seasons with season 1 (informational). */
+	orderA: number;
+	order: number;
+	ageFirst: number;
+	ageLast: number;
+	minSquad: number;
+	maxSquad: number;
+	/** Mean potential of the academy players of B. */
+	potential: number;
+	levelOk: boolean;
+	spreadOk: boolean;
+	ageOk: boolean;
+	squadsOk: boolean;
+};
+
+export type BackgroundReport = {
+	lines: string[];
+	exitCode: number;
+	failed: string[];
+	groups: BackgroundGroupSummary[];
+};
+
+/**
+ * Summary and gates of the runs of A and B (same seeds, same order). Gates (exit 1 on FAIL), for
+ * every group of B over the last LAST_SEASONS seasons: mean best eleven within LEVEL_MARGIN of
+ * season 1, spread of the clubs' strength within SPREAD_SHARE_RANGE of it, mean age of the elevens
+ * in ELEVEN_AGE_RANGE; squads within the sizes of TRANSFERS.squad in every season from the second.
+ */
+export function summarizeBackgroundReport(
+	names: readonly string[],
+	runsA: readonly BackgroundRun[],
+	runsB: readonly BackgroundRun[],
+	opts: { seasons: number; runs: number; seed: number; ms: number },
+): BackgroundReport {
+	const { seasons } = opts;
+	const lastFrom = Math.max(1, seasons - LAST_SEASONS + 1);
+	const failed: string[] = [];
+	const { min: minSize, max: maxSize } = TRANSFERS.squad;
+
+	const groups = names.map((name, g): BackgroundGroupSummary => {
+		const of = (runs: readonly BackgroundRun[], from: number, to = from) =>
+			runs.flatMap((r) =>
+				r.seasons.slice(from - 1, to).flatMap((season) => season[g] ?? []),
+			);
+		const level = (rows: readonly BackgroundSeason[]) =>
+			mean(rows.map((t) => mean(t.strengths)));
+		const clubSpread = (rows: readonly BackgroundSeason[]) =>
+			mean(rows.map((t) => spread(t.strengths)));
+		const order = (runs: readonly BackgroundRun[]) =>
+			mean(
+				runs.map((r) => {
+					const first = of([r], 1)[0]?.strengths ?? [];
+					const last = of([r], lastFrom, seasons);
+					return spearman(
+						first,
+						first.map((_, i) => mean(last.map((t) => t.strengths[i] ?? 0))),
+					);
+				}),
+			);
+		const first = of(runsB, 1);
+		const lastA = of(runsA, lastFrom, seasons);
+		const last = of(runsB, lastFrom, seasons);
+		const all = of(runsB, 1, seasons);
+		const levelFirst = level(first);
+		const levelLast = level(last);
+		const clubSpreadFirst = clubSpread(first);
+		const share = (rows: readonly BackgroundSeason[]) =>
+			clubSpreadFirst > 0 ? clubSpread(rows) / clubSpreadFirst : 0;
+		const spreadShare = share(last);
+		const ageLast = mean(last.map((t) => t.elevenAge));
+		// Season 1 has the squads of the import; every later one those after an intake.
+		const grown = of(runsB, Math.min(2, seasons), seasons);
+		const minSquad = Math.min(...grown.map((t) => t.minSquad));
+		const maxSquad = Math.max(...grown.map((t) => t.maxSquad));
+		const levelOk = Math.abs(levelLast - levelFirst) <= LEVEL_MARGIN;
+		const spreadOk =
+			spreadShare >= SPREAD_SHARE_RANGE.min &&
+			spreadShare <= SPREAD_SHARE_RANGE.max;
+		const ageOk =
+			ageLast >= ELEVEN_AGE_RANGE.min && ageLast <= ELEVEN_AGE_RANGE.max;
+		const squadsOk = minSquad >= minSize && maxSquad <= maxSize;
+		if (!levelOk) failed.push(`siła ${name}`);
+		if (!spreadOk) failed.push(`rozrzut ${name}`);
+		if (!ageOk) failed.push(`wiek ${name}`);
+		if (!squadsOk) failed.push(`kadry ${name}`);
+		return {
+			name,
+			levelFirst,
+			levelLastA: level(lastA),
+			levelLast,
+			levelSpread: spread(
+				runsB.map((r) => level(of([r], lastFrom, seasons)) - level(of([r], 1))),
+			),
+			clubSpreadFirst,
+			spreadShareA: share(lastA),
+			spreadShare,
+			orderA: order(runsA),
+			order: order(runsB),
+			ageFirst: mean(first.map((t) => t.elevenAge)),
+			ageLast,
+			minSquad,
+			maxSquad,
+			potential:
+				sum(all.map((t) => t.potentialSum)) /
+				Math.max(1, sum(all.map((t) => t.joined))),
+			levelOk,
+			spreadOk,
+			ageOk,
+			squadsOk,
+		};
+	});
+
+	const cell = (x: string | number, width = 7) => String(x).padStart(width);
+	const levels = (runs: readonly BackgroundRun[], season: number) =>
+		names
+			.map((_, g) =>
+				cell(
+					mean(
+						runs.map((r) => mean(r.seasons[season - 1]?.[g]?.strengths ?? [])),
+					).toFixed(1),
+				),
+			)
+			.join(" ");
+	const head = names.map((n) => cell(n.slice(0, 7))).join(" ");
+	const lines = [
+		`tło: sezonów ${seasons}, przebiegów ${opts.runs}, seed ${opts.seed}, ${Math.round(opts.ms)} ms; A szkółki według poziomu ligi, B według siły klubu z 2024/25 (obie z rozwojem i pokoleniami, bez okien i treningów)`,
+		"siła = średnia najlepszej jedenastki klubu na starcie sezonu, średnio po klubach",
+		`sez. | ${"siła A".padEnd(head.length)} | siła B`,
+		`     | ${head} | ${head}`,
+		...Array.from(
+			{ length: seasons },
+			(_, i) =>
+				`${cell(i + 1, 4)} | ${levels(runsA, i + 1)} | ${levels(runsB, i + 1)}`,
+		),
+		`${"grupa".padEnd(12)} ${["siła 1", "ost. A", "ost. B", "zmiana", "rozrz."].map((x) => cell(x)).join(" ")}      ${["std 1", "A %", "B %"].map((x) => cell(x)).join(" ")}      ${["kol. A", "kol. B", "wiek 1", "ost."].map((x) => cell(x)).join(" ")}      ${cell("kadry")}      ${cell("potenc.")}`,
+		...groups.map(
+			(t) =>
+				`${t.name.padEnd(12)} ${[t.levelFirst.toFixed(2), t.levelLastA.toFixed(2), t.levelLast.toFixed(2), signed(t.levelLast - t.levelFirst, 2), t.levelSpread.toFixed(2)].map((x) => cell(x)).join(" ")} ${verdict(t.levelOk)} ${[t.clubSpreadFirst.toFixed(2), (100 * t.spreadShareA).toFixed(0), (100 * t.spreadShare).toFixed(0)].map((x) => cell(x)).join(" ")} ${verdict(t.spreadOk)} ${[t.orderA.toFixed(2), t.order.toFixed(2), t.ageFirst.toFixed(1), t.ageLast.toFixed(1)].map((x) => cell(x)).join(" ")} ${verdict(t.ageOk)} ${cell(`${t.minSquad}–${t.maxSquad}`)} ${verdict(t.squadsOk)} ${cell(t.potential.toFixed(1))}`,
+		),
+		`(ost. = średnia sezonów ${lastFrom}–${seasons}; bramki B: siła ±${LEVEL_MARGIN} od sezonu 1, odchylenie siły klubów ${100 * SPREAD_SHARE_RANGE.min}–${100 * SPREAD_SHARE_RANGE.max}% sezonu 1, wiek jedenastek ${ELEVEN_AGE_RANGE.min}–${ELEVEN_AGE_RANGE.max}, kadry ${minSize}–${maxSize}; rozrz. = odchylenie zmiany między przebiegami; kol. = korelacja rang siły klubów z sezonem 1, informacyjnie; potenc. = średni potencjał juniorów B)`,
+		failed.length === 0 ? "→ PASS" : `→ FAIL (${failed.join(", ")})`,
+	];
+	return { lines, exitCode: failed.length === 0 ? 0 : 1, failed, groups };
+}
+
+/** Everything in one process; the CLI runs the same simulateBackgroundRun calls in parallel. */
+export function buildBackgroundReport(
+	input: BackgroundInput,
+	opts: {
+		seasons?: number;
+		runs?: number;
+		seed?: number;
+		firstYear?: number;
+		engine?: SeasonEngine;
+		now?: () => number;
+	} = {},
+): BackgroundReport {
+	const { seasons = 20, runs = 15, seed = 1, firstYear, engine } = opts;
+	const now = opts.now ?? (() => performance.now());
+	const t0 = now();
+	const run = (anchored: boolean) =>
+		Array.from({ length: runs }, (_, i) =>
+			simulateBackgroundRun(input, {
+				seasons,
+				runSeed: runSeedOf(seed, i + 1),
+				anchored,
+				...(firstYear !== undefined ? { firstYear } : {}),
+				...(engine ? { engine } : {}),
+			}),
+		);
+	const runsA = run(false);
+	const runsB = run(true);
+	return summarizeBackgroundReport(
+		input.groups.map((g) => g.name),
+		runsA,
+		runsB,
+		{ seasons, runs, seed, ms: now() - t0 },
+	);
 }

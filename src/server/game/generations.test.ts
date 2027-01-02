@@ -5,13 +5,16 @@ import {
 	aggregateAttributes,
 	type PlayerAttributes,
 } from "~/engine/attributes";
-import { academyIntake, GENERATIONS } from "~/engine/generations";
+import {
+	academyIntake,
+	GENERATIONS,
+	withPoolRegulars,
+} from "~/engine/generations";
 import {
 	academyPlayerRow,
 	generationsMessage,
 	prospectStars,
 	startTenths,
-	withPoolRegulars,
 	withPotentialStars,
 } from "./generations";
 import { parseParams } from "./inbox-model";

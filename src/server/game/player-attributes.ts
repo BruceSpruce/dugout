@@ -150,11 +150,22 @@ export async function computeWorldAttributes(
 	db: DbOrTx,
 	gameId: number,
 ): Promise<PlayerAttributes[]> {
-	const sources = await loadSquadSources(db, gameId);
+	return computeSourceAttributes(db, await loadSquadSources(db, gameId));
+}
+
+/**
+ * computeWorldAttributes of the squad sources `sources`; `wanted` leaves out the players of the other
+ * competitions, whose clubs still decide who plays where.
+ */
+export async function computeSourceAttributes(
+	db: DbOrTx,
+	sources: SquadSourceCompetition[],
+	wanted: (source: SquadSourceCompetition) => boolean = () => true,
+): Promise<PlayerAttributes[]> {
 	const clubOf = await loadWorldClubOf(db, sources);
 	const seen = new Set<number>();
 	const out: PlayerAttributes[] = [];
-	for (const s of sources) {
+	for (const s of sources.filter(wanted)) {
 		const attrs = await loadAttributesInput(db, s.competitionSeasonId);
 		if (!attrs) {
 			// game_competition references the row, so it cannot be missing.

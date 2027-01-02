@@ -11,6 +11,7 @@ import {
 	GENERATED_SQUAD_OFFSET,
 	isMarketCountry,
 	MARKET_COUNTRIES,
+	squadLevelOffset,
 } from "./career-leagues";
 import { TIER_STRENGTH_OFFSET } from "./tier-strength";
 
@@ -173,5 +174,23 @@ describe("countryRank", () => {
 		expect([39, 900002, 140, 900015, 135, 94, 48].map(countryRank)).toEqual([
 			0, 0, 1, 1, 2, 6, 7,
 		]);
+	});
+});
+
+describe("squadLevelOffset", () => {
+	it("is the same for a league next to a real league 39, whatever its own squads are", () => {
+		const level = (squadSource: string, englandSource: string) =>
+			squadLevelOffset({
+				strengthOffset: careerStrengthOffset({
+					strengthOffset: 4,
+					market: false,
+					squadSource,
+					englandSource,
+				}),
+				squadSource,
+			});
+		expect(level("generated", "generated")).toBe(4);
+		expect(level("generated", "api")).toBe(4 + GENERATED_SQUAD_OFFSET);
+		expect(level("api", "api")).toBe(4 + GENERATED_SQUAD_OFFSET);
 	});
 });

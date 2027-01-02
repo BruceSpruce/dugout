@@ -6,12 +6,7 @@
 
 import { sql } from "drizzle-orm";
 
-import type {
-	AttributeId,
-	PlayerAttributes,
-	PlayerAttributeValues,
-} from "~/engine/attributes";
-import { bestEleven } from "~/engine/club-strength";
+import type { AttributeId, PlayerAttributeValues } from "~/engine/attributes";
 import {
 	GENERATIONS,
 	type JoinedPlayer,
@@ -19,6 +14,7 @@ import {
 	potentialStars,
 	type RetiredPlayer,
 	STREAM_RETIREMENT,
+	withPoolRegulars,
 } from "~/engine/generations";
 import { deriveSeed } from "~/engine/live-match";
 import { ageAt } from "~/engine/player-development";
@@ -31,6 +27,7 @@ import {
 	player,
 } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
+import { loadAcademyStandings } from "./academy-standings";
 import { loadLeagueClubs } from "./coach-market";
 import { loadBirthDates, loadSeedKeys } from "./development";
 import { loadPoolClubs } from "./europe-pool";
@@ -40,6 +37,7 @@ import { loadPlayerStates } from "./lineup";
 import {
 	attributeRow,
 	loadGameSquads,
+	loadSquadSources,
 	STORED_VALUE_IDS,
 } from "./player-attributes";
 
@@ -77,24 +75,6 @@ export const startTenths = (values: PlayerAttributeValues) =>
 	Object.fromEntries(
 		STORED_VALUE_IDS.map((id) => [id, Math.round(values[id] * 10)]),
 	) as Record<AttributeId | "class", number>;
-
-/**
- * Rated appearances with those of the clubs that play no matches (the European pool): the best eleven
- * of each counts as its regular players, so that they retire like regulars of a league.
- */
-export function withPoolRegulars(
-	ratedApps: ReadonlyMap<number, number>,
-	squads: ReadonlyMap<number, PlayerAttributes[]>,
-	poolClubs: Iterable<number>,
-): Map<number, number> {
-	const out = new Map(ratedApps);
-	for (const clubId of poolClubs) {
-		for (const p of bestEleven(squads.get(clubId) ?? [])) {
-			out.set(p.playerId, GENERATIONS.retirement.regularApps);
-		}
-	}
-	return out;
-}
 
 /** The inbox message of a summer for the user of `clubId` (null = unemployed). */
 export function generationsMessage(
@@ -274,6 +254,10 @@ export async function runGenerations(
 		...(await loadLeagueClubs(tx, gameId, seasonNo)),
 		...poolClubs,
 	]);
+	const standings = await loadAcademyStandings(
+		tx,
+		await loadSquadSources(tx, gameId),
+	);
 	const squads = await loadGameSquads(tx, gameId);
 	const birthDates = await loadBirthDates(tx, gameId);
 	const states = await loadPlayerStates(tx, gameId);
@@ -283,7 +267,10 @@ export async function runGenerations(
 			where game_id = ${gameId} and season_no = ${seasonNo - 1}`,
 	);
 	const plan = planGenerations({
-		clubs: [...clubs].map(([clubId, { tier }]) => ({ clubId, tier })),
+		clubs: [...clubs].map(([clubId, { tier }]) => {
+			const standing = standings.get(clubId);
+			return { clubId, tier, ...(standing ? { standing } : {}) };
+		}),
 		squads,
 		ages: new Map(
 			[...birthDates].map(([id, date]) => [id, ageAt(date, seasonYear)]),

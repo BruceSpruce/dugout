@@ -98,6 +98,18 @@ export function careerStrengthOffset(source: {
 }
 
 /**
+ * A strength offset of careerStrengthOffset on the scale of generated squads: real squads are
+ * GENERATED_SQUAD_OFFSET weaker at the same offset. Two squad sources with the same value here have
+ * equally strong clubs, which is what the academies follow.
+ */
+export const squadLevelOffset = (source: {
+	strengthOffset: number;
+	squadSource: string;
+}): number =>
+	source.strengthOffset +
+	(source.squadSource === "api" ? GENERATED_SQUAD_OFFSET : 0);
+
+/**
  * League id of the European pool (src/import/world/europe-pool.ts): 100 clubs that play no league, so
  * it is not in CAREER_LEAGUES and findCareerLeague does not know it.
  */

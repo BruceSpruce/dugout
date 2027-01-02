@@ -569,11 +569,9 @@ const isProspect = (age: number | null) =>
  * The world with a potential for every player and with known birth dates (birthDateOrAssumed), in
  * new maps: the run adds the academy players to them.
  */
-function withPotentials(
-	input: DevelopmentReportInput,
-	year: number,
-	runSeed: number,
-): DevelopmentReportInput {
+export function withPotentials<
+	T extends Pick<DevelopmentReportInput, "squads" | "birthDates">,
+>(input: T, year: number, runSeed: number): T {
 	const birthDates = new Map(input.birthDates);
 	const squads: Squads = new Map();
 	for (const [clubId, squad] of input.squads) {

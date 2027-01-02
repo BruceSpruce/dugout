@@ -471,6 +471,7 @@ describe("squadSourcesOf", () => {
 			tier: 1,
 			strengthOffset: EUROPE_POOL.strengthOffset,
 			pool: true,
+			background: "generated",
 		});
 		expect(pool("api")?.strengthOffset).toBe(
 			EUROPE_POOL.strengthOffset + GENERATED_SQUAD_OFFSET,
@@ -500,6 +501,18 @@ describe("squadSourcesOf", () => {
 			0,
 			own + GENERATED_SQUAD_OFFSET,
 		]);
+	});
+
+	it("names the squads of the background only", () => {
+		expect(
+			squadSourcesOf([
+				row({ squadSource: "api" }),
+				row({ competitionSeasonId: 5, leagueApiId: 140 }),
+				row({ competitionSeasonId: 7, leagueApiId: 135, squadSource: "api" }),
+				row({ competitionSeasonId: 8, leagueApiId: 94 }),
+				row({ competitionSeasonId: 9, leagueApiId: 900101, stage: "pool" }),
+			]).map((s) => s.background),
+		).toEqual([undefined, undefined, "api", "generated", "generated"]);
 	});
 
 	it("throws for a league outside the career", () => {

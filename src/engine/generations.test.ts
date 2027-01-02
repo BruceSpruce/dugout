@@ -6,9 +6,12 @@ import {
 	type PlayerAttributes,
 	type Position,
 } from "./attributes";
+import { CAREER_LEAGUES, isMarketCountry } from "./career-leagues";
 import {
 	type AcademyPlayer,
+	type AcademyStanding,
 	academyIntake,
+	academyShift,
 	birthDateOrAssumed,
 	drawPotential,
 	GENERATIONS,
@@ -317,6 +320,91 @@ describe("academyIntake", () => {
 	});
 });
 
+/** The club in the middle of a league of 19, so its place moves nothing. */
+const middle = (strengthOffset: number): AcademyStanding => ({
+	strengthOffset,
+	position: 10,
+	clubs: 19,
+	spread: 1,
+});
+
+describe("academyShift", () => {
+	it("falls with the place, by nothing on average", () => {
+		for (const [clubs, spread] of [
+			[18, 1],
+			[100, 1.6],
+		] as const) {
+			const shifts = Array.from({ length: clubs }, (_, i) =>
+				academyShift({ strengthOffset: 1, position: i + 1, clubs, spread }),
+			);
+			for (let i = 1; i < clubs; i++) {
+				expect(shifts[i]).toBeLessThan(shifts[i - 1] as number);
+			}
+			expect(mean(shifts)).toBeCloseTo(0, 9);
+			expect(shifts[0]).toBeCloseTo(7 * spread, 9);
+		}
+	});
+
+	it("falls with the strength offset and gives no background league more than tier 1", () => {
+		const offsets = CAREER_LEAGUES.flatMap((l) =>
+			isMarketCountry(l.country) ? [] : [l.strengthOffset ?? 0],
+		);
+		expect(offsets).toHaveLength(5);
+		for (const offset of offsets) {
+			const shift = academyShift(middle(offset));
+			expect(shift).toBeLessThanOrEqual(0);
+			expect(academyShift(middle(offset + 1))).toBeLessThan(shift);
+		}
+	});
+});
+
+describe("the academy of a club outside the market", () => {
+	const intakes = (standing?: AcademyStanding) =>
+		Array.from({ length: 1500 }, (_, i) =>
+			academyIntake({
+				tier: 1,
+				squad: squadOf(4, 12, 13, 9),
+				seasonYear: YEAR,
+				seed: deriveSeed(3, i),
+				...(standing ? { standing } : {}),
+			}),
+		).flat();
+	const plain = intakes();
+
+	it("moves the potentials and nothing else the draws decide", () => {
+		const weak = intakes(middle(11));
+		const bare = (players: AcademyPlayer[]) =>
+			players.map(({ no, age, birthDate, position, heightCm }) => ({
+				no,
+				age,
+				birthDate,
+				position,
+				heightCm,
+			}));
+		expect(bare(weak)).toEqual(bare(plain));
+		const moved =
+			mean(weak.map((p) => p.potential)) - mean(plain.map((p) => p.potential));
+		expect(moved).toBeGreaterThan(-8.2);
+		expect(moved).toBeLessThan(-7.4);
+	});
+
+	it("is that of its tier for the middle club at the reference offset", () => {
+		expect(intakes(middle(1))).toEqual(plain);
+	});
+
+	it("keeps talents and a floor in the weakest club", () => {
+		const last = intakes({
+			strengthOffset: 20,
+			position: 100,
+			clubs: 100,
+			spread: 1.6,
+		}).map((p) => p.potential);
+		expect(Math.min(...last)).toBeGreaterThanOrEqual(7.5);
+		expect(last.some((p) => p >= 60)).toBe(true);
+		expect(quantile(last, 0.5)).toBeLessThan(30);
+	});
+});
+
 describe("planGenerations", () => {
 	/** A club of every tier; ages 17-43. */
 	function world(): GenerationsInput {
@@ -385,6 +473,22 @@ describe("planGenerations", () => {
 			expect(own.length).toBeGreaterThanOrEqual(tier === 5 ? 1 : 2);
 		}
 		expect(refilled).toBeGreaterThan(0);
+	});
+
+	it("leaves every other club as it is when some have a standing", () => {
+		const input = world();
+		const plan = planGenerations(input);
+		const anchored = planGenerations({
+			...input,
+			clubs: input.clubs.map((c) =>
+				c.clubId <= 3 ? { ...c, standing: middle(6) } : c,
+			),
+		});
+		const others = (joined: { clubId: number }[]) =>
+			joined.filter((p) => p.clubId > 3);
+		expect(anchored.retired).toEqual(plan.retired);
+		expect(others(anchored.joined)).toEqual(others(plan.joined));
+		expect(anchored.joined).not.toEqual(plan.joined);
 	});
 
 	it("does not depend on the order of the input and leaves it unchanged", () => {
