@@ -3,6 +3,7 @@
 // points of the AI coaches by their club's table position, ranking of the coach seats.
 // Pure module: no imports outside src/engine/ (runs from the CLI for calibration).
 
+import { careerLeagueOf, isMarketCountry } from "./career-leagues";
 import { deriveSeed } from "./live-match";
 import {
 	MATCH_MODEL,
@@ -339,6 +340,34 @@ export function rankCoaches(
 			a.coachId - b.coachId,
 	);
 	return new Map(sorted.map((r, i) => [r.coachId, i + 1]));
+}
+
+/** A coach of a career as the ranking sorts him. */
+export type RankedCoach = {
+	coachId: number;
+	points: number;
+	tier: number;
+	clubName: string;
+	/** League of his club in the season; null without a club or a league. */
+	leagueApiId: number | null;
+};
+
+/**
+ * The place of every coach in the ranking of a career: rankCoaches over the coaches of the market
+ * countries and those without a club, 1..N without gaps; null for a coach of a background league,
+ * who has points but no place.
+ */
+export function rankMarketCoaches(
+	rows: readonly RankedCoach[],
+): Map<number, number | null> {
+	const ranks = rankCoaches(
+		rows.filter(
+			(r) =>
+				r.leagueApiId === null ||
+				isMarketCountry(careerLeagueOf(r.leagueApiId).country),
+		),
+	);
+	return new Map(rows.map((r) => [r.coachId, ranks.get(r.coachId) ?? null]));
 }
 
 export type PointsMatch = {

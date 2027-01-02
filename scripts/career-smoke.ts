@@ -3793,15 +3793,44 @@ async function checkPoints(db: DbOrTx, check: Check, gameId: number) {
 }
 
 /**
- * Every club of the world (`clubs`, by count) has exactly one coach, each coach of a club has
- * exactly one open spell and it is at that club, an unemployed coach has none; and every coach of
- * the game, employed or not, is ranked 1..N with distinct ranks.
+ * The leagues whose coaches have points but no place in the ranking, with their clubs; written out on
+ * purpose instead of read from the registry: a change of the background leagues must be made here too.
+ */
+const BACKGROUND_LEAGUES: Readonly<Record<number, number>> = {
+	135: 20,
+	78: 18,
+	61: 18,
+	88: 18,
+	94: 18,
+};
+
+/** The coaches of the clubs of BACKGROUND_LEAGUES, a subquery of ids (their clubs never change league). */
+const backgroundCoaches = (gameId: number) => sql`(
+	select h.id from dugout_game_coach h
+	where h.game_id = ${gameId} and h.club_id in (
+		select f.home_club_id from dugout_game_competition gc
+		join dugout_competition_season cs on cs.id = gc.competition_season_id
+		join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+		where gc.game_id = ${gameId} and gc.season_no = 1 and gc.stage = 'league'
+			and cs.league_api_id = any(${`{${Object.keys(BACKGROUND_LEAGUES).join(",")}}`}::int[])
+	)
+)`;
+
+/**
+ * Every club of the world (`clubs`, by count) has exactly one coach with one open spell at that club, an
+ * unemployed coach has none; and the ranking: the coaches of the market (with a club or without) have
+ * places 1..N without gaps, by points; those of BACKGROUND_LEAGUES have start points and points that
+ * move with their matches (`played`), but no place, previous or best place; the ranking of the API and
+ * its tiers list exactly the market, and the round screen counts only it.
  */
 async function checkRanks(
 	db: DbOrTx,
+	api: ReturnType<typeof createCaller>,
 	check: Check,
 	gameId: number,
 	clubs: number,
+	label: string,
+	played = true,
 ) {
 	const [c] = await db.execute<{
 		coaches: number;
@@ -3828,26 +3857,78 @@ async function checkRanks(
 			c.employed === clubs &&
 			c.distinct_clubs === clubs &&
 			c.bad_spells === 0,
-		`every club has exactly one coach: ${c?.distinct_clubs ?? "?"} clubs with ${c?.employed ?? "?"} coaches of ${clubs} clubs (${c?.coaches ?? "?"} coaches in the game), ${c?.bad_spells ?? "?"} without exactly one open spell at their club`,
+		`${label}: every club has exactly one coach: ${c?.distinct_clubs ?? "?"} clubs with ${c?.employed ?? "?"} coaches of ${clubs} clubs (${c?.coaches ?? "?"} coaches in the game), ${c?.bad_spells ?? "?"} without exactly one open spell at their club`,
 	);
-	const [ranks] = await db.execute<{
-		seats: number;
-		distinct_ranks: number;
-		min_rank: number | null;
-		max_rank: number | null;
+	const coaches = await db.execute<{
+		id: number;
+		rank: number | null;
+		prev_rank: number | null;
+		best_rank: number | null;
+		best_rank_season: number | null;
+		points: number;
+		seed_points: number;
+		matches: number;
+		background: boolean;
 	}>(
-		sql`select count(*)::int as seats, count(distinct rank)::int as distinct_ranks,
-				min(rank) as min_rank, max(rank) as max_rank
-			from dugout_game_coach where game_id = ${gameId}`,
+		sql`select h.id, h.rank, h.prev_rank, h.best_rank, h.best_rank_season, h.points, h.seed_points,
+				(select count(*) from dugout_game_coach_match m
+					where m.game_id = h.game_id and m.coach_id = h.id)::int as matches,
+				h.id in ${backgroundCoaches(gameId)} as background
+			from dugout_game_coach h where h.game_id = ${gameId} order by h.rank, h.id`,
+	);
+	const market = coaches.filter((h) => !h.background);
+	const background = coaches.filter((h) => h.background);
+	const backgroundClubs = Object.entries(BACKGROUND_LEAGUES).reduce(
+		(n, [league, size]) =>
+			n + (expectedLeagues.includes(Number(league)) ? size : 0),
+		0,
+	);
+	const misplaced = market.filter(
+		(h, i) =>
+			h.rank !== i + 1 ||
+			Number(h.points) > Number(market[i - 1]?.points ?? Infinity),
 	);
 	check(
-		ranks !== undefined &&
-			ranks.seats === c?.coaches &&
-			ranks.seats >= clubs &&
-			ranks.distinct_ranks === ranks.seats &&
-			ranks.min_rank === 1 &&
-			ranks.max_rank === ranks.seats,
-		`ranks 1..${ranks?.seats ?? "?"}: ${ranks?.distinct_ranks ?? 0} distinct of ${ranks?.seats ?? 0} coaches, ${ranks?.min_rank ?? "-"}..${ranks?.max_rank ?? "-"}`,
+		coaches.length === c?.coaches &&
+			market.length >= clubs - backgroundClubs &&
+			misplaced.length === 0,
+		`${label}: places 1..${market.length} by points over the market coaches: ${misplaced.length} misplaced, last ${market.at(-1)?.rank ?? "-"}`,
+	);
+	const placed = background.filter(
+		(h) =>
+			h.rank !== null ||
+			h.prev_rank !== null ||
+			h.best_rank !== null ||
+			h.best_rank_season !== null,
+	);
+	const pointless = background.filter(
+		(h) =>
+			Number(h.seed_points) <= 0 ||
+			(played
+				? h.matches === 0 || Number(h.points) === Number(h.seed_points)
+				: Number(h.points) !== Number(h.seed_points)),
+	);
+	check(
+		background.length === backgroundClubs &&
+			placed.length === 0 &&
+			pointless.length === 0,
+		`${label}: ${background.length} coaches of background leagues (expected ${backgroundClubs}): ${placed.length} with a place or a best place, ${pointless.length} without their points`,
+	);
+	const all = await api.game.ranking({ gameId });
+	const tiers = await Promise.all(
+		[0, 1, 2, 3, 4, 5].map((tier) => api.game.ranking({ gameId, tier })),
+	);
+	const { ranking } = await api.game.roundScreen({ gameId });
+	const marketIds = market.map((h) => h.id).join();
+	check(
+		all.map((r) => r.coachId).join() === marketIds &&
+			tiers
+				.flat()
+				.sort((a, b) => a.rank - b.rank)
+				.map((r) => r.coachId)
+				.join() === marketIds &&
+			ranking?.total === market.length,
+		`${label}: the ranking lists ${all.length} coaches, its tiers ${tiers.map((t) => t.length).join("/")} (0-5), the round screen counts ${ranking?.total ?? "-"}: the ${market.length} of the market`,
 	);
 }
 
@@ -6735,7 +6816,242 @@ async function checkGenerations(
 		home.length > 0 && home.every((h) => h.share > 0.5),
 		`${label}: academy players of their club's country: ${home.map((h) => `${h.country} ${(100 * h.share).toFixed(0)}% of ${h.n}`).join(", ")}`,
 	);
+	await checkAcademyLevels(db, check, gameId, label);
 	await checkRetired(db, check, gameId, label);
+}
+
+/**
+ * The potentials of the academies as this script expects them, written out on purpose like
+ * GENERATION_RULES (change them together with GENERATIONS): a normal draw per tier, never below `min`,
+ * with a few talents. Outside the market the mean follows the standing of the club: `perOffsetPoint` off
+ * for every point of its strength offset above `reference`, and up to `place` more or less by its place
+ * of 2024/25 (`poolSpread` times as much in the pool, by the number of the club).
+ */
+const ACADEMY_RULES = {
+	tiers: {
+		1: { mean: 52.5, sd: 9, min: 20 },
+		2: { mean: 40, sd: 8, min: 14.5 },
+		3: { mean: 29, sd: 7.5, min: 10 },
+		4: { mean: 28, sd: 7.5, min: 9 },
+		5: { mean: 14, sd: 10, min: 7.5 },
+	} as Readonly<Record<number, { mean: number; sd: number; min: number }>>,
+	talent: { chance: 0.01, mean: 68, sd: 6 },
+	reference: 1,
+	perOffsetPoint: 0.8,
+	place: 7,
+	poolSpread: 1.6,
+	minPotential: 7.5,
+	offsets: { 135: 1, 78: 2, 61: 4, 88: 5, 94: 5 } as Readonly<
+		Record<number, number>
+	>,
+	poolOffset: 12,
+	/** More for real squads, and for generated ones in a career whose Premier League has real squads. */
+	squadOffset: 8,
+	/** Clubs at each end of the pool that are compared. */
+	poolEnds: 20,
+	/** Standard errors a mean may miss its expected value by. */
+	tolerance: 4,
+} as const;
+
+/** Mean and variance of the potential of an academy player of a tier, `shift` points off its level. */
+function potentialByRules(tier: number, shift: number) {
+	const level = ACADEMY_RULES.tiers[tier];
+	if (!level) throw new Error(`no academy level of tier ${tier}`);
+	const { chance, mean: talent, sd: talentSd } = ACADEMY_RULES.talent;
+	const { sd } = level;
+	const min =
+		shift === 0
+			? level.min
+			: Math.max(level.min + shift, ACADEMY_RULES.minPotential);
+	// The mean of max(min, N(mean, sd)), summed over the distribution.
+	let own = 0;
+	let weights = 0;
+	for (let z = -6; z <= 6; z += 0.01) {
+		const w = Math.exp((-z * z) / 2);
+		own += w * Math.max(min, level.mean + shift + sd * z);
+		weights += w;
+	}
+	own /= weights;
+	return {
+		mean: (1 - chance) * own + chance * talent,
+		// The floor only narrows the spread, so this is an upper bound.
+		variance:
+			(1 - chance) * sd ** 2 +
+			chance * talentSd ** 2 +
+			chance * (1 - chance) * (talent - own) ** 2,
+	};
+}
+
+/**
+ * The potentials of the academy players of the summer before season 2 against ACADEMY_RULES: the mean
+ * of every background league, of the pool and of every tier of the market within `tolerance` standard
+ * errors of the expected one; the same for the difference between the better and the worse half of the
+ * leagues by place (none in the market) and between both ends of the pool. Fails when a career
+ * ignores the standings of its clubs.
+ */
+async function checkAcademyLevels(
+	db: DbOrTx,
+	check: Check,
+	gameId: number,
+	label: string,
+) {
+	const R = ACADEMY_RULES;
+	const joiners = await db.execute<{ club_id: number; potential: number }>(
+		sql`select club_id, potential from dugout_game_generation
+			where game_id = ${gameId} and season_no = 2 and kind = 'joined'`,
+	);
+	const sources = new Map(
+		(
+			await db.execute<{ league_api_id: number; squad_source: string }>(
+				sql`select cs.league_api_id, cs.squad_source from dugout_game_competition gc
+					join dugout_competition_season cs on cs.id = gc.competition_season_id
+					where gc.game_id = ${gameId} and gc.season_no = 1 and gc.stage in ('league', 'pool')`,
+			)
+		).map((r) => [r.league_api_id, r.squad_source]),
+	);
+	// Real squads are weaker at the same offset; generated ones are brought down to real English ones.
+	const real = (league: number) =>
+		sources.get(league) === "api" || sources.get(39) === "api"
+			? R.squadOffset
+			: 0;
+	// The place of 2024/25: from the imported results, null for a league without them.
+	const table = await db.execute<{
+		club_id: number;
+		league_api_id: number;
+		place: number | null;
+		clubs: number;
+	}>(
+		sql`select x.club_id, cs.league_api_id,
+				case when count(f.home_goals) = 0 then null else (row_number() over (
+					partition by cs.league_api_id
+					order by sum(case when x.gf > x.ga then 3 when x.gf = x.ga then 1 else 0 end) desc nulls last,
+						sum(x.gf - x.ga) desc nulls last, sum(x.gf) desc nulls last, x.club_id
+				))::int end as place,
+				(count(*) over (partition by cs.league_api_id))::int as clubs
+			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
+			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
+			cross join lateral (values (f.home_club_id, f.home_goals, f.away_goals),
+				(f.away_club_id, f.away_goals, f.home_goals)) as x(club_id, gf, ga)
+			where gc.game_id = ${gameId} and gc.season_no = 1 and gc.stage = 'league'
+			group by x.club_id, cs.league_api_id`,
+	);
+	type Level = {
+		group: string;
+		/** 1 for the first club, -1 for the last one; null = its place is not known. */
+		ramp: number | null;
+		mean: number;
+		variance: number;
+	};
+	const rampOf = (place: number, clubs: number) =>
+		1 - (2 * (place - 1)) / (clubs - 1);
+	// The academies follow the tier of the season that starts, after the promotions and relegations.
+	const leagues = await loadClubLeagues(db, gameId, 2);
+	const levels = new Map<number, Level>();
+	for (const r of table) {
+		const ramp = r.place === null ? null : rampOf(r.place, r.clubs);
+		const offset = R.offsets[r.league_api_id];
+		const tier = leagues.get(r.club_id)?.tier;
+		if (tier === undefined) {
+			throw new Error(`club ${r.club_id} without a league in season 2`);
+		}
+		const shift =
+			offset === undefined
+				? 0
+				: R.perOffsetPoint * (R.reference - offset - real(r.league_api_id)) +
+					R.place * (ramp ?? 0);
+		levels.set(r.club_id, {
+			group:
+				offset === undefined
+					? `market tier ${tier}`
+					: `league ${r.league_api_id}`,
+			ramp,
+			...potentialByRules(tier, shift),
+		});
+	}
+	const poolClubs = await db.execute<{ club_id: number; nr: number }>(
+		sql`select distinct m.club_id, split_part(c.source_key, ':', 3)::int as nr
+			from dugout_game_competition gc
+			join dugout_squad_member m on m.competition_season_id = gc.competition_season_id
+			join dugout_club c on c.id = m.club_id
+			where gc.game_id = ${gameId} and gc.stage = 'pool'`,
+	);
+	for (const { club_id, nr } of poolClubs) {
+		const ramp = rampOf(nr, poolClubs.length);
+		const offset = R.poolOffset + real(EUROPE_POOL.leagueApiId);
+		levels.set(club_id, {
+			group: "pool",
+			ramp,
+			...potentialByRules(
+				1,
+				R.perOffsetPoint * (R.reference - offset) +
+					R.place * R.poolSpread * ramp,
+			),
+		});
+	}
+	const rows = joiners.flatMap((j) => {
+		const level = levels.get(j.club_id);
+		return level ? [{ ...level, potential: Number(j.potential) }] : [];
+	});
+	type Row = (typeof rows)[number];
+	const meanOf = (list: Row[], value: (r: Row) => number) =>
+		list.reduce((s, r) => s + value(r), 0) / list.length;
+	/** Mean found and expected, and the standard error of the expected one. */
+	const stat = (list: Row[]) => ({
+		found: meanOf(list, (r) => r.potential),
+		expected: meanOf(list, (r) => r.mean),
+		error: Math.sqrt(meanOf(list, (r) => r.variance) / list.length),
+	});
+	const wrong: string[] = [];
+	const lines: string[] = [];
+	const compare = (
+		name: string,
+		n: number,
+		x: { found: number; expected: number; error: number },
+	) => {
+		const limit = R.tolerance * x.error;
+		const line = `${name} ${x.found.toFixed(1)} of ${x.expected.toFixed(1)} ± ${limit.toFixed(1)} (${n})`;
+		lines.push(line);
+		if (!(Math.abs(x.found - x.expected) <= limit)) wrong.push(line);
+	};
+	for (const group of [...new Set(rows.map((r) => r.group))].sort()) {
+		const list = rows.filter((r) => r.group === group);
+		compare(group, list.length, stat(list));
+	}
+	const between = (name: string, top: Row[], bottom: Row[]) => {
+		if (top.length === 0 || bottom.length === 0) return;
+		const [a, b] = [stat(top), stat(bottom)];
+		compare(name, top.length + bottom.length, {
+			found: a.found - b.found,
+			expected: a.expected - b.expected,
+			error: Math.hypot(a.error, b.error),
+		});
+	};
+	const halves = (name: string, list: Row[]) =>
+		between(
+			`${name}: better minus worse half`,
+			list.filter((r) => r.ramp !== null && r.ramp > 0),
+			list.filter((r) => r.ramp !== null && r.ramp < 0),
+		);
+	halves(
+		"background leagues",
+		rows.filter((r) => r.group.startsWith("league")),
+	);
+	halves(
+		"market",
+		rows.filter((r) => r.group.startsWith("market")),
+	);
+	const edge = rampOf(R.poolEnds + 0.5, poolClubs.length);
+	const pool = rows.filter((r) => r.group === "pool");
+	between(
+		`pool: first ${R.poolEnds} minus last ${R.poolEnds}`,
+		pool.filter((r) => (r.ramp ?? 0) > edge),
+		pool.filter((r) => (r.ramp ?? 0) < -edge),
+	);
+	check(
+		rows.length === joiners.length && rows.length > 0 && wrong.length === 0,
+		`${label}: mean potential of ${rows.length} academy players, found of expected by the rules ± ${R.tolerance} standard errors (players): ${lines.join("; ")}${wrong.length > 0 ? `; WRONG: ${wrong.join("; ")}` : ""}`,
+	);
 }
 
 /** Nobody who retired is in a squad, state or saved lineup, or has a match, goal, session gain or
@@ -7346,10 +7662,12 @@ async function checkBorders(
 /**
  * The leagues played in the background only: none of their clubs or coaches is in a move, offer,
  * transfer, request to leave or paid session, every club keeps the coach it started with, and in
- * season 2 every league has the same clubs. Nothing to check in a career without them.
+ * season 2 every league has the same clubs. The pages of a club of each league, its coach and a player:
+ * the country of the league, and points without a place. Nothing to check in a career without them.
  */
 async function checkBackgroundLeagues(
 	db: DbOrTx,
+	api: ReturnType<typeof createCaller>,
 	check: Check,
 	gameId: number,
 	seasonNo: number,
@@ -7397,6 +7715,39 @@ async function checkBackgroundLeagues(
 			.join(
 				", ",
 			)}; ${kept}/${first.size} coaches since the start; season ${seasonNo}: ${moved.length} clubs in another league, ${now.size} clubs`,
+	);
+	const wrong: string[] = [];
+	const oneOfEach = new Map(
+		[...first].map(([clubId, league]) => [league, clubId]),
+	);
+	for (const [league, clubId] of oneOfEach) {
+		const { country } = careerLeagueOf(league);
+		const club = await api.game.club({ gameId, clubId });
+		if (club.header.country !== country)
+			wrong.push(`country of club ${clubId}`);
+		const playerId = club.squad[0]?.playerId ?? 0;
+		const player = await api.game.player({ gameId, playerId });
+		if (player.header.club?.country !== country) {
+			wrong.push(`country of player ${playerId}`);
+		}
+		const coachId = club.header.coach?.coachId ?? 0;
+		const coach = await api.game.coach({ gameId, coachId });
+		if (
+			coach.status.league?.leagueApiId !== league ||
+			!(coach.status.points > 0) ||
+			coach.status.rank !== null ||
+			coach.status.rankChange !== 0 ||
+			coach.ranking.rank !== null ||
+			coach.ranking.bestRank !== null ||
+			coach.ranking.bestRankSeason !== null ||
+			coach.achievements.some((a) => a.id === "top10")
+		) {
+			wrong.push(`page of coach ${coachId}`);
+		}
+	}
+	check(
+		wrong.length === 0,
+		`background leagues: pages of a club, its coach and a player of ${oneOfEach.size} leagues: ${wrong.join(", ") || "right"}`,
 	);
 }
 
@@ -7526,6 +7877,7 @@ async function checkPool(
 		const player = await api.game.player({ gameId, playerId: best.playerId });
 		if (
 			player.header.name !== best.name ||
+			player.header.club?.country !== pool.get(clubId)?.country ||
 			player.season.apps !== 0 ||
 			leaksPotential(player)
 		) {
@@ -8266,7 +8618,7 @@ async function worldCounts(db: DbOrTx, gameId: number): Promise<string> {
  * coach who never changed clubs, = the club's results), top players with >= 10 rated appearances
  * in order, title / promotion / board goal achievements = the coach's season rows, leagueCup
  * achievements = the cup finals in which he led the winner (the cup winner's coach is always one
- * of the coaches checked); and best_rank set and <= rank for every coach. Returns the slowest
+ * of the coaches checked); and best_rank set and <= rank for every coach of the market. Returns the slowest
  * loadCoachDashboard in ms.
  */
 async function checkDashboards(
@@ -8283,11 +8635,12 @@ async function checkDashboards(
 	if (!ranking) return 0;
 	const [bad] = await db.execute<{ n: number }>(
 		sql`select count(*)::int as n from dugout_game_coach
-			where game_id = ${gameId} and (best_rank is null or best_rank > rank)`,
+			where game_id = ${gameId} and id not in ${backgroundCoaches(gameId)}
+				and (best_rank is null or best_rank > rank)`,
 	);
 	check(
 		bad?.n === 0,
-		`${label}: best_rank set and <= rank for every coach: ${bad?.n ?? "?"} wrong`,
+		`${label}: best_rank set and <= rank for every coach of the market: ${bad?.n ?? "?"} wrong`,
 	);
 	const ai = ranking.rows.filter((r) => !r.isHuman).filter(employed);
 	const tiers = [...new Set(ai.map((r) => r.tier))].sort((a, b) => a - b);
@@ -8883,8 +9236,9 @@ async function checkPlayerDashboards(
 			? [n.nationality]
 			: [],
 	);
-	console.log(
-		`${label}: nationalities without a code: ${missing.length} of ${nats.length}${missing.length > 0 ? ` (${missing.slice(0, 15).join(", ")})` : ""} (informational)`,
+	check(
+		missing.length === 0,
+		`${label}: nationalities without a code, so without a flag: ${missing.length} of ${nats.length}${missing.length > 0 ? ` (${missing.slice(0, 15).join(", ")})` : ""}`,
 	);
 	nationalitiesMissing = missing.length;
 	return maxMs;
@@ -9488,6 +9842,11 @@ async function main(): Promise<number> {
 				first.competitions.length === expectedLeagues.length,
 			`leagues of the career: ${leagueIds.join("/")} (expected ${expectedLeagues.join("/")})`,
 		);
+		const leagueClubs = leagueIds.reduce(
+			(n, l) => n + CAREER_LEAGUE_SIZES[l],
+			0,
+		);
+		await checkRanks(db, api, check, id, leagueClubs, "new career", false);
 		await checkGoals(db, check, id, 1);
 		const swapsOpened = created.startSwaps;
 		check(
@@ -10354,15 +10713,7 @@ async function main(): Promise<number> {
 			// Before startSeason: the points and ranks as the last step of the season left them.
 			await checkEvaluation(db, check, id, 1, tables, winners, spain);
 			await checkPoints(db, check, id);
-			await checkRanks(
-				db,
-				check,
-				id,
-				(await loadLeagueIds(db, id)).reduce(
-					(n, l) => n + CAREER_LEAGUE_SIZES[l],
-					0,
-				),
-			);
+			await checkRanks(db, api, check, id, leagueClubs, "season 1 end");
 			dashboardMs.push(await checkDashboards(db, check, id, "season 1 end"));
 			clubDashboardMs.push(
 				await checkClubDashboards(db, check, id, "season 1 end"),
@@ -10753,8 +11104,15 @@ async function main(): Promise<number> {
 			weights?.wrong === 0,
 			`deltas with the weight of their tier (cup: the higher tier of the two clubs), play-offs x ${PLAYOFF_WEIGHT_FACTOR}, within luck and protection (${weights?.playoff ?? 0} play-off rows, ${weights?.cup ?? 0} cup rows): ${weights?.wrong ?? "?"} wrong`,
 		);
-		await checkRanks(db, check, id, worldClubs.size);
-		await checkBackgroundLeagues(db, check, id, at.seasonNo);
+		await checkRanks(
+			db,
+			api,
+			check,
+			id,
+			worldClubs.size,
+			`season ${at.seasonNo} step ${at.step}`,
+		);
+		await checkBackgroundLeagues(db, api, check, id, at.seasonNo);
 		await checkPool(db, api, check, id);
 		await checkCoachMarket(
 			db,
@@ -10833,7 +11191,9 @@ async function main(): Promise<number> {
 		console.log("ranking top 5:");
 		for (const r of ranking.slice(0, 5)) console.log(rankLine(r));
 		if (human) {
-			console.log(`player (of ${ranking.length}):`);
+			console.log(
+				`player (of ${ranking.filter((r) => r.rank !== null).length}):`,
+			);
 			console.log(rankLine(human));
 		}
 		if (!keep) {

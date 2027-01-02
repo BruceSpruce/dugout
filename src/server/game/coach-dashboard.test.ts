@@ -767,6 +767,32 @@ describe("assembleCoachDashboard", () => {
 		]);
 	});
 
+	it("a coach of a background league: points, no place, no best place and no achievement for it", () => {
+		const d = assembleCoachDashboard({
+			coach: coachRow({
+				points: 3800,
+				rank: null,
+				prevRank: null,
+				bestRank: null,
+				bestRankSeason: null,
+			}),
+			table: null,
+			goal: null,
+			matches: [],
+			ledger: [],
+			seasons: [],
+			players: [],
+		});
+		expect(d.status).toMatchObject({ points: 3800, rank: null, rankChange: 0 });
+		expect(d.ranking).toEqual({
+			points: 3800,
+			rank: null,
+			bestRank: null,
+			bestRankSeason: null,
+		});
+		expect(d.achievements).toEqual([]);
+	});
+
 	it("empty data and a career without start points", () => {
 		const d = assembleCoachDashboard({
 			coach: coachRow({

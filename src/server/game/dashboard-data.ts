@@ -5,6 +5,7 @@
 import { sql } from "drizzle-orm";
 
 import type { GoalOutcome } from "~/engine/board-goal";
+import { findCareerLeague } from "~/engine/career-leagues";
 import type { ClubMove } from "~/engine/season-transition";
 import type { CupId } from "~/engine/world-calendar";
 import type { Db } from "~/import/api-football/load";
@@ -90,6 +91,17 @@ export type ClubLeague = {
 	/** 1 = top flight, POOL_TIER = pool group. */
 	tier: number;
 };
+
+/**
+ * The country a dashboard shows for a club: that of its league, as the transfer lists do (a Welsh club
+ * of an English league is of England there), else its own one (`country`, the European pool).
+ */
+export const clubCountryOf = (
+	league: Pick<ClubLeague, "leagueApiId"> | null,
+	country: string | null,
+): string | null =>
+	(league ? findCareerLeague(league.leagueApiId)?.country : undefined) ??
+	country;
 
 /** The league (stage 'league') the club plays in `seasonNo` of the game; null when it plays in none. */
 export async function loadClubLeague(

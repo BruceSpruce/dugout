@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { CAREER_COUNTRIES } from "~/engine/career-leagues";
 import {
 	CALENDAR,
 	COMMUNITY_SHIELD_ID,
@@ -328,6 +329,19 @@ describe("cupTabs / nearestCup (fa-cup p2)", () => {
 			LEAGUE_CUP_ID,
 			FA_CUP_ID,
 		]);
+	});
+
+	it("the background countries have no cups, so the screen names only England and Spain", () => {
+		const world = new Set<string>(CAREER_COUNTRIES);
+		expect(world.size).toBe(7);
+		expect(cupTabs(ENGLAND, world)).toEqual(cupTabs(ENGLAND, BOTH));
+		const all = new Set(cupTabs(ENGLAND, world).map((t) => t.cup));
+		const groups = (country: typeof ENGLAND | typeof SPAIN) =>
+			cupCountries(cupTabs(country, world), 1, country, all).map(
+				(g) => g.country,
+			);
+		expect(groups(ENGLAND)).toEqual([ENGLAND, SPAIN]);
+		expect(groups(SPAIN)).toEqual([SPAIN, ENGLAND]);
 	});
 
 	it("without a choice a user gets a cup of his country at every position", () => {

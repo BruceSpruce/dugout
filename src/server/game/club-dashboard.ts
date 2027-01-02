@@ -38,6 +38,7 @@ import { loadPendingDraws } from "./cup-draw-seen";
 import {
 	type ClubLeague,
 	type ClubMatchRow,
+	clubCountryOf,
 	loadClubLeague,
 	loadLeagueStandings,
 	loadMatches,
@@ -431,7 +432,7 @@ export type ClubRow = {
 	name: string;
 	code: string | null;
 	logoUrl: string | null;
-	/** dugout_club.country; shown for a club without a league (the European pool). */
+	/** dugout_club.country. */
 	country: string | null;
 	/** The game's current season. */
 	seasonNo: number;
@@ -483,7 +484,7 @@ export type ClubDashboard = {
 		name: string;
 		code: string | null;
 		logoUrl: string | null;
-		/** Shown for a club without a league (the European pool). */
+		/** See clubCountryOf. */
 		country: string | null;
 		seasonNo: number;
 		league: ClubLeague | null;
@@ -518,7 +519,7 @@ export function assembleClubDashboard(rows: ClubDashboardRows): ClubDashboard {
 			name: club.name,
 			code: club.code,
 			logoUrl: club.logoUrl,
-			country: club.country,
+			country: clubCountryOf(club.league, club.country),
 			seasonNo: club.seasonNo,
 			league: club.league,
 			coach: club.coach,

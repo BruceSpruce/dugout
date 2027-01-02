@@ -621,7 +621,7 @@
 			"bestRank": "Najlepsze miejsce w rankingu",
 			"bestRankSeason": "sezon {season}",
 			"coachEffect": "Efekt trenera",
-			"unranked": "–"
+			"unranked": "—"
 		},
 		"records": {
 			"title": "Rekordy",

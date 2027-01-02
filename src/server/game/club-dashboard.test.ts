@@ -483,6 +483,19 @@ describe("assembleClubDashboard", () => {
 		expect(d.fixtures).toHaveLength(1);
 	});
 
+	it("names the country of the league, not the club's own", () => {
+		const d = assembleClubDashboard({
+			club: { ...clubRow, country: "Wales" },
+			table: null,
+			fixtures: [],
+			squad: [],
+			strengths: [],
+			matches: [],
+			seasons: [],
+		});
+		expect(d.header.country).toBe("England");
+	});
+
 	it("shows a club of the European pool without a league, coach or matches", () => {
 		const d = assembleClubDashboard({
 			club: { ...clubRow, country: "Norway", league: null, coach: null },

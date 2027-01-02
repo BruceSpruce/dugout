@@ -356,7 +356,8 @@ export const gameCoach = createTable(
 		points: doublePrecision().notNull().default(0),
 		// Start points by the club's position (0 for the human).
 		seedPoints: doublePrecision("seed_points").notNull().default(0),
-		// Place in the world ranking; null before the first ranking.
+		// Place in the world ranking; null before the first ranking and, like the three columns
+		// below, always for a coach of a background league (rankMarketCoaches).
 		rank: integer(),
 		// Rank before the last step write (for the change of place).
 		prevRank: integer("prev_rank"),

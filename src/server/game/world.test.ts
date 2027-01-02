@@ -733,8 +733,10 @@ describe("startRanking", () => {
 		awayClubId: number,
 		homeGoals: number | null = null,
 		awayGoals: number | null = null,
-	): SeedFixture => ({
+		leagueApiId = tier === 5 ? 900001 : 38 + tier,
+	): SeedFixture & { leagueApiId: number } => ({
 		competitionSeasonId,
+		leagueApiId,
 		tier,
 		homeClubId,
 		awayClubId,
@@ -802,5 +804,25 @@ describe("startRanking", () => {
 		);
 		expect(by(out).get(101)).toEqual({ coachId: 101, points: 0, rank: 4 });
 		expect(out.map((r) => r.rank).sort()).toEqual([1, 2, 3, 4]);
+	});
+
+	it("a background league: its coaches get their points and no rank, the market 1..N", () => {
+		const market = [
+			seat(1, { isHuman: true }),
+			seat(2),
+			seat(5, { sourceKey: "pool:A:1" }),
+		];
+		const leagues = [f(1, 1, 2, 1, 2, 0), f(5, 5, 5, 6)];
+		const out = by(
+			startRanking(
+				[...market, seat(3), seat(4)],
+				[...leagues, f(9, 1, 3, 4, 1, 0, 135)],
+			),
+		);
+		expect(out.get(103)).toEqual({ coachId: 103, points: 4000, rank: null });
+		expect(out.get(104)).toEqual({ coachId: 104, points: 2000, rank: null });
+		const alone = startRanking(market, leagues);
+		expect(alone.map((r) => r.rank)).toEqual([3, 1, 2]);
+		for (const row of alone) expect(out.get(row.coachId)).toEqual(row);
 	});
 });

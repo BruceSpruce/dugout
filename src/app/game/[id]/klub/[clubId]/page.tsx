@@ -1,16 +1,15 @@
 import { TRPCError } from "@trpc/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { getFormatter, getLocale, getTranslations } from "next-intl/server";
+import { getFormatter, getTranslations } from "next-intl/server";
 import { HintTh } from "~/components/ui/hint";
-import { NationFlag } from "~/components/ui/nation-flag";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { Panel } from "~/components/ui/panel";
 import { cupKeyOf, cupRoundKey, leagueKeyOf } from "~/i18n/labels";
-import { nationalityCode, nationalityLabel } from "~/i18n/nationality";
 import type { Leader } from "~/server/game/club-dashboard";
 import { api } from "~/trpc/server";
 import { ClubBadge } from "../../_components/club-badge";
+import { ClubNation } from "../../_components/country-name";
 import { FormStrip } from "../../_components/form-strip";
 import { LeagueTable } from "../../_components/league-table";
 import { ratingClass } from "../../_components/rating";
@@ -65,8 +64,6 @@ export default async function ClubDashboardPage({
 	const tp = await getTranslations("round.playoffs");
 	const tcup = await getTranslations("round.cup");
 	const tr = await getTranslations("ranking");
-	const tn = await getTranslations("player.nation");
-	const locale = await getLocale();
 	const format = await getFormatter();
 	const {
 		header,
@@ -81,13 +78,6 @@ export default async function ClubDashboardPage({
 		coaches,
 	} = data;
 	const ttr = await getTranslations("transfers");
-	const countryCode = nationalityCode(header.country);
-	const country = nationalityLabel(countryCode, locale, {
-		"GB-ENG": tn("GB-ENG"),
-		"GB-SCT": tn("GB-SCT"),
-		"GB-WLS": tn("GB-WLS"),
-		"GB-NIR": tn("GB-NIR"),
-	});
 	const num = (v: number, digits: number) =>
 		format.number(v, {
 			minimumFractionDigits: digits,
@@ -167,20 +157,21 @@ export default async function ClubDashboardPage({
 					/>
 					<h1 className="text-3xl font-extrabold">{header.name}</h1>
 				</div>
-				{header.league ? (
-					<p className="text-foreground mt-2">
-						{tco("leagueLine", {
-							league: leagueName(header.league.leagueApiId, header.league.name),
-							tier: header.league.tier,
-						})}
-					</p>
-				) : country ? (
-					// A club of the European pool plays no league: its country says where it is from.
-					<p className="text-foreground mt-2 flex items-center gap-2">
-						<NationFlag code={countryCode} />
-						{country}
-					</p>
-				) : null}
+				{/* A club of the European pool plays no league: only its country says where it is from. */}
+				<p className="text-foreground mt-2 flex flex-wrap gap-x-3">
+					{header.league ? (
+						<span>
+							{tco("leagueLine", {
+								league: leagueName(
+									header.league.leagueApiId,
+									header.league.name,
+								),
+								tier: header.league.tier,
+							})}
+						</span>
+					) : null}
+					<ClubNation country={header.country} />
+				</p>
 				<p className="text-foreground flex flex-wrap items-center gap-2">
 					<span className="text-muted-foreground">{t("coach")}</span>
 					{header.coach ? (

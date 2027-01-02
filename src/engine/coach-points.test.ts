@@ -10,6 +10,7 @@ import {
 	type PointsMatch,
 	pointsOfWrite,
 	rankCoaches,
+	rankMarketCoaches,
 	SHOOTOUT_RESULT,
 	seasonSquadResults,
 	seasonSquadResultsByClub,
@@ -211,6 +212,47 @@ describe("rankCoaches", () => {
 			const ranks = rankCoaches(r);
 			expect(expected.map((id) => ranks.get(id))).toEqual([1, 2, 3, 4]);
 		}
+	});
+});
+
+describe("rankMarketCoaches", () => {
+	const coach = (
+		coachId: number,
+		points: number,
+		leagueApiId: number | null,
+		tier = 1,
+	) => ({ coachId, points, leagueApiId, tier, clubName: `Club ${coachId}` });
+
+	it("gives places 1..N to the market coaches and the unemployed, none to the background leagues", () => {
+		const ranks = rankMarketCoaches([
+			coach(1, 4000, 135),
+			coach(2, 3000, 140),
+			coach(3, 2500, 78),
+			coach(4, 2000, 39),
+			coach(5, 1500, null, 6),
+			coach(6, 1000, 88),
+			coach(7, 5, 900011, 5),
+			coach(8, 0, 94),
+			coach(9, 0, 61),
+		]);
+		expect(Object.fromEntries(ranks)).toEqual({
+			1: null,
+			2: 1,
+			3: null,
+			4: 2,
+			5: 3,
+			6: null,
+			7: 4,
+			8: null,
+			9: null,
+		});
+	});
+
+	it("ranks a world of the market alone as rankCoaches", () => {
+		const rows = [39, 140, 42, 875, null, 900001].map((league, i) =>
+			coach(i + 1, (i * 7) % 4, league),
+		);
+		expect(rankMarketCoaches(rows)).toEqual(rankCoaches(rows));
 	});
 });
 

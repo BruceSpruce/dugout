@@ -16,10 +16,12 @@ import {
 	leagueShortKeyOf,
 } from "~/i18n/labels";
 import { nationalityCode, nationalityLabel } from "~/i18n/nationality";
+import { clubCountryOf } from "~/server/game/dashboard-data";
 import { api } from "~/trpc/server";
 import { BoardGoal, outcomeClass } from "../../_components/board-goal";
 import { ClubBadge } from "../../_components/club-badge";
 import { RankChange } from "../../_components/coach-ranking-table";
+import { ClubNation } from "../../_components/country-name";
 import { FormStrip } from "../../_components/form-strip";
 import {
 	deltaClass,
@@ -205,11 +207,17 @@ export default async function CoachDashboardPage({
 					</p>
 				) : null}
 				{status.league ? (
-					<p className="text-foreground">
-						{t("leagueLine", {
-							league: leagueName(status.league.leagueApiId, status.league.name),
-							tier: status.league.tier,
-						})}
+					<p className="text-foreground flex flex-wrap gap-x-3">
+						<span>
+							{t("leagueLine", {
+								league: leagueName(
+									status.league.leagueApiId,
+									status.league.name,
+								),
+								tier: status.league.tier,
+							})}
+						</span>
+						<ClubNation country={clubCountryOf(status.league, null)} />
 					</p>
 				) : null}
 				{table ? (

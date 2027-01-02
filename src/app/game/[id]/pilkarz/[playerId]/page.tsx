@@ -13,6 +13,7 @@ import { api } from "~/trpc/server";
 import { ATTRIBUTE_GROUPS } from "../../_components/attribute-groups";
 import { AttributeRow } from "../../_components/attribute-row";
 import { ClubBadge } from "../../_components/club-badge";
+import { ClubNation } from "../../_components/country-name";
 import { ratingClass } from "../../_components/rating";
 import { TransfersTable } from "../../transfery/_components/transfers-table";
 
@@ -229,7 +230,10 @@ export default async function PlayerDashboardPage({
 						<span className="font-semibold">
 							{clubLink(header.club.clubId, header.club.name)}
 						</span>
-						<span>{leagueLine(header.club.league)}</span>
+						{header.club.league ? (
+							<span>{leagueLine(header.club.league)}</span>
+						) : null}
+						<ClubNation country={header.club.country} />
 					</p>
 				) : null}
 				{header.academy ? (

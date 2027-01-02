@@ -253,7 +253,8 @@ export type Ranking = {
 };
 
 /**
- * The ranking of a game from its seat rows; seats without a rank are left out. `seasonYear` (the
+ * The ranking of a game from its seat rows; seats without a rank (a background league, or a game
+ * without start points) are left out. `seasonYear` (the
  * calendar year of the game's current season) is the year the ages are counted in.
  */
 export function rankingOf(
@@ -355,15 +356,16 @@ export function rankingSummary(ranking: Ranking): RankingSummary | null {
 
 /**
  * Best place of a coach in the world ranking after a step write: the first write sets it, a
- * strictly better place replaces it (with its season), otherwise the previous best stays.
- * Mirrors the SQL of applyCoachPoints.
+ * strictly better place replaces it (with its season), otherwise the previous best stays. A coach
+ * without a place (a background league) has no best one. Mirrors the SQL of rerankCoaches.
  */
 export function nextBestRank(
 	prevBest: number | null,
 	prevSeason: number | null,
-	rank: number,
+	rank: number | null,
 	seasonNo: number,
-): { bestRank: number; bestRankSeason: number } {
+): { bestRank: number | null; bestRankSeason: number | null } {
+	if (rank === null) return { bestRank: null, bestRankSeason: null };
 	if (prevBest === null || prevSeason === null || rank < prevBest) {
 		return { bestRank: rank, bestRankSeason: seasonNo };
 	}

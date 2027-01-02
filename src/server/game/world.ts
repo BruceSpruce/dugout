@@ -12,7 +12,7 @@ import {
 	type MarketCountry,
 } from "~/engine/career-leagues";
 import { leagueTable } from "~/engine/club-strength";
-import { rankCoaches, seedPoints } from "~/engine/coach-points";
+import { rankMarketCoaches, seedPoints } from "~/engine/coach-points";
 import { shownCupAt } from "~/engine/cups";
 import { START_SWAP_CANDIDATES } from "~/engine/start-swap";
 import { DEFAULT_TACTIC } from "~/engine/tactics";
@@ -510,13 +510,20 @@ export function startPlaces(
 
 /**
  * Start points and rank of every seat (seedPoints by the club's start place (startPlaces), 0 for
- * the human). A club outside the fixtures gets 0 points and ranks as a pool club.
+ * the human). A club outside the fixtures gets 0 points and ranks as a pool club; a coach of a
+ * background league gets his points and no rank (rankMarketCoaches).
  */
 export function startRanking(
 	seats: SeedSeat[],
-	fixtures: SeedFixture[],
-): { coachId: number; points: number; rank: number }[] {
+	fixtures: (SeedFixture & { leagueApiId: number })[],
+): { coachId: number; points: number; rank: number | null }[] {
 	const places = startPlaces(seats, fixtures);
+	const leagueOf = new Map(
+		fixtures.flatMap((f) => [
+			[f.homeClubId, f.leagueApiId] as const,
+			[f.awayClubId, f.leagueApiId] as const,
+		]),
+	);
 	const rows = seats.map((s) => {
 		const place = places.get(s.clubId);
 		return {
@@ -524,12 +531,13 @@ export function startRanking(
 			clubName: s.clubName,
 			tier: place?.tier ?? POOL_TIER,
 			points: s.isHuman || !place ? 0 : seedPoints(place),
+			leagueApiId: leagueOf.get(s.clubId) ?? null,
 		};
 	});
-	const ranks = rankCoaches(rows);
+	const ranks = rankMarketCoaches(rows);
 	return rows.map((r) => ({
 		coachId: r.coachId,
 		points: r.points,
-		rank: ranks.get(r.coachId) ?? rows.length,
+		rank: ranks.get(r.coachId) ?? null,
 	}));
 }

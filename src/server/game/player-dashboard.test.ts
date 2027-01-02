@@ -368,7 +368,7 @@ describe("assemblePlayerDashboard", () => {
 			...(values as Record<(typeof ATTRIBUTE_IDS)[number], number>),
 			class: 77,
 		},
-		club: { clubId: 10, name: "Home FC" },
+		club: { clubId: 10, name: "Home FC", country: null },
 		crest: null,
 		seasonNo: 2,
 		league: null,
@@ -377,6 +377,22 @@ describe("assemblePlayerDashboard", () => {
 		development: [],
 		leagues: [],
 		...over,
+	});
+
+	it("names the country of his club: that of its league, else the club's own (the European pool)", () => {
+		const of = (leagueApiId: number | null, country: string) =>
+			assemblePlayerDashboard(
+				base({
+					club: { clubId: 10, name: "Home FC", country },
+					league:
+						leagueApiId === null
+							? null
+							: { competitionSeasonId: 1, name: "L", leagueApiId, tier: 1 },
+				}),
+			).header.club?.country;
+		expect(of(135, "Italy")).toBe("Italy");
+		expect(of(40, "Wales")).toBe("England");
+		expect(of(null, "Wales")).toBe("Wales");
 	});
 
 	it("builds header, visible attributes without class and fresh state", () => {

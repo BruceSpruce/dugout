@@ -22,7 +22,11 @@ import type { CupId, PlayoffStage } from "~/engine/world-calendar";
 import { nationalityCode } from "~/i18n/nationality";
 import type { Db } from "~/import/api-football/load";
 import { cupIdOf } from "./cup";
-import { type ClubLeague, loadClubLeague } from "./dashboard-data";
+import {
+	type ClubLeague,
+	clubCountryOf,
+	loadClubLeague,
+} from "./dashboard-data";
 import { seasonYearOf } from "./development";
 import { type GenerationRow, loadGenerations } from "./generation-history";
 import { prospectStars } from "./generations";
@@ -337,7 +341,12 @@ export type PlayerDashboardRows = {
 	/** His rows of the generations ledger; missing = none. */
 	generations?: GenerationRow[];
 	/** His club, the last one of a retired player. */
-	club: { clubId: number; name: string };
+	club: {
+		clubId: number;
+		name: string;
+		/** dugout_club.country. */
+		country: string | null;
+	};
 	/** Data URI of the local crest copy; null without one. */
 	crest: string | null;
 	/** The game's current season. */
@@ -373,6 +382,8 @@ export type PlayerDashboard = {
 		club: {
 			clubId: number;
 			name: string;
+			/** See clubCountryOf. */
+			country: string | null;
 			crest: string | null;
 			league: ClubLeague | null;
 		} | null;
@@ -452,6 +463,7 @@ export function assemblePlayerDashboard(
 					? {
 							clubId: rows.club.clubId,
 							name: rows.club.name,
+							country: clubCountryOf(rows.league, rows.club.country),
 							crest: rows.crest,
 							league: rows.league,
 						}
@@ -565,6 +577,7 @@ export async function loadPlayerDashboard(
 			nationality: string | null;
 			club_id: number;
 			club_name: string;
+			club_country: string | null;
 			position: Position;
 			minutes: number;
 			potential: number | null;
@@ -573,7 +586,7 @@ export async function loadPlayerDashboard(
 		} & Record<AttributeId | "class", number>
 	>(
 		sql`select a.player_id, p.name, p.first_name, p.last_name, p.birth_date::text as birth_date,
-				p.nationality, a.club_id, c.name as club_name, a.position, a.minutes, a.potential,
+				p.nationality, a.club_id, c.name as club_name, c.country as club_country, a.position, a.minutes, a.potential,
 				a.retired_season, g.season_no,
 				${ATTRIBUTE_COLUMNS}
 			from dugout_game_player_attributes a
@@ -733,7 +746,11 @@ export async function loadPlayerDashboard(
 		attributes,
 		retiredSeason: base.retired_season,
 		generations,
-		club: { clubId: base.club_id, name: base.club_name },
+		club: {
+			clubId: base.club_id,
+			name: base.club_name,
+			country: base.club_country,
+		},
 		crest,
 		seasonNo: base.season_no,
 		league,

@@ -6,7 +6,7 @@
 import { type SQL, sql } from "drizzle-orm";
 
 import { CAREER_COUNTRIES } from "~/engine/career-leagues";
-import { pointsOfWrite, rankCoaches } from "~/engine/coach-points";
+import { pointsOfWrite, rankMarketCoaches } from "~/engine/coach-points";
 import { FULL_TIME, playLive } from "~/engine/live-match";
 import { CALENDAR } from "~/engine/world-calendar";
 import { seasonYearOf } from "~/import/world/england";
@@ -59,7 +59,8 @@ export const transferSums = (gameId: number, season: SQL = sql``): SQL =>
 		group by x.coach_id
 	)`;
 
-type RankedSeat = { coachId: number; points: number; rank: number };
+/** `rank` null = a coach of a background league, who has no place (rankMarketCoaches). */
+type RankedSeat = { coachId: number; points: number; rank: number | null };
 
 /** `(id, points, rank)` rows for `update ... from (values ...)`. */
 const seatValues = (rows: RankedSeat[]): SQL =>
@@ -72,7 +73,8 @@ const seatValues = (rows: RankedSeat[]): SQL =>
 
 /**
  * Start points of every seat of a game (startRanking over the competitions of season 1): sets
- * seed_points, points, rank and prev_rank and stamps game.ranking_seeded_at. Called by
+ * seed_points, points, rank and prev_rank (no ranks in the background leagues) and stamps
+ * game.ranking_seeded_at. Called by
  * createCareer, and at the first step write of a career created before the coach points. Returns
  * the start place of every club (startPlaces), which the goals of season 1 use too.
  */
@@ -95,15 +97,17 @@ export async function seedCoachPoints(
 	);
 	const fixtures = await tx.execute<{
 		competition_season_id: number;
+		league_api_id: number;
 		tier: number;
 		home_club_id: number;
 		away_club_id: number;
 		home_goals: number | null;
 		away_goals: number | null;
 	}>(
-		sql`select gc.competition_season_id, gc.tier, f.home_club_id, f.away_club_id,
-				f.home_goals, f.away_goals
+		sql`select gc.competition_season_id, cs.league_api_id, gc.tier, f.home_club_id,
+				f.away_club_id, f.home_goals, f.away_goals
 			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
 			join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 			where gc.game_id = ${gameId} and gc.season_no = 1 and gc.stage = 'league'`,
 	);
@@ -116,6 +120,7 @@ export async function seedCoachPoints(
 	}));
 	const seedFixtures = fixtures.map((f) => ({
 		competitionSeasonId: f.competition_season_id,
+		leagueApiId: f.league_api_id,
 		tier: f.tier,
 		homeClubId: f.home_club_id,
 		awayClubId: f.away_club_id,
@@ -266,7 +271,8 @@ export async function previewCoachPoints(
 }
 
 /**
- * The ranking of a game in one query: every seat with its club, tier in the current season, points,
+ * The ranking of a game in one query, without the coaches of the background leagues (they have no
+ * rank): every seat with its club, tier in the current season, points,
  * points of that season (the ledger and the season's bonuses minus its paid training sessions, plus the net
  * of its transfers) and last match (from the ledger).
  * Null when the game has no seats (no such game).
@@ -458,8 +464,9 @@ export async function applyCoachPoints(
  * Points and ranks of every coach of a game, employed or not (an unemployed coach keeps his frozen
  * points and is ranked after the employed ones of equal points): prev_rank = rank, points =
  * loadPointSums (summed from the tables, not incremented: a repeated write cannot count anything
- * twice), the new rank (rankCoaches with the tier of the current club's league in `seasonNo`) and
- * best_rank. Used by the step write, the coach windows, the paid training and the transfer
+ * twice), the new rank (rankMarketCoaches with the tier of the current club's league in `seasonNo`)
+ * and best_rank (nextBestRank). A coach of a background league gets his points only: every rank
+ * column of his stays null. Used by the step write, the coach windows, the paid training and the transfer
  * windows; all but the first pass `keepPrevRank`, so the rank change shown is the one since before the step write (a new coach's prev_rank = his rank).
  */
 export async function rerankCoaches(
@@ -471,14 +478,16 @@ export async function rerankCoaches(
 	const coaches = await tx.execute<{
 		coach_id: number;
 		tier: number | null;
+		league_api_id: number | null;
 		club_name: string | null;
 	}>(
-		sql`select h.id as coach_id, w.tier, c.name as club_name
+		sql`select h.id as coach_id, w.tier, w.league_api_id, c.name as club_name
 			from dugout_game_coach h
 			left join dugout_club c on c.id = h.club_id
 			left join (
-				select distinct f.home_club_id as club_id, gc.tier
+				select distinct f.home_club_id as club_id, gc.tier, cs.league_api_id
 				from dugout_game_competition gc
+				join dugout_competition_season cs on cs.id = gc.competition_season_id
 				join dugout_fixture f on f.competition_season_id = gc.competition_season_id
 				where gc.game_id = ${gameId} and gc.season_no = ${seasonNo}
 					and gc.stage = 'league'
@@ -492,20 +501,23 @@ export async function rerankCoaches(
 		// An unemployed coach sorts after every tier at equal points.
 		tier: s.club_name === null ? POOL_TIER + 1 : (s.tier ?? POOL_TIER),
 		clubName: s.club_name ?? "",
+		leagueApiId: s.league_api_id,
 	}));
 	if (rows.length === 0) return;
-	const ranks = rankCoaches(rows);
+	const ranks = rankMarketCoaches(rows);
 	const ranked = rows.map((r) => ({
 		coachId: r.coachId,
 		points: r.points,
-		rank: ranks.get(r.coachId) ?? rows.length,
+		rank: ranks.get(r.coachId) ?? null,
 	}));
 	await tx.execute(
 		sql`update dugout_game_coach h
 			set prev_rank = ${opts.keepPrevRank ? sql`coalesce(h.prev_rank, v.rank)` : sql`h.rank`},
 				points = v.points, rank = v.rank,
-				best_rank = least(coalesce(h.best_rank, v.rank), v.rank),
+				best_rank = case when v.rank is null then null
+					else least(coalesce(h.best_rank, v.rank), v.rank) end,
 				best_rank_season = case
+					when v.rank is null then null
 					when h.best_rank is null or v.rank < h.best_rank then ${seasonNo}::int
 					else h.best_rank_season end
 			from (values ${seatValues(ranked)}) as v(id, points, rank)

@@ -4,11 +4,12 @@
 
 import { useLocale, useTranslations } from "next-intl";
 
+import { NationFlag } from "~/components/ui/nation-flag";
 import type { CareerCountry } from "~/engine/career-leagues";
 import { nationalityCode, nationalityLabel } from "~/i18n/nationality";
 import { useSeveralCountries } from "./tier-name";
 
-export function useCountryName(): (country: CareerCountry) => string {
+export function useCountryName(): (country: string) => string {
 	const locale = useLocale();
 	const tn = useTranslations("player.nation");
 	return (country) =>
@@ -30,5 +31,20 @@ export function ClubCountry({ country }: { country: CareerCountry | null }) {
 	if (!several || country === null) return null;
 	return (
 		<span className="text-muted-foreground block text-xs">{name(country)}</span>
+	);
+}
+
+/**
+ * The flag and country of a club in the header of a dashboard, also for server pages: one of the seven
+ * countries of the leagues or any other of the European pool. Nothing in a career of one country.
+ */
+export function ClubNation({ country }: { country: string | null }) {
+	const name = useCountryName();
+	const several = useSeveralCountries();
+	if (!several || country === null) return null;
+	return (
+		<span className="whitespace-nowrap">
+			<NationFlag code={nationalityCode(country)} /> {name(country)}
+		</span>
 	);
 }

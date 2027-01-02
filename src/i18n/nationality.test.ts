@@ -1,6 +1,10 @@
 import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
+import { CAREER_COUNTRIES } from "~/engine/career-leagues";
+import en from "../../messages/en.json";
+import pl from "../../messages/pl.json";
+
 import {
 	flagEmoji,
 	flagImage,
@@ -229,6 +233,37 @@ describe("nationalityLabel", () => {
 		expect(nationalityLabel(null, "pl", subregions)).toBeNull();
 		expect(nationalityLabel("GB-WLS", "pl", subregions)).toBeNull();
 		expect(nationalityLabel("toString", "pl", {})).toBeNull();
+	});
+});
+
+describe("the countries of the career leagues", () => {
+	it("have a flag and a name in both languages", () => {
+		for (const [locale, messages] of [
+			["en", en],
+			["pl", pl],
+		] as const) {
+			const names = CAREER_COUNTRIES.map((c) => {
+				expect(hasFlag(nationalityCode(c)), c).toBe(true);
+				return nationalityLabel(
+					nationalityCode(c),
+					locale,
+					messages.player.nation,
+				);
+			});
+			expect(names).toEqual(
+				locale === "en"
+					? CAREER_COUNTRIES
+					: [
+							"Anglia",
+							"Hiszpania",
+							"Włochy",
+							"Niemcy",
+							"Francja",
+							"Holandia",
+							"Portugalia",
+						],
+			);
+		}
 	});
 });
 

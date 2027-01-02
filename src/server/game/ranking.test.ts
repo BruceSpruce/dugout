@@ -403,6 +403,20 @@ describe("rankingOf / rankingSummary", () => {
 		expect(rankingSummary(ranking)?.total).toBe(3);
 	});
 
+	it("leaves out the coaches of the background leagues (points, no rank): lists, counters and neighbours", () => {
+		const ranking = rankingOf([
+			seat(8, { rank: null, prev_rank: null, tier: 1, points: 4000 }),
+			seat(1, { tier: 1, points: 3000 }),
+			seat(9, { rank: null, prev_rank: null, tier: 1, points: 2000 }),
+			seat(2, { is_human: true, points: 10 }),
+		]);
+		expect(ranking.rows.map((r) => r.coachId)).toEqual([1, 2]);
+		expect(filterRankingByTier(ranking.rows, 1)).toHaveLength(1);
+		const summary = rankingSummary(ranking);
+		expect(summary?.total).toBe(2);
+		expect(summary?.around.map((r) => r.coachId)).toEqual([1, 2]);
+	});
+
 	it("filters by the current tier; 0 lists exactly the unemployed (also not under the pool tier)", () => {
 		const { rows } = rankingOf([
 			seat(1, { tier: 1 }),
@@ -518,6 +532,11 @@ describe("nextBestRank", () => {
 			bestRank: 9,
 			bestRankSeason: 2,
 		});
+	});
+	it("a coach without a place has no best one either", () => {
+		const none = { bestRank: null, bestRankSeason: null };
+		expect(nextBestRank(null, null, null, 1)).toEqual(none);
+		expect(nextBestRank(9, 2, null, 3)).toEqual(none);
 	});
 	it("the same or a worse rank keeps the previous one", () => {
 		expect(nextBestRank(9, 2, 9, 3)).toEqual({
