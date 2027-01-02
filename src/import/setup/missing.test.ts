@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { OPEN_LEAGUES } from "../openfootball/leagues";
+import { EUROPE_POOL } from "../world/europe-pool";
 import { GENERATED_GROUPS } from "../world/groups";
 import { missingLeagues } from "./missing";
 
-const all = [...OPEN_LEAGUES, ...GENERATED_GROUPS].map((l) => l.leagueApiId);
+const all = [...OPEN_LEAGUES, ...GENERATED_GROUPS, EUROPE_POOL].map(
+	(l) => l.leagueApiId,
+);
 
 describe("missingLeagues", () => {
 	it("lists every open league and generated group of an empty database", () => {
@@ -26,7 +29,13 @@ describe("missingLeagues", () => {
 		]);
 		expect(missingLeagues(loaded)).toEqual([
 			141, 435, 436, 875, 876, 877, 878, 879, 900011, 900012, 900013, 900014,
-			900015,
+			900015, 900101,
+		]);
+	});
+
+	it("lists the European pool for a database loaded before it existed", () => {
+		expect(missingLeagues(new Set(all.filter((id) => id !== 900101)))).toEqual([
+			900101,
 		]);
 	});
 });

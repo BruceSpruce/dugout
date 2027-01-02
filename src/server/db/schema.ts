@@ -297,8 +297,10 @@ export const gameTrainingStep = createTable(
 
 // The career world of a game per season: one row per competition (tiers 1-4 = leagues, tier 5 =
 // the two non-league pool groups; a play-off competition carries the tier of its league, the League
-// Cup (stage "cup") tier 1, so a query by tier must also filter by stage). Squads
-// of every season come from the league rows of season 1.
+// Cup (stage "cup") tier 1, so a query by tier must also filter by stage). Stage "pool" = the
+// European pool (src/import/world/europe-pool.ts): tier 1, in season 1 only, a competition without
+// fixtures whose clubs are those of its squads. Squads of every season come from the league and pool
+// rows of season 1.
 export const gameCompetition = createTable(
 	"game_competition",
 	{
@@ -312,7 +314,7 @@ export const gameCompetition = createTable(
 			.notNull()
 			.references(() => competitionSeason.id),
 		stage: text()
-			.$type<"league" | "playoff" | "cup">()
+			.$type<"league" | "playoff" | "cup" | "pool">()
 			.notNull()
 			.default("league"),
 	},
@@ -324,7 +326,7 @@ export const gameCompetition = createTable(
 		check("game_competition_tier_ck", sql`${t.tier} between 1 and 5`),
 		check(
 			"game_competition_stage_ck",
-			sql`${t.stage} in ('league', 'playoff', 'cup')`,
+			sql`${t.stage} in ('league', 'playoff', 'cup', 'pool')`,
 		),
 	],
 );

@@ -10,7 +10,7 @@ import {
 	generateSquad,
 	SQUAD_MODEL,
 } from "./generate";
-import { COUNTRIES, NAME_POOLS } from "./names";
+import { COUNTRIES, type Country, NAME_POOLS } from "./names";
 
 const squad = (clubKey = "club-a", base = 0, clubMatches = 38, season = 2024) =>
 	generateSquad({ clubKey, country: "Spain", base, clubMatches, season });
@@ -193,7 +193,7 @@ describe("generatePerson", () => {
 		expect(generatePerson("academy:1:2:3:0", "England")).toEqual(people[0]);
 		for (const p of people) {
 			expect(p.name).toBe(`${p.firstName.charAt(0)}. ${p.lastName}`);
-			expect(NAME_POOLS[p.nationality].last).toContain(p.lastName);
+			expect(NAME_POOLS[p.nationality as Country].last).toContain(p.lastName);
 		}
 		const home = people.filter((p) => p.nationality === "England").length;
 		expect(home).toBeGreaterThan(150);

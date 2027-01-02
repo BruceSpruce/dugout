@@ -24,6 +24,7 @@ import {
 	roundAtStep,
 } from "~/engine/world-calendar";
 import { POOL_SEASON } from "~/import/world/england";
+import { EUROPE_POOL } from "~/import/world/europe-pool";
 import { seniorClubKeyOf } from "~/import/world/spain-clubs";
 import { AppError, type AppErrorData, appError } from "~/server/app-error";
 import { isPlayable, type LeagueAggregate, MIN_SQUAD_SIZE } from "./leagues";
@@ -95,11 +96,13 @@ export type WorldResult =
  * The world of a new career from the loaded competition seasons: one version per world league
  * of the world season (WORLD_LEAGUES order). `worldNotLoaded` with the leagueApiIds of the
  * leagues that have no playable version (param `leagues`, comma separated). `countries` (default
- * all) narrows the world before the missing leagues are counted.
+ * all) narrows the world before the missing leagues are counted. `otherMissing` = competitions of
+ * the world outside the registry that are not loaded (the European pool), named after the leagues.
  */
 export function buildWorld(
 	available: LeagueAggregate[],
 	countries?: readonly CareerCountry[],
+	otherMissing: readonly number[] = [],
 ): WorldResult {
 	const competitions: WorldCompetition[] = [];
 	const missing: number[] = [];
@@ -121,6 +124,7 @@ export function buildWorld(
 			missing.push(league.leagueApiId);
 		}
 	}
+	missing.push(...otherMissing);
 	if (missing.length > 0) {
 		return {
 			ok: false,
@@ -248,7 +252,7 @@ const PREMIER_LEAGUE_ID = 39;
 /** A competition of a game's world joined with its competition_season. */
 export type GameCompetitionRow = {
 	seasonNo: number;
-	/** game_competition.stage: "league", "playoff" or "cup". */
+	/** game_competition.stage: "league", "playoff", "cup" or "pool". */
 	stage: string;
 	/** competition_season.game_id: null = an imported (global) competition. */
 	ownerGameId: number | null;
@@ -264,25 +268,43 @@ export type SquadSourceCompetition = {
 	tier: Tier;
 	/** On top of the offset of the tier (careerStrengthOffset). */
 	strengthOffset: number;
+	/** The European pool: no fixtures, its clubs are those of its squads. Absent for a league. */
+	pool?: true;
 };
 
 /**
  * Where every season of a career takes its squads, stats and attributes from (no transfers): the
- * imported league competitions of the game's season 1 (play-offs and competitions of a game have
- * no squads). `tier` is the career tier of that competition's league, whatever league the clubs
+ * imported league competitions and the European pool of the game's season 1 (play-offs and
+ * competitions of a game have no squads). `tier` is the career tier of that competition's league, whatever league the clubs
  * play in later. By tier, then competition season id.
  */
 export function squadSourcesOf(
 	worldRows: GameCompetitionRow[],
 ): SquadSourceCompetition[] {
-	const leagues = worldRows.filter(
-		(r) => r.seasonNo === 1 && r.stage === "league" && r.ownerGameId === null,
+	const sources = worldRows.filter(
+		(r) =>
+			r.seasonNo === 1 &&
+			(r.stage === "league" || r.stage === "pool") &&
+			r.ownerGameId === null,
 	);
-	const englandSource = leagues.find(
+	const englandSource = sources.find(
 		(r) => r.leagueApiId === PREMIER_LEAGUE_ID,
 	)?.squadSource;
-	return leagues
-		.map((r) => {
+	return sources
+		.map((r): SquadSourceCompetition => {
+			if (r.stage === "pool") {
+				return {
+					competitionSeasonId: r.competitionSeasonId,
+					tier: EUROPE_POOL.tier,
+					strengthOffset: careerStrengthOffset({
+						strengthOffset: EUROPE_POOL.strengthOffset,
+						market: false,
+						squadSource: r.squadSource,
+						englandSource,
+					}),
+					pool: true,
+				};
+			}
 			const { tier, country, strengthOffset } = careerLeagueOf(r.leagueApiId);
 			return {
 				competitionSeasonId: r.competitionSeasonId,

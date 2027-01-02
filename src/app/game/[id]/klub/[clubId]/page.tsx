@@ -1,11 +1,13 @@
 import { TRPCError } from "@trpc/server";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { getFormatter, getTranslations } from "next-intl/server";
+import { getFormatter, getLocale, getTranslations } from "next-intl/server";
 import { HintTh } from "~/components/ui/hint";
+import { NationFlag } from "~/components/ui/nation-flag";
 import { BackLink, PageShell } from "~/components/ui/page-shell";
 import { Panel } from "~/components/ui/panel";
 import { cupKeyOf, cupRoundKey, leagueKeyOf } from "~/i18n/labels";
+import { nationalityCode, nationalityLabel } from "~/i18n/nationality";
 import type { Leader } from "~/server/game/club-dashboard";
 import { api } from "~/trpc/server";
 import { ClubBadge } from "../../_components/club-badge";
@@ -63,6 +65,8 @@ export default async function ClubDashboardPage({
 	const tp = await getTranslations("round.playoffs");
 	const tcup = await getTranslations("round.cup");
 	const tr = await getTranslations("ranking");
+	const tn = await getTranslations("player.nation");
+	const locale = await getLocale();
 	const format = await getFormatter();
 	const {
 		header,
@@ -77,6 +81,13 @@ export default async function ClubDashboardPage({
 		coaches,
 	} = data;
 	const ttr = await getTranslations("transfers");
+	const countryCode = nationalityCode(header.country);
+	const country = nationalityLabel(countryCode, locale, {
+		"GB-ENG": tn("GB-ENG"),
+		"GB-SCT": tn("GB-SCT"),
+		"GB-WLS": tn("GB-WLS"),
+		"GB-NIR": tn("GB-NIR"),
+	});
 	const num = (v: number, digits: number) =>
 		format.number(v, {
 			minimumFractionDigits: digits,
@@ -162,6 +173,12 @@ export default async function ClubDashboardPage({
 							league: leagueName(header.league.leagueApiId, header.league.name),
 							tier: header.league.tier,
 						})}
+					</p>
+				) : country ? (
+					// A club of the European pool plays no league: its country says where it is from.
+					<p className="text-foreground mt-2 flex items-center gap-2">
+						<NationFlag code={countryCode} />
+						{country}
 					</p>
 				) : null}
 				<p className="text-foreground flex flex-wrap items-center gap-2">
@@ -458,51 +475,55 @@ export default async function ClubDashboardPage({
 					</div>
 				)}
 			</section>
-			<section className="w-full max-w-3xl">
-				<h2 className="mb-2 text-xl font-bold">{t("coaches.title")}</h2>
-				<div className="overflow-x-auto">
-					<table className="w-full text-sm">
-						<thead className="text-muted-foreground">
-							<tr>
-								<th className={th}>{t("coaches.coach")}</th>
-								<th className={th}>{t("coaches.from")}</th>
-								<th className={th}>{t("coaches.to")}</th>
-								<HintTh className={th} hint={hint("spellEnd")}>
-									{t("coaches.end")}
-								</HintTh>
-							</tr>
-						</thead>
-						<tbody>
-							{[...coaches].reverse().map((c) => (
-								<tr
-									className="border-border border-t"
-									key={`${c.coachId}-${c.fromSeason}-${c.toSeason}`}
-								>
-									<td className={td}>
-										<Link
-											className="hover:underline"
-											href={`/game/${id}/trener/${c.coachId}`}
-										>
-											{c.name || tr("unnamedCoach")}
-										</Link>
-									</td>
-									<td className={`${td} tabular-nums`}>
-										{t("coaches.season", { season: c.fromSeason })}
-									</td>
-									<td className={`${td} tabular-nums`}>
-										{c.toSeason === null
-											? t("coaches.current")
-											: t("coaches.season", { season: c.toSeason })}
-									</td>
-									<td className={td}>
-										{c.endReason ? t(`coaches.endReason.${c.endReason}`) : "–"}
-									</td>
+			{coaches.length > 0 ? (
+				<section className="w-full max-w-3xl">
+					<h2 className="mb-2 text-xl font-bold">{t("coaches.title")}</h2>
+					<div className="overflow-x-auto">
+						<table className="w-full text-sm">
+							<thead className="text-muted-foreground">
+								<tr>
+									<th className={th}>{t("coaches.coach")}</th>
+									<th className={th}>{t("coaches.from")}</th>
+									<th className={th}>{t("coaches.to")}</th>
+									<HintTh className={th} hint={hint("spellEnd")}>
+										{t("coaches.end")}
+									</HintTh>
 								</tr>
-							))}
-						</tbody>
-					</table>
-				</div>
-			</section>
+							</thead>
+							<tbody>
+								{[...coaches].reverse().map((c) => (
+									<tr
+										className="border-border border-t"
+										key={`${c.coachId}-${c.fromSeason}-${c.toSeason}`}
+									>
+										<td className={td}>
+											<Link
+												className="hover:underline"
+												href={`/game/${id}/trener/${c.coachId}`}
+											>
+												{c.name || tr("unnamedCoach")}
+											</Link>
+										</td>
+										<td className={`${td} tabular-nums`}>
+											{t("coaches.season", { season: c.fromSeason })}
+										</td>
+										<td className={`${td} tabular-nums`}>
+											{c.toSeason === null
+												? t("coaches.current")
+												: t("coaches.season", { season: c.toSeason })}
+										</td>
+										<td className={td}>
+											{c.endReason
+												? t(`coaches.endReason.${c.endReason}`)
+												: "–"}
+										</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
+				</section>
+			) : null}
 		</PageShell>
 	);
 }

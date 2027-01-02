@@ -1,7 +1,8 @@
 // Generates the leagues of the career world without open data: the English non-league pool (2 groups x
 // 24 clubs), the Spanish tiers 3 and 4 (2 x 20 and 5 x 18 clubs, real names) and the Spanish pool
 // (5 x 18), with squads, coaches and a double round-robin fixture list (season 2024, "generated"
-// version). Deterministic and idempotent: a repeated run changes nothing.
+// version); last the European pool (100 clubs with squads and coaches, no fixtures).
+// Deterministic and idempotent: a repeated run changes nothing.
 // Reads club names from the database, no network calls.
 //
 // Run:   npm run pool:generate
@@ -11,7 +12,7 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
-import { buildPool } from "../src/import/synthetic/pool";
+import { buildEuropePool, buildPool } from "../src/import/synthetic/pool";
 import {
 	loadPoolGroup,
 	takenClubNames,
@@ -28,7 +29,7 @@ async function main(): Promise<number> {
 	const db = drizzle(conn, { schema });
 	let failed = false;
 	try {
-		const plans = buildPool(await takenClubNames(db));
+		const plans = [...buildPool(await takenClubNames(db)), buildEuropePool()];
 		for (const plan of plans) {
 			try {
 				const r = await loadPoolGroup(db, plan);

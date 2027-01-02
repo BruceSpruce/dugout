@@ -97,6 +97,12 @@ export function careerStrengthOffset(source: {
 	return mixed ? own + GENERATED_SQUAD_OFFSET : own;
 }
 
+/**
+ * League id of the European pool (src/import/world/europe-pool.ts): 100 clubs that play no league, so
+ * it is not in CAREER_LEAGUES and findCareerLeague does not know it.
+ */
+export const EUROPE_POOL_ID = 900101;
+
 /** The countries of the career world in the order of CAREER_LEAGUES. */
 export const CAREER_COUNTRIES: readonly CareerCountry[] = [
 	...new Set(CAREER_LEAGUES.map((l) => l.country)),

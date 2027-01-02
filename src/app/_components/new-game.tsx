@@ -5,7 +5,11 @@ import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Panel } from "~/components/ui/panel";
-import { isMarketCountry, type MarketCountry } from "~/engine/career-leagues";
+import {
+	EUROPE_POOL_ID,
+	isMarketCountry,
+	type MarketCountry,
+} from "~/engine/career-leagues";
 import { START_SWAP_CANDIDATES } from "~/engine/start-swap";
 import { appErrorOf, type ErrorTranslator, errorText } from "~/i18n/error-text";
 import { leagueKeyOf } from "~/i18n/labels";
@@ -26,6 +30,7 @@ import { CountryTabs } from "../game/[id]/_components/country-tabs";
 import { groupByCountry } from "../game/[id]/_components/league-countries";
 
 function leagueName(t: ErrorTranslator, leagueApiId: number | string): string {
+	if (Number(leagueApiId) === EUROPE_POOL_ID) return t("career.europePool");
 	const key = leagueKeyOf(leagueApiId);
 	return key ? t(`career.league.${key}`) : String(leagueApiId).trim();
 }

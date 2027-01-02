@@ -49,7 +49,6 @@ import {
 	loadCareer,
 	loadCareerCountries,
 	loadTotalRounds,
-	loadWorldSquads,
 } from "./load-career";
 import { loadSeasonClubs } from "./load-round-screen";
 import {
@@ -73,6 +72,7 @@ import type {
 	StartInput,
 	StoredOtherBackground,
 } from "./match-flow";
+import { loadGameSquads } from "./player-attributes";
 import { coachOffsetsOf } from "./ranking";
 import { SEED_SUFFIX } from "./transition";
 
@@ -201,7 +201,8 @@ export async function lockGamePosition(
  * season: per league its country, fixtures, rounds and match model, the same for the play-offs once
  * they exist (with the results of their played matches) and for each cup (its drawn rounds, its own
  * rounds and model); the squads with attributes from the squad
- * sources of season 1 (loadWorldSquads); the coaching seats' tactics and rating shifts (coach
+ * sources of season 1 (loadGameSquads, only the clubs with a fixture in the season); the coaching
+ * seats' tactics and rating shifts (coach
  * points and the club's league tier in the season, coachOffsetsOf) and the game's player states.
  * `countryOf` gives the country of a league and its play-off (the registry of career leagues by
  * default); a cup has the country of its rules.
@@ -217,7 +218,6 @@ export async function loadStartInput(
 	const career = await loadCareer(db, gameId);
 	if (!career) return null;
 	const { human } = career;
-	const squads = await loadWorldSquads(db, gameId);
 	const competitions: FlowCompetition[] = [];
 	const missing: number[] = [];
 	for (const c of career.competitions) {
@@ -326,6 +326,10 @@ export async function loadStartInput(
 		competitionSeasonId: f.competition_season_id,
 		...(f.seed_decides ? { seedDecides: true } : {}),
 	}));
+	// Only the clubs that play: the European pool has no fixtures, so its squads are never read here.
+	const squads = await loadGameSquads(db, gameId, [
+		...new Set(fixtures.flatMap((f) => [f.homeClubId, f.awayClubId])),
+	]);
 	const [saved] = await db
 		.select({
 			formation: gameLineup.formation,

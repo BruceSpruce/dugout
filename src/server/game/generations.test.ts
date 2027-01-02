@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { ATTRIBUTE_IDS } from "~/engine/attributes";
+import {
+	ATTRIBUTE_IDS,
+	aggregateAttributes,
+	type PlayerAttributes,
+} from "~/engine/attributes";
 import { academyIntake, GENERATIONS } from "~/engine/generations";
 import {
 	academyPlayerRow,
 	generationsMessage,
 	prospectStars,
 	startTenths,
+	withPoolRegulars,
 	withPotentialStars,
 } from "./generations";
 import { parseParams } from "./inbox-model";
@@ -18,6 +23,52 @@ const [first, second] = academyIntake({
 	seed: 7,
 });
 if (!first || !second) throw new Error("no intake");
+
+describe("withPoolRegulars", () => {
+	/** 3 GK, 8 DF, 8 MF, 6 FW: the first of each position are the strongest. */
+	const squad = (clubId: number): PlayerAttributes[] =>
+		(
+			[
+				["Goalkeeper", 3],
+				["Defender", 8],
+				["Midfielder", 8],
+				["Attacker", 6],
+			] as const
+		).flatMap(([position, n], p) =>
+			Array.from({ length: n }, (_, i) => ({
+				playerId: clubId * 100 + p * 10 + i,
+				name: "",
+				clubId,
+				position,
+				minutes: 0,
+				...aggregateAttributes(first.values, position),
+				overall: 80 - i,
+				values: first.values,
+				heightCm: null,
+			})),
+		);
+	const squads = new Map([
+		[1, squad(1)],
+		[2, squad(2)],
+	]);
+
+	it("makes the best eleven of a pool club regulars and leaves the league clubs alone", () => {
+		const apps = withPoolRegulars(new Map([[100, 31]]), squads, [2]);
+		const regulars = [...apps].filter(([id]) => id !== 100);
+		expect(apps.get(100)).toBe(31);
+		expect(regulars).toHaveLength(11);
+		expect(regulars.every(([, n]) => n === 20)).toBe(true);
+		expect(regulars.map(([id]) => id)).toEqual(
+			expect.arrayContaining([200, 210, 220, 230]),
+		);
+		expect(regulars.every(([id]) => id >= 200 && id < 300)).toBe(true);
+	});
+
+	it("changes nothing in a career without the pool", () => {
+		const apps = new Map([[100, 31]]);
+		expect(withPoolRegulars(apps, squads, [])).toEqual(apps);
+	});
+});
 
 describe("academyPlayerRow", () => {
 	it("belongs to the game, with a unique key and a name that follows from it", () => {

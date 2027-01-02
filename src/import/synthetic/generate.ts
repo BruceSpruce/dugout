@@ -7,6 +7,7 @@ import { drawHeight } from "~/engine/height";
 import { createRng, type Rng } from "~/engine/rng";
 import { FORMATIONS, type FormationId } from "~/engine/tactics";
 import { COUNTRIES, type Country, NAME_POOLS } from "./names";
+import { POOL_FOREIGNERS, peopleNamePool } from "./pool-people";
 
 export type GeneratedPlayer = {
 	sourceKey: string;
@@ -16,7 +17,7 @@ export type GeneratedPlayer = {
 	name: string;
 	/** ISO date, YYYY-MM-DD. */
 	birthDate: string;
-	nationality: Country;
+	nationality: string;
 	position: Position;
 	/** cm, drawn from drawHeight(position, sourceKey), outside the squad RNG stream. */
 	heightCm: number;
@@ -27,7 +28,7 @@ export type GeneratedCoach = {
 	firstName: string;
 	lastName: string;
 	name: string;
-	nationality: Country;
+	nationality: string;
 	birthDate: string;
 	formation: FormationId;
 };
@@ -374,18 +375,30 @@ function birthDate(
 	return isoDate(d.getTime() + (days + 1) * 86_400_000);
 }
 
-function pickNationality(rng: Rng, country: Country): Country {
+const isLeagueCountry = (country: string): country is Country =>
+	(COUNTRIES as readonly string[]).includes(country);
+
+/**
+ * The country of the club for most people; the others come from the other league countries, in a
+ * club of the European pool from POOL_FOREIGNERS.
+ */
+function pickNationality(rng: Rng, country: string): string {
 	if (rng() < HOME_NATIONALITY_SHARE) return country;
-	const others = COUNTRIES.filter((c) => c !== country);
-	return pick(rng, others);
+	const from = isLeagueCountry(country) ? COUNTRIES : POOL_FOREIGNERS;
+	return pick(
+		rng,
+		from.filter((c) => c !== country),
+	);
 }
 
 function pickName(
 	rng: Rng,
-	nationality: Country,
+	nationality: string,
 	taken?: Set<string>,
 ): { firstName: string; lastName: string } {
-	const pool = NAME_POOLS[nationality];
+	const pool = isLeagueCountry(nationality)
+		? NAME_POOLS[nationality]
+		: peopleNamePool(nationality);
 	let firstName = pick(rng, pool.first);
 	let lastName = pick(rng, pool.last);
 	for (let i = 0; i < 20 && taken?.has(`${firstName} ${lastName}`); i++) {
@@ -549,7 +562,7 @@ function buildCounters(
 export function generateSquad(
 	input: {
 		clubKey: string;
-		country: Country;
+		country: string;
 		base: number;
 		clubMatches: number;
 		season: number;
@@ -658,7 +671,7 @@ export function generateSquad(
 /** Nationality and name of a player created during a career; deterministic from his source key. */
 export function generatePerson(
 	sourceKey: string,
-	country: Country,
+	country: string,
 ): Pick<GeneratedPlayer, "firstName" | "lastName" | "name" | "nationality"> {
 	const rng = createRng(hashSeed(`person|${sourceKey}`));
 	const nationality = pickNationality(rng, country);
@@ -675,7 +688,7 @@ export function generatePerson(
 
 export function generateCoach(input: {
 	clubKey: string;
-	country: Country;
+	country: string;
 	season: number;
 }): GeneratedCoach {
 	const { clubKey, country, season } = input;

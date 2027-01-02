@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
+import { nationalityCode } from "../../i18n/nationality";
 import { POOL_GROUP_SIZE, POOL_GROUPS } from "../world/england";
+import { EUROPE_POOL } from "../world/europe-pool";
 import { GENERATED_GROUPS } from "../world/groups";
 import { SPANISH_GROUPS } from "../world/spain";
-import { buildPool, kickoffOf, poolClubNames } from "./pool";
+import { buildEuropePool, buildPool, kickoffOf, poolClubNames } from "./pool";
 
 describe("poolClubNames", () => {
 	it("returns unique names, deterministic per seed", () => {
@@ -220,5 +222,47 @@ describe("buildPool, every country", () => {
 				mean(clubs.slice(from, to).flatMap((c) => c.squad));
 			expect(part(0, third), group.key).toBeGreaterThan(part(-third));
 		}
+	});
+});
+
+describe("buildEuropePool", () => {
+	const plan = buildEuropePool();
+
+	it("is one competition of 100 clubs of their own countries without fixtures", () => {
+		expect(plan.competition).toMatchObject({
+			leagueApiId: 900101,
+			season: 2024,
+			country: "Europe",
+			squadSource: "generated",
+		});
+		expect(plan.fixtures).toEqual([]);
+		expect(plan.clubs).toHaveLength(100);
+		expect(plan.clubs.map((c) => [c.sourceKey, c.name, c.country])).toEqual(
+			EUROPE_POOL.clubs.map((c, i) => [`pool:EU:${i + 1}`, c.name, c.country]),
+		);
+		expect(buildEuropePool()).toEqual(plan);
+	});
+
+	it("gives every club a full squad with the minutes of a season", () => {
+		for (const c of plan.clubs) {
+			expect(c.squad).toHaveLength(25);
+			const minutes = c.squad.reduce((sum, p) => sum + p.stats.minutes, 0);
+			expect(minutes, c.name).toBeGreaterThan(8 * 90 * EUROPE_POOL.rounds);
+			expect(c.squad.every((p) => p.stats.minutes <= 90 * 34)).toBe(true);
+		}
+		const keys = plan.clubs.flatMap((c) => c.squad.map((p) => p.sourceKey));
+		expect(new Set(keys).size).toBe(2500);
+	});
+
+	it("takes most people from the country of their club and the rest from known ones", () => {
+		const home = plan.clubs.flatMap((c) =>
+			c.squad.map((p) => p.nationality === c.country),
+		);
+		const share = home.filter(Boolean).length / home.length;
+		expect(share).toBeGreaterThan(0.65);
+		expect(share).toBeLessThan(0.75);
+		for (const c of plan.clubs)
+			for (const p of [...c.squad, c.coach])
+				expect(nationalityCode(p.nationality), p.nationality).not.toBeNull();
 	});
 });

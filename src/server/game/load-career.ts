@@ -14,6 +14,7 @@ import {
 } from "~/engine/career-leagues";
 import { START_SWAPS } from "~/engine/start-swap";
 import type { Db } from "~/import/api-football/load";
+import { EUROPE_POOL } from "~/import/world/europe-pool";
 import { AppError, type AppErrorData, appError } from "~/server/app-error";
 import {
 	club,
@@ -34,6 +35,7 @@ import {
 	type SuperCupHook,
 	seasonStartOf,
 } from "./cup";
+import { loadPoolSeason } from "./europe-pool";
 import { loadLeagueAggregates } from "./leagues";
 import { loadSeasonClubs } from "./load-round-screen";
 import { loadGameSquads, snapshotWorldAttributes } from "./player-attributes";
@@ -131,6 +133,8 @@ export async function loadCareer(
 			-- The human's current club (null while he is unemployed).
 			left join dugout_game_coach h on h.game_id = g.id and h.is_human
 			join dugout_game_competition gc on gc.game_id = g.id and gc.season_no = g.season_no
+				-- The European pool (a row of season 1) plays nothing.
+				and gc.stage <> 'pool'
 			join dugout_competition_season cs on cs.id = gc.competition_season_id
 			where g.id = ${gameId}
 			order by gc.tier, gc.competition_season_id`,
@@ -381,17 +385,24 @@ export type WorldClubs = (WorldCompetition & {
 
 /**
  * The world a new career would play, each competition with its clubs (alphabetical) and their
- * global coach; `worldNotLoaded` when a world league has no playable version. `countries` narrows
- * the world (test hook of createCareer).
+ * global coach, and the competition season of the European pool; `worldNotLoaded` when a world
+ * league has no playable version or the pool is not loaded. `countries` narrows the world to their
+ * leagues, without the pool (test hook of createCareer).
  */
 export async function loadWorldClubs(
 	db: Db,
 	countries?: readonly CareerCountry[],
 ): Promise<
-	{ ok: true; world: WorldClubs } | { ok: false; error: AppErrorData }
+	| { ok: true; world: WorldClubs; poolSeasonId: number | null }
+	| { ok: false; error: AppErrorData }
 > {
 	const aggregates = await loadLeagueAggregates(db);
-	const built = buildWorld(aggregates, countries);
+	const poolSeasonId = countries ? null : await loadPoolSeason(db);
+	const built = buildWorld(
+		aggregates,
+		countries,
+		countries || poolSeasonId !== null ? [] : [EUROPE_POOL.leagueApiId],
+	);
 	if (!built.ok) return { ok: false, error: built.error };
 	const nameOf = new Map(
 		aggregates.map((a) => [a.competitionSeasonId, a.name]),
@@ -420,6 +431,7 @@ export async function loadWorldClubs(
 	const coachOf = new Map(coaches.map((c) => [c.clubId, c]));
 	return {
 		ok: true,
+		poolSeasonId,
 		world: withClubs.map((c) => ({
 			...c,
 			clubs: c.clubs.map((k) => {
@@ -441,7 +453,8 @@ export async function loadWorldClubs(
 }
 
 /**
- * Creates a career in one transaction: the game, the world of season 1 (game_competition), a
+ * Creates a career in one transaction: the game, the world of season 1 (game_competition, the
+ * European pool with a row of stage "pool" and nothing else but its players), a
  * coaching seat for every club of the world, the human's at `clubId` (a club of tiers 1-4 of any
  * country) or at a random club of the lowest league of `country`, without both of a random country
  * (pickStartClub; a random club comes with a start swap), the attributes of the world's players
@@ -461,7 +474,7 @@ export async function createCareer(
 		rng: () => number;
 		/**
 		 * Test hook (career:smoke --countries, never passed by the routers): the career has only the
-		 * leagues of these countries, START_COUNTRY among them.
+		 * leagues of these countries, START_COUNTRY among them, and no European pool.
 		 */
 		countries?: readonly CareerCountry[];
 	} & SuperCupHook,
@@ -471,7 +484,7 @@ export async function createCareer(
 > {
 	const loaded = await loadWorldClubs(db, input.countries);
 	if (!loaded.ok) return loaded;
-	const { world } = loaded;
+	const { world, poolSeasonId } = loaded;
 	// The source keys tell the reserve teams, which are never drawn.
 	const startTierClubs = world
 		.filter((c) => c.tier === START_TIER)
@@ -519,6 +532,15 @@ export async function createCareer(
 					competitionSeasonId: c.competitionSeasonId,
 				})),
 			);
+			if (poolSeasonId !== null) {
+				await tx.insert(gameCompetition).values({
+					gameId: created.id,
+					seasonNo: 1,
+					tier: EUROPE_POOL.tier,
+					competitionSeasonId: poolSeasonId,
+					stage: "pool",
+				});
+			}
 			const coaches = await tx
 				.insert(gameCoach)
 				.values(seats.map((s) => ({ gameId: created.id, ...s })))

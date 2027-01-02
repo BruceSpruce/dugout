@@ -6,6 +6,7 @@
 import { createRng } from "~/engine/rng";
 import { doubleRoundRobin } from "~/engine/schedule";
 import { POOL_SEASON } from "../world/england";
+import { EUROPE_POOL } from "../world/europe-pool";
 import { GENERATED_GROUPS, type GeneratedGroup } from "../world/groups";
 import {
 	clubBases,
@@ -57,7 +58,7 @@ export type PoolClub = {
 	nr: number;
 	sourceKey: string;
 	name: string;
-	country: Country;
+	country: string;
 	squad: GeneratedPlayer[];
 	coach: GeneratedCoach;
 };
@@ -70,8 +71,11 @@ export type PoolFixture = {
 	awayNr: number;
 };
 
-export type PoolGroupPlan = {
-	group: GeneratedGroup;
+/** What the loader needs to know of a group. */
+type PlanGroup = Pick<GeneratedGroup, "key" | "leagueApiId" | "name">;
+
+export type PoolGroupPlan<Group extends PlanGroup = PlanGroup> = {
+	group: Group;
 	competition: {
 		leagueApiId: number;
 		season: number;
@@ -91,6 +95,29 @@ export function kickoffOf(round: number): Date {
 			(round - 1) * 7 * DAY_MS +
 			KICKOFF_HOUR_UTC * 3_600_000,
 	);
+}
+
+/** A club with its squad and coach, all drawn from its key. */
+function buildClub(input: {
+	key: string;
+	nr: number;
+	name: string;
+	country: string;
+	base: number;
+	/** Matches of the club that give its players their minutes. */
+	rounds: number;
+}): PoolClub {
+	const { nr, name, country, base, rounds } = input;
+	const sourceKey = `${input.key}:${nr}`;
+	const of = { clubKey: sourceKey, country, season: POOL_SEASON };
+	return {
+		nr,
+		sourceKey,
+		name,
+		country,
+		squad: generateSquad({ ...of, base, clubMatches: rounds }),
+		coach: generateCoach(of),
+	};
 }
 
 const dayOf = (d: Date) => d.toISOString().slice(0, 10);
@@ -139,7 +166,7 @@ function groupClubNames(
 export function buildPool(
 	taken: Set<string> = new Set(),
 	groups: readonly GeneratedGroup[] = GENERATED_GROUPS,
-): PoolGroupPlan[] {
+): PoolGroupPlan<GeneratedGroup>[] {
 	const names = groupClubNames(groups, taken);
 	return groups.map((group) => {
 		const { key, country, size, strengthSpread = 1 } = group;
@@ -148,24 +175,16 @@ export function buildPool(
 		// Linear strength ramp +1.5 ... -1.5 by club number (no real table: ppg unknown), narrowed by
 		// the spread of the group.
 		const bases = clubBases(keys.map((clubKey) => ({ clubKey, ppg: null })));
-		const clubs: PoolClub[] = keys.map((sourceKey, i) => ({
-			nr: i + 1,
-			sourceKey,
-			name: names.get(group)?.[i] as string,
-			country,
-			squad: generateSquad({
-				clubKey: sourceKey,
+		const clubs = keys.map((sourceKey, i) =>
+			buildClub({
+				key,
+				nr: i + 1,
+				name: names.get(group)?.[i] as string,
 				country,
 				base: (bases.get(sourceKey) ?? 0) * strengthSpread,
-				clubMatches: rounds,
-				season: POOL_SEASON,
+				rounds,
 			}),
-			coach: generateCoach({
-				clubKey: sourceKey,
-				country,
-				season: POOL_SEASON,
-			}),
-		}));
+		);
 		const fixtures: PoolFixture[] = doubleRoundRobin(
 			clubs.map((c) => c.nr),
 			group.seed,
@@ -191,4 +210,39 @@ export function buildPool(
 			fixtures,
 		};
 	});
+}
+
+/**
+ * The European pool: 100 clubs of their own countries on one strength ramp, without fixtures. Their
+ * names are fixed, so nothing depends on the clubs already in the database.
+ */
+export function buildEuropePool(): PoolGroupPlan {
+	const { key, leagueApiId, name, country, rounds, strengthSpread } =
+		EUROPE_POOL;
+	const bases = clubBases(
+		EUROPE_POOL.clubs.map((_, i) => ({ clubKey: `${i}`, ppg: null })),
+	);
+	return {
+		group: { key, leagueApiId, name },
+		competition: {
+			leagueApiId,
+			season: POOL_SEASON,
+			name: name.en,
+			country,
+			startsOn: dayOf(kickoffOf(1)),
+			endsOn: dayOf(kickoffOf(rounds)),
+			squadSource: "generated",
+		},
+		clubs: EUROPE_POOL.clubs.map((c, i) =>
+			buildClub({
+				key,
+				nr: i + 1,
+				name: c.name,
+				country: c.country,
+				base: (bases.get(`${i}`) ?? 0) * strengthSpread,
+				rounds,
+			}),
+		),
+		fixtures: [],
+	};
 }

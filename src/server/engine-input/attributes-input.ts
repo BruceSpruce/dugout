@@ -8,6 +8,7 @@ import type { Counters, PlayerInput, Position } from "~/engine/attributes";
 import { findCareerLeague } from "~/engine/career-leagues";
 import type { FixtureResult } from "~/engine/club-strength";
 import type { Tier } from "~/engine/tier-strength";
+import { EUROPE_POOL } from "~/import/world/europe-pool";
 import type { DbOrTx } from "~/server/db/types";
 
 const MINUTES_PER_MATCH = 90;
@@ -165,6 +166,8 @@ export async function loadAttributesInput(
 	const season = seasonRows[0];
 	if (!season) return null;
 	const { id } = season;
+	// The European pool has no fixtures: its clubs are those of its squads, with a nominal season.
+	const pool = season.league_api_id === EUROPE_POOL.leagueApiId;
 
 	const counterCols = sql.raw(
 		COUNTER_KEYS.map((k) => `${snake(k)} as "${k}"`).join(", "),
@@ -193,6 +196,8 @@ export async function loadAttributesInput(
 				select home_club_id as club_id from dugout_fixture where competition_season_id = ${id}
 				union
 				select away_club_id from dugout_fixture where competition_season_id = ${id}
+				union
+				select club_id from dugout_squad_member where ${pool} and competition_season_id = ${id}
 			)
 			select c.id as club_id, c.name, c.api_id
 			from season_clubs sc join dugout_club c on c.id = sc.club_id order by c.name`,
@@ -218,6 +223,7 @@ export async function loadAttributesInput(
 		played.set(r.homeClubId, (played.get(r.homeClubId) ?? 0) + 1);
 		played.set(r.awayClubId, (played.get(r.awayClubId) ?? 0) + 1);
 	}
+	if (pool) for (const c of clubRows) played.set(c.club_id, EUROPE_POOL.rounds);
 
 	const stats: StatsRowInput[] = statRows.map((r) => {
 		const counters = zeroCounters();
@@ -239,7 +245,7 @@ export async function loadAttributesInput(
 		heightCm: r.height_cm,
 	}));
 
-	const league = findCareerLeague(season.league_api_id);
+	const league = pool ? EUROPE_POOL : findCareerLeague(season.league_api_id);
 	return {
 		tier: league?.tier,
 		strengthOffset: league?.strengthOffset,

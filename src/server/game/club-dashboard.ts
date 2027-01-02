@@ -431,6 +431,8 @@ export type ClubRow = {
 	name: string;
 	code: string | null;
 	logoUrl: string | null;
+	/** dugout_club.country; shown for a club without a league (the European pool). */
+	country: string | null;
 	/** The game's current season. */
 	seasonNo: number;
 	/**
@@ -481,6 +483,8 @@ export type ClubDashboard = {
 		name: string;
 		code: string | null;
 		logoUrl: string | null;
+		/** Shown for a club without a league (the European pool). */
+		country: string | null;
 		seasonNo: number;
 		league: ClubLeague | null;
 		coach: ClubRow["coach"];
@@ -514,6 +518,7 @@ export function assembleClubDashboard(rows: ClubDashboardRows): ClubDashboard {
 			name: club.name,
 			code: club.code,
 			logoUrl: club.logoUrl,
+			country: club.country,
 			seasonNo: club.seasonNo,
 			league: club.league,
 			coach: club.coach,
@@ -550,8 +555,8 @@ export function assembleClubDashboard(rows: ClubDashboardRows): ClubDashboard {
 /**
  * The club, its current coach and the game's season. The coach is left joined (a "current club"
  * read: h.club_id finds the club's coach now, never a former or unemployed one), so a club of the
- * game without a coach (a vacancy held by the human's offer) has coach null; null when the club
- * is not in the game (it never had a coach seat there: no coach now and no spell).
+ * game without a coach (a vacancy held by the human's offer, a club of the European pool) has coach
+ * null; null when the club is not in the game (no coach seat there, now or ever, and not in its pool).
  */
 async function loadClubRow(
 	db: Db,
@@ -563,13 +568,14 @@ async function loadClubRow(
 		name: string;
 		code: string | null;
 		logo_url: string | null;
+		country: string | null;
 		season_no: number;
 		current_round: number;
 		coach_id: number | null;
 		coach_name: string | null;
 		is_human: boolean | null;
 	}>(
-		sql`select c.id as club_id, c.name, c.code, c.logo_url, g.season_no, g.current_round, h.id as coach_id,
+		sql`select c.id as club_id, c.name, c.code, c.logo_url, c.country, g.season_no, g.current_round, h.id as coach_id,
 				h.name as coach_name, h.is_human
 			from dugout_game g
 			join dugout_club c on c.id = ${clubId}
@@ -578,6 +584,10 @@ async function loadClubRow(
 				and (h.id is not null or exists (
 					select 1 from dugout_game_coach_spell sp
 					where sp.game_id = g.id and sp.club_id = c.id
+				) or exists (
+					select 1 from dugout_game_competition gc
+					join dugout_squad_member m on m.competition_season_id = gc.competition_season_id
+					where gc.game_id = g.id and gc.stage = 'pool' and m.club_id = c.id
 				))`,
 	);
 	if (!r) return null;
@@ -586,6 +596,7 @@ async function loadClubRow(
 		name: r.name,
 		code: r.code,
 		logoUrl: r.logo_url,
+		country: r.country,
 		seasonNo: r.season_no,
 		revealPosition:
 			(await loadRevealPosition(db, gameId))?.position ?? r.current_round,
@@ -837,7 +848,7 @@ function strengthsOf(
 
 /**
  * The dashboard of a club of the game (coach null while it has none); null when the club is not
- * in that game (no coach seat now and no spell ever).
+ * in that game (loadClubRow).
  */
 export async function loadClubDashboard(
 	db: Db,

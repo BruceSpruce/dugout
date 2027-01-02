@@ -442,6 +442,7 @@ const clubRow: ClubRow = {
 	name: "Club",
 	code: "CLB",
 	logoUrl: null,
+	country: "England",
 	seasonNo: 2,
 	revealPosition: 1,
 	league: {
@@ -480,6 +481,32 @@ describe("assembleClubDashboard", () => {
 		expect(d.leaders.scorers.map((p) => p.name)).toEqual(["B"]);
 		expect(d.seasons[0]).toMatchObject({ points: 3, move: "stayed" });
 		expect(d.fixtures).toHaveLength(1);
+	});
+
+	it("shows a club of the European pool without a league, coach or matches", () => {
+		const d = assembleClubDashboard({
+			club: { ...clubRow, country: "Norway", league: null, coach: null },
+			table: null,
+			fixtures: [],
+			squad: [player("A", { position: "Goalkeeper" })],
+			strengths: [{ clubId: 5, strength: 61 }],
+			matches: [],
+			seasons: [],
+		});
+		expect(d.header).toMatchObject({
+			country: "Norway",
+			league: null,
+			coach: null,
+			strength: 61,
+			strengthRank: null,
+		});
+		expect(d.squad).toHaveLength(1);
+		expect([d.leagueTable, d.fixtures, d.seasons, d.coaches]).toEqual([
+			null,
+			[],
+			[],
+			[],
+		]);
 	});
 
 	it("counts a player who left in the leaders but not in the squad", () => {

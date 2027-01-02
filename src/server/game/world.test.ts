@@ -12,6 +12,7 @@ import {
 	FA_CUP_ID,
 	LEAGUE_CUP_ID,
 } from "~/engine/world-calendar";
+import { EUROPE_POOL } from "~/import/world/europe-pool";
 import { SPANISH_GROUPS } from "~/import/world/spain";
 import { seniorClubKeyOf } from "~/import/world/spain-clubs";
 import { AppError } from "~/server/app-error";
@@ -144,6 +145,17 @@ describe("buildWorld", () => {
 		expect(world.competitions.map((c) => c.competitionSeasonId)).toEqual(
 			Array.from({ length: 25 }, (_, i) => 101 + i),
 		);
+	});
+
+	it("names a missing European pool after the missing leagues", () => {
+		const world = buildWorld(fullWorld(), undefined, [900101]);
+		expect(!world.ok && world.missing).toEqual([900101]);
+		expect(!world.ok && world.error).toMatchObject({
+			code: "worldNotLoaded",
+			params: { leagues: "900101" },
+		});
+		const england = buildWorld(fullWorld().slice(1), undefined, [900101]);
+		expect(!england.ok && england.missing).toEqual([39, 900101]);
 	});
 
 	it("is missing the leagues of the other countries when they are not loaded", () => {
@@ -446,6 +458,23 @@ describe("squadSourcesOf", () => {
 			{ competitionSeasonId: 5, tier: 5, strengthOffset: 0 },
 			{ competitionSeasonId: 6, tier: 5, strengthOffset: 0 },
 		]);
+	});
+
+	it("takes the European pool as a top tier without a league, on the scale of the world", () => {
+		const pool = (england: string) =>
+			squadSourcesOf([
+				row({ competitionSeasonId: 9, leagueApiId: 900101, stage: "pool" }),
+				row({ squadSource: england }),
+			]).find((s) => s.pool);
+		expect(pool("generated")).toEqual({
+			competitionSeasonId: 9,
+			tier: 1,
+			strengthOffset: EUROPE_POOL.strengthOffset,
+			pool: true,
+		});
+		expect(pool("api")?.strengthOffset).toBe(
+			EUROPE_POOL.strengthOffset + GENERATED_SQUAD_OFFSET,
+		);
 	});
 
 	it("gives a background league its offset, more on generated squads next to a real league 39", () => {

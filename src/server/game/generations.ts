@@ -6,8 +6,12 @@
 
 import { sql } from "drizzle-orm";
 
-import type { AttributeId, PlayerAttributeValues } from "~/engine/attributes";
-import type { CareerCountry } from "~/engine/career-leagues";
+import type {
+	AttributeId,
+	PlayerAttributes,
+	PlayerAttributeValues,
+} from "~/engine/attributes";
+import { bestEleven } from "~/engine/club-strength";
 import {
 	GENERATIONS,
 	type JoinedPlayer,
@@ -27,8 +31,9 @@ import {
 	player,
 } from "~/server/db/schema";
 import type { DbOrTx } from "~/server/db/types";
-import { type LeagueClubs, loadLeagueClubs } from "./coach-market";
+import { loadLeagueClubs } from "./coach-market";
 import { loadBirthDates, loadSeedKeys } from "./development";
+import { loadPoolClubs } from "./europe-pool";
 import { insertMessage, loadHumanClubId } from "./inbox";
 import type { InboxMessage } from "./inbox-model";
 import { loadPlayerStates } from "./lineup";
@@ -55,7 +60,7 @@ export function academyPlayerRow(
 	gameId: number,
 	seasonNo: number,
 	p: JoinedPlayer,
-	country: CareerCountry,
+	country: string,
 ): typeof player.$inferInsert & { sourceKey: string } {
 	const sourceKey = academySourceKey(gameId, seasonNo, p);
 	return {
@@ -72,6 +77,24 @@ export const startTenths = (values: PlayerAttributeValues) =>
 	Object.fromEntries(
 		STORED_VALUE_IDS.map((id) => [id, Math.round(values[id] * 10)]),
 	) as Record<AttributeId | "class", number>;
+
+/**
+ * Rated appearances with those of the clubs that play no matches (the European pool): the best eleven
+ * of each counts as its regular players, so that they retire like regulars of a league.
+ */
+export function withPoolRegulars(
+	ratedApps: ReadonlyMap<number, number>,
+	squads: ReadonlyMap<number, PlayerAttributes[]>,
+	poolClubs: Iterable<number>,
+): Map<number, number> {
+	const out = new Map(ratedApps);
+	for (const clubId of poolClubs) {
+		for (const p of bestEleven(squads.get(clubId) ?? [])) {
+			out.set(p.playerId, GENERATIONS.retirement.regularApps);
+		}
+	}
+	return out;
+}
 
 /** The inbox message of a summer for the user of `clubId` (null = unemployed). */
 export function generationsMessage(
@@ -183,16 +206,16 @@ async function writeJoined(
 	gameId: number,
 	seasonNo: number,
 	joined: readonly JoinedPlayer[],
-	clubs: LeagueClubs,
+	clubs: ReadonlyMap<number, { country: string }>,
 ): Promise<{ playerId: number; clubId: number }[]> {
 	const out: { playerId: number; clubId: number }[] = [];
 	for (const chunk of chunks(joined)) {
 		const people = chunk.map((p) => {
-			const league = clubs.get(p.clubId);
-			if (!league) {
-				throw new Error(`generations: club ${p.clubId} is in no league`);
+			const club = clubs.get(p.clubId);
+			if (!club) {
+				throw new Error(`generations: club ${p.clubId} is not in the world`);
 			}
-			return academyPlayerRow(gameId, seasonNo, p, league.country);
+			return academyPlayerRow(gameId, seasonNo, p, club.country);
 		});
 		const created = await tx
 			.insert(player)
@@ -233,7 +256,7 @@ async function writeJoined(
 /**
  * The summer of the generations before season `seasonNo`, inside the transaction of the season
  * start: after the new competitions (the tiers and countries) and before the windows. Rated appearances come from
- * the development rows of the finished season, injuries from the stored states. Writes the
+ * the development rows of the finished season (a club of the European pool: withPoolRegulars), injuries from the stored states. Writes the
  * retirements, the academy players and one `generations` message for the club the human holds now, in
  * a constant number of queries. The caller's position guard makes a repeat throw `roundMoved`; the
  * unique source key and the ledger's primary key reject a second run. `position` = the season's start
@@ -246,7 +269,12 @@ export async function runGenerations(
 	position: number,
 ): Promise<{ retired: number; joined: number }> {
 	const seasonYear = seasonYearOf(seasonNo);
-	const clubs = await loadLeagueClubs(tx, gameId, seasonNo);
+	const poolClubs = await loadPoolClubs(tx, gameId);
+	const clubs = new Map<number, { tier: number; country: string }>([
+		...(await loadLeagueClubs(tx, gameId, seasonNo)),
+		...poolClubs,
+	]);
+	const squads = await loadGameSquads(tx, gameId);
 	const birthDates = await loadBirthDates(tx, gameId);
 	const states = await loadPlayerStates(tx, gameId);
 	const seedKeys = await loadSeedKeys(tx, gameId);
@@ -256,12 +284,14 @@ export async function runGenerations(
 	);
 	const plan = planGenerations({
 		clubs: [...clubs].map(([clubId, { tier }]) => ({ clubId, tier })),
-		squads: await loadGameSquads(tx, gameId),
+		squads,
 		ages: new Map(
 			[...birthDates].map(([id, date]) => [id, ageAt(date, seasonYear)]),
 		),
-		ratedApps: new Map(
-			apps.map((r) => [Number(r.player_id), Number(r.rated_apps)]),
+		ratedApps: withPoolRegulars(
+			new Map(apps.map((r) => [Number(r.player_id), Number(r.rated_apps)])),
+			squads,
+			poolClubs.keys(),
 		),
 		injuredFor: new Map([...states].map(([id, s]) => [id, s.injuredFor])),
 		seasonYear,

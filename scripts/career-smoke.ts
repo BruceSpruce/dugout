@@ -36,8 +36,8 @@
 // API on the round, cup, club and inbox screens. Deletes the career at the end unless --keep.
 //
 // Run:   npm run career:smoke -- [--steps 65] [--season2-steps 3] [--club <club id> | --start-country England|Spain|random] [--seed 1] [--sack-human] [--abroad] [--split-country background|interrupted|mixed] [--countries England] [--no-super-cups] [--keep]
-// Needs: DATABASE_URL in .env and a loaded career world (every league of CAREER_LEAGUES, or of
-//          --countries).
+// Needs: DATABASE_URL in .env and a loaded career world (every league of CAREER_LEAGUES and the European
+//          pool, or the leagues of --countries, without the pool).
 // --steps: the last position of season 1 to play, 1 to 65 (CALENDAR: the season starts with the
 //          Community Shield at 0; League Cup rounds at 3, 7, 12, 20, 30, 40, 49; FA Cup rounds at
 //          15, 22, 27, 35, 42, 46, 53, 58, 61; Copa del Rey rounds at 7, 15, 22, 30, 35, 42, 49,
@@ -88,7 +88,7 @@
 //          slowest cup position, start and finish), create-ms and season-start-ms.
 // Exit:  0 consistency OK, 3 a consistency check failed, 1 error.
 
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import superjson from "superjson";
@@ -158,6 +158,7 @@ import {
 import { nationalityCode } from "../src/i18n/nationality";
 import type { Db } from "../src/import/api-football/load";
 import { careerTierOf } from "../src/import/world/england";
+import { EUROPE_POOL } from "../src/import/world/europe-pool";
 import {
 	SPANISH_GROUP_CENTRES,
 	seniorClubKeyOf,
@@ -203,6 +204,7 @@ import {
 	seasonYearOf,
 	sumTenths,
 } from "../src/server/game/development";
+import { loadPoolClubs } from "../src/server/game/europe-pool";
 import { countUnread, loadInbox } from "../src/server/game/inbox";
 import {
 	type InboxKind,
@@ -460,6 +462,7 @@ async function checkResults(
 			from dugout_game_competition gc
 			join dugout_competition_season cs on cs.id = gc.competition_season_id
 			where gc.game_id = ${gameId} and gc.season_no = ${seasonNo}
+				and gc.stage in ('league', 'playoff', 'cup')
 			order by gc.stage, gc.tier, gc.competition_season_id`,
 	);
 	for (const c of counts) {
@@ -6638,7 +6641,12 @@ async function checkGenerations(
 				Math.max(0, min - squad.filter((r) => r.position === position).length),
 			0,
 		);
-	const tiers = await loadCupTiers(db, gameId, seasonNo, [1, 2, 3, 4, 5]);
+	const poolClubs = await loadPoolClubs(db, gameId);
+	const tiers = new Map([
+		...(await loadCupTiers(db, gameId, seasonNo, [1, 2, 3, 4, 5])),
+		// The European pool has academies of a top tier.
+		...[...poolClubs.keys()].map((c) => [c, POOL_RULES.tier] as const),
+	]);
 	let byBounds = 0;
 	const wrongCounts: string[] = [];
 	for (const [clubId, tier] of tiers) {
@@ -6702,15 +6710,27 @@ async function checkGenerations(
 			join dugout_player p on p.id = g.player_id
 			where g.game_id = ${gameId} and g.kind = 'joined'`,
 	);
-	const home = CAREER_COUNTRIES.flatMap((country) => {
-		const own = people.filter(
-			(p) => leagues.get(p.club_id)?.country === country,
-		);
-		if (own.length === 0) return [];
-		const share =
-			own.filter((p) => p.nationality === country).length / own.length;
-		return [{ country, share, n: own.length }];
-	});
+	const home: { country: string; share: number; n: number }[] =
+		CAREER_COUNTRIES.flatMap((country) => {
+			const own = people.filter(
+				(p) => leagues.get(p.club_id)?.country === country,
+			);
+			if (own.length === 0) return [];
+			const share =
+				own.filter((p) => p.nationality === country).length / own.length;
+			return [{ country, share, n: own.length }];
+		});
+	const fromPool = people.filter((p) => poolClubs.has(p.club_id));
+	if (fromPool.length > 0) {
+		const own = fromPool.filter(
+			(p) => p.nationality === poolClubs.get(p.club_id)?.country,
+		).length;
+		home.push({
+			country: EUROPE_POOL.country,
+			share: own / fromPool.length,
+			n: fromPool.length,
+		});
+	}
 	check(
 		home.length > 0 && home.every((h) => h.share > 0.5),
 		`${label}: academy players of their club's country: ${home.map((h) => `${h.country} ${(100 * h.share).toFixed(0)}% of ${h.n}`).join(", ")}`,
@@ -6888,15 +6908,18 @@ async function checkPayloads(
 	};
 	const leaks: string[] = [];
 	// The new-career screen needs the whole world: in a database without the leagues left out by
-	// --countries it must refuse, naming only those.
+	// --countries or without the European pool, which such a career has not either, it must refuse,
+	// naming only those.
 	const worldRefused = (e: unknown): boolean => {
 		const cause = e instanceof Error ? e.cause : undefined;
-		if (!isAppError(cause, "worldNotLoaded")) return false;
+		if (countries === undefined || !isAppError(cause, "worldNotLoaded"))
+			return false;
 		const missing = String(cause.params?.leagues ?? "").split(",");
 		return missing.every(
 			(id) =>
-				findCareerLeague(Number(id)) !== undefined &&
-				!expectedLeagues.includes(Number(id)),
+				Number(id) === EUROPE_POOL.leagueApiId ||
+				(findCareerLeague(Number(id)) !== undefined &&
+					!expectedLeagues.includes(Number(id))),
 		);
 	};
 	let refusals = 0;
@@ -7374,6 +7397,144 @@ async function checkBackgroundLeagues(
 			.join(
 				", ",
 			)}; ${kept}/${first.size} coaches since the start; season ${seasonNo}: ${moved.length} clubs in another league, ${now.size} clubs`,
+	);
+}
+
+/** The European pool as the smoke expects it, apart from the config of the game. */
+const POOL_RULES = { clubs: 100, countries: 40, tier: 1 } as const;
+
+/**
+ * The European pool of a career of the whole world: one competition row, of season 1 only, 100 clubs
+ * with squads within the bounds of TRANSFER_RULES, none of them or of their players in a coach seat,
+ * spell, goal, move, transfer, request, session, state, match or result; the club pages of the first
+ * and the last club and the page of a player of each through the API, without a raw potential. A
+ * career of --countries has no pool at all.
+ */
+async function checkPool(
+	db: DbOrTx,
+	api: ReturnType<typeof createCaller>,
+	check: Check,
+	gameId: number,
+) {
+	const rows = await db.execute<{
+		season_no: number;
+		tier: number;
+		league_api_id: number;
+	}>(
+		sql`select gc.season_no, gc.tier, cs.league_api_id
+			from dugout_game_competition gc
+			join dugout_competition_season cs on cs.id = gc.competition_season_id
+			where gc.game_id = ${gameId} and gc.stage = 'pool'`,
+	);
+	if (countries !== undefined) {
+		check(
+			rows.length === 0,
+			`no European pool with --countries: ${rows.length}`,
+		);
+		return;
+	}
+	const pool = await loadPoolClubs(db, gameId);
+	check(
+		rows.length === 1 &&
+			rows[0]?.season_no === 1 &&
+			rows[0].tier === POOL_RULES.tier &&
+			rows[0].league_api_id === EUROPE_POOL.leagueApiId &&
+			pool.size === POOL_RULES.clubs &&
+			new Set([...pool.values()].map((c) => c.country)).size ===
+				POOL_RULES.countries,
+		`European pool: ${rows.length} competition rows (season ${rows[0]?.season_no ?? "-"}, tier ${rows[0]?.tier ?? "-"}), ${pool.size} clubs of ${new Set([...pool.values()].map((c) => c.country)).size} countries`,
+	);
+	const squads = await loadGameSquads(db, gameId, [...pool.keys()]);
+	const B = TRANSFER_RULES;
+	const outside = [...pool.keys()].filter((c) => {
+		const squad = squads.get(c) ?? [];
+		return (
+			squad.length < B.squadMin ||
+			squad.length > B.squadMax ||
+			Object.entries(B.positions).some(
+				([position, min]) =>
+					squad.filter((p) => p.position === position).length < min,
+			)
+		);
+	});
+	const sizes = [...squads.values()].map((s) => s.length);
+	check(
+		outside.length === 0,
+		`European pool: squads of ${Math.min(...sizes)}-${Math.max(...sizes)} players, ${outside.length} outside the bounds`,
+	);
+	const clubs = sql`${`{${[...pool.keys()].join(",")}}`}::int[]`;
+	const players = sql`(select player_id from dugout_game_player_attributes
+		where game_id = ${gameId} and club_id = any(${clubs}))`;
+	const [n] = await db.execute<Record<string, number>>(
+		sql`select
+				(select count(*) from dugout_game_coach where game_id = ${gameId}
+					and club_id = any(${clubs}))::int as coaches,
+				(select count(*) from dugout_game_coach_spell where game_id = ${gameId}
+					and club_id = any(${clubs}))::int as spells,
+				(select count(*) from dugout_game_coach_season where game_id = ${gameId}
+					and club_id = any(${clubs}))::int as goals,
+				(select count(*) from dugout_game_coach_match where game_id = ${gameId}
+					and club_id = any(${clubs}))::int as points,
+				(select count(*) from dugout_game_coach_move where game_id = ${gameId}
+					and (club_id = any(${clubs}) or from_club_id = any(${clubs})))::int as moves,
+				(select count(*) from dugout_game_coach_offer where game_id = ${gameId}
+					and club_id = any(${clubs}))::int as offers,
+				(select count(*) from dugout_game_transfer where game_id = ${gameId}
+					and (from_club_id = any(${clubs}) or to_club_id = any(${clubs})))::int as transfers,
+				(select count(*) from dugout_game_leave_request where game_id = ${gameId}
+					and club_id = any(${clubs}))::int as requests,
+				(select count(*) from dugout_game_training_session where game_id = ${gameId}
+					and club_id = any(${clubs}))::int as sessions,
+				(select count(*) from dugout_game_player_state where game_id = ${gameId}
+					and player_id in ${players})::int as states,
+				(select count(*) from dugout_game_player_match where game_id = ${gameId}
+					and player_id in ${players})::int as appearances`,
+	);
+	check(
+		n !== undefined && Object.values(n).every((x) => x === 0),
+		`European pool: ${Object.entries(n ?? {})
+			.map(([what, x]) => `${x} ${what}`)
+			.join(", ")}`,
+	);
+	const keys = await db
+		.select({ id: schema.club.id, sourceKey: schema.club.sourceKey })
+		.from(schema.club)
+		.where(inArray(schema.club.id, [...pool.keys()]));
+	const wrong: string[] = [];
+	for (const nr of [1, POOL_RULES.clubs]) {
+		const clubId = keys.find((k) => k.sourceKey === `pool:EU:${nr}`)?.id;
+		if (clubId === undefined) {
+			wrong.push(`no club ${nr}`);
+			continue;
+		}
+		const page = await api.game.club({ gameId, clubId });
+		const squad = squads.get(clubId) ?? [];
+		if (
+			page.header.league !== null ||
+			page.header.coach !== null ||
+			page.header.country !== pool.get(clubId)?.country ||
+			page.header.name !== EUROPE_POOL.clubs[nr - 1]?.name ||
+			page.squad.length !== squad.length ||
+			page.leagueTable !== null ||
+			page.fixtures.length + page.coaches.length + page.seasons.length > 0 ||
+			leaksPotential(page)
+		) {
+			wrong.push(`page of club ${clubId}`);
+		}
+		const best = squad[0];
+		if (!best) continue;
+		const player = await api.game.player({ gameId, playerId: best.playerId });
+		if (
+			player.header.name !== best.name ||
+			player.season.apps !== 0 ||
+			leaksPotential(player)
+		) {
+			wrong.push(`page of player ${best.playerId}`);
+		}
+	}
+	check(
+		wrong.length === 0,
+		`European pool: pages of the first and last club and their best players: ${wrong.join(", ") || "right"}`,
 	);
 }
 
@@ -10594,6 +10755,7 @@ async function main(): Promise<number> {
 		);
 		await checkRanks(db, check, id, worldClubs.size);
 		await checkBackgroundLeagues(db, check, id, at.seasonNo);
+		await checkPool(db, api, check, id);
 		await checkCoachMarket(
 			db,
 			check,

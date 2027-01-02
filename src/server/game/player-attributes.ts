@@ -91,6 +91,14 @@ export async function loadWorldClubOf(
 		sources.map((s) => sql`${s.competitionSeasonId}`),
 		sql`, `,
 	);
+	const pools = sources.filter((s) => s.pool);
+	const poolIds =
+		pools.length === 0
+			? sql`null`
+			: sql.join(
+					pools.map((s) => sql`${s.competitionSeasonId}`),
+					sql`, `,
+				);
 	const rows = await db.execute<{
 		competition_season_id: number;
 		player_id: number;
@@ -115,6 +123,9 @@ export async function loadWorldClubOf(
 				select home_club_id from dugout_fixture where competition_season_id in (${ids})
 				union
 				select away_club_id from dugout_fixture where competition_season_id in (${ids})
+				union
+				-- The European pool has no fixtures.
+				select club_id from dugout_squad_member where competition_season_id in (${poolIds})
 			)`,
 	);
 	return worldSquads(
